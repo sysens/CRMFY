@@ -225,7 +225,7 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
 const createPrismaClient = (isReadReplica = false): PrismaClient => {
   const connectionUrl = buildConnectionUrl(isReadReplica)
 
-  const client = new PrismaClient({
+  const client: PrismaClient = new PrismaClient({
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
