@@ -10,7 +10,7 @@ export const sendOutboundMessage = inngest.createFunction(
     id: "send-outbound-message", 
     retries: 3,
     concurrency: {
-      limit: 10,
+      limit: 5, // 10 dan 5 ga kamaytirildi
       key: "event.data.workspaceId",
     },
   },
@@ -52,7 +52,7 @@ export const deliverWebhook = inngest.createFunction(
     id: "deliver-webhook", 
     retries: 5,
     concurrency: {
-      limit: 20,
+      limit: 10, // 20 dan 10 ga kamaytirildi
     },
   },
   { event: "crm/webhook.deliver" },
@@ -139,7 +139,7 @@ export const sendEmailJob = inngest.createFunction(
     id: "send-email", 
     retries: 3,
     concurrency: {
-      limit: 10,
+      limit: 5, // 10 dan 5 ga kamaytirildi
     },
   },
   { event: "crm/email.send" },
