@@ -1,0 +1,160 @@
+import { Provider } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { enqueueOutboundMessage } from "@/lib/server/outbound"
+import { broadcastRealtime } from "@/lib/server/realtime"
+import { isAgent } from "@/lib/server/tenant"
+
+type RouteParams = { params: Promise<{ id: string }> }
+
+export async function GET(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const url = new URL(req.url)
+  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10), 100)
+  const cursor = url.searchParams.get("cursor") ?? undefined
+  const workspaceId = auth.workspace.id
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id, workspaceId },
+    select: { id: true, assignedUserId: true },
+  })
+
+  if (!conversation) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+  }
+  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+    const messages = await prisma.message.findMany({
+      where: { conversationId: id, workspaceId, deletedAt: null },
+      take: limit + 1,
+      cursor: cursor ? { id: cursor } : undefined,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        direction: true,
+        text: true,
+        mediaUrl: true,
+        mediaType: true,
+        mediaGroupId: true,
+        status: true,
+        createdAt: true,
+        externalMessageId: true,
+      },
+    })
+
+  const hasMore = messages.length > limit
+  const data = hasMore ? messages.slice(0, -1) : messages
+  const nextCursor = hasMore ? data[data.length - 1]?.id : null
+
+  await prisma.conversation.update({
+    where: { id },
+    data: { unreadCount: 0 },
+  })
+
+  return NextResponse.json({ messages: data.reverse(), nextCursor })
+}
+
+const sendSchema = z.object({
+  text: z.string().min(1).max(4096),
+})
+
+export async function POST(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const parsed = sendSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const body = parsed.data
+  const workspaceId = auth.workspace.id
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id, workspaceId },
+    include: {
+      channelAccount: true,
+    },
+  })
+
+  if (!conversation) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+  }
+  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const trimmedText = body.text.trim()
+  if (!trimmedText) {
+    return NextResponse.json({ error: "Message text is empty" }, { status: 400 })
+  }
+
+    const message = await prisma.message.create({
+      data: {
+        workspaceId,
+        conversationId: id,
+        direction: "out",
+        text: trimmedText,
+        status: "pending",
+      },
+      select: {
+        id: true,
+        direction: true,
+        text: true,
+        status: true,
+        createdAt: true,
+      },
+    })
+
+    // Update conversation and SLA
+    const updateData: any = { 
+      lastMessageAt: message.createdAt,
+      slaStatus: "ok",
+      slaBreachAt: null 
+    }
+    
+    if (!conversation.firstResponseAt) {
+      updateData.firstResponseAt = message.createdAt
+    }
+
+    await prisma.conversation.update({ 
+      where: { id }, 
+      data: updateData 
+    })
+
+
+  broadcastRealtime(workspaceId, {
+    type: "message.created",
+    payload: {
+      conversationId: id,
+      messageId: message.id,
+      message,
+    },
+  })
+
+  if (
+    conversation.channelAccount.provider === Provider.telegram ||
+    conversation.channelAccount.provider === Provider.whatsapp ||
+    conversation.channelAccount.provider === Provider.instagram ||
+    conversation.channelAccount.provider === Provider.tiktok
+  ) {
+    await enqueueOutboundMessage({
+      workspaceId,
+      conversationId: conversation.id,
+      messageId: message.id,
+    })
+
+    return NextResponse.json({ message })
+  }
+
+  return NextResponse.json({ message })
+}

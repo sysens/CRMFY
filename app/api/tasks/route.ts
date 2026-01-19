@@ -1,0 +1,147 @@
+import { TimelineEntityType } from "@prisma/client"
+import { NextRequest } from "next/server"
+import { z } from "zod"
+
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { recordTimelineEvent } from "@/lib/server/events"
+import { isAgent } from "@/lib/server/tenant"
+import { taskService } from "@/lib/server/services/task.service"
+import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/response"
+
+type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
+
+const createSchema = z.object({
+  type: z.enum(["call", "email", "meeting", "task", "follow_up", "deadline", "other"]),
+  title: z.string().trim().min(1).optional(),
+  description: z.string().trim().optional(),
+  dueAt: z.string().datetime(),
+  contactId: z.string().trim().optional(),
+  dealId: z.string().trim().optional(),
+  ownerId: z.string().trim().optional(),
+  assigneeIds: z.array(z.string()).optional(),
+  reminderAt: z.string().datetime().nullable().optional(),
+})
+
+function parsePreset(value: string | null): TaskPreset | null {
+  if (!value) return null
+  if (value === "overdue" || value === "today" || value === "tomorrow" || value === "next_week" || value === "all_buckets") return value
+  return null
+}
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const presetParam = url.searchParams.get("preset")
+  const includeDone = url.searchParams.get("includeDone") === "true"
+  const doneParamRaw = url.searchParams.get("done")
+  const doneParam = doneParamRaw === null ? undefined : doneParamRaw === "true" ? true : doneParamRaw === "false" ? false : null
+  const tzOffsetMinutesRaw = url.searchParams.get("tzOffsetMinutes")
+  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : undefined
+  const contactId = url.searchParams.get("contactId") || undefined
+  const dealId = url.searchParams.get("dealId") || undefined
+  const ownerId = url.searchParams.get("ownerId") || undefined
+  const limitParam = Number(url.searchParams.get("limit") || 200)
+
+  if (presetParam === "all_buckets") {
+    const result = await taskService.findAllBuckets(
+      auth.workspace.id,
+      isAgent(auth) ? auth.user.id : undefined,
+      tzOffsetMinutes
+    )
+    return jsonSuccess(result)
+  }
+
+  if (presetParam && !parsePreset(presetParam)) {
+    return badRequest("Invalid preset")
+  }
+
+  if (doneParam === null) {
+    return badRequest("Invalid done param")
+  }
+
+  if (Number.isNaN(tzOffsetMinutes)) {
+    return badRequest("Invalid tzOffsetMinutes")
+  }
+
+  const fromParam = url.searchParams.get("from")
+  const toParam = url.searchParams.get("to")
+
+  const result = await taskService.findMany({
+    workspaceId: auth.workspace.id,
+    contactId,
+    dealId,
+    ownerId: isAgent(auth) ? auth.user.id : ownerId,
+    isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
+    preset: parsePreset(presetParam) || undefined,
+    from: fromParam ? new Date(fromParam) : undefined,
+    to: toParam ? new Date(toParam) : undefined,
+    tzOffsetMinutes,
+    limit: limitParam,
+  })
+
+  return jsonSuccess({ tasks: result.data })
+})
+
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const parsed = createSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+  const body = parsed.data
+  const workspaceId = auth.workspace.id
+  const dueAt = new Date(body.dueAt)
+  if (Number.isNaN(dueAt.getTime())) {
+    return badRequest("Invalid dueAt")
+  }
+
+  if (body.contactId) {
+    const contact = await taskService.validateContact(body.contactId, workspaceId)
+    if (!contact) return notFound("Contact not found")
+  }
+
+  if (body.dealId) {
+    const deal = await taskService.validateDeal(body.dealId, workspaceId)
+    if (!deal) return notFound("Deal not found")
+  }
+
+  let ownerId = body.ownerId ?? auth.user.id
+  if (isAgent(auth)) {
+    if (ownerId !== auth.user.id) {
+      return forbidden("Agents can only create their own tasks")
+    }
+    ownerId = auth.user.id
+  }
+
+  const member = await taskService.validateOwner(ownerId, workspaceId)
+  if (!member) return badRequest("Owner not in workspace")
+
+  const task = await taskService.create({
+    workspaceId,
+    type: body.type as any,
+    title: body.title,
+    description: body.description?.trim(),
+    dueAt,
+    contactId: body.contactId,
+    dealId: body.dealId,
+    ownerId,
+    assigneeIds: body.assigneeIds,
+    reminderAt: body.reminderAt ? new Date(body.reminderAt) : null,
+  })
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.task,
+    entityId: task!.id,
+    type: "task.created",
+    payload: {
+      type: task!.type,
+      title: task!.title,
+      dueAt: task!.dueAt,
+      contactId: task!.contactId,
+      dealId: task!.dealId,
+      ownerId: task!.ownerId,
+    },
+  })
+
+  return jsonSuccess({ task })
+})

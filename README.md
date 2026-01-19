@@ -1,0 +1,136 @@
+# CRM Pro - Education CRM System
+
+Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayonlari va universitetlar bilan ishlash uchun mo'ljallangan.
+
+## Tech Stack
+
+- **Framework**: Next.js 16 (App Router)
+- **Database**: NeonDB (PostgreSQL)
+- **ORM**: Prisma
+- **Cache**: Upstash Redis
+- **Realtime**: Pusher
+- **Storage**: Cloudflare R2
+- **Messaging**: Telegram, WhatsApp, Email
+- **Monitoring**: Sentry
+- **Auth**: Custom session-based (Redis)
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 18+
+- Bun (recommended) or npm
+
+### Installation
+
+1. Clone the repository
+2. Install dependencies:
+   ```bash
+   bun install
+   ```
+
+3. Copy environment file:
+   ```bash
+   cp .env.example .env.local
+   ```
+
+4. Set up database:
+   ```bash
+   bunx prisma generate
+   bunx prisma db push
+   ```
+
+5. Run development server:
+   ```bash
+   bun run dev
+   ```
+
+## Environment Variables
+
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `DATABASE_URL` | NeonDB PostgreSQL connection string | Yes |
+| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL | Yes |
+| `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis token | Yes |
+| `SESSION_SECRET` | 64-char hex secret for sessions | Yes |
+| `APP_URL` | Application URL | Yes |
+| `PUSHER_APP_ID` | Pusher app ID | Yes |
+| `PUSHER_SECRET` | Pusher secret | Yes |
+| `NEXT_PUBLIC_PUSHER_KEY` | Pusher public key | Yes |
+| `NEXT_PUBLIC_PUSHER_CLUSTER` | Pusher cluster | Yes |
+| `R2_*` | Cloudflare R2 credentials | For file uploads |
+| `TELEGRAM_*` | Telegram API credentials | For Telegram integration |
+| `SMTP_*` | SMTP email credentials | For email sending |
+
+## Project Structure
+
+```
+app/
+  (auth)/         # Auth pages (login, register)
+  (dashboard)/    # Dashboard pages
+  api/            # API routes
+    auth/         # Auth endpoints
+    contacts/     # Contact CRUD
+    deals/        # Deal CRUD
+    dashboard/    # Dashboard stats
+    ...
+
+components/
+  dashboard/      # Dashboard components
+  contacts/       # Contact components
+  deals/          # Deal components
+  inbox/          # Inbox components
+  ui/             # Shared UI components
+
+lib/
+  server/         # Server-side utilities
+    auth/         # Authentication
+    core/         # Core utilities (db, cache, logger)
+    messaging/    # Pusher, Telegram, Email
+    services/     # Business logic services
+  client/         # Client-side utilities
+  validations/    # Zod schemas
+
+prisma/
+  schema/         # Prisma schema files
+```
+
+## API Documentation
+
+API endpoints follow REST conventions:
+
+- `GET /api/contacts` - List contacts
+- `POST /api/contacts` - Create contact
+- `GET /api/contacts/[id]` - Get contact
+- `PATCH /api/contacts/[id]` - Update contact
+- `DELETE /api/contacts/[id]` - Delete contact
+
+All authenticated endpoints require a valid session cookie.
+
+## Development
+
+### Type Checking
+```bash
+bun run typecheck
+```
+
+### Linting
+```bash
+bun run lint
+```
+
+### Testing
+```bash
+bun run test
+```
+
+## Deployment
+
+The application is designed to run on Vercel with:
+- NeonDB for PostgreSQL
+- Upstash for Redis
+- Cloudflare R2 for file storage
+
+## License
+
+Private - All rights reserved

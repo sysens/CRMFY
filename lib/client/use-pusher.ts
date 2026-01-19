@@ -1,0 +1,330 @@
+"use client"
+
+import { useEffect, useRef, useCallback, useState } from "react"
+import PusherClient from "pusher-js"
+import type { Channel } from "pusher-js"
+
+interface UsePusherOptions {
+  workspaceId: string | null
+  onMessage?: (data: any) => void
+  onDealUpdate?: (data: any) => void
+  onNotification?: (data: any) => void
+  onConversationUpdate?: (data: any) => void
+  enabled?: boolean
+}
+
+interface ConnectionState {
+  isConnected: boolean
+  state: "connecting" | "connected" | "disconnected" | "failed" | "unavailable"
+  error: string | null
+  reconnectAttempts: number
+}
+
+let globalPusher: PusherClient | null = null
+let connectionState: ConnectionState = {
+  isConnected: false,
+  state: "disconnected",
+  error: null,
+  reconnectAttempts: 0,
+}
+const stateListeners = new Set<(state: ConnectionState) => void>()
+
+const MAX_RECONNECT_ATTEMPTS = 5
+const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000]
+
+function notifyStateListeners() {
+  stateListeners.forEach((listener) => listener({ ...connectionState }))
+}
+
+function getPusher(): PusherClient | null {
+  if (typeof window === "undefined") return null
+
+  const key = process.env.NEXT_PUBLIC_PUSHER_KEY
+  const cluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
+
+  if (!key || !cluster) {
+    connectionState = { ...connectionState, state: "unavailable", error: "Pusher not configured" }
+    return null
+  }
+
+  if (!globalPusher) {
+    globalPusher = new PusherClient(key, {
+      cluster,
+      authEndpoint: "/api/pusher/auth",
+      enabledTransports: ["ws", "wss"],
+      disabledTransports: ["xhr_streaming", "xhr_polling", "sockjs"],
+      activityTimeout: 30000,
+      pongTimeout: 10000,
+    })
+
+    globalPusher.connection.bind("connected", () => {
+      connectionState = {
+        isConnected: true,
+        state: "connected",
+        error: null,
+        reconnectAttempts: 0,
+      }
+      notifyStateListeners()
+    })
+
+    globalPusher.connection.bind("disconnected", () => {
+      connectionState = { ...connectionState, isConnected: false, state: "disconnected" }
+      notifyStateListeners()
+    })
+
+    globalPusher.connection.bind("error", (err: any) => {
+      connectionState = {
+        ...connectionState,
+        isConnected: false,
+        state: "failed",
+        error: err?.message || "Connection error",
+      }
+      notifyStateListeners()
+    })
+
+    globalPusher.connection.bind("state_change", (states: { current: string; previous: string }) => {
+      if (states.current === "unavailable") {
+        connectionState = {
+          ...connectionState,
+          isConnected: false,
+          state: "unavailable",
+          error: "Network unavailable",
+        }
+        notifyStateListeners()
+      }
+    })
+  }
+
+  return globalPusher
+}
+
+function handleBatchedEvent(data: any, handler: (item: any) => void) {
+  if (data?.batch && Array.isArray(data.items)) {
+    data.items.forEach(handler)
+  } else {
+    handler(data)
+  }
+}
+
+export function usePusher({
+  workspaceId,
+  onMessage,
+  onDealUpdate,
+  onNotification,
+  onConversationUpdate,
+  enabled = true,
+}: UsePusherOptions) {
+  const channelRef = useRef<Channel | null>(null)
+  const pusherRef = useRef<PusherClient | null>(null)
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const [state, setState] = useState<ConnectionState>(connectionState)
+
+  useEffect(() => {
+    const listener = (newState: ConnectionState) => setState(newState)
+    stateListeners.add(listener)
+    return () => {
+      stateListeners.delete(listener)
+    }
+  }, [])
+
+  const handlersRef = useRef({ onMessage, onDealUpdate, onNotification, onConversationUpdate })
+  useEffect(() => {
+    handlersRef.current = { onMessage, onDealUpdate, onNotification, onConversationUpdate }
+  }, [onMessage, onDealUpdate, onNotification, onConversationUpdate])
+
+  const subscribe = useCallback(() => {
+    if (!workspaceId || !enabled) return
+
+    const pusher = getPusher()
+    if (!pusher) return
+
+    pusherRef.current = pusher
+    const channelName = `private-workspace-${workspaceId}`
+
+    if (channelRef.current?.name === channelName) return
+
+    if (channelRef.current) {
+      pusher.unsubscribe(channelRef.current.name)
+    }
+
+    const channel = pusher.subscribe(channelName)
+    channelRef.current = channel
+
+    channel.bind("pusher:subscription_succeeded", () => {
+      connectionState = { ...connectionState, reconnectAttempts: 0 }
+      notifyStateListeners()
+    })
+
+    channel.bind("pusher:subscription_error", (err: any) => {
+      console.error("Pusher subscription error:", err)
+      scheduleReconnect()
+    })
+
+    channel.bind("message.received", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onMessage?.(item))
+    })
+
+    channel.bind("message:new", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onMessage?.(item))
+    })
+
+    channel.bind("deal.updated", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    })
+
+    channel.bind("deal:change", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    })
+
+    channel.bind("deal.stage_changed", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    })
+
+    channel.bind("notification", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onNotification?.(item))
+    })
+
+    channel.bind("conversation.updated", (data: any) => {
+      handleBatchedEvent(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+    })
+
+    channel.bind("contact:change", (data: any) => {
+      handleBatchedEvent(data, () => {})
+    })
+  }, [workspaceId, enabled])
+
+  const scheduleReconnect = useCallback(() => {
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+    }
+
+    if (connectionState.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      connectionState = {
+        ...connectionState,
+        state: "failed",
+        error: "Max reconnection attempts reached",
+      }
+      notifyStateListeners()
+      return
+    }
+
+    const delay = RECONNECT_DELAYS[connectionState.reconnectAttempts] || RECONNECT_DELAYS[RECONNECT_DELAYS.length - 1]
+
+    reconnectTimeoutRef.current = setTimeout(() => {
+      connectionState = {
+        ...connectionState,
+        reconnectAttempts: connectionState.reconnectAttempts + 1,
+        state: "connecting",
+      }
+      notifyStateListeners()
+
+      if (channelRef.current && pusherRef.current) {
+        pusherRef.current.unsubscribe(channelRef.current.name)
+        channelRef.current = null
+      }
+
+      subscribe()
+    }, delay)
+  }, [subscribe])
+
+  const unsubscribe = useCallback(() => {
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+    }
+    if (channelRef.current && pusherRef.current) {
+      pusherRef.current.unsubscribe(channelRef.current.name)
+      channelRef.current = null
+    }
+  }, [])
+
+  const reconnect = useCallback(() => {
+    connectionState = { ...connectionState, reconnectAttempts: 0 }
+    unsubscribe()
+    subscribe()
+  }, [subscribe, unsubscribe])
+
+  useEffect(() => {
+    subscribe()
+    return () => unsubscribe()
+  }, [subscribe, unsubscribe])
+
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!state.isConnected) {
+        reconnect()
+      }
+    }
+
+    const handleOffline = () => {
+      connectionState = {
+        ...connectionState,
+        isConnected: false,
+        state: "unavailable",
+        error: "Network offline",
+      }
+      notifyStateListeners()
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && !state.isConnected) {
+        reconnect()
+      }
+    }
+
+    window.addEventListener("online", handleOnline)
+    window.addEventListener("offline", handleOffline)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+
+    return () => {
+      window.removeEventListener("online", handleOnline)
+      window.removeEventListener("offline", handleOffline)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    }
+  }, [state.isConnected, reconnect])
+
+  return {
+    isConnected: state.isConnected,
+    state: state.state,
+    error: state.error,
+    reconnectAttempts: state.reconnectAttempts,
+    channel: channelRef.current,
+    reconnect,
+  }
+}
+
+export function usePusherMessages(workspaceId: string | null, onMessage: (data: any) => void) {
+  return usePusher({
+    workspaceId,
+    onMessage,
+    enabled: true,
+  })
+}
+
+export function useRealtimeConnection() {
+  const [state, setState] = useState<ConnectionState>(connectionState)
+
+  useEffect(() => {
+    const listener = (newState: ConnectionState) => setState(newState)
+    stateListeners.add(listener)
+    setState(connectionState)
+    return () => {
+      stateListeners.delete(listener)
+    }
+  }, [])
+
+  return state
+}
+
+export function disconnectPusher() {
+  if (globalPusher) {
+    globalPusher.disconnect()
+    globalPusher = null
+    connectionState = {
+      isConnected: false,
+      state: "disconnected",
+      error: null,
+      reconnectAttempts: 0,
+    }
+    notifyStateListeners()
+  }
+}

@@ -1,0 +1,137 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Textarea } from './ui/textarea';
+import { cn } from '@/lib/utils';
+
+interface Note {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: {
+    id: string;
+    name: string | null;
+    email: string;
+  };
+}
+
+interface NotesProps {
+  entityType: 'contact' | 'deal';
+  entityId: string;
+}
+
+export function Notes({ entityType, entityId }: NotesProps) {
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [body, setBody] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+
+  const fetchNotes = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/${entityType}s/${entityId}/notes`);
+      if (res.ok) {
+        const data = await res.json();
+        setNotes(data.notes || []);
+      }
+    } catch (err) {
+      console.error('Failed to load notes:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [entityType, entityId]);
+
+  useEffect(() => {
+    if (entityId) {
+      fetchNotes();
+    }
+  }, [entityId, fetchNotes]);
+
+  const handleAddNote = async () => {
+    if (!body.trim() || sending) return;
+    setSending(true);
+    try {
+      const res = await fetch(`/api/${entityType}s/${entityId}/notes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: body.trim() }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setNotes(prev => [data.note, ...prev]);
+        setBody('');
+      }
+    } catch (err) {
+      console.error('Failed to add note:', err);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const formatDate = (dateStr: string) => {
+    return new Date(dateStr).toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="relative">
+          <Textarea
+            placeholder="Add a note..."
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            className="min-h-[100px] bg-card border-border focus:ring-primary pr-12"
+          />
+          <Button 
+            size="icon" 
+            className="absolute bottom-2 right-2 h-8 w-8 bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
+            onClick={handleAddNote}
+            disabled={!body.trim() || sending}
+          >
+            {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+          </Button>
+        </div>
+
+        <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
+          {loading && notes.length === 0 ? (
+            <div className="flex justify-center p-4">
+              <Loader2 size={24} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : notes.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <MessageSquare size={32} className="mx-auto mb-2 opacity-20" />
+              <p className="text-sm">No notes yet</p>
+            </div>
+          ) : (
+            notes.map((note) => (
+              <div key={note.id} className="bg-muted border border-border rounded-lg p-3 shadow-sm">
+                <div className="flex justify-between items-start mb-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-full bg-secondary flex items-center justify-center text-secondary-foreground">
+                      <User size={12} />
+                    </div>
+                    <span className="text-xs font-semibold text-foreground">
+                      {note.author.name || note.author.email}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <Clock size={10} />
+                    <span>{formatDate(note.createdAt)}</span>
+                  </div>
+                </div>
+                <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed">
+                  {note.body}
+                </p>
+              </div>
+            ))
+          )}
+      </div>
+    </div>
+  );
+}

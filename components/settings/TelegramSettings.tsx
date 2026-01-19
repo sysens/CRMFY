@@ -1,0 +1,352 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { Loader2, Phone, Key, CheckCircle, Trash2, Send } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
+
+interface TelegramAccount {
+  id: string
+  name: string
+  status: string
+  createdAt: string
+}
+
+interface TelegramSessionInfo {
+  phone: string
+  status: string
+  connectedUsername?: string
+  connectedFirstName?: string
+  lastSyncAt?: string
+}
+
+interface ConnectedUser {
+  id: string
+  username?: string
+  firstName?: string
+  lastName?: string
+  phone?: string
+}
+
+type Step = "idle" | "enter_phone" | "enter_code" | "enter_2fa" | "connected"
+
+const TelegramSettings = () => {
+  const [account, setAccount] = useState<TelegramAccount | null>(null)
+  const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
+  const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
+  const [isOnline, setIsOnline] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const [step, setStep] = useState<Step>("idle")
+  const [channelAccountId, setChannelAccountId] = useState<string | null>(null)
+
+  const [phone, setPhone] = useState("")
+  const [name, setName] = useState("Telegram Account")
+  const [code, setCode] = useState("")
+  const [password, setPassword] = useState("")
+  const [connecting, setConnecting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    void loadStatus()
+  }, [])
+
+  const loadStatus = async () => {
+    setError(null)
+    try {
+      const res = await fetch("/api/integrations/telegram/status")
+      const body = await res.json().catch(() => ({}))
+      if (res.status === 404) {
+        setAccount(null)
+        setTelegramSession(null)
+        setConnectedUser(null)
+        setIsOnline(false)
+        setStep("idle")
+      } else if (!res.ok) {
+        throw new Error((body as any).error || "Status yuklashda xatolik")
+      } else {
+        setAccount((body as any).account || null)
+        setTelegramSession((body as any).telegramSession || null)
+        setConnectedUser((body as any).connectedUser || null)
+        setIsOnline((body as any).isOnline || false)
+
+        if ((body as any).account?.status === "connected") {
+          setStep("connected")
+        } else if ((body as any).account?.status === "pending_2fa") {
+          setStep("enter_2fa")
+          setChannelAccountId((body as any).account?.id)
+        } else if ((body as any).account?.status === "pending_code") {
+          setStep("enter_code")
+          setChannelAccountId((body as any).account?.id)
+        } else {
+          setStep("idle")
+        }
+      }
+    } catch (err: any) {
+      setError(err?.message || "Status yuklashda xatolik")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSendCode = async () => {
+    if (!phone.trim()) {
+      setError("Telefon raqamini kiriting")
+      return
+    }
+    setConnecting(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/integrations/telegram/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "send_code",
+          phone: phone.trim(),
+          name: name.trim() || "Telegram Account",
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Kod yuborishda xatolik")
+
+      setChannelAccountId((body as any).channelAccountId)
+      setStep("enter_code")
+    } catch (err: any) {
+      setError(err?.message || "Kod yuborishda xatolik")
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  const handleVerifyCode = async () => {
+    if (!code.trim() || !channelAccountId) {
+      setError("Kodni kiriting")
+      return
+    }
+    setConnecting(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/integrations/telegram/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "verify_code",
+          channelAccountId,
+          code: code.trim(),
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Kodni tekshirishda xatolik")
+
+      if ((body as any).step === "need_2fa") {
+        setStep("enter_2fa")
+      } else if ((body as any).step === "connected") {
+        setStep("connected")
+        await loadStatus()
+      }
+    } catch (err: any) {
+      setError(err?.message || "Kodni tekshirishda xatolik")
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  const handleVerify2FA = async () => {
+    if (!password.trim() || !channelAccountId) {
+      setError("Parolni kiriting")
+      return
+    }
+    setConnecting(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/integrations/telegram/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "verify_2fa",
+          channelAccountId,
+          password: password.trim(),
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "2FA xatolik")
+
+      if ((body as any).step === "connected") {
+        setStep("connected")
+        await loadStatus()
+      }
+    } catch (err: any) {
+      setError(err?.message || "2FA xatolik")
+    } finally {
+      setConnecting(false)
+    }
+  }
+
+  const handleDisconnect = async () => {
+    if (!confirm("Telegram akkauntni uzmoqchimisiz?")) return
+    setDeleting(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/integrations/telegram/status", { method: "DELETE" })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error((body as any).error || "Uzishda xatolik")
+      }
+      setAccount(null)
+      setTelegramSession(null)
+      setConnectedUser(null)
+      setIsOnline(false)
+      setStep("idle")
+      setPhone("")
+      setCode("")
+      setPassword("")
+      setChannelAccountId(null)
+    } catch (err: any) {
+      setError(err?.message || "Uzishda xatolik")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const isConnected = step === "connected" && account
+
+  return (
+    <div className="group relative overflow-hidden rounded-2xl border border-border bg-card p-6 transition-all hover:shadow-lg hover:shadow-blue-500/5 dark:hover:shadow-blue-500/10">
+      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+      
+      <div className="relative space-y-4">
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/20">
+              <Send className="h-6 w-6 text-white" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-foreground">Telegram</h3>
+              <p className="text-sm text-muted-foreground">Shaxsiy hisob</p>
+            </div>
+          </div>
+          
+          {isConnected && (
+            <div className="flex items-center gap-2">
+              <span className={cn(
+                "h-2 w-2 rounded-full",
+                isOnline ? "bg-green-500 animate-pulse" : "bg-amber-500"
+              )} />
+              <span className="text-xs text-muted-foreground">
+                {isOnline ? "Online" : "Offline"}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Yuklanmoqda...</span>
+          </div>
+        ) : isConnected ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-xl bg-green-500/10 p-4">
+              <CheckCircle className="h-5 w-5 text-green-500" />
+              <div className="flex-1 min-w-0">
+                <p className="font-medium text-foreground truncate">
+                  {connectedUser?.firstName || connectedUser?.username || account.name}
+                </p>
+                {connectedUser?.username && (
+                  <p className="text-sm text-muted-foreground">@{connectedUser.username}</p>
+                )}
+                {telegramSession?.phone && (
+                  <p className="text-xs text-muted-foreground mt-1">{telegramSession.phone}</p>
+                )}
+              </div>
+            </div>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleDisconnect()}
+              disabled={deleting}
+              className="w-full text-destructive hover:text-destructive hover:bg-destructive/10"
+            >
+              {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              Uzish
+            </Button>
+          </div>
+        ) : step === "enter_2fa" ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
+              <Key className="h-4 w-4 text-amber-500" />
+              <span className="text-sm text-amber-600 dark:text-amber-400">2FA parol talab qilinmoqda</span>
+            </div>
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="2FA parolingiz"
+              className="bg-background"
+            />
+            <div className="flex gap-2">
+              <Button onClick={() => void handleVerify2FA()} disabled={connecting} className="flex-1">
+                {connecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Tasdiqlash
+              </Button>
+              <Button variant="outline" onClick={() => { setStep("idle"); setPassword("") }}>
+                Bekor
+              </Button>
+            </div>
+          </div>
+        ) : step === "enter_code" ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 rounded-lg bg-blue-500/10 px-3 py-2">
+              <Phone className="h-4 w-4 text-blue-500" />
+              <span className="text-sm text-blue-600 dark:text-blue-400">Kod {phone} ga yuborildi</span>
+            </div>
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="SMS kod"
+              maxLength={10}
+              className="bg-background"
+            />
+            <div className="flex gap-2">
+              <Button onClick={() => void handleVerifyCode()} disabled={connecting} className="flex-1">
+                {connecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Tasdiqlash
+              </Button>
+              <Button variant="outline" onClick={() => { setStep("idle"); setCode("") }}>
+                Bekor
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <Input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+998901234567"
+              className="bg-background"
+            />
+            <Button 
+              onClick={() => void handleSendCode()} 
+              disabled={connecting}
+              className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+            >
+              {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Phone className="mr-2 h-4 w-4" />}
+              Ulash
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default TelegramSettings

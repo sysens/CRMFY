@@ -1,0 +1,358 @@
+import { Provider, Role } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { redis } from "@/lib/server/redis"
+import {
+  createTelegramClient,
+  sendPhoneCode,
+  signInWithCode,
+  signInWith2FA,
+  getSessionString,
+  getMe,
+  startMessageListener,
+syncTelegramHistory,
+} from "@/lib/server/telegram-client"
+
+// Temporary local helpers since the exports from lib/server/redis are failing to be detected
+async function setRedisValue(key: string, value: any, ttlSeconds?: number) {
+  const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
+  if (ttlSeconds) {
+    await redis.set(key, stringValue, { ex: ttlSeconds });
+  } else {
+    await redis.set(key, stringValue);
+  }
+}
+
+async function getRedisValue<T>(key: string): Promise<T | null> {
+  const value = await redis.get(key);
+  if (!value) return null;
+  try {
+    return JSON.parse(value as string) as T;
+  } catch {
+    return value as unknown as T;
+  }
+}
+
+async function deleteRedisValue(key: string) {
+  await redis.del(key);
+}
+
+const sendCodeSchema = z.object({
+  step: z.literal("send_code"),
+  phone: z.string().min(5),
+  name: z.string().trim().min(1).max(100).optional(),
+})
+
+const verifyCodeSchema = z.object({
+  step: z.literal("verify_code"),
+  channelAccountId: z.string(),
+  code: z.string().min(4).max(10),
+})
+
+const verify2FASchema = z.object({
+  step: z.literal("verify_2fa"),
+  channelAccountId: z.string(),
+  password: z.string().min(1),
+})
+
+const connectSchema = z.union([sendCodeSchema, verifyCodeSchema, verify2FASchema])
+
+const REDIS_KEY_PREFIX = "tg_client:"
+
+export async function POST(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const body = await req.json().catch(() => null)
+  const parsed = connectSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const workspaceId = auth.workspace.id
+
+  if (parsed.data.step === "send_code") {
+    const { phone, name } = parsed.data
+
+    const apiId = process.env.TELEGRAM_API_ID
+    const apiHash = process.env.TELEGRAM_API_HASH
+
+    if (!apiId || !apiHash) {
+      return NextResponse.json(
+        { error: "Telegram API credentials not configured. Please set TELEGRAM_API_ID and TELEGRAM_API_HASH in .env" },
+        { status: 500 }
+      )
+    }
+
+    try {
+      const client = await createTelegramClient({
+        apiId: parseInt(apiId),
+        apiHash,
+        phone,
+      })
+
+      const { phoneCodeHash } = await sendPhoneCode(client, phone)
+      const sessionString = getSessionString(client)
+
+      const existing = await prisma.channelAccount.findFirst({
+        where: { workspaceId, provider: Provider.telegram },
+      })
+
+      const account = existing
+        ? await prisma.channelAccount.update({
+            where: { id: existing.id },
+            data: { name: name ?? "Telegram Account", status: "pending_code" },
+          })
+        : await prisma.channelAccount.create({
+            data: {
+              workspaceId,
+              provider: Provider.telegram,
+              name: name ?? "Telegram Account",
+              accessTokenEncrypted: "",
+              status: "pending_code",
+            },
+          })
+
+      await prisma.telegramSession.upsert({
+        where: { channelAccountId: account.id },
+        update: {
+          phone,
+          apiId: encryptSecret(apiId),
+          apiHash: encryptSecret(apiHash),
+          phoneCodeHash,
+          sessionString: encryptSecret(sessionString),
+          status: "pending_code",
+        },
+        create: {
+          workspaceId,
+          channelAccountId: account.id,
+          phone,
+          apiId: encryptSecret(apiId),
+          apiHash: encryptSecret(apiHash),
+          phoneCodeHash,
+          sessionString: encryptSecret(sessionString),
+          status: "pending_code",
+        },
+      })
+
+      await setRedisValue(`${REDIS_KEY_PREFIX}${account.id}`, sessionString, 600) // 10 minutes
+
+      return NextResponse.json({
+        success: true,
+        step: "code_sent",
+        channelAccountId: account.id,
+        message: "SMS kod yuborildi",
+      })
+    } catch (error: any) {
+      console.error("Telegram send code error:", error)
+      return NextResponse.json(
+        { error: error?.message || "Kod yuborishda xatolik" },
+        { status: 400 }
+      )
+    }
+  }
+
+  if (parsed.data.step === "verify_code") {
+    const { channelAccountId, code } = parsed.data
+
+    const telegramSession = await prisma.telegramSession.findUnique({
+      where: { channelAccountId },
+    })
+
+    if (!telegramSession) {
+      return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
+    }
+
+    let client: any
+    try {
+      let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+      if (!sessionString) {
+        sessionString = decryptSecret(telegramSession.sessionString)
+      }
+
+      const apiIdStr = decryptSecret(telegramSession.apiId)
+      const apiHash = decryptSecret(telegramSession.apiHash)
+
+      client = await createTelegramClient({
+        apiId: parseInt(apiIdStr),
+        apiHash: apiHash,
+        phone: telegramSession.phone,
+        sessionString,
+      })
+      await client.connect()
+
+      const user = await signInWithCode(
+        client,
+        telegramSession.phone,
+        telegramSession.phoneCodeHash!,
+        code
+      )
+
+      const finalSessionString = getSessionString(client)
+
+      await prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: {
+          sessionString: encryptSecret(finalSessionString),
+          status: "connected",
+          connectedUserId: user.id?.toString(),
+          connectedUsername: user.username,
+          connectedFirstName: user.firstName,
+        },
+      })
+
+      await prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: {
+          status: "connected",
+          name: user.firstName || user.username || "Telegram Account",
+        },
+      })
+
+      await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+
+      await startMessageListener(channelAccountId)
+
+      // Start history sync in background
+      void syncTelegramHistory(channelAccountId, workspaceId)
+
+      return NextResponse.json({
+        success: true,
+        step: "connected",
+        user: {
+          id: user.id?.toString(),
+          username: user.username,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        },
+      })
+      } catch (error: any) {
+        const currentSessionString = client ? getSessionString(client) : ""
+        if (error?.message?.includes("SESSION_PASSWORD_NEEDED") || error?.errorMessage === "SESSION_PASSWORD_NEEDED") {
+          await prisma.telegramSession.update({
+            where: { channelAccountId },
+            data: {
+              sessionString: encryptSecret(currentSessionString),
+              status: "pending_2fa",
+            },
+          })
+
+          await prisma.channelAccount.update({
+            where: { id: channelAccountId },
+            data: { status: "pending_2fa" },
+          })
+
+          await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+
+          return NextResponse.json({
+            success: true,
+            step: "need_2fa",
+            channelAccountId,
+            message: "Ikki bosqichli parol kerak",
+          })
+        }
+
+        console.error("Telegram verify code error:", error)
+
+        let errorMessage = error?.message || "Kodni tekshirishda xatolik"
+        if (error?.message?.includes("PHONE_CODE_EXPIRED")) {
+          errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
+        } else if (error?.message?.includes("PHONE_CODE_INVALID")) {
+          errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
+        }
+
+        return NextResponse.json(
+          { error: errorMessage },
+          { status: 400 }
+        )
+      }
+  }
+
+  if (parsed.data.step === "verify_2fa") {
+    const { channelAccountId, password } = parsed.data
+
+    const telegramSession = await prisma.telegramSession.findUnique({
+      where: { channelAccountId },
+    })
+
+    if (!telegramSession) {
+      return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
+    }
+
+    try {
+      let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+      if (!sessionString) {
+        sessionString = decryptSecret(telegramSession.sessionString)
+      }
+
+      const apiIdStr = decryptSecret(telegramSession.apiId)
+      const apiHash = decryptSecret(telegramSession.apiHash)
+
+      const client = await createTelegramClient({
+        apiId: parseInt(apiIdStr),
+        apiHash: apiHash,
+        phone: telegramSession.phone,
+        sessionString,
+      })
+      await client.connect()
+
+      const user = await signInWith2FA(client, password)
+      const finalSessionString = getSessionString(client)
+
+      await prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: {
+          sessionString: encryptSecret(finalSessionString),
+          status: "connected",
+          connectedUserId: user.id?.toString(),
+          connectedUsername: user.username,
+          connectedFirstName: user.firstName,
+        },
+      })
+
+      await prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: {
+          status: "connected",
+          name: user.firstName || user.username || "Telegram Account",
+        },
+      })
+
+      await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+
+      await startMessageListener(channelAccountId)
+
+      // Start history sync in background
+      void syncTelegramHistory(channelAccountId, workspaceId)
+
+      return NextResponse.json({
+        success: true,
+        step: "connected",
+        user: {
+          id: user.id?.toString(),
+          username: user.username,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        },
+      })
+    } catch (error: any) {
+      console.error("Telegram 2FA error:", error)
+      let errorMessage = error?.message || "2FA parolida xatolik"
+      if (error?.message?.includes("PASSWORD_HASH_INVALID")) {
+        errorMessage = "Noto'g'ri 2FA paroli kiritildi."
+      }
+      return NextResponse.json(
+        { error: errorMessage },
+        { status: 400 }
+      )
+    }
+  }
+
+  return NextResponse.json({ error: "Invalid step" }, { status: 400 })
+}

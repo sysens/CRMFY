@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/server/db"
+import { getAuth } from "@/lib/server/auth"
+import { Provider, Role } from "@prisma/client"
+import { requireRole } from "@/lib/server/tenant"
+
+export async function GET(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const workspaceId = auth.workspace.id
+  const userId = auth.session.userId
+
+  const account = await prisma.channelAccount.findFirst({
+    where: {
+      workspaceId,
+      userId,
+      provider: Provider.facebook,
+    },
+    orderBy: { createdAt: "desc" },
+  })
+
+  if (!account) {
+    return NextResponse.json({ account: null }, { status: 200 })
+  }
+
+  const credentials = account.credentials as { pageId?: string; pageName?: string } | null
+
+  return NextResponse.json({
+    account: {
+      id: account.id,
+      name: account.name,
+      status: account.status,
+      externalId: account.externalId,
+      pageName: credentials?.pageName,
+      createdAt: account.createdAt.toISOString(),
+    },
+  })
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const workspaceId = auth.workspace.id
+  const userId = auth.session.userId
+
+  const account = await prisma.channelAccount.findFirst({
+    where: {
+      workspaceId,
+      userId,
+      provider: Provider.facebook,
+    },
+  })
+
+  if (!account) {
+    return NextResponse.json({ error: "Account not found" }, { status: 404 })
+  }
+
+  await prisma.channelAccount.delete({
+    where: { id: account.id },
+  })
+
+  return NextResponse.json({ success: true })
+}

@@ -1,0 +1,72 @@
+import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
+const prisma = new PrismaClient();
+
+async function main() {
+  const email = 'anonymed@duck.com';
+  const password = 'anonymed';
+  const name = 'Administrator';
+
+  console.log('Creating admin user...');
+
+  // 1. Ensure Workspace exists
+  let workspace = await prisma.workspace.findFirst();
+  if (!workspace) {
+    console.log('No workspace found, creating one...');
+    workspace = await prisma.workspace.create({
+      data: {
+        name: 'My Workspace',
+      },
+    });
+  }
+
+  // 2. Hash password
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  // 3. Create User
+  const user = await prisma.user.upsert({
+    where: { email },
+    update: {
+      passwordHash,
+      isAdmin: true,
+    },
+    create: {
+      email,
+      passwordHash,
+      name,
+      isAdmin: true,
+    },
+  });
+
+  // 4. Ensure Workspace Membership
+  await prisma.workspaceMember.upsert({
+    where: {
+      workspaceId_userId: {
+        workspaceId: workspace.id,
+        userId: user.id,
+      },
+    },
+    update: {
+      role: 'admin',
+    },
+    create: {
+      workspaceId: workspace.id,
+      userId: user.id,
+      role: 'admin',
+    },
+  });
+
+  console.log('Admin user created/updated successfully!');
+  console.log('Email:', email);
+  console.log('Password:', password);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

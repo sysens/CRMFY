@@ -1,0 +1,246 @@
+import { Prisma } from "@prisma/client"
+
+export interface StageStats {
+  stageId: string
+  stageName: string
+  stageColor: string
+  stageOrder: number
+  count: number
+  totalValueCents: number
+}
+
+export interface PipelineStats {
+  pipelineId: string
+  pipelineName: string
+  totalValueCents: number
+  dealCount: number
+  stages: StageStats[]
+}
+
+export interface TaskStats {
+  overdueCount: number
+  todayCount: number
+  tomorrowCount: number
+  totalPendingCount: number
+}
+
+export interface ManagerStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+}
+
+export interface SourceStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+}
+
+export interface ForecastPoint {
+  name: string
+  value: number
+}
+
+export interface BranchStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+  wonValueCents: number
+}
+
+export interface PriorityStats {
+  priority: string
+  count: number
+}
+
+export interface ErrorStats {
+  count: number
+  recentErrors: { id: string; message: string; provider: string; createdAt: Date }[]
+}
+
+export interface TopDeal {
+  id: string
+  name: string
+  valueCents: number
+  contactName: string
+  stageName: string
+}
+
+export interface RecentActivity {
+  id: string
+  action: string
+  entityType: string
+  entityId: string
+  details: unknown
+  createdAt: Date
+  user: { name: string }
+}
+
+export interface TargetStats {
+  targetCents: number
+  actualCents: number
+  fulfillment: number
+  period: string
+}
+
+export interface DashboardStatsResponse {
+  pipelines: PipelineStats[]
+  allPipelines: { id: string; name: string }[]
+  allBranches: { id: string; name: string }[]
+  tasks: TaskStats
+  managers: ManagerStats[]
+  leadSources: SourceStats[]
+  forecast: ForecastPoint[]
+  branches: BranchStats[]
+  priorityStats: PriorityStats[]
+  errorStats: ErrorStats
+  wonValueCents: number
+  wonValueTrend: number
+  totalOpenValueCents: number
+  totalOpenCount: number
+  totalOpenCountTrend: number
+  winRate: number
+  unsortedCount: number
+  avgDealDurationDays: number
+  targetStats: TargetStats | null
+  topDeals: TopDeal[]
+  recentActivities: RecentActivity[]
+}
+
+export interface DashboardFilters {
+  workspaceId: string
+  userId: string
+  canViewAllDeals: boolean
+  pipelineIdFilter?: string
+  branchIdFilter?: string
+  period: string
+  tzOffsetMinutes: number
+  customStartDate?: string
+  customEndDate?: string
+}
+
+export interface PeriodBoundaries {
+  start: Date
+  end: Date
+  prevStart: Date
+  prevEnd: Date
+}
+
+export function getPeriodBoundaries(
+  period: string,
+  tzOffsetMinutes: number,
+  customStartDate?: string,
+  customEndDate?: string
+): PeriodBoundaries {
+  const now = new Date()
+
+  const getStartOfLocalDay = (date: Date) => {
+    const d = new Date(date.getTime())
+    d.setTime(d.getTime() - tzOffsetMinutes * 60_000)
+    d.setUTCHours(0, 0, 0, 0)
+    d.setTime(d.getTime() + tzOffsetMinutes * 60_000)
+    return d
+  }
+
+  let start: Date
+  let end: Date = new Date(now)
+  let prevStart: Date
+  let prevEnd: Date
+
+  const todayStart = getStartOfLocalDay(now)
+
+  switch (period) {
+    case "today":
+      start = todayStart
+      prevStart = new Date(start.getTime() - 24 * 60 * 60 * 1000)
+      prevEnd = start
+      break
+    case "yesterday":
+      start = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000)
+      end = todayStart
+      prevStart = new Date(start.getTime() - 24 * 60 * 60 * 1000)
+      prevEnd = start
+      break
+    case "last7days":
+      start = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000)
+      prevStart = new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000)
+      prevEnd = start
+      break
+    case "thisMonth": {
+      const localNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      start = new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), 1))
+      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+
+      prevStart = new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth() - 1, 1))
+      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevEnd = start
+      break
+    }
+    case "lastMonth": {
+      const lNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      start = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth() - 1, 1))
+      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+      end = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth(), 1))
+      end.setTime(end.getTime() + tzOffsetMinutes * 60_000)
+
+      prevStart = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth() - 2, 1))
+      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevEnd = start
+      break
+    }
+    case "thisYear": {
+      const lyNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      start = new Date(Date.UTC(lyNow.getUTCFullYear(), 0, 1))
+      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+
+      prevStart = new Date(Date.UTC(lyNow.getUTCFullYear() - 1, 0, 1))
+      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevEnd = start
+      break
+    }
+    case "custom":
+      if (customStartDate && customEndDate) {
+        start = new Date(customStartDate)
+        end = new Date(customEndDate)
+        end.setHours(23, 59, 59, 999)
+        const duration = end.getTime() - start.getTime()
+        prevEnd = start
+        prevStart = new Date(start.getTime() - duration)
+      } else {
+        start = new Date(0)
+        prevStart = new Date(0)
+        prevEnd = new Date(0)
+      }
+      break
+    default:
+      start = new Date(0)
+      prevStart = new Date(0)
+      prevEnd = new Date(0)
+  }
+
+  return { start, end, prevStart, prevEnd }
+}
+
+export function calcTrend(current: number, previous: number): number {
+  const curr = Number(current) || 0
+  const prev = Number(previous) || 0
+  if (prev === 0) return curr > 0 ? 100 : 0
+  const result = ((curr - prev) / prev) * 100
+  if (!Number.isFinite(result)) return 0
+  return Math.round(result * 100) / 100
+}
+
+export function buildBaseWhere(
+  workspaceId: string,
+  branchIdFilter: string | undefined,
+  canViewAllDeals: boolean,
+  userId: string
+): Prisma.DealWhereInput {
+  const baseWhere: Prisma.DealWhereInput = { workspaceId, deletedAt: null }
+  if (branchIdFilter) baseWhere.branchId = branchIdFilter
+  if (!canViewAllDeals) baseWhere.ownerId = userId
+  return baseWhere
+}

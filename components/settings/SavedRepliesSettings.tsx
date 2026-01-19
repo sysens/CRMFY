@@ -1,0 +1,325 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { Loader2, Plus, RefreshCw, Save, Trash } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+
+interface InboxTemplate {
+  id: string
+  name: string
+  body: string
+  shortcut: string | null
+}
+
+type Draft = {
+  name: string
+  body: string
+  shortcut: string
+}
+
+const defaultDraft: Draft = { name: "", body: "", shortcut: "" }
+
+const SavedRepliesSettings = () => {
+  const [templates, setTemplates] = useState<InboxTemplate[]>([])
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const [draft, setDraft] = useState<Draft>(defaultDraft)
+  const [creating, setCreating] = useState(false)
+
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [edits, setEdits] = useState<Record<string, Draft>>({})
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  useEffect(() => {
+    void loadTemplates()
+  }, [])
+
+  const loadTemplates = async () => {
+    setRefreshing(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/inbox-templates")
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Failed to load saved replies")
+      setTemplates((body as any).templates || [])
+      const next: Record<string, Draft> = {};
+      ((body as any).templates || []).forEach((t: InboxTemplate) => {
+        next[t.id] = { name: t.name, body: t.body, shortcut: t.shortcut || "" }
+      })
+      setEdits(next)
+    } catch (err: any) {
+      setError(err?.message || "Failed to load saved replies")
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }
+
+  const handleCreate = async () => {
+    if (!draft.name.trim() || !draft.body.trim()) {
+      setError("Nomi va matni bo'lishi shart")
+      return
+    }
+    setCreating(true)
+    setError(null)
+    try {
+      const res = await fetch("/api/inbox-templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: draft.name.trim(),
+          body: draft.body.trim(),
+          shortcut: draft.shortcut.trim() || undefined,
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Shablonni yaratishda xatolik")
+      setDraft(defaultDraft)
+      await loadTemplates()
+    } catch (err: any) {
+      setError(err?.message || "Shablonni yaratishda xatolik")
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleUpdate = async (id: string) => {
+    const draftEdits = edits[id]
+    if (!draftEdits) return
+    if (!draftEdits.name.trim() || !draftEdits.body.trim()) {
+      setError("Nomi va matni bo'lishi shart")
+      return
+    }
+    setSavingId(id)
+    setError(null)
+    try {
+      const res = await fetch(`/api/inbox-templates/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: draftEdits.name.trim(),
+          body: draftEdits.body.trim(),
+          shortcut: draftEdits.shortcut.trim() || null,
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Shablonni yangilashda xatolik")
+      setEditingId(null)
+      await loadTemplates()
+    } catch (err: any) {
+      setError(err?.message || "Shablonni yangilashda xatolik")
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm("Ushbu shablonni o'chirishni xohlaysizmi?")) return
+    setDeletingId(id)
+    setError(null)
+    try {
+      const res = await fetch(`/api/inbox-templates/${id}`, { method: "DELETE" })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error((body as any).error || "Shablonni o'chirishda xatolik")
+      await loadTemplates()
+    } catch (err: any) {
+      setError(err?.message || "Shablonni o'chirishda xatolik")
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <CardTitle>Saqlangan javoblar</CardTitle>
+          <CardDescription>Kiruvchi xabarlar uchun qayta ishlatiladigan shablonlar.</CardDescription>
+        </div>
+        <div className="flex items-center gap-2">
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          <Button variant="outline" size="sm" onClick={() => void loadTemplates()}>
+            <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-3 rounded-md border border-border p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Yangi javob</p>
+                <p className="text-xs text-muted-foreground">Ixtiyoriy qisqartma bilan shablon yarating.</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setDraft(defaultDraft)}>
+                Tozalash
+              </Button>
+            </div>
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <Label>Nomi</Label>
+                <Input value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
+              </div>
+              <div className="space-y-1">
+                <Label>Qisqartma (ixtiyoriy)</Label>
+                <Input
+                  value={draft.shortcut}
+                  onChange={(e) => setDraft((p) => ({ ...p, shortcut: e.target.value }))}
+                  placeholder="/salom"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Matn</Label>
+                <textarea
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                  rows={5}
+                  value={draft.body}
+                  onChange={(e) => setDraft((p) => ({ ...p, body: e.target.value }))}
+                  placeholder="Salom {{contact.name}}, ..."
+                />
+              </div>
+            </div>
+            <Button onClick={() => void handleCreate()} disabled={creating}>
+              {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+              Yaratish
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground">Saqlangan javoblar</h3>
+              <span className="text-xs text-muted-foreground">jami {templates.length} ta</span>
+            </div>
+            <div className="overflow-hidden rounded-md border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Nomi</TableHead>
+                    <TableHead>Qisqartma</TableHead>
+                    <TableHead className="text-right">Amallar</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
+                        <div className="flex items-center justify-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : templates.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
+                        Hozircha shablonlar yo'q.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    templates.map((tpl) => (
+                      <TableRow key={tpl.id}>
+                        <TableCell className="text-sm font-medium text-foreground">
+                          {editingId === tpl.id ? (
+                            <Input
+                              value={edits[tpl.id]?.name || ""}
+                              onChange={(e) =>
+                                setEdits((prev) => ({ ...prev, [tpl.id]: { ...(prev[tpl.id] || defaultDraft), name: e.target.value } }))
+                              }
+                            />
+                          ) : (
+                            tpl.name
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {editingId === tpl.id ? (
+                            <Input
+                              value={edits[tpl.id]?.shortcut || ""}
+                              onChange={(e) =>
+                                setEdits((prev) => ({ ...prev, [tpl.id]: { ...(prev[tpl.id] || defaultDraft), shortcut: e.target.value } }))
+                              }
+                              placeholder="/salom"
+                            />
+                          ) : tpl.shortcut ? (
+                            tpl.shortcut
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right text-sm">
+                          <div className="flex justify-end gap-2">
+                            {editingId === tpl.id ? (
+                              <>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void handleUpdate(tpl.id)}
+                                  disabled={savingId === tpl.id}
+                                >
+                                  {savingId === tpl.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Save className="mr-1 h-4 w-4" />}
+                                  Saqlash
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                                  Bekor qilish
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button variant="ghost" size="sm" onClick={() => setEditingId(tpl.id)}>
+                                  Tahrirlash
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-red-600 hover:text-red-700"
+                                  onClick={() => void handleDelete(tpl.id)}
+                                  disabled={deletingId === tpl.id}
+                                >
+                                  {deletingId === tpl.id ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Trash className="mr-2 h-4 w-4" />
+                                  )}
+                                  O'chirish
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+            {editingId && (
+              <div className="space-y-2 rounded-md border border-border p-3">
+                <p className="text-sm font-semibold text-foreground">Matn</p>
+                <textarea
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                  rows={6}
+                  value={edits[editingId]?.body || ""}
+                  onChange={(e) =>
+                    setEdits((prev) => ({
+                      ...prev,
+                      [editingId]: { ...(prev[editingId] || defaultDraft), body: e.target.value },
+                    }))
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+export default SavedRepliesSettings

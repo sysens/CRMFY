@@ -1,0 +1,167 @@
+import { TimelineEntityType, type Prisma } from '@prisma/client';
+import { prisma } from './db';
+import { redis } from './redis';
+import { logger } from './logger';
+
+export const EVENTS = {
+  NOTIFICATION: 'notification',
+  NEW_LEAD: 'new_lead',
+  TASK_REMINDER: 'task_reminder',
+  NEW_MESSAGE: 'new_message',
+  CONVERSATION_UPDATED: 'conversation_updated',
+  DEAL_UPDATED: 'deal_updated',
+  CONTACT_UPDATED: 'contact_updated',
+};
+
+export const APP_EVENTS_QUEUE = 'app-events';
+
+export interface TimelineEventInput {
+  workspaceId: string;
+  entityType: TimelineEntityType;
+  entityId: string;
+  type: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface AppEvent {
+  name: string;
+  workspaceId: string;
+  entityType: TimelineEntityType;
+  entityId: string;
+  payload?: Record<string, unknown>;
+  timestamp?: number;
+}
+
+const EVENT_CHANNEL_PREFIX = 'events:workspace:';
+const EVENT_TTL = 60;
+
+export async function emitEvent(event: AppEvent): Promise<void> {
+  const channel = `${EVENT_CHANNEL_PREFIX}${event.workspaceId}`;
+  const eventData = {
+    ...event,
+    timestamp: event.timestamp ?? Date.now(),
+  };
+
+  try {
+    await redis.publish(channel, JSON.stringify(eventData));
+    
+    const recentKey = `recent:${channel}`;
+    await redis.lpush(recentKey, JSON.stringify(eventData));
+    await redis.ltrim(recentKey, 0, 99);
+    await redis.expire(recentKey, EVENT_TTL);
+    
+    logger.debug({ event: event.name, workspaceId: event.workspaceId }, 'Event emitted via Redis');
+  } catch (error) {
+    logger.error({ err: error, event: event.name }, 'Failed to emit event via Redis');
+  }
+}
+
+export async function getRecentEvents(workspaceId: string, limit: number = 10): Promise<AppEvent[]> {
+  const channel = `${EVENT_CHANNEL_PREFIX}${workspaceId}`;
+  const recentKey = `recent:${channel}`;
+  
+  try {
+    const events = await redis.lrange(recentKey, 0, limit - 1);
+    return events.map(e => {
+      try {
+        return typeof e === 'string' ? JSON.parse(e) : e;
+      } catch {
+        return null;
+      }
+    }).filter(Boolean) as AppEvent[];
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to get recent events');
+    return [];
+  }
+}
+
+export function getEventChannel(workspaceId: string): string {
+  return `${EVENT_CHANNEL_PREFIX}${workspaceId}`;
+}
+
+export async function recordTimelineEvent(input: TimelineEventInput) {
+  try {
+    const event = await prisma.timelineEvent.create({
+      data: {
+        workspaceId: input.workspaceId,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        type: input.type,
+        payloadJson: (input.payload || {}) as Prisma.InputJsonValue,
+      },
+    });
+
+    await emitEvent({
+      name: 'timeline_event',
+      workspaceId: input.workspaceId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      payload: { timelineEventId: event.id, type: input.type },
+    });
+
+    return event;
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to record timeline event');
+    return null;
+  }
+}
+
+export async function emitNotification(
+  workspaceId: string,
+  notification: {
+    title: string;
+    message: string;
+    type: 'info' | 'success' | 'warning' | 'error';
+    entityType?: TimelineEntityType;
+    entityId?: string;
+  }
+): Promise<void> {
+  await emitEvent({
+    name: EVENTS.NOTIFICATION,
+    workspaceId,
+    entityType: notification.entityType ?? TimelineEntityType.contact,
+    entityId: notification.entityId ?? 'system',
+    payload: {
+      title: notification.title,
+      message: notification.message,
+      type: notification.type,
+    },
+  });
+}
+
+export async function emitNewMessage(
+  workspaceId: string,
+  conversationId: string,
+  messageId: string,
+  preview: string
+): Promise<void> {
+  await emitEvent({
+    name: EVENTS.NEW_MESSAGE,
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversationId,
+    payload: { messageId, preview: preview.substring(0, 100) },
+  });
+}
+
+export async function emitConversationUpdated(
+  workspaceId: string,
+  conversationId: string,
+  changes: Record<string, unknown>
+): Promise<void> {
+  await emitEvent({
+    name: EVENTS.CONVERSATION_UPDATED,
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversationId,
+    payload: changes,
+  });
+}
+
+export const eventEmitter = {
+  emit: emitEvent,
+  on: (_event: string, _callback: (data: unknown) => void) => {
+  },
+  off: (_event: string, _callback: (data: unknown) => void) => {
+  },
+};

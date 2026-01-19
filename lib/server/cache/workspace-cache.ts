@@ -1,0 +1,279 @@
+import { redis } from "../redis"
+import { prisma } from "../db"
+import { logger } from "../logger"
+
+const CACHE_PREFIX = "cache:"
+const DEFAULT_TTL = 300
+const CACHE_KEYS_SET = "cache:keys:"
+
+let redisAvailable = true
+let lastRedisCheck = 0
+const REDIS_CHECK_INTERVAL = 30000
+
+async function isRedisAvailable(): Promise<boolean> {
+  const now = Date.now()
+  if (now - lastRedisCheck < REDIS_CHECK_INTERVAL && !redisAvailable) {
+    return false
+  }
+  
+  try {
+    await redis.ping()
+    redisAvailable = true
+    lastRedisCheck = now
+    return true
+  } catch {
+    redisAvailable = false
+    lastRedisCheck = now
+    logger.warn("Redis unavailable, using database fallback")
+    return false
+  }
+}
+
+interface CacheOptions {
+  ttl?: number
+  tags?: string[]
+}
+
+async function getCached<T>(key: string): Promise<T | null> {
+  if (!await isRedisAvailable()) return null
+  
+  try {
+    const data = await redis.get(`${CACHE_PREFIX}${key}`)
+    if (!data) return null
+    return JSON.parse(data as string) as T
+  } catch (error) {
+    logger.warn({ err: error, key }, "Redis get failed, falling back to database")
+    redisAvailable = false
+    return null
+  }
+}
+
+async function setCached<T>(key: string, data: T, options: CacheOptions = {}): Promise<void> {
+  if (!await isRedisAvailable()) return
+  
+  try {
+    const { ttl = DEFAULT_TTL } = options
+    const fullKey = `${CACHE_PREFIX}${key}`
+    await redis.set(fullKey, JSON.stringify(data), { ex: ttl })
+    
+    const keyPrefix = key.split(":").slice(0, 2).join(":")
+    await redis.sadd(`${CACHE_KEYS_SET}${keyPrefix}`, fullKey)
+  } catch (error) {
+    logger.warn({ err: error, key }, "Redis set failed")
+    redisAvailable = false
+  }
+}
+
+async function invalidateCache(key: string): Promise<void> {
+  if (!await isRedisAvailable()) return
+  
+  try {
+    await redis.del(`${CACHE_PREFIX}${key}`)
+  } catch (error) {
+    logger.warn({ err: error, key }, "Redis delete failed")
+    redisAvailable = false
+  }
+}
+
+async function invalidateCachePattern(pattern: string): Promise<void> {
+  if (!await isRedisAvailable()) return
+  
+  const keyPrefix = pattern.replace(":*", "")
+  const setKey = `${CACHE_KEYS_SET}${keyPrefix}`
+  
+  try {
+    const keys = await redis.smembers(setKey)
+    if (keys && keys.length > 0) {
+      const pipeline = redis.pipeline()
+      for (const key of keys) {
+        pipeline.del(key as string)
+      }
+      pipeline.del(setKey)
+      await pipeline.exec()
+    }
+  } catch (error) {
+    logger.warn({ err: error, pattern }, "Cache pattern invalidation failed")
+    redisAvailable = false
+  }
+}
+
+export async function getCachedPipelines(workspaceId: string) {
+  const cacheKey = `pipelines:${workspaceId}`
+  
+  const cached = await getCached<Awaited<ReturnType<typeof fetchPipelines>>>(cacheKey)
+  if (cached) return cached
+
+  const pipelines = await fetchPipelines(workspaceId)
+  await setCached(cacheKey, pipelines, { ttl: 300 })
+  
+  return pipelines
+}
+
+async function fetchPipelines(workspaceId: string) {
+  return prisma.pipeline.findMany({
+    where: { workspaceId, deletedAt: null },
+    include: {
+      stages: {
+        where: { deletedAt: null },
+        orderBy: { order: "asc" },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  })
+}
+
+export async function invalidatePipelinesCache(workspaceId: string) {
+  await invalidateCache(`pipelines:${workspaceId}`)
+}
+
+export async function getCachedStages(pipelineId: string) {
+  const cacheKey = `stages:${pipelineId}`
+  
+  const cached = await getCached<Awaited<ReturnType<typeof fetchStages>>>(cacheKey)
+  if (cached) return cached
+
+  const stages = await fetchStages(pipelineId)
+  await setCached(cacheKey, stages, { ttl: 300 })
+  
+  return stages
+}
+
+async function fetchStages(pipelineId: string) {
+  return prisma.stage.findMany({
+    where: { pipelineId, deletedAt: null },
+    orderBy: { order: "asc" },
+  })
+}
+
+export async function invalidateStagesCache(pipelineId: string) {
+  await invalidateCache(`stages:${pipelineId}`)
+}
+
+export async function getCachedTemplates(workspaceId: string) {
+  const cacheKey = `templates:${workspaceId}`
+  
+  const cached = await getCached<Awaited<ReturnType<typeof fetchTemplates>>>(cacheKey)
+  if (cached) return cached
+
+  const templates = await fetchTemplates(workspaceId)
+  await setCached(cacheKey, templates, { ttl: 300 })
+  
+  return templates
+}
+
+async function fetchTemplates(workspaceId: string) {
+  return prisma.inboxTemplate.findMany({
+    where: { workspaceId },
+    orderBy: { name: "asc" },
+  })
+}
+
+export async function invalidateTemplatesCache(workspaceId: string) {
+  await invalidateCache(`templates:${workspaceId}`)
+}
+
+export async function getCachedLeadSources(workspaceId: string) {
+  const cacheKey = `leadsources:${workspaceId}`
+  
+  const cached = await getCached<Awaited<ReturnType<typeof fetchLeadSources>>>(cacheKey)
+  if (cached) return cached
+
+  const sources = await fetchLeadSources(workspaceId)
+  await setCached(cacheKey, sources, { ttl: 600 })
+  
+  return sources
+}
+
+async function fetchLeadSources(workspaceId: string) {
+  return prisma.leadSource.findMany({
+    where: { workspaceId },
+    orderBy: { name: "asc" },
+  })
+}
+
+export async function invalidateLeadSourcesCache(workspaceId: string) {
+  await invalidateCache(`leadsources:${workspaceId}`)
+}
+
+export async function invalidateAllWorkspaceCache(workspaceId: string) {
+  await Promise.all([
+    invalidatePipelinesCache(workspaceId),
+    invalidateTemplatesCache(workspaceId),
+    invalidateLeadSourcesCache(workspaceId),
+    invalidateConversationsCache(workspaceId),
+  ])
+}
+
+interface ConversationCacheFilters {
+  contactId?: string
+  dealId?: string
+  unreadOnly?: boolean
+  userId?: string
+  isAgent?: boolean
+}
+
+export async function getCachedConversations(
+  workspaceId: string,
+  filters: ConversationCacheFilters,
+  cursor?: string,
+  limit: number = 50
+) {
+  const filterHash = JSON.stringify({ ...filters, cursor, limit })
+  const cacheKey = `conversations:${workspaceId}:${Buffer.from(filterHash).toString("base64").slice(0, 40)}`
+
+  const cached = await getCached<Awaited<ReturnType<typeof fetchConversations>>>(cacheKey)
+  if (cached) return cached
+
+  const conversations = await fetchConversations(workspaceId, filters, cursor, limit)
+  await setCached(cacheKey, conversations, { ttl: 30 })
+
+  return conversations
+}
+
+async function fetchConversations(
+  workspaceId: string,
+  filters: ConversationCacheFilters,
+  cursor?: string,
+  limit: number = 50
+) {
+  const where: Record<string, unknown> = {
+    workspaceId,
+    deletedAt: null,
+    archivedAt: null,
+    blockedAt: null,
+    ...(filters.contactId && { contactId: filters.contactId }),
+    ...(filters.dealId && { dealId: filters.dealId }),
+    ...(filters.unreadOnly && { unreadCount: { gt: 0 } }),
+  }
+
+  if (filters.isAgent && filters.userId) {
+    where.OR = [{ assignedUserId: filters.userId }, { assignedUserId: null }]
+  }
+
+  const conversations = await prisma.conversation.findMany({
+    where,
+    take: limit + 1,
+    cursor: cursor ? { id: cursor } : undefined,
+    orderBy: { lastMessageAt: "desc" },
+    include: {
+      contact: { select: { id: true, name: true, phone: true, email: true } },
+      deal: { select: { id: true, title: true } },
+      channelAccount: { select: { id: true, name: true, provider: true } },
+      messages: {
+        take: 1,
+        orderBy: { createdAt: "desc" },
+        select: { id: true, text: true, direction: true, createdAt: true },
+      },
+    },
+  })
+
+  const hasMore = conversations.length > limit
+  const data = hasMore ? conversations.slice(0, -1) : conversations
+  const nextCursor = hasMore ? data[data.length - 1]?.id : null
+
+  return { conversations: data, nextCursor, hasMore }
+}
+
+export async function invalidateConversationsCache(workspaceId: string) {
+  await invalidateCachePattern(`conversations:${workspaceId}:*`)
+}

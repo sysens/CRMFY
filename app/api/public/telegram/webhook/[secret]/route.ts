@@ -1,0 +1,133 @@
+import { Provider } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+
+import { prisma } from "@/lib/server/db"
+import { captureError } from "@/lib/server/monitoring"
+import { rateLimit } from "@/lib/server/rate-limit"
+import { logger } from "@/lib/server/logger"
+import {
+  telegramUpdateSchema,
+  isDuplicateError,
+  getBotToken,
+  recordWebhookLog,
+  findOrCreateContact,
+  saveIncomingMessage,
+  getMediaInfo,
+} from "@/lib/server/services/telegram.service"
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ secret: string }> }) {
+  const { secret } = await params
+  const secretEnv = process.env.TELEGRAM_WEBHOOK_SECRET
+  if (!secretEnv || secret !== secretEnv) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  const rl = await rateLimit({ key: `tg_webhook:${secret}`, limit: 60, windowSeconds: 60 })
+  if (!rl.isAllowed) {
+    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
+  }
+
+  const parsed = telegramUpdateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success || !parsed.data.message) {
+    return NextResponse.json({ ok: true })
+  }
+
+  const update = parsed.data
+  const message = update.message!
+
+  const account = await prisma.channelAccount.findFirst({
+    where: { provider: Provider.telegram, status: "connected" },
+  })
+  if (!account) {
+    return NextResponse.json({ ok: true })
+  }
+
+  const workspaceId = account.workspaceId
+  let botToken: string
+  try {
+    botToken = getBotToken(account.accessTokenEncrypted)
+  } catch {
+    logger.error({ workspaceId }, "Failed to get bot token")
+    return NextResponse.json({ ok: true })
+  }
+
+  let idempotent: { id: string } | null = null
+  try {
+    idempotent = await prisma.webhookIdempotency.create({
+      data: {
+        workspaceId,
+        provider: Provider.telegram,
+        externalEventId: String(update.update_id),
+      },
+      select: { id: true },
+    })
+  } catch (error) {
+    if (!isDuplicateError(error)) {
+      await captureError(error, { workspaceId, updateId: update.update_id, stage: "idempotency" })
+      throw error
+    }
+  }
+
+  if (!idempotent) {
+    await recordWebhookLog({
+      workspaceId,
+      externalEventId: String(update.update_id),
+      status: "deduped",
+      deduped: true,
+      message: "Duplicate update_id ignored",
+    })
+    return NextResponse.json({ ok: true, deduped: true })
+  }
+
+  const chatId = String(message.chat.id)
+  const contactName =
+    message.chat.username ||
+    [message.chat.first_name, message.chat.last_name].filter(Boolean).join(" ") ||
+    `Telegram ${chatId}`
+
+  try {
+    const contactId = await findOrCreateContact(workspaceId, chatId, contactName, message.chat.username)
+
+    const { conversationId, messageId } = await saveIncomingMessage({
+      workspaceId,
+      accountId: account.id,
+      chatId,
+      contactId,
+      message,
+      botToken,
+    })
+
+    const mediaInfo = getMediaInfo(message)
+    await recordWebhookLog({
+      workspaceId,
+      externalEventId: String(update.update_id),
+      status: "processed",
+      message: "Inbound telegram message processed",
+      metadata: {
+        conversationId,
+        messageId,
+        externalMessageId: String(message.message_id),
+        mediaGroupId: message.media_group_id,
+        chatId,
+        hasMedia: !!mediaInfo,
+      },
+    })
+
+    return NextResponse.json({ ok: true })
+  } catch (err) {
+    await recordWebhookLog({
+      workspaceId,
+      externalEventId: String(update.update_id),
+      status: "error",
+      message: err instanceof Error ? err.message : "Unknown error",
+    }).catch(() => {})
+
+    await captureError(err, { workspaceId, updateId: update.update_id, stage: "process" })
+
+    if (idempotent?.id) {
+      await prisma.webhookIdempotency.delete({ where: { id: idempotent.id } }).catch(() => {})
+    }
+
+    return NextResponse.json({ ok: false }, { status: 500 })
+  }
+}

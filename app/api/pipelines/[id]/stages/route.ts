@@ -1,0 +1,85 @@
+import { Role, StageType } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+import { invalidateCache } from "@/lib/server/cache"
+
+const createSchema = z.object({
+  name: z.string().trim().min(1),
+  color: z.string().min(1),
+  order: z.number().int().optional(),
+  stageType: z.enum(["normal", "won", "lost"]).optional(),
+})
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  try {
+    requireRole(auth, Role.admin)
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const pipeline = await prisma.pipeline.findUnique({
+    where: { id: id, workspaceId: auth.workspace.id },
+  })
+  if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+  const stages = await prisma.stage.findMany({
+    where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id },
+    orderBy: { order: "asc" },
+  })
+
+  return NextResponse.json({ pipeline, stages })
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  try {
+    requireRole(auth, Role.admin)
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const parsed = createSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const pipeline = await prisma.pipeline.findUnique({
+    where: { id: id, workspaceId: auth.workspace.id },
+  })
+  if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+  const nextOrder =
+    parsed.data.order ??
+    ((await prisma.stage.aggregate({
+      where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id },
+      _max: { order: true },
+    }))._max.order ?? -1) + 1
+
+  const stage = await prisma.stage.create({
+    data: {
+      workspaceId: auth.workspace.id,
+      pipelineId: pipeline.id,
+      creatorId: auth.user.id,
+      workspaceName: auth.workspace.name,
+      pipelineName: pipeline.name,
+      creatorName: auth.user.name,
+      name: parsed.data.name,
+      color: parsed.data.color,
+      order: nextOrder,
+      stageType: (parsed.data.stageType as StageType) || "normal",
+      },
+    })
+
+    await invalidateCache(`pipelines:${auth.workspace.id}`)
+
+    return NextResponse.json({ stage })
+}

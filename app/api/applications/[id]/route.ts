@@ -1,0 +1,121 @@
+import { NextRequest } from "next/server"
+import { z } from "zod"
+import { ApplicationStatus, VisaStatus, DocumentsStatus, PaymentType, PaymentStatus } from "@prisma/client"
+
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+
+const applicationUpdateSchema = z.object({
+  status: z.nativeEnum(ApplicationStatus).optional(),
+  visaStatus: z.nativeEnum(VisaStatus).optional(),
+  documentsStatus: z.nativeEnum(DocumentsStatus).optional(),
+  rejectionReason: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+const paymentCreateSchema = z.object({
+  amount: z.number().int().positive(),
+  currency: z.string().default("USD"),
+  paymentType: z.nativeEnum(PaymentType),
+  status: z.nativeEnum(PaymentStatus).default(PaymentStatus.PENDING),
+  dueDate: z.string().datetime().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+type Params = { id: string }
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const application = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+    include: {
+      contact: true,
+      university: true,
+      program: true,
+      payments: { orderBy: { createdAt: "desc" } },
+    },
+  })
+
+  if (!application) return notFound("Application not found")
+  return jsonSuccess({ application })
+})
+
+export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const parsed = applicationUpdateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+  const existing = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+  })
+  if (!existing) return notFound("Application not found")
+
+  const updateData: Record<string, unknown> = { ...parsed.data }
+
+  if (parsed.data.status === ApplicationStatus.SUBMITTED && !existing.submittedAt) {
+    updateData.submittedAt = new Date()
+  }
+  if (parsed.data.status === ApplicationStatus.ACCEPTED && !existing.acceptedAt) {
+    updateData.acceptedAt = new Date()
+  }
+  if (parsed.data.status === ApplicationStatus.REJECTED && !existing.rejectedAt) {
+    updateData.rejectedAt = new Date()
+  }
+
+  const application = await prisma.application.update({
+    where: { id: params?.id },
+    data: updateData,
+    include: {
+      contact: { select: { id: true, name: true, email: true } },
+      university: { select: { id: true, name: true } },
+      program: { select: { id: true, name: true, degree: true } },
+      payments: true,
+    },
+  })
+
+  return jsonSuccess({ application })
+})
+
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const application = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+  })
+  if (!application) return notFound("Application not found")
+
+  await prisma.application.delete({ where: { id: params?.id } })
+  return jsonSuccess({ success: true })
+})
+
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const url = new URL(req.url)
+  const action = url.searchParams.get("action")
+
+  if (action === "add-payment") {
+    const parsed = paymentCreateSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    }
+
+    const application = await prisma.application.findFirst({
+      where: { id: params?.id, workspaceId: auth.workspace.id },
+    })
+    if (!application) return notFound("Application not found")
+
+    const payment = await prisma.applicationPayment.create({
+      data: {
+        applicationId: params?.id!,
+        amount: parsed.data.amount,
+        currency: parsed.data.currency,
+        paymentType: parsed.data.paymentType,
+        status: parsed.data.status,
+        dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
+        notes: parsed.data.notes,
+      },
+    })
+
+    return jsonSuccess({ payment }, 201)
+  }
+
+  return badRequest("Invalid action")
+})

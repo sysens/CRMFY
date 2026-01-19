@@ -1,0 +1,139 @@
+// ============================================
+// MESSAGING - Conversations, Messages, Channels
+// prisma/schema/04_messaging.prisma
+// ============================================
+
+model Message {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  direction         Direction
+  externalMessageId String?
+  mediaGroupId      String?
+  text              String
+  mediaUrl          String?
+  mediaType         String?
+  status            MessageStatus @default(pending)
+  deletedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, conversationId, deletedAt])
+  @@index([conversationId, createdAt])
+  @@index([externalMessageId])
+}
+
+model Conversation {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  channelAccountId String
+  externalChatId   String
+  contactId        String?
+  dealId           String?
+  leadId           String?
+  assignedUserId   String?
+  lastMessageAt    DateTime?
+  unreadCount      Int            @default(0)
+  archivedAt       DateTime?
+  blockedAt        DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  firstResponseAt  DateTime?
+  slaBreachAt      DateTime?
+  resolvedAt       DateTime?
+  slaStatus        String?        @default("ok")
+
+  assignedUser     User?          @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  contact          Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal             Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  lead             Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages         Message[]
+
+  @@unique([workspaceId, externalChatId])
+  @@index([workspaceId, channelAccountId, deletedAt])
+  @@index([contactId])
+  @@index([dealId])
+  @@index([leadId])
+}
+
+model ChannelAccount {
+  id                   String           @id @default(cuid())
+  workspaceId          String
+  userId               String?
+  provider             Provider
+  name                 String
+  externalId           String?
+  accessTokenEncrypted String
+  status               String
+  credentials          Json?
+  createdAt            DateTime         @default(now())
+  user                 User?            @relation("UserChannelAccounts", fields: [userId], references: [id])
+  workspace            Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations        Conversation[]
+  telegramSession      TelegramSession?
+  whatsappSession      WhatsAppSession?
+
+  @@index([workspaceId])
+  @@index([workspaceId, userId])
+  @@index([provider, externalId])
+}
+
+model TelegramSession {
+  id                 String         @id @default(cuid())
+  workspaceId        String
+  channelAccountId   String         @unique
+  phone              String
+  apiId              String
+  apiHash            String
+  sessionString      String
+  phoneCodeHash      String?
+  twoFactorPassword  String?
+  status             String         @default("pending")
+  connectedUserId    String?
+  connectedUsername  String?
+  connectedFirstName String?
+  lastSyncAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  channelAccount     ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  workspace          Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([phone])
+}
+
+model WhatsAppSession {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  channelAccountId String         @unique
+  phoneNumber      String?
+  authState        String
+  status           String         @default("disconnected")
+  connectedJid     String?
+  connectedName    String?
+  qrCode           String?
+  lastSyncAt       DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model InboxTemplate {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  body        String
+  shortcut    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, shortcut])
+  @@index([workspaceId])
+}

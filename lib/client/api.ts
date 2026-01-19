@@ -1,0 +1,308 @@
+import type {
+  Contact,
+  ContactsListResponse,
+  Deal,
+  DealsListResponse,
+  Lead,
+  LeadsListResponse,
+  Task,
+  TasksListResponse,
+  Conversation,
+  ConversationsListResponse,
+  MeResponse,
+  DashboardStats,
+  SearchResults,
+  UnreadCountResponse,
+  Pipeline,
+  Note,
+} from "@/lib/types/api"
+import { t } from "@/lib/i18n"
+
+class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public issues?: Record<string, string[]>
+  ) {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+
+let csrfToken: string | null = null
+let csrfFetchPromise: Promise<string | null> | null = null
+
+async function fetchCsrfToken(): Promise<string | null> {
+  if (csrfFetchPromise) {
+    return csrfFetchPromise
+  }
+
+  csrfFetchPromise = fetch("/api/auth/csrf", {
+    method: "GET",
+    credentials: "include",
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        throw new Error("Failed to fetch CSRF token")
+      }
+      const data = await res.json()
+      csrfToken = data.csrfToken
+      return csrfToken
+    })
+    .catch(() => {
+      return null
+    })
+    .finally(() => {
+      csrfFetchPromise = null
+    })
+
+  return csrfFetchPromise
+}
+
+async function getCsrfToken(): Promise<string | null> {
+  if (csrfToken) {
+    return csrfToken
+  }
+  return fetchCsrfToken()
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = null
+}
+
+const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+
+async function request<T>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const method = options.method?.toUpperCase() || "GET"
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  }
+
+  if (MUTATING_METHODS.includes(method)) {
+    const token = await getCsrfToken()
+    if (token) {
+      headers["x-csrf-token"] = token
+    }
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    credentials: "include",
+    headers,
+  })
+
+  if (res.status === 403) {
+    const errorData = await res.json().catch(() => ({}))
+    if (errorData.error?.toLowerCase().includes("csrf")) {
+      csrfToken = null
+      const newToken = await fetchCsrfToken()
+        if (newToken) {
+          headers["x-csrf-token"] = newToken
+        }
+      
+      const retryRes = await fetch(url, {
+        ...options,
+        credentials: "include",
+        headers,
+      })
+      
+      if (!retryRes.ok) {
+        const retryError = await retryRes.json().catch(() => ({}))
+        throw new ApiError(
+          retryError.error || t("errors.serverError"),
+          retryRes.status,
+          retryError.issues
+        )
+      }
+      
+      return retryRes.json()
+    }
+    throw new ApiError(errorData.error || t("errors.forbidden"), res.status, errorData.issues)
+  }
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}))
+    throw new ApiError(
+      errorData.error || t("errors.serverError"),
+      res.status,
+      errorData.issues
+    )
+  }
+
+  return res.json()
+}
+
+export const api = {
+  me: {
+    get: () => request<MeResponse>("/api/me"),
+  },
+
+  contacts: {
+    list: (params?: { page?: number; limit?: number; search?: string; ownerId?: string }) => {
+      const searchParams = new URLSearchParams()
+      if (params?.page) searchParams.set("page", String(params.page))
+      if (params?.limit) searchParams.set("limit", String(params.limit))
+      if (params?.search) searchParams.set("search", params.search)
+      if (params?.ownerId) searchParams.set("ownerId", params.ownerId)
+      return request<ContactsListResponse>(`/api/contacts?${searchParams}`)
+    },
+    get: (id: string) => request<Contact>(`/api/contacts/${id}`),
+    create: (data: Partial<Contact>) => 
+      request<Contact>("/api/contacts", { method: "POST", body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Contact>) =>
+      request<Contact>(`/api/contacts/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/api/contacts/${id}`, { method: "DELETE" }),
+  },
+
+  deals: {
+    list: (params?: { page?: number; limit?: number; pipelineId?: string; stageId?: string; status?: string }) => {
+      const searchParams = new URLSearchParams()
+      if (params?.page) searchParams.set("page", String(params.page))
+      if (params?.limit) searchParams.set("limit", String(params.limit))
+      if (params?.pipelineId) searchParams.set("pipelineId", params.pipelineId)
+      if (params?.stageId) searchParams.set("stageId", params.stageId)
+      if (params?.status) searchParams.set("status", params.status)
+      return request<DealsListResponse>(`/api/deals?${searchParams}`)
+    },
+    get: (id: string) => request<Deal>(`/api/deals/${id}`),
+    create: (data: Partial<Deal>) =>
+      request<Deal>("/api/deals", { method: "POST", body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Deal>) =>
+      request<Deal>(`/api/deals/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/api/deals/${id}`, { method: "DELETE" }),
+    moveStage: (id: string, stageId: string) =>
+      request<Deal>(`/api/deals/${id}/move-stage`, { method: "POST", body: JSON.stringify({ stageId }) }),
+    kanban: (pipelineId?: string) => {
+      const url = pipelineId ? `/api/deals/kanban?pipelineId=${pipelineId}` : "/api/deals/kanban"
+      return request<Record<string, Deal[]>>(url)
+    },
+  },
+
+  leads: {
+    list: (params?: { page?: number; limit?: number; status?: string; ownerId?: string }) => {
+      const searchParams = new URLSearchParams()
+      if (params?.page) searchParams.set("page", String(params.page))
+      if (params?.limit) searchParams.set("limit", String(params.limit))
+      if (params?.status) searchParams.set("status", params.status)
+      if (params?.ownerId) searchParams.set("ownerId", params.ownerId)
+      return request<LeadsListResponse>(`/api/leads?${searchParams}`)
+    },
+    get: (id: string) => request<Lead>(`/api/leads/${id}`),
+    create: (data: Partial<Lead>) =>
+      request<Lead>("/api/leads", { method: "POST", body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Lead>) =>
+      request<Lead>(`/api/leads/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/api/leads/${id}`, { method: "DELETE" }),
+    convert: (id: string, data: { createContact?: boolean; createDeal?: boolean; pipelineId?: string }) =>
+      request<{ contact?: Contact; deal?: Deal }>(`/api/leads/${id}/convert`, { method: "POST", body: JSON.stringify(data) }),
+  },
+
+  tasks: {
+    list: (params?: { preset?: string; includeDone?: boolean; contactId?: string; dealId?: string; ownerId?: string }) => {
+      const searchParams = new URLSearchParams()
+      if (params?.preset) searchParams.set("preset", params.preset)
+      if (params?.includeDone) searchParams.set("includeDone", "true")
+      if (params?.contactId) searchParams.set("contactId", params.contactId)
+      if (params?.dealId) searchParams.set("dealId", params.dealId)
+      if (params?.ownerId) searchParams.set("ownerId", params.ownerId)
+      return request<TasksListResponse>(`/api/tasks?${searchParams}`)
+    },
+    get: (id: string) => request<Task>(`/api/tasks/${id}`),
+    create: (data: Partial<Task>) =>
+      request<Task>("/api/tasks", { method: "POST", body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Task>) =>
+      request<Task>(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/api/tasks/${id}`, { method: "DELETE" }),
+    complete: (id: string, isDone: boolean) =>
+      request<Task>(`/api/tasks/${id}/complete`, { method: "POST", body: JSON.stringify({ isDone }) }),
+  },
+
+  inbox: {
+    conversations: (params?: { page?: number; limit?: number; status?: string }) => {
+      const searchParams = new URLSearchParams()
+      if (params?.page) searchParams.set("page", String(params.page))
+      if (params?.limit) searchParams.set("limit", String(params.limit))
+      if (params?.status) searchParams.set("status", params.status)
+      return request<ConversationsListResponse>(`/api/inbox/conversations?${searchParams}`)
+    },
+    conversation: (id: string) => request<Conversation>(`/api/inbox/conversations/${id}`),
+    messages: (conversationId: string) =>
+      request<{ messages: Conversation["messages"] }>(`/api/inbox/conversations/${conversationId}/messages`),
+    sendMessage: (conversationId: string, text: string) =>
+      request<{ message: Conversation["messages"] }>(`/api/inbox/conversations/${conversationId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text }),
+      }),
+    unreadCount: () => request<UnreadCountResponse>("/api/inbox/unread-count"),
+  },
+
+  pipelines: {
+    list: () => request<Pipeline[]>("/api/pipelines"),
+    get: (id: string) => request<Pipeline>(`/api/pipelines/${id}`),
+    create: (data: Partial<Pipeline>) =>
+      request<Pipeline>("/api/pipelines", { method: "POST", body: JSON.stringify(data) }),
+    update: (id: string, data: Partial<Pipeline>) =>
+      request<Pipeline>(`/api/pipelines/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    delete: (id: string) =>
+      request<{ success: boolean }>(`/api/pipelines/${id}`, { method: "DELETE" }),
+  },
+
+  notes: {
+    create: (entityType: string, entityId: string, content: string) =>
+      request<Note>(`/api/${entityType}s/${entityId}/notes`, { method: "POST", body: JSON.stringify({ content }) }),
+  },
+
+  dashboard: {
+    stats: () => request<DashboardStats>("/api/dashboard/stats"),
+  },
+
+  search: {
+    global: (query: string, limit?: number) => {
+      const searchParams = new URLSearchParams({ q: query })
+      if (limit) searchParams.set("limit", String(limit))
+      return request<{ results: SearchResults }>(`/api/search?${searchParams}`)
+    },
+  },
+
+  upload: {
+    file: async (file: File, entityType?: string, entityId?: string): Promise<{ url: string; processing?: boolean }> => {
+      const formData = new FormData()
+      formData.append("file", file)
+      if (entityType) formData.append("entityType", entityType)
+      if (entityId) formData.append("entityId", entityId)
+
+        const token = await getCsrfToken()
+        
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          credentials: "include",
+          headers: token ? {
+            "x-csrf-token": token,
+          } : {},
+          body: formData,
+        })
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        throw new ApiError(errorData.error || t("errors.serverError"), res.status)
+      }
+
+      return res.json()
+    },
+  },
+
+  csrf: {
+    refresh: () => fetchCsrfToken(),
+  },
+}
+
+export { ApiError }
+export type { MeResponse, Contact, Deal, Lead, Task, Conversation, Pipeline, DashboardStats, SearchResults }

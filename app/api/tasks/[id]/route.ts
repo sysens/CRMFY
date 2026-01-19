@@ -1,0 +1,118 @@
+import { TaskType, TimelineEntityType } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { recordTimelineEvent } from "@/lib/server/events"
+import { isAgent } from "@/lib/server/tenant"
+import { taskService } from "@/lib/server/services/task.service"
+
+const updateSchema = z.object({
+  type: z.nativeEnum(TaskType).optional(),
+  title: z.string().trim().min(1).nullable().optional(),
+  description: z.string().trim().nullable().optional(),
+  dueAt: z.string().datetime().optional(),
+  contactId: z.string().trim().nullable().optional(),
+  dealId: z.string().trim().nullable().optional(),
+  ownerId: z.string().trim().optional(),
+  assigneeIds: z.array(z.string()).optional(),
+  reminderAt: z.string().datetime().nullable().optional(),
+})
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const task = await taskService.findById(id, auth.workspace.id)
+  if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (isAgent(auth) && task.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  return NextResponse.json({ task })
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const parsed = updateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body" }, { status: 400 })
+  }
+
+  const workspaceId = auth.workspace.id
+  const existingTask = await taskService.findById(id, workspaceId)
+  if (!existingTask) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (isAgent(auth) && existingTask.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const body = parsed.data
+  const task = await taskService.update(id, workspaceId, {
+    type: body.type,
+    title: body.title ?? undefined,
+    description: body.description ?? undefined,
+    dueAt: body.dueAt ? new Date(body.dueAt) : undefined,
+    contactId: body.contactId,
+    dealId: body.dealId,
+    ownerId: body.ownerId,
+    assigneeIds: body.assigneeIds,
+    reminderAt: body.reminderAt ? new Date(body.reminderAt) : (body.reminderAt === null ? null : undefined),
+  })
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "task",
+    entityId: id,
+    payload: body,
+    userId: auth.user.id,
+    workspaceId,
+  })
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.task,
+    entityId: id,
+    type: "task.updated",
+    payload: { updatedFields: Object.keys(body) },
+  })
+
+  return NextResponse.json({ task })
+}
+
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const workspaceId = auth.workspace.id
+  const task = await taskService.findById(id, workspaceId)
+  if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (isAgent(auth) && task.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  await taskService.delete(id, workspaceId)
+
+  await createAuditLog({
+    action: AuditAction.DELETE,
+    entityType: "task",
+    entityId: id,
+    userId: auth.user.id,
+    workspaceId,
+  })
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.task,
+    entityId: id,
+    type: "task.deleted",
+    payload: {},
+  })
+
+  return NextResponse.json({ ok: true })
+}

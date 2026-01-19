@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from "next/server"
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+import { Role } from "@prisma/client"
+
+export async function GET(req: NextRequest) {
+  console.log("DEBUG: Available prisma models:", Object.keys(prisma).filter(k => !k.startsWith("$")))
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const branches = await prisma.branch.findMany({
+    where: { workspaceId: auth.workspace.id },
+    include: {
+      _count: {
+        select: {
+          members: true,
+          departments: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  })
+
+  return NextResponse.json({ branches })
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    requireRole(auth, Role.admin)
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  try {
+    const { name, address } = await req.json()
+    if (!name) {
+      return NextResponse.json({ error: "Name is required" }, { status: 400 })
+    }
+
+    const branch = await prisma.branch.create({
+      data: {
+        workspaceId: auth.workspace.id,
+        name,
+        address,
+      },
+    })
+
+    return NextResponse.json({ branch })
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 })
+  }
+}

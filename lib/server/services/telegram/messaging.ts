@@ -1,0 +1,216 @@
+import { Direction, MessageStatus, Provider, TimelineEntityType, Prisma } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { broadcastRealtime } from "@/lib/server/realtime"
+import { telegramMediaQueue } from "@/lib/server/queue"
+import type { TelegramMessage } from "./types"
+import { getMediaInfo } from "./media"
+
+export function isDuplicateError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+}
+
+export async function recordWebhookLog(params: {
+  workspaceId: string
+  externalEventId: string
+  status: string
+  deduped?: boolean
+  message?: string
+  metadata?: Record<string, unknown>
+}) {
+  const log = await prisma.webhookLog.create({
+    data: {
+      workspaceId: params.workspaceId,
+      provider: Provider.telegram,
+      externalEventId: params.externalEventId,
+      status: params.status,
+      deduped: params.deduped ?? false,
+      message: params.message,
+      metadata: params.metadata as Prisma.JsonObject,
+    },
+  })
+
+  broadcastRealtime(params.workspaceId, {
+    type: "webhook.log",
+    payload: {
+      id: log.id,
+      provider: log.provider,
+      externalEventId: log.externalEventId,
+      status: log.status,
+      deduped: log.deduped,
+      message: log.message,
+      metadata: log.metadata,
+      createdAt: log.createdAt,
+    },
+  })
+}
+
+export async function findOrCreateContact(
+  workspaceId: string,
+  chatId: string,
+  contactName: string,
+  username?: string
+): Promise<string> {
+  const existingIdentity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId,
+        provider: Provider.telegram,
+        externalId: chatId,
+      },
+    },
+  })
+
+  if (existingIdentity?.contactId) {
+    return existingIdentity.contactId
+  }
+
+  const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
+  const contact = await prisma.contact.create({
+    data: {
+      workspaceId,
+      name: contactName,
+      leadSourceId: leadSource.id,
+      utmSource: "telegram",
+    },
+  })
+
+  await prisma.contactIdentity.create({
+    data: {
+      workspaceId,
+      contactId: contact.id,
+      provider: Provider.telegram,
+      externalId: chatId,
+      username,
+    },
+  })
+
+  const lead = await prisma.lead.create({
+    data: {
+      workspaceId,
+      contactId: contact.id,
+      title: `Telegram so'rovi: ${contactName}`,
+      name: contactName,
+      leadSourceId: leadSource.id,
+      utmSource: "telegram",
+      status: "NEW",
+    },
+  })
+
+  broadcastRealtime(workspaceId, {
+    type: "lead.created",
+    payload: { leadId: lead.id, name: contactName, source: "Telegram" },
+  })
+
+  return contact.id
+}
+
+export async function saveIncomingMessage(params: {
+  workspaceId: string
+  accountId: string
+  chatId: string
+  contactId: string
+  message: TelegramMessage
+  botToken: string
+}): Promise<{ conversationId: string; messageId: string }> {
+  const { workspaceId, accountId, chatId, contactId, message, botToken } = params
+  const messageAt = new Date(message.date * 1000)
+  const text = message.text ?? message.caption ?? ""
+  const mediaInfo = getMediaInfo(message)
+  const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
+
+  const conversation = await prisma.conversation.upsert({
+    where: {
+      workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+    },
+    update: {
+      lastMessageAt: messageAt,
+      unreadCount: { increment: 1 },
+      contactId,
+      channelAccountId: accountId,
+      archivedAt: null,
+      deletedAt: null,
+      slaBreachAt,
+      slaStatus: "ok",
+    },
+    create: {
+      workspaceId,
+      channelAccountId: accountId,
+      externalChatId: chatId,
+      contactId,
+      lastMessageAt: messageAt,
+      unreadCount: 1,
+      archivedAt: null,
+      deletedAt: null,
+      slaBreachAt,
+      slaStatus: "ok",
+    },
+  })
+
+  const savedMessage = await prisma.message.create({
+    data: {
+      workspaceId,
+      conversationId: conversation.id,
+      direction: Direction.in,
+      externalMessageId: String(message.message_id),
+      mediaGroupId: message.media_group_id,
+      text,
+      mediaUrl: mediaInfo ? `pending:${mediaInfo.fileId}` : null,
+      mediaType: mediaInfo?.mediaType || null,
+      status: MessageStatus.sent,
+      createdAt: messageAt,
+    },
+  })
+
+  if (mediaInfo) {
+    await telegramMediaQueue.add("process-media", {
+      channelAccountId: accountId,
+      workspaceId,
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      fileId: mediaInfo.fileId,
+      fileName: `${workspaceId}/telegram/${mediaInfo.fileName}`,
+      mediaType: mediaInfo.mediaType,
+      botToken,
+    })
+  }
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversation.id,
+    type: "message.received.telegram",
+    payload: {
+      messageId: savedMessage.id,
+      externalMessageId: savedMessage.externalMessageId,
+      text: savedMessage.text,
+      mediaUrl: savedMessage.mediaUrl,
+      mediaType: savedMessage.mediaType,
+      chatId,
+    },
+  })
+
+  await emitEvent({
+    name: "message.received",
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversation.id,
+    payload: {
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      channel: Provider.telegram,
+    },
+  })
+
+  broadcastRealtime(workspaceId, {
+    type: "message.received",
+    payload: {
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      message: savedMessage,
+    },
+  })
+
+  return { conversationId: conversation.id, messageId: savedMessage.id }
+}

@@ -1,0 +1,79 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth, sanitizeAuth } from "@/lib/server/auth"
+import { requireRole } from "@/lib/server/tenant"
+import { Role } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
+import { recordAuditLog } from "@/lib/server/audit-logger"
+
+const updateWorkspaceSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  autoAssignLeads: z.boolean().optional(),
+})
+
+export async function GET(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const workspaceId = auth.workspace?.id
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 400 })
+
+  const data = await withCache(`workspace:${workspaceId}`, CACHE_TTL.WORKSPACE, async () => {
+    return { workspace: sanitizeAuth(auth).workspace, membership: sanitizeAuth(auth).membership }
+  })
+
+  return NextResponse.json(data)
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  try {
+    requireRole(auth, Role.admin)
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  try {
+    const body = await req.json().catch(() => null)
+    const parsed = updateWorkspaceSchema.safeParse(body)
+    
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    }
+
+    const { name, autoAssignLeads } = parsed.data
+        
+      const updateData: any = {}
+      if (name !== undefined) updateData.name = name
+      if (autoAssignLeads !== undefined) updateData.autoAssignLeads = autoAssignLeads
+
+      const updated = await prisma.workspace.update({
+        where: { id: auth.workspace!.id },
+        data: updateData,
+      })
+
+      await recordAuditLog({
+        workspaceId: auth.workspace!.id,
+        userId: auth.user.id,
+        action: "workspace.update",
+        entityType: "workspace",
+        entityId: auth.workspace!.id,
+        payload: updateData,
+        req,
+      })
+
+      await invalidateCache(`workspace:${auth.workspace!.id}`)
+
+    return NextResponse.json({ workspace: updated })
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 })
+  }
+}

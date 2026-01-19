@@ -1,0 +1,201 @@
+import { prisma } from "@/lib/server/db"
+import {
+  PriorityStats,
+  ErrorStats,
+  TopDeal,
+  RecentActivity,
+  TargetStats,
+  ForecastPoint,
+  DashboardFilters,
+  getPeriodBoundaries,
+  buildBaseWhere,
+  calcTrend,
+} from "./types"
+
+export interface TrendStatsResult {
+  wonValueCents: number
+  wonValueTrend: number
+  totalOpenValueCents: number
+  totalOpenCount: number
+  totalOpenCountTrend: number
+  winRate: number
+  unsortedCount: number
+  avgDealDurationDays: number
+  targetStats: TargetStats | null
+  topDeals: TopDeal[]
+  recentActivities: RecentActivity[]
+  priorityStats: PriorityStats[]
+  errorStats: ErrorStats
+  forecast: ForecastPoint[]
+}
+
+export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendStatsResult> {
+  const { start, end, prevStart, prevEnd } = getPeriodBoundaries(
+    filters.period,
+    filters.tzOffsetMinutes,
+    filters.customStartDate,
+    filters.customEndDate
+  )
+  const createdAtFilter = filters.period !== "all" ? { createdAt: { gte: start, lte: end } } : {}
+  const closedAtFilter = filters.period !== "all" ? { closedAt: { gte: start, lte: end } } : {}
+  const prevClosedAtFilter = filters.period !== "all" ? { closedAt: { gte: prevStart, lte: prevEnd } } : {}
+  const prevCreatedAtFilter = filters.period !== "all" ? { createdAt: { gte: prevStart, lte: prevEnd } } : {}
+
+  const baseWhere = buildBaseWhere(
+    filters.workspaceId,
+    filters.branchIdFilter,
+    filters.canViewAllDeals,
+    filters.userId
+  )
+  const now = new Date()
+  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  const startOfToday = new Date(now.getTime() - filters.tzOffsetMinutes * 60_000)
+  startOfToday.setHours(0, 0, 0, 0)
+
+  const [aggregates, priorityStatsRaw, errorStatsData, recentActivities] = await Promise.all([
+    Promise.all([
+      prisma.deal.aggregate({
+        where: { ...baseWhere, ...closedAtFilter, status: "won" },
+        _sum: { valueCents: true },
+        _count: { id: true },
+      }),
+      prisma.deal.aggregate({
+        where: { ...baseWhere, ...prevClosedAtFilter, status: "won" },
+        _sum: { valueCents: true },
+      }),
+      prisma.deal.count({ where: { ...baseWhere, ...closedAtFilter, status: "lost" } }),
+      prisma.deal.aggregate({
+        where: { ...baseWhere, ...createdAtFilter, status: "open" },
+        _sum: { valueCents: true },
+        _count: { id: true },
+      }),
+      prisma.deal.aggregate({
+        where: { ...baseWhere, ...prevCreatedAtFilter, status: "open" },
+        _count: { id: true },
+      }),
+      prisma.deal.count({ where: { ...baseWhere, ...createdAtFilter, isUnsorted: true } }),
+      prisma.deal.findMany({
+        where: { ...baseWhere, ...createdAtFilter, status: "open" },
+        orderBy: { valueCents: "desc" },
+        take: 5,
+        include: { contact: { select: { name: true } }, stage: { select: { name: true } } },
+      }),
+      prisma.deal.findMany({
+        where: { ...baseWhere, ...closedAtFilter, status: { in: ["won", "lost"] }, closedAt: { not: null } },
+        select: { createdAt: true, closedAt: true },
+      }),
+      prisma.salesTarget.findFirst({
+        where: {
+          workspaceId: filters.workspaceId,
+          ...(filters.period !== "all"
+            ? {
+                OR: [
+                  { startDate: { lte: end }, endDate: { gte: start } },
+                  { startDate: { lte: now }, endDate: { gte: now } },
+                ],
+              }
+            : {
+                startDate: { lte: now },
+                endDate: { gte: now },
+              }),
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]),
+    prisma.deal.groupBy({
+      by: ["priority"],
+      where: { ...baseWhere, ...createdAtFilter, status: "open" },
+      _count: { id: true },
+    }),
+    Promise.all([
+      prisma.webhookLog.count({
+        where: { workspaceId: filters.workspaceId, status: "error", createdAt: { gte: twentyFourHoursAgo } },
+      }),
+      prisma.webhookLog.findMany({
+        where: { workspaceId: filters.workspaceId, status: "error" },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: { id: true, message: true, provider: true, createdAt: true },
+      }),
+    ]),
+    prisma.auditLog.findMany({
+      where: {
+        workspaceId: filters.workspaceId,
+        ...(filters.period !== "all" ? { createdAt: { gte: start, lte: end } } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      include: { user: { select: { name: true } } },
+    }),
+  ])
+
+  const [wonValue, prevWonValue, lostCount, totalOpenStats, prevOpenStats, unsortedCount, topDeals, closedDeals, target] = aggregates
+  const [errorCount, recentErrors] = errorStatsData
+
+  const totalDurationMs = closedDeals.reduce((sum, d) => {
+    if (!d.closedAt) return sum
+    return sum + (d.closedAt.getTime() - d.createdAt.getTime())
+  }, 0)
+  const avgDealDurationDays = closedDeals.length > 0 ? totalDurationMs / closedDeals.length / (1000 * 60 * 60 * 24) : 0
+
+  const targetStats = target
+    ? {
+        targetCents: target.targetCents,
+        actualCents: wonValue._sum.valueCents || 0,
+        fulfillment: target.targetCents > 0 ? ((wonValue._sum.valueCents || 0) / target.targetCents) * 100 : 0,
+        period: target.period,
+      }
+    : null
+
+  const wonCount = wonValue._count.id || 0
+  const winRate = wonCount + lostCount > 0 ? (wonCount / (wonCount + lostCount)) * 100 : 0
+  const wonValueTrend = calcTrend(wonValue._sum.valueCents || 0, prevWonValue._sum.valueCents || 0)
+  const totalOpenCountTrend = calcTrend(totalOpenStats._count.id || 0, prevOpenStats._count.id || 0)
+
+  const forecast: ForecastPoint[] = []
+  const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(forecastBase)
+    d.setDate(d.getDate() - i)
+    forecast.push({ name: d.toLocaleDateString("en-US", { weekday: "short" }), value: 0 })
+  }
+
+  return {
+    wonValueCents: wonValue._sum.valueCents || 0,
+    wonValueTrend,
+    totalOpenValueCents: totalOpenStats._sum.valueCents || 0,
+    totalOpenCount: totalOpenStats._count.id || 0,
+    totalOpenCountTrend,
+    winRate,
+    unsortedCount,
+    avgDealDurationDays,
+    targetStats,
+    topDeals: topDeals.map((d) => ({
+      id: d.id,
+      name: d.title,
+      valueCents: d.valueCents,
+      contactName: d.contact?.name || "No Contact",
+      stageName: d.stage?.name || "No Stage",
+    })),
+    recentActivities: recentActivities.map((a) => ({
+      id: a.id,
+      action: a.action,
+      entityType: a.entityType || "unknown",
+      entityId: a.entityId || "unknown",
+      details: a.payload,
+      createdAt: a.createdAt,
+      user: { name: a.user?.name || "System" },
+    })),
+    priorityStats: priorityStatsRaw.map((p) => ({ priority: p.priority, count: p._count.id })),
+    errorStats: {
+      count: errorCount,
+      recentErrors: recentErrors.map((e) => ({
+        id: e.id,
+        message: e.message || "Unknown error",
+        provider: e.provider,
+        createdAt: e.createdAt,
+      })),
+    },
+    forecast,
+  }
+}

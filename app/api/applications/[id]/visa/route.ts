@@ -1,0 +1,160 @@
+import { NextRequest } from "next/server"
+import { z } from "zod"
+import { VisaAppStatus, Prisma } from "@prisma/client"
+
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+
+const visaCreateSchema = z.object({
+  status: z.nativeEnum(VisaAppStatus).default(VisaAppStatus.NOT_STARTED),
+  appointmentDate: z.string().datetime().optional().nullable(),
+  appointmentTime: z.string().optional().nullable(),
+  appointmentLocation: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+const visaUpdateSchema = z.object({
+  status: z.nativeEnum(VisaAppStatus).optional(),
+  appointmentDate: z.string().datetime().optional().nullable(),
+  appointmentTime: z.string().optional().nullable(),
+  appointmentLocation: z.string().optional().nullable(),
+  visaNumber: z.string().optional().nullable(),
+  visaValidFrom: z.string().datetime().optional().nullable(),
+  visaValidTo: z.string().datetime().optional().nullable(),
+  rejectionReason: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+const visaEventSchema = z.object({
+  type: z.string().min(1),
+  description: z.string().min(1),
+  metadata: z.record(z.unknown()).optional(),
+})
+
+type Params = { id: string }
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const application = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+  })
+  if (!application) return notFound("Application not found")
+
+  const visaApplication = await prisma.visaApplication.findUnique({
+    where: { applicationId: params?.id },
+    include: {
+      events: { orderBy: { createdAt: "desc" } },
+    },
+  })
+
+  return jsonSuccess({ visaApplication })
+})
+
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const url = new URL(req.url)
+  const action = url.searchParams.get("action")
+
+  const application = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+  })
+  if (!application) return notFound("Application not found")
+
+  if (action === "add-event") {
+    const parsed = visaEventSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    }
+
+    const visaApp = await prisma.visaApplication.findUnique({
+      where: { applicationId: params?.id },
+    })
+    if (!visaApp) return notFound("Visa application not found")
+
+const event = await prisma.visaEvent.create({
+        data: {
+          visaApplicationId: visaApp.id,
+          type: parsed.data.type,
+          description: parsed.data.description,
+          metadata: parsed.data.metadata as Prisma.InputJsonValue ?? Prisma.JsonNull,
+        },
+      })
+
+    return jsonSuccess({ event }, 201)
+  }
+
+  const parsed = visaCreateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+  const existing = await prisma.visaApplication.findUnique({
+    where: { applicationId: params?.id },
+  })
+  if (existing) return badRequest("Visa application already exists")
+
+  const visaApplication = await prisma.visaApplication.create({
+    data: {
+      applicationId: params?.id!,
+      status: parsed.data.status,
+      appointmentDate: parsed.data.appointmentDate ? new Date(parsed.data.appointmentDate) : null,
+      appointmentTime: parsed.data.appointmentTime,
+      appointmentLocation: parsed.data.appointmentLocation,
+      notes: parsed.data.notes,
+    },
+    include: { events: true },
+  })
+
+  return jsonSuccess({ visaApplication }, 201)
+})
+
+export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  const parsed = visaUpdateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+  const application = await prisma.application.findFirst({
+    where: { id: params?.id, workspaceId: auth.workspace.id },
+  })
+  if (!application) return notFound("Application not found")
+
+  const existing = await prisma.visaApplication.findUnique({
+    where: { applicationId: params?.id },
+  })
+  if (!existing) return notFound("Visa application not found")
+
+  const updateData: Record<string, unknown> = {}
+  
+  if (parsed.data.status !== undefined) updateData.status = parsed.data.status
+  if (parsed.data.appointmentDate !== undefined) {
+    updateData.appointmentDate = parsed.data.appointmentDate ? new Date(parsed.data.appointmentDate) : null
+  }
+  if (parsed.data.appointmentTime !== undefined) updateData.appointmentTime = parsed.data.appointmentTime
+  if (parsed.data.appointmentLocation !== undefined) updateData.appointmentLocation = parsed.data.appointmentLocation
+  if (parsed.data.visaNumber !== undefined) updateData.visaNumber = parsed.data.visaNumber
+  if (parsed.data.visaValidFrom !== undefined) {
+    updateData.visaValidFrom = parsed.data.visaValidFrom ? new Date(parsed.data.visaValidFrom) : null
+  }
+  if (parsed.data.visaValidTo !== undefined) {
+    updateData.visaValidTo = parsed.data.visaValidTo ? new Date(parsed.data.visaValidTo) : null
+  }
+  if (parsed.data.rejectionReason !== undefined) updateData.rejectionReason = parsed.data.rejectionReason
+  if (parsed.data.notes !== undefined) updateData.notes = parsed.data.notes
+
+  if (parsed.data.status === VisaAppStatus.SUBMITTED && !existing.submittedAt) {
+    updateData.submittedAt = new Date()
+  }
+  if (parsed.data.status === VisaAppStatus.APPROVED || parsed.data.status === VisaAppStatus.REJECTED) {
+    if (!existing.decisionDate) {
+      updateData.decisionDate = new Date()
+    }
+  }
+
+  const visaApplication = await prisma.visaApplication.update({
+    where: { applicationId: params?.id },
+    data: updateData,
+    include: { events: { orderBy: { createdAt: "desc" } } },
+  })
+
+  return jsonSuccess({ visaApplication })
+})

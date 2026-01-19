@@ -1,0 +1,2 @@
+Hech qachon supabasedan foydalanma, biz neondb-dan foydalanyapmiz.
+Middleware.ts Nextjsning so'nggi versiyasida eskirgan, hozirda proxy.tsdan foydalaniladi.

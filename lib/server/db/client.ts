@@ -1,0 +1,346 @@
+import { PrismaClient, Prisma } from "@prisma/client"
+import { logger } from "../logger"
+
+declare global {
+  var __prisma: PrismaClient | undefined
+  var __prismaWarmupDone: boolean | undefined
+  var __readReplica: PrismaClient | undefined
+  var __circuitBreaker: CircuitBreaker | undefined
+}
+
+interface PoolConfig {
+  connectionLimit: number
+  poolTimeout: number
+  connectTimeout: number
+  idleTimeout: number
+}
+
+interface CircuitBreaker {
+  failures: number
+  lastFailure: number
+  state: 'closed' | 'open' | 'half-open'
+}
+
+const CIRCUIT_BREAKER_CONFIG = {
+  failureThreshold: 5,
+  resetTimeout: 30000,
+  halfOpenRequests: 3,
+}
+
+const RETRY_CONFIG = {
+  maxRetries: 3,
+  initialDelayMs: 100,
+  maxDelayMs: 5000,
+  backoffMultiplier: 2,
+}
+
+const ENV = process.env.NODE_ENV || "development"
+const IS_PRODUCTION = ENV === "production"
+const IS_NEON = process.env.DATABASE_URL?.includes("neon.tech") ?? false
+const IS_SERVERLESS: boolean = IS_NEON
+
+const POOL_CONFIG: PoolConfig = IS_PRODUCTION
+  ? {
+      connectionLimit: IS_SERVERLESS ? 20 : 25,
+      poolTimeout: IS_SERVERLESS ? 20 : 15,
+      connectTimeout: IS_SERVERLESS ? 15 : 10,
+      idleTimeout: IS_SERVERLESS ? 30 : 600,
+    }
+  : {
+      connectionLimit: IS_SERVERLESS ? 20 : 10,
+      poolTimeout: 20,
+      connectTimeout: 10,
+      idleTimeout: 60,
+    }
+
+function getCircuitBreaker(): CircuitBreaker {
+  if (!global.__circuitBreaker) {
+    global.__circuitBreaker = {
+      failures: 0,
+      lastFailure: 0,
+      state: 'closed',
+    }
+  }
+  return global.__circuitBreaker
+}
+
+function updateCircuitBreaker(success: boolean): void {
+  const cb = getCircuitBreaker()
+  
+  if (success) {
+    cb.failures = 0
+    cb.state = 'closed'
+  } else {
+    cb.failures++
+    cb.lastFailure = Date.now()
+    
+    if (cb.failures >= CIRCUIT_BREAKER_CONFIG.failureThreshold) {
+      cb.state = 'open'
+      logger.error({ failures: cb.failures }, "Circuit breaker opened - database connection failing")
+    }
+  }
+}
+
+function canAttemptRequest(): boolean {
+  const cb = getCircuitBreaker()
+  
+  if (cb.state === 'closed') return true
+  
+  if (cb.state === 'open') {
+    const timeSinceLastFailure = Date.now() - cb.lastFailure
+    if (timeSinceLastFailure >= CIRCUIT_BREAKER_CONFIG.resetTimeout) {
+      cb.state = 'half-open'
+      logger.info("Circuit breaker half-open - attempting recovery")
+      return true
+    }
+    return false
+  }
+  
+  return true
+}
+
+function isRetryableError(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    const retryableCodes = ['P1001', 'P1002', 'P1008', 'P1017', 'P2024']
+    return retryableCodes.includes(error.code)
+  }
+  
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    return true
+  }
+  
+  if (error instanceof Error) {
+    const retryableMessages = [
+      'Connection refused',
+      'Connection reset',
+      'ETIMEDOUT',
+      'ECONNRESET',
+      'ENOTFOUND',
+      'socket hang up',
+      'connect ECONNREFUSED',
+      'Too many connections',
+      'Connection pool timeout',
+    ]
+    return retryableMessages.some(msg => error.message.includes(msg))
+  }
+  
+  return false
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+export async function withRetry<T>(
+  operation: () => Promise<T>,
+  context?: string
+): Promise<T> {
+  if (!canAttemptRequest()) {
+    const cb = getCircuitBreaker()
+    const retryAfter = Math.ceil((CIRCUIT_BREAKER_CONFIG.resetTimeout - (Date.now() - cb.lastFailure)) / 1000)
+    throw new Error(`Database circuit breaker is open. Retry after ${retryAfter}s`)
+  }
+  
+  let lastError: unknown
+  
+  for (let attempt = 0; attempt < RETRY_CONFIG.maxRetries; attempt++) {
+    try {
+      const result = await operation()
+      updateCircuitBreaker(true)
+      return result
+    } catch (error) {
+      lastError = error
+      
+      if (!isRetryableError(error)) {
+        throw error
+      }
+      
+      const delay = Math.min(
+        RETRY_CONFIG.initialDelayMs * Math.pow(RETRY_CONFIG.backoffMultiplier, attempt),
+        RETRY_CONFIG.maxDelayMs
+      )
+      
+      logger.warn({
+        attempt: attempt + 1,
+        maxRetries: RETRY_CONFIG.maxRetries,
+        delay,
+        error: error instanceof Error ? error.message : String(error),
+        context,
+      }, "Database operation failed, retrying...")
+      
+      await sleep(delay)
+    }
+  }
+  
+  updateCircuitBreaker(false)
+  logger.error({
+    context,
+    error: lastError instanceof Error ? lastError.message : String(lastError),
+  }, "Database operation failed after all retries")
+  
+  throw lastError
+}
+
+function buildConnectionUrl(isReadReplica = false): string {
+  const baseUrl = isReadReplica
+    ? process.env.DATABASE_READ_REPLICA_URL || process.env.DATABASE_URL
+    : process.env.DATABASE_URL
+
+  if (!baseUrl) {
+    throw new Error("DATABASE_URL environment variable is required")
+  }
+
+  const url = new URL(baseUrl)
+  url.searchParams.set("connection_limit", String(POOL_CONFIG.connectionLimit))
+  url.searchParams.set("pool_timeout", String(POOL_CONFIG.poolTimeout))
+  url.searchParams.set("connect_timeout", String(POOL_CONFIG.connectTimeout))
+
+  if (!url.searchParams.has("sslmode")) {
+    url.searchParams.set("sslmode", "require")
+  }
+
+  if (IS_NEON) {
+    url.searchParams.set("pgbouncer", "true")
+    url.searchParams.set("statement_cache_size", "0")
+  }
+
+  return url.toString()
+}
+
+async function warmupConnection(client: PrismaClient): Promise<void> {
+  if (global.__prismaWarmupDone) return
+
+  try {
+    await withRetry(
+      () => client.$queryRaw`SELECT 1`,
+      "warmup"
+    )
+    global.__prismaWarmupDone = true
+    logger.info("Database connection warmed up")
+  } catch (error) {
+    logger.warn({ err: error }, "Database warmup failed, will retry on first query")
+  }
+}
+
+const createPrismaClient = (isReadReplica = false): PrismaClient => {
+  const connectionUrl = buildConnectionUrl(isReadReplica)
+
+  const client = new PrismaClient({
+    log: IS_PRODUCTION
+      ? [{ level: "error", emit: "stdout" }]
+      : [
+          { level: "query", emit: "event" },
+          { level: "error", emit: "stdout" },
+          { level: "warn", emit: "stdout" },
+        ],
+    datasources: {
+      db: { url: connectionUrl },
+    },
+  })
+
+  client
+    .$connect()
+    .then(() => {
+      logger.info({
+        isReadReplica,
+        poolSize: POOL_CONFIG.connectionLimit,
+        isServerless: IS_SERVERLESS,
+      }, `Database ${isReadReplica ? "(read replica) " : ""}connected successfully`)
+      if (!isReadReplica) warmupConnection(client)
+    })
+    .catch((err: Error) => {
+      logger.error({ err }, `Failed to connect to database${isReadReplica ? " (read replica)" : ""}`)
+    })
+
+  return client
+}
+
+export const prisma: PrismaClient = global.__prisma ?? createPrismaClient()
+
+export const readReplica: PrismaClient =
+  process.env.DATABASE_READ_REPLICA_URL
+    ? global.__readReplica ?? createPrismaClient(true)
+    : prisma
+
+if (!IS_PRODUCTION) {
+  global.__prisma = prisma
+  if (process.env.DATABASE_READ_REPLICA_URL) {
+    global.__readReplica = readReplica
+  }
+}
+
+if (!IS_PRODUCTION) {
+  ;(prisma as any).$on?.("query", (e: any) => {
+    if (e.duration > 500) {
+      logger.warn(
+        {
+          query: e.query?.substring(0, 200),
+          duration: e.duration,
+          params: e.params?.substring(0, 100),
+        },
+        "Slow query detected"
+      )
+    }
+  })
+}
+
+export function getPoolConfig(): PoolConfig & { isServerless: boolean } {
+  return {
+    ...POOL_CONFIG,
+    isServerless: IS_SERVERLESS,
+  }
+}
+
+export function getReadReplica(): PrismaClient {
+  return readReplica
+}
+
+export function getReadClient(): PrismaClient {
+  return readReplica
+}
+
+export async function readQuery<T>(queryFn: (client: PrismaClient) => Promise<T>): Promise<T> {
+  return withRetry(() => queryFn(readReplica), "readQuery")
+}
+
+export function getCircuitBreakerStatus(): { state: string; failures: number; canRetry: boolean } {
+  const cb = getCircuitBreaker()
+  return {
+    state: cb.state,
+    failures: cb.failures,
+    canRetry: canAttemptRequest(),
+  }
+}
+
+if (IS_NEON) {
+  const WARMUP_INTERVAL = 4 * 60 * 1000
+  setInterval(async () => {
+    try {
+      await prisma.$queryRaw`SELECT 1`
+      logger.debug("Database warmup query executed")
+    } catch (error) {
+      logger.warn({ err: error }, "Database warmup query failed")
+    }
+  }, WARMUP_INTERVAL)
+  logger.info(`Database warmup interval started (${WARMUP_INTERVAL / 1000}s)`)
+}
+
+if (typeof process !== "undefined") {
+  const cleanup = async () => {
+    logger.info("Disconnecting from database...")
+    await Promise.all([
+      prisma.$disconnect(),
+      readReplica !== prisma ? readReplica.$disconnect() : Promise.resolve(),
+    ])
+  }
+
+  process.on("beforeExit", cleanup)
+  process.on("SIGINT", async () => {
+    await cleanup()
+    process.exit(0)
+  })
+  process.on("SIGTERM", async () => {
+    await cleanup()
+    process.exit(0)
+  })
+}

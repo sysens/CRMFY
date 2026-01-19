@@ -1,0 +1,172 @@
+'use client';
+
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Check, Loader2, Trash, Archive, X, MoreHorizontal } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Separator } from '@/components/ui/separator';
+import { cn } from '@/lib/utils';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { uz } from 'date-fns/locale';
+import type { Conversation } from '@/lib/types/inbox';
+import { PlatformIcon, getMediaUrl } from './shared';
+
+interface ConversationItemProps {
+  conversation: Conversation;
+  isActive: boolean;
+  onClick: () => void;
+  onAction: (conversationId: string, action: 'archive' | 'delete' | 'block') => void;
+}
+
+export function ConversationItem({ conversation, isActive, onClick, onAction }: ConversationItemProps) {
+  const [showActions, setShowActions] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const displayName = conversation.contact?.name || conversation.externalChatId;
+  
+  const lastMsgTime = useMemo(() => {
+    if (!conversation.lastMessageAt) return '';
+    try {
+      const date = new Date(conversation.lastMessageAt);
+      return formatDistanceToNowStrict(date, { locale: uz });
+    } catch (err) {
+      console.warn('[ConversationItem] Sana formatlashda xatolik:', err);
+      return '';
+    }
+  }, [conversation.lastMessageAt]);
+
+  useEffect(() => {
+    if (!showActions) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setShowActions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showActions]);
+
+  const handleActionClick = (e: React.MouseEvent, action: 'archive' | 'delete' | 'block') => {
+    e.stopPropagation();
+    setShowActions(false);
+    onAction(conversation.id, action);
+  };
+
+  return (
+    <div 
+      onClick={onClick}
+      className={cn(
+        "group relative flex items-center gap-3 rounded-xl p-3 text-left transition-all hover:bg-accent cursor-pointer mx-2 mb-1 border border-transparent",
+        isActive ? "bg-accent border-border" : "bg-transparent"
+      )}
+    >
+      <div className="relative flex-shrink-0">
+        <Avatar className="h-12 w-12 border border-border shadow-sm">
+          <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
+          <AvatarFallback className="bg-primary/5 text-primary text-xs font-bold">
+            {displayName.substring(0, 2).toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+        {conversation.channel && (
+          <div className="absolute -bottom-1 -right-1">
+             <PlatformIcon provider={conversation.channel.provider} className="w-5 h-5 border-2 border-background" />
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+        <div className="flex items-center justify-between">
+          <span className="font-bold truncate text-foreground text-[15px] leading-tight">
+            {displayName}
+          </span>
+          <span className={cn("text-[11px] flex-shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
+            {lastMsgTime}
+          </span>
+        </div>
+        
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[13px] text-muted-foreground truncate line-clamp-1 flex-1">
+            {conversation.lastMessage ? (
+              <>
+                {conversation.lastMessage.direction === 'out' && <Check size={14} className="inline mr-1 text-blue-500" />}
+                {conversation.lastMessage.text}
+              </>
+            ) : (
+              <span className="italic text-xs opacity-50">Xabarlar yo'q</span>
+            )}
+          </div>
+          
+          {conversation.unreadCount > 0 && (
+            <div className="flex-shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
+              {conversation.unreadCount}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div 
+        className={cn(
+          "absolute right-2 top-1/2 -translate-y-1/2 transition-opacity z-20",
+          showActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        )}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative" ref={dropdownRef}>
+          <Button 
+            variant="secondary" 
+            size="icon" 
+            className="h-9 w-9 rounded-full bg-background shadow-lg border border-border hover:scale-105 transition-transform"
+            onClick={() => setShowActions(!showActions)}
+          >
+            <MoreHorizontal size={18} />
+          </Button>
+          
+          {showActions && (
+            <div className="absolute right-0 top-full mt-2 w-56 bg-popover text-popover-foreground rounded-2xl shadow-2xl border border-border py-2 z-40 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                <div className="px-4 py-2 mb-1 border-b border-border bg-muted/30">
+                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Chat ma'lumotlari</p>
+                  <div className="text-xs font-bold truncate mt-0.5 flex items-center gap-1.5">
+                    {conversation.deal ? (
+                      <>
+                        <div className="w-2 h-2 rounded-full bg-blue-500" />
+                        Bitimga biriktirilgan: {conversation.deal.title}
+                      </>
+                    ) : (
+                      <>
+                        <div className="w-2 h-2 rounded-full bg-muted-foreground/30" />
+                        Bitim biriktirilmagan
+                      </>
+                    )}
+                  </div>
+                </div>
+              
+              <div className="p-1">
+                <button 
+                  onClick={(e) => handleActionClick(e, 'archive')}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-accent rounded-xl transition-colors"
+                >
+                  <Archive size={16} className="text-muted-foreground" />
+                  Arxivga qo'shish
+                </button>
+                <Separator className="my-1 mx-2" />
+                <button 
+                  onClick={(e) => handleActionClick(e, 'delete')}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-destructive/10 text-destructive rounded-xl transition-colors"
+                >
+                  <Trash size={16} />
+                  O'chirish
+                </button>
+                <button 
+                  onClick={(e) => handleActionClick(e, 'block')}
+                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-destructive/10 text-destructive rounded-xl transition-colors"
+                >
+                  <X size={16} />
+                  Bloklash
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

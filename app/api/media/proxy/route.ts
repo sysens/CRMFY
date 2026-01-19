@@ -1,0 +1,233 @@
+import { NextRequest, NextResponse } from "next/server"
+import { getAuth } from "@/lib/server/auth"
+import dns from "dns"
+import { promisify } from "util"
+
+const dnsLookup = promisify(dns.lookup)
+
+const PRIVATE_IP_RANGES = [
+  /^127\./,
+  /^10\./,
+  /^172\.(1[6-9]|2[0-9]|3[0-1])\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^0\./,
+  /^100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\./,
+  /^198\.1[89]\./,
+  /^localhost$/i,
+  /^\[?::1\]?$/,
+  /^\[?fe80:/i,
+  /^\[?fc00:/i,
+  /^\[?fd00:/i,
+  /^\[?10\./i,
+  /^\[?172\.(1[6-9]|2[0-9]|3[0-1])\./i,
+  /^\[?192\.168\./i,
+]
+
+const ALLOWED_HOSTS = [
+  'api.telegram.org',
+]
+
+const ALLOWED_HOST_PATTERNS = [
+  /^[a-z0-9-]+\.r2\.dev$/,
+  /^pub-[a-z0-9]+\.r2\.dev$/,
+]
+
+const ALLOWED_CONTENT_TYPES = [
+  'image/',
+  'audio/',
+  'video/',
+  'application/pdf',
+]
+
+const MAX_FILE_SIZE = 50 * 1024 * 1024
+
+function isPrivateIP(ip: string): boolean {
+  return PRIVATE_IP_RANGES.some(pattern => pattern.test(ip))
+}
+
+function isAllowedHost(hostname: string): boolean {
+  if (ALLOWED_HOSTS.includes(hostname)) {
+    return true
+  }
+  
+  return ALLOWED_HOST_PATTERNS.some(pattern => pattern.test(hostname))
+}
+
+function isAllowedContentType(contentType: string): boolean {
+  return ALLOWED_CONTENT_TYPES.some(allowed => contentType.startsWith(allowed))
+}
+
+async function checkDNSRebinding(hostname: string): Promise<{ safe: boolean; resolvedIP?: string }> {
+  try {
+    const { address } = await dnsLookup(hostname)
+    
+    if (isPrivateIP(address)) {
+      console.warn(`[Media Proxy] DNS rebinding attempt detected: ${hostname} resolved to private IP ${address}`)
+      return { safe: false, resolvedIP: address }
+    }
+    
+    return { safe: true, resolvedIP: address }
+  } catch (error) {
+    console.error(`[Media Proxy] DNS lookup failed for ${hostname}:`, error)
+    return { safe: false }
+  }
+}
+
+async function isAllowedUrl(url: string): Promise<{ allowed: boolean; reason?: string }> {
+  try {
+    const parsed = new URL(url)
+    
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return { allowed: false, reason: 'invalid_protocol' }
+    }
+    
+    if (isPrivateIP(parsed.hostname)) {
+      return { allowed: false, reason: 'private_ip' }
+    }
+    
+    if (!isAllowedHost(parsed.hostname)) {
+      return { allowed: false, reason: 'host_not_allowed' }
+    }
+    
+    if (parsed.hostname === 'api.telegram.org') {
+      if (!parsed.pathname.startsWith('/file/bot')) {
+        return { allowed: false, reason: 'invalid_telegram_path' }
+      }
+    }
+    
+    const dnsCheck = await checkDNSRebinding(parsed.hostname)
+    if (!dnsCheck.safe) {
+      return { allowed: false, reason: 'dns_rebinding' }
+    }
+    
+    return { allowed: true }
+  } catch {
+    return { allowed: false, reason: 'invalid_url' }
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const url = req.nextUrl.searchParams.get("url")
+  if (!url) {
+    return NextResponse.json({ error: "Missing url parameter" }, { status: 400 })
+  }
+
+  const urlCheck = await isAllowedUrl(url)
+  if (!urlCheck.allowed) {
+    console.warn(`[Media Proxy] Blocked request from user ${auth.user.id}: ${url} - reason: ${urlCheck.reason}`)
+    return NextResponse.json({ error: "Invalid or blocked media URL" }, { status: 400 })
+  }
+
+  try {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 30000)
+    
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'CRM-Media-Proxy/1.0',
+      },
+    })
+    
+    clearTimeout(timeoutId)
+    
+    if (!response.ok) {
+      console.error(`Media fetch failed: ${response.status} ${response.statusText} for ${url}`)
+      return NextResponse.json({ error: "Failed to fetch media" }, { status: 502 })
+    }
+
+    const contentLength = response.headers.get('content-length')
+    if (contentLength && parseInt(contentLength) > MAX_FILE_SIZE) {
+      return NextResponse.json({ error: "File too large" }, { status: 413 })
+    }
+
+    let contentType = response.headers.get("content-type") || ""
+    
+    if (contentType && contentType !== "application/octet-stream" && !isAllowedContentType(contentType)) {
+      console.warn(`[Media Proxy] Blocked content-type: ${contentType} for ${url}`)
+      return NextResponse.json({ error: "Invalid content type" }, { status: 415 })
+    }
+    
+    if (!contentType || contentType === "application/octet-stream") {
+      const ext = url.split('.').pop()?.split('?')[0].toLowerCase()
+      const mimeTypes: Record<string, string> = {
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        png: 'image/png',
+        gif: 'image/gif',
+        webp: 'image/webp',
+        ogg: 'audio/ogg',
+        oga: 'audio/ogg',
+        mp3: 'audio/mpeg',
+        m4a: 'audio/mp4',
+        opus: 'audio/ogg',
+        mp4: 'video/mp4',
+        mov: 'video/quicktime',
+        webm: 'video/webm',
+        avi: 'video/x-msvideo',
+        pdf: 'application/pdf',
+      }
+      
+      if (ext && mimeTypes[ext]) {
+        contentType = mimeTypes[ext]
+      } else if (url.includes('/voice/')) {
+        contentType = 'audio/ogg'
+      } else if (url.includes('/video/') || url.includes('/video_note/')) {
+        contentType = 'video/mp4'
+      } else {
+        contentType = 'image/jpeg'
+      }
+    }
+
+    if (!response.body) {
+      return NextResponse.json({ error: "Empty response" }, { status: 502 })
+    }
+
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let totalSize = 0
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      
+      totalSize += value.length
+      if (totalSize > MAX_FILE_SIZE) {
+        reader.cancel()
+        console.warn(`[Media Proxy] File size exceeded limit during streaming: ${totalSize} bytes for ${url}`)
+        return NextResponse.json({ error: "File too large" }, { status: 413 })
+      }
+      
+      chunks.push(value)
+    }
+
+    const buffer = new Uint8Array(totalSize)
+    let offset = 0
+    for (const chunk of chunks) {
+      buffer.set(chunk, offset)
+      offset += chunk.length
+    }
+
+    return new NextResponse(buffer, {
+      headers: {
+        "Content-Type": contentType || "application/octet-stream",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "Content-Length": buffer.byteLength.toString(),
+        "X-Content-Type-Options": "nosniff",
+      },
+    })
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      console.error(`[Media Proxy] Request timeout for ${url}`)
+      return NextResponse.json({ error: "Request timeout" }, { status: 504 })
+    }
+    console.error('[Media Proxy] Error:', error)
+    return NextResponse.json({ error: "Internal server error while proxying media" }, { status: 500 })
+  }
+}

@@ -1,0 +1,439 @@
+import { Role } from "@prisma/client"
+import { NextRequest } from "next/server"
+import { cookies } from "next/headers"
+
+import { prisma } from "../db"
+import { logger } from "../logger"
+import {
+  createRedisSession,
+  getRedisSession,
+  deleteRedisSession,
+  deleteAllUserSessions,
+  createRefreshTokenRedis,
+  validateRefreshToken,
+  deleteRefreshToken,
+  deleteAllUserRefreshTokens,
+  updateSessionWorkspace,
+  needsSessionRotation,
+  rotateSession,
+  CachedSession,
+} from "./redis-session"
+import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from "./cookies"
+
+interface AuthUser {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  isAdmin: boolean
+  createdAt: Date
+}
+
+interface AuthWorkspace {
+  id: string
+  name: string
+  hasBranches: boolean
+  autoAssignLeads: boolean
+  createdAt: Date
+}
+
+interface AuthMembership {
+  workspaceId: string
+  userId: string
+  role: Role
+  branchId: string | null
+}
+
+interface AuthSession {
+  id: string
+  userId: string
+  workspaceId: string | null
+  ipAddress: string
+  userAgent: string
+  expiresAt: Date
+}
+
+export interface AuthContext {
+  session: AuthSession
+  user: AuthUser
+  workspace: AuthWorkspace | null
+  membership: AuthMembership | null
+}
+
+interface CreateSessionOptions {
+  invalidateExisting?: boolean
+  maxConcurrentSessions?: number
+}
+
+function cachedToAuthContext(cached: CachedSession): AuthContext {
+  return {
+    session: {
+      id: cached.session.id,
+      userId: cached.session.userId,
+      workspaceId: cached.session.workspaceId,
+      ipAddress: cached.session.ipAddress,
+      userAgent: cached.session.userAgent,
+      expiresAt: new Date(cached.session.expiresAt),
+    },
+    user: {
+      id: cached.user.id,
+      email: cached.user.email,
+      name: cached.user.name,
+      avatarUrl: cached.user.avatarUrl,
+      isAdmin: cached.user.isAdmin,
+      createdAt: new Date(),
+    },
+    workspace: cached.workspace ? {
+      id: cached.workspace.id,
+      name: cached.workspace.name,
+      hasBranches: cached.workspace.hasBranches,
+      autoAssignLeads: cached.workspace.autoAssignLeads ?? false,
+      createdAt: new Date(),
+    } : null,
+    membership: cached.membership ? {
+      workspaceId: cached.membership.workspaceId,
+      userId: cached.membership.userId,
+      role: cached.membership.role as Role,
+      branchId: cached.membership.branchId,
+    } : null,
+  }
+}
+
+export async function getSession() {
+  const cookieStore = await cookies()
+  const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
+  if (!sessionId) return null
+
+  const cached = await getRedisSession(sessionId)
+  if (!cached) return null
+
+  return {
+    id: cached.user.id,
+    email: cached.user.email,
+    name: cached.user.name,
+    avatarUrl: cached.user.avatarUrl,
+    isAdmin: cached.user.isAdmin,
+  }
+}
+
+export async function createSession(
+  userId: string, 
+  workspaceId: string | null, 
+  req?: NextRequest,
+  options: CreateSessionOptions = {}
+) {
+  const { invalidateExisting = true, maxConcurrentSessions = 5 } = options
+  
+  const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  const userAgent = req?.headers.get("user-agent") || "unknown"
+
+  if (invalidateExisting) {
+    await deleteAllUserSessions(userId)
+      await deleteAllUserRefreshTokens(userId)
+      
+      logger.info({ userId }, "[Session Security] Invalidated existing sessions for user")
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      memberships: {
+        where: workspaceId ? { workspaceId } : undefined,
+        include: { workspace: true },
+        take: 1,
+      },
+    },
+  })
+
+  if (!user) {
+    throw new Error("User not found")
+  }
+
+  const membership = user.memberships[0] || null
+  const workspace = membership?.workspace || null
+
+  const userInfo = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    avatarUrl: user.avatarUrl,
+    isAdmin: user.isAdmin,
+  }
+
+  const workspaceInfo = workspace ? {
+    id: workspace.id,
+    name: workspace.name,
+    hasBranches: workspace.hasBranches,
+    autoAssignLeads: workspace.autoAssignLeads,
+  } : null
+
+  const membershipInfo = membership ? {
+    workspaceId: membership.workspaceId,
+    userId: membership.userId,
+    role: membership.role,
+    branchId: membership.branchId,
+  } : null
+
+  const sessionData = await createRedisSession(
+    userId,
+    workspaceId,
+    userInfo,
+    workspaceInfo,
+    membershipInfo,
+    ipAddress,
+    userAgent
+  )
+
+  return {
+    session: {
+      id: sessionData.id,
+      expiresAt: new Date(sessionData.expiresAt),
+    },
+    ipAddress,
+    userAgent,
+  }
+}
+
+export async function createRefreshToken(userId: string, req?: NextRequest) {
+  const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  const userAgent = req?.headers.get("user-agent") || "unknown"
+
+  return createRefreshTokenRedis(userId, ipAddress, userAgent)
+}
+
+export async function deleteSession(sessionId: string) {
+  await deleteRedisSession(sessionId)
+}
+
+export async function invalidateAllUserSessions(userId: string) {
+  await deleteAllUserSessions(userId)
+  await deleteAllUserRefreshTokens(userId)
+}
+
+function validateSessionContext(cached: CachedSession, req: NextRequest): { valid: boolean; reason?: string } {
+  const currentIP = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  const currentUA = req.headers.get("user-agent") || "unknown"
+  
+  if (cached.session.ipAddress !== "unknown" && currentIP !== "unknown") {
+    const cachedIPParts = cached.session.ipAddress.split(".").slice(0, 2).join(".")
+    const currentIPParts = currentIP.split(".").slice(0, 2).join(".")
+    
+    if (cachedIPParts !== currentIPParts && cached.session.ipAddress !== currentIP) {
+      const cachedUABase = cached.session.userAgent.split("/")[0]
+      const currentUABase = currentUA.split("/")[0]
+      
+      if (cachedUABase !== currentUABase) {
+          logger.warn({ sessionId: cached.session.id, oldIP: cached.session.ipAddress, newIP: currentIP }, "[Session Security] Suspicious context change")
+          return { valid: false, reason: "context_changed" }
+      }
+    }
+  }
+  
+  return { valid: true }
+}
+
+export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
+  const sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value
+
+  if (sessionId) {
+    const cached = await getRedisSession(sessionId)
+    if (cached) {
+      const contextCheck = validateSessionContext(cached, req)
+        if (!contextCheck.valid) {
+          logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
+          await deleteRedisSession(sessionId)
+        return null
+      }
+      
+      if (needsSessionRotation(cached)) {
+        const rotated = await rotateSession(sessionId)
+        if (rotated) {
+          try {
+            const cookieStore = await cookies()
+            cookieStore.set(SESSION_COOKIE_NAME, rotated.newSessionId, {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === "production",
+              sameSite: "strict",
+              path: "/",
+              expires: new Date(rotated.session.session.expiresAt),
+            })
+          } catch {
+          }
+          return cachedToAuthContext(rotated.session)
+        }
+      }
+      return cachedToAuthContext(cached)
+    }
+  }
+
+  const shouldCheckRefresh = !sessionId || req.cookies.get(REFRESH_COOKIE_NAME)?.value
+  if (!shouldCheckRefresh) {
+    return null
+  }
+
+  const refreshToken = req.cookies.get(REFRESH_COOKIE_NAME)?.value
+  if (!refreshToken) {
+    return null
+  }
+
+  const refreshData = await validateRefreshToken(refreshToken)
+  if (!refreshData) {
+    return null
+  }
+
+  await deleteRefreshToken(refreshData.tokenHash, refreshData.userId)
+
+  const user = await prisma.user.findUnique({
+    where: { id: refreshData.userId },
+    include: {
+      memberships: {
+        include: { workspace: true },
+        take: 1,
+      },
+    },
+  })
+
+  if (!user) {
+    return null
+  }
+
+  const membership = user.memberships[0] || null
+  const workspace = membership?.workspace || null
+
+  const ipAddress = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  const userAgent = req.headers.get("user-agent") || "unknown"
+
+  const userInfo = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    avatarUrl: user.avatarUrl,
+    isAdmin: user.isAdmin,
+  }
+
+  const workspaceInfo = workspace ? {
+    id: workspace.id,
+    name: workspace.name,
+    hasBranches: workspace.hasBranches,
+    autoAssignLeads: workspace.autoAssignLeads,
+  } : null
+
+  const membershipInfo = membership ? {
+    workspaceId: membership.workspaceId,
+    userId: membership.userId,
+    role: membership.role,
+    branchId: membership.branchId,
+  } : null
+
+  const sessionData = await createRedisSession(
+    user.id,
+    workspace?.id || null,
+    userInfo,
+    workspaceInfo,
+    membershipInfo,
+    ipAddress,
+    userAgent
+  )
+
+  try {
+    const cookieStore = await cookies()
+    cookieStore.set(SESSION_COOKIE_NAME, sessionData.id, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      expires: new Date(sessionData.expiresAt),
+    })
+  } catch {
+  }
+
+  return {
+    session: {
+      id: sessionData.id,
+      userId: user.id,
+      workspaceId: workspace?.id || null,
+      ipAddress,
+      userAgent,
+      expiresAt: new Date(sessionData.expiresAt),
+    },
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      isAdmin: user.isAdmin,
+      createdAt: user.createdAt,
+    },
+    workspace: workspace ? {
+      id: workspace.id,
+      name: workspace.name,
+      hasBranches: workspace.hasBranches,
+      autoAssignLeads: workspace.autoAssignLeads,
+      createdAt: workspace.createdAt,
+    } : null,
+    membership: membership ? {
+      workspaceId: membership.workspaceId,
+      userId: membership.userId,
+      role: membership.role,
+      branchId: membership.branchId,
+    } : null,
+  }
+}
+
+export async function switchWorkspace(sessionId: string, workspaceId: string, userId: string): Promise<boolean> {
+  const membership = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId } },
+    include: { workspace: true },
+  })
+
+  if (!membership) {
+    return false
+  }
+
+  const workspaceInfo = {
+    id: membership.workspace.id,
+    name: membership.workspace.name,
+    hasBranches: membership.workspace.hasBranches,
+  }
+
+  const membershipInfo = {
+    workspaceId: membership.workspaceId,
+    userId: membership.userId,
+    role: membership.role,
+    branchId: membership.branchId,
+  }
+
+  return updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
+}
+
+export function sanitizeAuth(auth: AuthContext) {
+  return {
+    user: {
+      id: auth.user.id,
+      email: auth.user.email,
+      name: auth.user.name,
+      avatarUrl: auth.user.avatarUrl,
+      isAdmin: auth.user.isAdmin,
+      createdAt: auth.user.createdAt,
+    },
+    workspace: auth.workspace ? {
+      id: auth.workspace.id,
+      name: auth.workspace.name,
+      hasBranches: auth.workspace.hasBranches,
+      createdAt: auth.workspace.createdAt,
+    } : null,
+    membership: auth.membership ? {
+      workspaceId: auth.membership.workspaceId,
+      role: auth.membership.role,
+      userId: auth.membership.userId,
+    } : null,
+  }
+}
+
+export const ROLE_RANK: Record<Role, number> = {
+  [Role.agent]: 1,
+  [Role.manager]: 2,
+  [Role.admin]: 3,
+}
+
+export const getAuthSession = getSession

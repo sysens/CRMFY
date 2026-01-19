@@ -1,0 +1,336 @@
+'use client'
+
+import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
+import { useSearchParams, useRouter } from 'next/navigation'
+import { Plus, Search, Loader2, MoreHorizontal, Download } from 'lucide-react'
+import {
+  DndContext,
+  DragOverlay,
+  closestCorners,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragStartEvent,
+  type DragOverEvent,
+  type DragEndEvent,
+  useDroppable,
+  defaultDropAnimationSideEffects,
+  type DropAnimation,
+} from '@dnd-kit/core'
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  useSortable,
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
+import { LeadCard } from './LeadCard'
+import { LeadDetailModal } from './LeadDetailModal'
+import { CreateLeadModal } from './CreateLeadModal'
+
+interface Lead {
+  id: string
+  title: string
+  name?: string
+  phone?: string
+  email?: string
+  status: string
+  createdAt: string
+  overdueTaskCount: number
+}
+
+interface LeadColumn {
+  id: string
+  title: string
+  color: string
+  leads: Lead[]
+}
+
+const DroppableColumnBody = ({ column, children }: { column: LeadColumn; children: React.ReactNode }) => {
+  const { setNodeRef } = useDroppable({ id: column.id })
+  return (
+    <div ref={setNodeRef} className="flex-1 overflow-y-auto pr-2 custom-scrollbar pb-4 min-h-[100px]">
+      {children}
+    </div>
+  )
+}
+
+const SortableLeadItem = ({ lead }: { lead: Lead }) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: lead.id,
+    data: { type: 'Lead', lead },
+  })
+
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: isDragging ? 0.3 : 1,
+    touchAction: 'none',
+  }
+
+  return (
+    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+      <LeadCard lead={lead} />
+    </div>
+  )
+}
+
+const LeadsBoardInner = () => {
+  const [columns, setColumns] = useState<LeadColumn[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [activeLead, setActiveLead] = useState<Lead | null>(null)
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
+
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const urlLeadId = searchParams.get('id')
+
+  useEffect(() => {
+    if (urlLeadId) {
+      setSelectedLeadId(urlLeadId)
+    }
+  }, [urlLeadId])
+
+  const handleCloseDetail = () => {
+    setSelectedLeadId(null)
+    if (urlLeadId) {
+      const params = new URLSearchParams(searchParams.toString())
+      params.delete('id')
+      router.replace(`/leads${params.toString() ? `?${params.toString()}` : ''}`)
+    }
+  }
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  const fetchBoard = useCallback(async () => {
+    setIsLoading(true)
+    try {
+      const res = await fetch('/api/leads/kanban')
+      if (!res.ok) throw new Error('Failed to fetch leads')
+      const data = await res.json()
+      
+      const mappedColumns: LeadColumn[] = data.statuses.map((status: any) => ({
+        id: status.id,
+        title: status.name,
+        color: status.color,
+        leads: data.leads.filter((l: any) => l.status === status.id)
+      }))
+      
+      setColumns(mappedColumns)
+    } catch (err) {
+      console.error('Failed to fetch leads:', err)
+      toast.error('Lidlarni yuklashda xatolik yuz berdi')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchBoard()
+  }, [fetchBoard])
+
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>()
+    for (const col of columns) for (const l of col.leads) map.set(l.id, l)
+    return map
+  }, [columns])
+
+  const filteredColumns = useMemo(() => {
+    if (!searchQuery) return columns
+    const q = searchQuery.toLowerCase()
+    return columns.map(col => ({
+      ...col,
+      leads: col.leads.filter(l => 
+        l.title.toLowerCase().includes(q) || 
+        (l.name && l.name.toLowerCase().includes(q)) ||
+        (l.phone && l.phone.includes(q))
+      )
+    }))
+  }, [columns, searchQuery])
+
+  const findColumnId = (id: string) => {
+    return (
+      columns.find((col) => col.leads.some((l) => l.id === id))?.id ||
+      columns.find((col) => col.id === id)?.id
+    )
+  }
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const lead = leadsById.get(String(event.active.id))
+    if (lead) {
+      setActiveLead(lead)
+      setDragSourceColumnId(findColumnId(String(event.active.id)) || null)
+    }
+  }
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event
+    if (!over) return
+
+    const activeId = String(active.id)
+    const overId = String(over.id)
+
+    const activeColumnId = findColumnId(activeId)
+    const overColumnId = findColumnId(overId)
+
+    if (!activeColumnId || !overColumnId || activeColumnId === overColumnId) return
+
+    setColumns((prev) => {
+      const activeCol = prev.find((col) => col.id === activeColumnId)
+      const overCol = prev.find((col) => col.id === overColumnId)
+      if (!activeCol || !overCol) return prev
+
+      const activeIndex = activeCol.leads.findIndex((i) => i.id === activeId)
+      const overIndex = overCol.leads.findIndex((i) => i.id === overId)
+
+      const moved = activeCol.leads[activeIndex]
+      if (!moved) return prev
+
+      const newActiveLeads = activeCol.leads.filter((item) => item.id !== activeId)
+      const newOverLeads = [...overCol.leads]
+      newOverLeads.splice(overIndex >= 0 ? overIndex : newOverLeads.length, 0, { ...moved, status: overColumnId })
+
+      return prev.map((col) => {
+        if (col.id === activeColumnId) return { ...col, leads: newActiveLeads }
+        if (col.id === overColumnId) return { ...col, leads: newOverLeads }
+        return col
+      })
+    })
+  }
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event
+    const activeId = String(active.id)
+    const overColumnId = over ? findColumnId(String(over.id)) : null
+    const sourceColumnId = dragSourceColumnId
+
+    if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
+      try {
+        const res = await fetch(`/api/leads/${activeId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: overColumnId })
+        })
+        if (!res.ok) throw new Error('Failed to update status')
+        toast.success('Lid holati yangilandi')
+      } catch (err) {
+        toast.error('Xatolik yuz berdi')
+        await fetchBoard()
+      }
+    } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId && over) {
+      const activeColIndex = columns.findIndex((col) => col.id === sourceColumnId)
+      const activeItems = columns[activeColIndex]?.leads ?? []
+      const activeIndex = activeItems.findIndex((i) => i.id === activeId)
+      const overIndex = activeItems.findIndex((i) => i.id === String(over.id))
+
+      if (activeIndex !== overIndex && activeIndex >= 0 && overIndex >= 0) {
+        setColumns((prev) => {
+          const newCols = [...prev]
+          newCols[activeColIndex] = {
+            ...newCols[activeColIndex],
+            leads: arrayMove(activeItems, activeIndex, overIndex),
+          }
+          return newCols
+        })
+      }
+    }
+
+    setActiveLead(null)
+    setDragSourceColumnId(null)
+  }
+
+  if (isLoading && columns.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-background h-full">
+        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-background overflow-hidden rounded-sm shadow-sm border border-border">
+      <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-background">
+        <div className="flex items-center gap-4">
+          <h2 className="font-bold text-foreground uppercase tracking-tight text-lg">Lidlar</h2>
+          <Separator orientation="vertical" className="h-6" />
+          <div className="relative group">
+            <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-muted-foreground group-hover:text-foreground transition-colors" size={18} />
+            <input
+              type="text"
+              placeholder="Qidiruv"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-7 pr-4 py-1 text-sm bg-transparent border-none focus:outline-none focus:ring-0 placeholder-muted-foreground text-foreground w-64"
+            />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" className="text-foreground border-border hover:bg-muted" onClick={() => window.location.href = '/api/contacts/export'}>
+              <Download size={16} className="mr-1" /> Eksport qilish
+            </Button>
+          <Button size="sm" className="font-bold uppercase tracking-wide bg-primary hover:bg-primary/90 text-primary-foreground" onClick={() => setIsCreateModalOpen(true)}>
+            <Plus size={16} className="mr-1" /> Yangi lid
+          </Button>
+        </div>
+      </div>
+
+      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
+        <div className="flex-1 flex overflow-hidden bg-muted/30">
+          <div className="flex-1 overflow-x-auto">
+            <div className="flex h-full min-w-max p-4 gap-4">
+              {filteredColumns.map((col) => (
+                <div key={col.id} className="w-[340px] flex flex-col h-full rounded-lg overflow-hidden bg-muted/50">
+                  <div className="p-3 flex flex-col items-center justify-between border-b border-border bg-background/50 backdrop-blur-sm sticky top-0 z-10 border-t-4" style={{ borderTopColor: col.color }}>
+                    <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">{col.title}</h3>
+                    <div className="text-[11px] text-muted-foreground font-medium">{col.leads.length} lid</div>
+                  </div>
+                  <DroppableColumnBody column={col}>
+                    <SortableContext items={col.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+                      <div className="flex flex-col gap-3 p-1">
+                        {col.leads.map((lead) => (
+                          <div key={lead.id} onClick={() => setSelectedLeadId(lead.id)}>
+                            <SortableLeadItem lead={lead} />
+                          </div>
+                        ))}
+                      </div>
+                    </SortableContext>
+                  </DroppableColumnBody>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <DragOverlay dropAnimation={defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as any}>
+          {activeLead ? <LeadCard lead={activeLead} /> : null}
+        </DragOverlay>
+      </DndContext>
+
+      {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
+      {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
+    </div>
+  )
+}
+
+export const LeadsBoard = () => {
+  const [isMounted, setIsMounted] = useState(false)
+  useEffect(() => { setIsMounted(true) }, [])
+  if (!isMounted) return <div className="p-8">Yuklanmoqda...</div>
+  return (
+    <Suspense fallback={<div className="p-8">Yuklanmoqda...</div>}>
+      <LeadsBoardInner />
+    </Suspense>
+  )
+}

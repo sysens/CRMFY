@@ -1,0 +1,98 @@
+import { Provider, Role } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { encryptSecret } from "@/lib/server/crypto"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
+
+const connectSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+})
+
+export async function POST(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const body = await req.json().catch(() => ({}))
+  const parsed = connectSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const workspaceId = auth.workspace.id
+  const { name } = parsed.data
+
+  try {
+    let account = await prisma.channelAccount.findFirst({
+      where: { workspaceId, provider: Provider.whatsapp },
+      include: { whatsappSession: true },
+    })
+
+    if (!account) {
+      account = await prisma.channelAccount.create({
+        data: {
+          workspaceId,
+          provider: Provider.whatsapp,
+          name: name ?? "WhatsApp Account",
+          accessTokenEncrypted: "",
+          status: "connecting",
+        },
+        include: { whatsappSession: true },
+      })
+    } else {
+      account = await prisma.channelAccount.update({
+        where: { id: account.id },
+        data: { name: name ?? account.name, status: "connecting" },
+        include: { whatsappSession: true },
+      })
+    }
+
+    // Force a clean QR login attempt every time this endpoint is called
+    await disconnectClient(account.id).catch(() => {})
+
+    if (!account.whatsappSession) {
+      await prisma.whatsAppSession.create({
+        data: {
+          workspaceId,
+          channelAccountId: account.id,
+          authState: encryptSecret("{}"),
+          status: "connecting",
+          phoneNumber: null,
+          qrCode: null,
+          connectedJid: null,
+          connectedName: null,
+        },
+      })
+    } else {
+      await prisma.whatsAppSession.update({
+        where: { channelAccountId: account.id },
+        data: {
+          status: "connecting",
+          phoneNumber: null,
+          authState: encryptSecret("{}"),
+          qrCode: null,
+          connectedJid: null,
+          connectedName: null,
+        },
+      })
+    }
+
+    createWhatsAppClient(account.id, workspaceId).catch((err) => {
+      console.error("[whatsapp] createWhatsAppClient error (async):", err)
+    })
+
+    return NextResponse.json({
+      success: true,
+      channelAccountId: account.id,
+      status: "connecting",
+      message: "QR kod tayyorlanmoqda...",
+    })
+  } catch (error: any) {
+    console.error("WhatsApp QR connect error:", error)
+    return NextResponse.json({ error: error?.message || "Ulashda xatolik" }, { status: 400 })
+  }
+}

@@ -1,0 +1,64 @@
+import { prisma } from "./client"
+
+const WORKSPACE_SCOPED_MODELS = [
+  "Contact",
+  "Deal",
+  "Task",
+  "Note",
+  "TimelineEvent",
+  "Pipeline",
+  "Stage",
+  "ChannelAccount",
+  "Conversation",
+  "Message",
+  "WebhookLog",
+  "AuditLog",
+  "AutomationRule",
+  "AutomationAction",
+  "Webform",
+  "WebformSubmission",
+  "LeadSource",
+  "CustomFieldDefinition",
+  "CustomFieldValue",
+  "Lead",
+  "Branch",
+  "Department",
+  "InboxTemplate",
+  "DocumentTemplate",
+  "Application",
+  "Commission",
+  "WebhookSubscription",
+] as const
+
+export type WorkspaceScopedPrisma = ReturnType<typeof getIsolatedPrisma>
+
+export function getIsolatedPrisma(workspaceId: string) {
+  return prisma.$extends({
+    query: {
+      $allModels: {
+        async $allOperations({ model, operation, args, query }) {
+          if ((WORKSPACE_SCOPED_MODELS as readonly string[]).includes(model)) {
+            const argsAny = args as Record<string, unknown>
+            if (["findFirst", "findMany", "count", "aggregate", "groupBy"].includes(operation)) {
+              argsAny.where = { ...(argsAny.where as object || {}), workspaceId }
+            } else if (
+              ["update", "updateMany", "upsert", "delete", "deleteMany"].includes(operation)
+            ) {
+              argsAny.where = { ...(argsAny.where as object || {}), workspaceId }
+            } else if (operation === "create") {
+              argsAny.data = { ...(argsAny.data as object || {}), workspaceId }
+            } else if (operation === "createMany") {
+              const data = argsAny.data
+              if (Array.isArray(data)) {
+                argsAny.data = data.map(d => ({ ...d, workspaceId }))
+              }
+            }
+          }
+          return query(args)
+        },
+      },
+    },
+  })
+}
+
+export { getIsolatedPrisma as createWorkspacePrisma }

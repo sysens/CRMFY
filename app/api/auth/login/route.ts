@@ -1,0 +1,98 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { prisma } from "@/lib/server/db"
+import { createSession, setSessionCookie, verifyPassword, createRefreshToken, setRefreshCookie } from "@/lib/server/auth"
+import { rateLimit, getIP } from "@/lib/server/rate-limit"
+import { logger } from "@/lib/server/logger"
+import { generateCsrfToken, setCsrfCookieOnResponse } from "@/lib/server/csrf"
+
+const schema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+  workspaceId: z.string().optional(),
+  rememberMe: z.boolean().optional(),
+})
+
+export async function POST(req: NextRequest) {
+  const ip = getIP(req)
+  const limiter = await rateLimit({
+    key: `login:${ip}`,
+    limit: 5,
+    windowSeconds: 900
+  })
+
+  if (!limiter.isAllowed) {
+    return NextResponse.json(
+      { error: `Too many login attempts. Please try again in ${limiter.reset} seconds.` },
+      { status: 429 }
+    )
+  }
+
+  const parsed = schema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const { email, password, workspaceId, rememberMe } = parsed.data
+  const normalizedEmail = email.trim().toLowerCase()
+
+  try {
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
+    
+    const dummyHash = "$2a$10$dummyhashtopreventtimingattacksdummyhash"
+    const passwordToVerify = user?.passwordHash ?? dummyHash
+    const ok = await verifyPassword(password, passwordToVerify)
+    
+    if (!user || !ok) {
+      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
+    }
+
+    const memberships = await prisma.workspaceMember.findMany({
+      where: { userId: user.id },
+      include: { workspace: true },
+    })
+
+    if (memberships.length === 0) {
+      return NextResponse.json({ error: "User has no workspaces" }, { status: 400 })
+    }
+
+    const chosen = workspaceId
+      ? memberships.find((m) => m.workspaceId === workspaceId)
+      : memberships[0]
+
+    if (!chosen) {
+      return NextResponse.json({ error: "Workspace not found for user" }, { status: 403 })
+    }
+
+    const sessionResult = await createSession(user.id, chosen.workspaceId, req, {
+      invalidateExisting: true,
+    })
+
+    const res = NextResponse.json({
+      user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },
+      workspace: { id: chosen.workspace.id, name: chosen.workspace.name },
+      membership: { role: chosen.role },
+    })
+
+    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)
+
+    const csrfToken = generateCsrfToken()
+    setCsrfCookieOnResponse(res, csrfToken)
+
+    if (rememberMe) {
+      const { token, expiresAt } = await createRefreshToken(user.id, req)
+      setRefreshCookie(res, token, expiresAt)
+    }
+
+    logger.info({ userId: user.id, ip: sessionResult.ipAddress }, "User logged in")
+    return res
+  } catch (error) {
+    const dbError = error as { code?: string; message?: string }
+    if (dbError.code === 'P1001' || dbError.message?.includes("Can't reach database")) {
+      return NextResponse.json({ error: "Database connection failed. Please try again later." }, { status: 503 })
+    }
+    logger.error({ err: error }, "Login error")
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
+  }
+}

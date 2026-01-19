@@ -1,0 +1,63 @@
+import { Provider, Role } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+
+function buildWebhookUrl(req: NextRequest) {
+  const origin = process.env.APP_URL || new URL(req.url).origin
+  return `${origin.replace(/\/$/, "")}/api/public/whatsapp/webhook`
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const account = await prisma.channelAccount.findFirst({
+    where: { workspaceId: auth.workspace.id, provider: Provider.whatsapp },
+  })
+
+  const webhookUrl = buildWebhookUrl(req)
+  const verifyTokenConfigured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN)
+  const apiConfigured = Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
+
+  if (!account) {
+    return NextResponse.json(
+      { account: null, webhookUrl, verifyTokenConfigured, apiConfigured },
+      { status: 404 }
+    )
+  }
+
+  return NextResponse.json({
+    account: {
+      id: account.id,
+      name: account.name,
+      phoneNumber: account.externalId,
+      status: account.status,
+      createdAt: account.createdAt,
+    },
+    webhookUrl,
+    verifyTokenConfigured,
+    apiConfigured,
+  })
+}
+
+export async function DELETE(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const account = await prisma.channelAccount.findFirst({
+    where: { workspaceId: auth.workspace.id, provider: Provider.whatsapp },
+  })
+
+  if (!account) {
+    return NextResponse.json({ error: "WhatsApp integratsiyasi topilmadi" }, { status: 404 })
+  }
+
+  await prisma.channelAccount.delete({ where: { id: account.id } })
+
+  return NextResponse.json({ success: true })
+}

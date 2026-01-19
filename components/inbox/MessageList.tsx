@@ -1,0 +1,69 @@
+'use client';
+
+import React, { useRef, useEffect } from 'react';
+import { Loader2, MessageCircle } from 'lucide-react';
+import type { Message } from '@/lib/types/inbox';
+import { MessageBubble } from './MessageBubble';
+
+interface MessageListProps {
+  messages: Message[];
+  loading: boolean;
+}
+
+export function MessageList({ messages, loading }: MessageListProps) {
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const groupedMessages = React.useMemo(() => {
+    const result: (Message & { items?: Message[] })[] = [];
+    const groupMap = new Map<string, (Message & { items?: Message[] })>();
+
+    messages.forEach((msg) => {
+      if (msg.mediaGroupId) {
+        const existing = groupMap.get(msg.mediaGroupId);
+        if (existing) {
+          existing.items!.push(msg);
+        } else {
+          const newMsg = { ...msg, items: [msg] };
+          groupMap.set(msg.mediaGroupId, newMsg);
+          result.push(newMsg);
+        }
+      } else {
+        result.push(msg);
+      }
+    });
+
+    return result;
+  }, [messages]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="animate-spin text-muted-foreground/20" size={40} />
+      </div>
+    );
+  }
+
+  if (messages.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full text-muted-foreground opacity-30">
+        <div className="w-24 h-24 bg-muted rounded-full flex items-center justify-center mb-4">
+          <MessageCircle size={48} />
+        </div>
+        <span className="text-xl font-black tracking-tight">Yangi suhbat</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col py-4">
+      {groupedMessages.map((msg) => (
+        <MessageBubble key={msg.id} message={msg} />
+      ))}
+      <div ref={messagesEndRef} className="h-4" />
+    </div>
+  );
+}

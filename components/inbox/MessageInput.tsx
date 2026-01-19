@@ -1,0 +1,155 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Send,
+  Zap,
+  Link2,
+  X,
+  FileText,
+  Loader2,
+  Hash,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { Conversation, Template } from '@/lib/types/inbox';
+import { PlatformIcon } from './shared';
+import { cn } from '@/lib/utils';
+
+interface MessageInputProps {
+  conversation: Conversation;
+  replyText: string;
+  onReplyChange: (text: string) => void;
+  onSend: () => void;
+  sending: boolean;
+  templates: Template[];
+  filteredTemplates: Template[];
+}
+
+export function MessageInput({
+  conversation,
+  replyText,
+  onReplyChange,
+  onSend,
+  sending,
+  templates,
+  filteredTemplates,
+}: MessageInputProps) {
+  const [showTemplates, setShowTemplates] = useState(false);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      onSend();
+    }
+  };
+
+  const handleTemplateSelect = (body: string) => {
+    onReplyChange(replyText ? `${replyText}\n${body}` : body);
+    setShowTemplates(false);
+  };
+
+  return (
+    <div className="p-4 px-6 bg-background/80 backdrop-blur-md border-t flex-shrink-0 relative">
+      <div className="flex items-center gap-3 mb-3 text-[10px] px-1">
+        <div className="flex items-center gap-1.5 bg-primary/5 text-primary px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-primary/10">
+          <PlatformIcon provider={conversation.channel?.provider || 'default'} className="w-3.5 h-3.5" />
+          <span>{conversation.channel?.provider || 'Xabar'}</span>
+        </div>
+        {conversation.deal && (
+          <div className="flex items-center gap-1.5 bg-blue-500/10 text-blue-600 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-blue-500/20">
+            <Hash size={12} />
+            <span>{conversation.deal.title}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="relative flex items-end gap-3 bg-muted/40 rounded-2xl border border-transparent focus-within:border-primary/20 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/5 transition-all shadow-sm">
+        <div className="flex flex-col">
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn("h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80", showTemplates && "bg-primary text-primary-foreground hover:bg-primary/90")}
+            onClick={() => setShowTemplates(!showTemplates)}
+          >
+            <Zap size={20} />
+          </Button>
+          
+          {showTemplates && (
+            <div className="absolute bottom-full left-0 mb-4 w-80 bg-background rounded-3xl shadow-2xl border border-border overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-4 duration-300">
+              <div className="px-5 py-4 bg-muted/30 border-b flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground">Tezkor javoblar</span>
+                <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={() => setShowTemplates(false)}>
+                  <X size={14} />
+                </Button>
+              </div>
+              <div className="max-h-[350px] overflow-y-auto custom-scrollbar p-1">
+                {templates.length === 0 ? (
+                  <div className="px-6 py-10 text-center">
+                    <FileText size={32} className="mx-auto mb-3 opacity-10" />
+                    <p className="text-xs text-muted-foreground font-medium">Shablonlar saqlanmagan</p>
+                  </div>
+                ) : (
+                  templates.map((t) => (
+                    <button
+                      key={t.id}
+                      className="w-full text-left px-5 py-4 hover:bg-accent rounded-2xl transition-all border-b border-border/10 last:border-0 group"
+                      onClick={() => handleTemplateSelect(t.body)}
+                    >
+                      <div className="text-sm font-black mb-1 group-hover:text-primary transition-colors">{t.name}</div>
+                      <div className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">{t.body}</div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <textarea
+          value={replyText}
+          onChange={(e) => onReplyChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Xabar yozish..."
+          className="flex-1 bg-transparent border-none focus:outline-none focus:ring-0 text-[15px] p-2 resize-none overflow-y-auto custom-scrollbar leading-relaxed"
+          rows={1}
+          style={{ height: 'auto' }}
+        />
+
+        {filteredTemplates.length > 0 && (
+          <div className="absolute bottom-full left-0 mb-2 w-80 bg-background rounded-2xl shadow-2xl border border-border overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2">
+            <div className="px-4 py-2 bg-muted/30 border-b flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Shablonlar</span>
+            </div>
+            <div className="max-h-[250px] overflow-y-auto custom-scrollbar p-1">
+              {filteredTemplates.map((t) => (
+                <button
+                  key={`shortcut-${t.id}`}
+                  className="w-full text-left px-4 py-3 hover:bg-accent rounded-xl transition-all border-b border-border/5 last:border-0 group"
+                  onClick={() => {
+                    onReplyChange(t.body);
+                  }}
+                >
+                  <div className="text-xs font-bold mb-0.5 group-hover:text-primary transition-colors">{t.name}</div>
+                  <div className="text-[10px] text-muted-foreground line-clamp-1">{t.body}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 pr-1">
+          <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80">
+            <Link2 size={20} />
+          </Button>
+          <Button 
+            onClick={onSend} 
+            disabled={!replyText.trim() || sending}
+            className="h-10 w-10 rounded-xl p-0 shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
+          >
+            {sending ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

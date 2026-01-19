@@ -1,0 +1,173 @@
+'use client';
+
+import { cn } from '@/lib/utils';
+import React from 'react';
+import { 
+  ResponsiveContainer, 
+  AreaChart, 
+  Area, 
+  RadialBarChart, 
+  RadialBar, 
+  Tooltip,
+} from 'recharts';
+
+interface SourcesChartProps {
+  data?: { name: string; value: number; fill: string }[];
+}
+
+export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
+    const chartData = (data || []).filter(d => d && typeof d.value === 'number');
+    if (chartData.length === 0) {
+      return <div className="w-full h-full min-h-[220px] flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+    }
+    return (
+      <div className="w-full h-full min-h-[220px] sm:min-h-[260px] flex flex-col sm:flex-row items-center relative">
+        <div className="w-full sm:w-[60%] h-[180px] sm:h-[220px]">
+          <ResponsiveContainer width="100%" height={180}>
+              <RadialBarChart 
+                cx="50%" 
+                cy="50%" 
+                innerRadius="35%" 
+                outerRadius="80%" 
+                barSize={7} 
+                data={chartData}
+                startAngle={45} 
+                endAngle={315} 
+              >
+                <RadialBar
+                  background={{ fill: 'var(--muted)' }}
+                  dataKey="value"
+                  cornerRadius={10}
+                  label={false}
+                />
+                <Tooltip 
+                   cursor={false}
+                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                   itemStyle={{ fontSize: '12px', fontWeight: 'bold' }}
+                />
+              </RadialBarChart>
+            </ResponsiveContainer>
+          </div>
+    
+          <div className="w-full sm:w-[40%] flex flex-row sm:flex-col flex-wrap justify-center sm:justify-center gap-2 sm:gap-3 pl-0 mt-2 sm:mt-0">
+             {chartData.map((d, i) => (
+               <div key={i} className="flex items-center gap-2">
+                 <div className="w-2 h-2 rounded-full shrink-0" style={{ background: d?.fill || 'var(--primary)' }}></div>
+                 <div className="flex flex-col min-w-0">
+                   <span className="text-[9px] sm:text-[10px] font-bold text-muted-foreground uppercase leading-tight truncate" title={d?.name || ''}>{d?.name || 'Noma\'lum'}</span>
+                 </div>
+               </div>
+             ))}
+          </div>
+        </div>
+      );
+    };
+
+interface ForecastChartProps {
+  data?: { name: string; value: number }[];
+}
+
+export const ForecastChart = ({ data = [] }: ForecastChartProps) => {
+  const chartData = (data || []).filter(d => d && typeof d.value === 'number');
+  if (chartData.length === 0) {
+    return <div className="w-full h-full min-h-[150px] flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+  }
+  return (
+    <div className="w-full h-full">
+      <ResponsiveContainer width="100%" height={180}>
+      <AreaChart
+        data={chartData}
+        margin={{ top: 10, right: 0, left: 0, bottom: 0 }}
+      >
+        <defs>
+          <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="#22c55e" stopOpacity={0.2}/>
+            <stop offset="95%" stopColor="#22c55e" stopOpacity={0}/>
+          </linearGradient>
+        </defs>
+          <Tooltip 
+              contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+              labelStyle={{ color: 'var(--muted-foreground)' }}
+          />
+        <Area 
+          type="monotone" 
+          dataKey="value" 
+          stroke="#22c55e" 
+          strokeWidth={2}
+          fillOpacity={1} 
+          fill="url(#colorValue)" 
+          activeDot={{ r: 4, strokeWidth: 0 }}
+        />
+      </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
+interface FunnelChartProps {
+  data: { 
+    stageId?: string; 
+    stageName: string; 
+    count: number; 
+    stageColor: string;
+    conversionRate?: number;
+    dropOffRate?: number;
+  }[];
+  onClickStage?: (stageId: string) => void;
+}
+
+export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
+    if (!data || data.length === 0) {
+      return <div className="w-full h-full flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+    }
+    
+    const counts = data.map(d => d?.count ?? 0);
+    const maxCount = counts.length > 0 ? Math.max(...counts, 1) : 1;
+    
+    return (
+      <div className="w-full h-full flex flex-col justify-between py-2 gap-1 sm:gap-2 overflow-x-auto">
+        {data.map((stage, i) => {
+          const stageCount = stage?.count ?? 0;
+          const width = maxCount > 0 ? (stageCount / maxCount) * 100 : 0;
+          const conversionRate = stage?.conversionRate;
+          const safeConversionRate = typeof conversionRate === 'number' && isFinite(conversionRate) ? Math.round(conversionRate) : null;
+          
+          return (
+            <div key={stage?.stageId ?? i} className="flex flex-col gap-1 min-w-0">
+              <div 
+                className={cn(
+                  `relative group `,
+                  onClickStage && stage?.stageId && "cursor-pointer"
+                )}
+                onClick={() => stage?.stageId && onClickStage?.(stage.stageId)}
+              >
+                <div className="flex justify-between items-center mb-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-tighter text-muted-foreground  transition-colors">
+                  <span className={`truncate max-w-[80px] sm:max-w-[120px]`}>{stage?.stageName ?? 'Noma\'lum'}</span>
+                  <span className="text-foreground whitespace-nowrap ml-1">{stageCount} bitim</span>
+                </div>
+                <div className="h-1 sm:h-2 w-full bg-secondary/30 rounded-full overflow-hidden flex justify-center group-hover:bg-secondary/50 transition-colors">
+                  <div 
+                    className="h-full rounded-full transition-all duration-700"
+                    style={{ 
+                      width: `${width}%`, 
+                      backgroundColor: stage?.stageColor || 'var(--primary)',
+                      opacity: 0.8 + (i * 0.05) 
+                    }}
+                  />
+                </div>
+              </div>
+              {i < data.length - 1 && safeConversionRate !== null && (
+                <div className="flex items-center justify-center -my-1 z-10">
+                  <div className="bg-background border border-border px-1.5 sm:px-2 py-0.5 rounded-full shadow-sm">
+                    <span className="text-[8px] sm:text-[9px] font-black text-primary">
+                      {safeConversionRate}% konversiya
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    );
+  };

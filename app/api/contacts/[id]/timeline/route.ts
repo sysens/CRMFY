@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from "next/server"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+
+type RouteParams = { params: Promise<{ id: string }> }
+
+export async function GET(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const contact = await prisma.contact.findUnique({
+    where: { id, workspaceId: auth.workspace.id },
+  })
+  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+  const events = await prisma.timelineEvent.findMany({
+    where: { entityId: contact.id, workspaceId: auth.workspace.id },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  })
+
+  return NextResponse.json({ events })
+}

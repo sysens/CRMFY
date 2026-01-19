@@ -1,0 +1,83 @@
+import type { Provider, CustomFieldType, CustomFieldEntityType } from "@prisma/client"
+
+export interface ContactIdentity {
+  id: string
+  workspaceId: string
+  contactId: string
+  provider: Provider
+  externalId: string
+  username: string | null
+  phone: string | null
+  createdAt: Date
+}
+
+export interface ContactOwner {
+  id: string
+  email: string
+  name: string | null
+}
+
+export interface CustomFieldDefinition {
+  id: string
+  workspaceId: string
+  entityType: CustomFieldEntityType
+  key: string
+  label: string
+  type: CustomFieldType
+  optionsJson: string[] | null
+  required: boolean
+  order: number
+  createdAt: Date
+}
+
+export interface CustomFieldValue {
+  id: string
+  fieldId: string
+  entityId: string
+  valueString: string | null
+  valueNumber: string | null
+  valueBool: boolean | null
+  valueDate: string | null
+  valueJson: string[] | null
+  field: CustomFieldDefinition
+}
+
+export interface Contact {
+  id: string
+  workspaceId: string
+  ownerId: string | null
+  name: string | null
+  phone: string | null
+  email: string | null
+  archivedAt: string | null
+  createdAt: string
+  identities: ContactIdentity[]
+  owner: ContactOwner | null
+  leadSource: { id: string; name: string; slug: string } | null
+  customFields: CustomFieldValue[]
+}
+
+export interface ContactsResponse {
+  contacts: Contact[]
+  total: number
+  nextOffset: number | null
+}
+
+export interface CreateContactPayload {
+  name?: string
+  phone?: string
+  email?: string
+  ownerId?: string
+  leadSourceId?: string
+  customFields?: { fieldId: string; value: string | number | boolean | string[] }[]
+}
+
+export interface UpdateContactPayload {
+  name?: string
+  phone?: string
+  email?: string
+  ownerId?: string | null
+  leadSourceId?: string | null
+  archived?: boolean
+  customFields?: { fieldId: string; value: string | number | boolean | string[] }[]
+}

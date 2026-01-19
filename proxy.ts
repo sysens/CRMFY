@@ -1,0 +1,93 @@
+import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
+import { checkApiRateLimit } from '@/lib/server/rate-limit'
+
+/**
+ * Proxy middleware for Next.js 16.1.1+
+ */
+export async function middleware(request: NextRequest) {
+  return await proxy(request);
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl
+  const sessionId = request.cookies.get('sid')?.value
+  const method = request.method
+
+  // 1. Security Headers
+  const response = NextResponse.next()
+  
+  // Basic security headers
+  response.headers.set('X-Frame-Options', 'DENY')
+  response.headers.set('X-Content-Type-Options', 'nosniff')
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  response.headers.set('X-XSS-Protection', '1; mode=block')
+  
+  // Strict CSP (Can be adjusted based on needs)
+  // response.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:;")
+
+  // 2. Rate Limiting for API
+  if (pathname.startsWith('/api')) {
+    // Determine rate limit type
+    let type: 'api' | 'search' | 'login' | 'webhook' = 'api'
+    if (pathname.startsWith('/api/search')) type = 'search'
+    if (pathname.startsWith('/api/auth/login')) type = 'login'
+    if (pathname.startsWith('/api/public')) type = 'webhook'
+
+      const rl = await checkApiRateLimit(request, type)
+    if (!rl.isAllowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${rl.retryAfter}s` },
+        { 
+          status: 429,
+          headers: {
+            'Retry-After': rl.retryAfter.toString(),
+            'X-RateLimit-Limit': '100',
+            'X-RateLimit-Remaining': rl.remaining.toString(),
+            'X-RateLimit-Reset': rl.reset.toString(),
+          }
+        }
+      )
+    }
+  }
+
+  // 3. Routing & Session Check
+  // Public paths
+  const isPublicPath = 
+    pathname === '/' || 
+    pathname === '/login' || 
+    pathname.startsWith('/setup-password') ||
+    pathname.startsWith('/api/public') ||
+    pathname.startsWith('/api/auth') ||
+    pathname === '/api/health'
+
+  // If user is logged in (has cookie) and trying to access public pages (not API), redirect to dashboard
+  if (isPublicPath && sessionId && !pathname.startsWith('/api')) {
+    const dashboardResponse = NextResponse.redirect(new URL('/dashboard', request.url))
+    // Copy security headers to redirect response
+    response.headers.forEach((value, key) => {
+      dashboardResponse.headers.set(key, value)
+    })
+    return dashboardResponse
+  }
+
+  // If not a public path and no session cookie, redirect to login
+  if (!isPublicPath && !sessionId) {
+    if (pathname.startsWith('/api')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+    const loginResponse = NextResponse.redirect(new URL('/login', request.url))
+    // Copy security headers
+    response.headers.forEach((value, key) => {
+      loginResponse.headers.set(key, value)
+    })
+    return loginResponse
+  }
+
+  return response
+}
+
+export const config = {
+  // Protect everything except static files and public routes
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+}

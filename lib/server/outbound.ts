@@ -1,0 +1,424 @@
+import { Provider, TimelineEntityType } from "@prisma/client"
+
+import { prisma } from "./db"
+import { logger } from "./logger"
+import { emitEvent, recordTimelineEvent } from "./events"
+import { broadcastRealtime } from "./realtime"
+import { createQueue } from "./queue"
+import { sendTelegramMessage, getConnectedClient } from "./telegram-client"
+import {
+  createWhatsAppClient,
+  getConnectedClient as getWhatsAppClient,
+  sendWhatsAppMessage,
+  waitForWhatsAppClientConnected,
+} from "./whatsapp-client"
+import { decryptSecret } from "./crypto"
+
+export const OUTBOUND_MESSAGE_QUEUE = "outbound-messages"
+
+export type OutboundMessageJob = {
+  workspaceId: string
+  conversationId: string
+  messageId: string
+  [key: string]: string
+}
+
+const outboundQueue = createQueue<OutboundMessageJob>(OUTBOUND_MESSAGE_QUEUE)
+
+export async function enqueueOutboundMessage(job: OutboundMessageJob) {
+  await outboundQueue.add("send", job, {
+    maxAttempts: 3,
+  })
+}
+
+export async function processOutboundMessage(job: OutboundMessageJob) {
+  const message = await prisma.message.findFirst({
+    where: {
+      id: job.messageId,
+      workspaceId: job.workspaceId,
+      conversationId: job.conversationId,
+    },
+    include: {
+      conversation: {
+        include: { channelAccount: true },
+      },
+    },
+  })
+
+  if (!message || !message.conversation || !message.conversation.channelAccount) {
+    logger.warn({ job }, "[outbound] message or conversation missing")
+    return
+  }
+
+  const conversation = message.conversation
+  const provider = conversation.channelAccount.provider
+
+  if (provider === Provider.telegram) {
+    try {
+      const client = await getConnectedClient(conversation.channelAccount.id)
+      if (!client) {
+        throw new Error("Telegram client not connected")
+      }
+
+      const result = await sendTelegramMessage(
+        conversation.channelAccount.id,
+        conversation.externalChatId,
+        message.text
+      )
+
+      if (result) {
+        await prisma.message.update({
+          where: { id: message.id },
+          data: {
+            status: "sent",
+            externalMessageId: result.id?.toString(),
+          },
+        })
+
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { lastMessageAt: message.createdAt },
+        })
+
+        await recordTimelineEvent({
+          workspaceId: job.workspaceId,
+          entityType: TimelineEntityType.conversation,
+          entityId: conversation.id,
+          type: "conversation.message_sent",
+          payload: {
+            provider: "telegram",
+            messageId: message.id,
+            externalMessageId: result.id?.toString(),
+            text: message.text,
+          },
+        })
+
+        await emitEvent({
+          name: "message.sent",
+          workspaceId: job.workspaceId,
+          entityType: TimelineEntityType.conversation,
+          entityId: conversation.id,
+          payload: {
+            conversationId: conversation.id,
+            messageId: message.id,
+            channel: Provider.telegram,
+          },
+        })
+
+        broadcastRealtime(job.workspaceId, {
+          type: "message.sent",
+          payload: {
+            conversationId: conversation.id,
+            messageId: message.id,
+            status: "sent",
+          },
+        })
+
+        return
+      }
+
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw new Error("telegram_send_failed")
+      } catch (err) {
+        logger.error({ job, err }, "[outbound] send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+  } else if (provider === Provider.whatsapp) {
+    try {
+      let client = await getWhatsAppClient(conversation.channelAccount.id)
+
+      if (!client) {
+        await createWhatsAppClient(conversation.channelAccount.id, job.workspaceId).catch(() => {})
+        client = await waitForWhatsAppClientConnected(conversation.channelAccount.id, 20000)
+      }
+
+      if (!client) {
+        throw new Error("WhatsApp client not connected")
+      }
+
+      const result = await sendWhatsAppMessage(
+        conversation.channelAccount.id,
+        conversation.externalChatId,
+        message.text
+      )
+
+      if (result) {
+        await prisma.message.update({
+          where: { id: message.id },
+          data: {
+            status: "sent",
+            externalMessageId: result.key?.id || undefined,
+          },
+        })
+
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { lastMessageAt: message.createdAt },
+        })
+
+        await recordTimelineEvent({
+          workspaceId: job.workspaceId,
+          entityType: TimelineEntityType.conversation,
+          entityId: conversation.id,
+          type: "conversation.message_sent",
+          payload: {
+            provider: "whatsapp",
+            messageId: message.id,
+            externalMessageId: result.key?.id,
+            text: message.text,
+          },
+        })
+
+        await emitEvent({
+          name: "message.sent",
+          workspaceId: job.workspaceId,
+          entityType: TimelineEntityType.conversation,
+          entityId: conversation.id,
+          payload: {
+            conversationId: conversation.id,
+            messageId: message.id,
+            channel: Provider.whatsapp,
+          },
+        })
+
+        broadcastRealtime(job.workspaceId, {
+          type: "message.sent",
+          payload: {
+            conversationId: conversation.id,
+            messageId: message.id,
+            status: "sent",
+          },
+        })
+
+        return
+      }
+
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw new Error("whatsapp_send_failed")
+      } catch (err) {
+        logger.error({ job, err }, "[outbound] whatsapp send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+  } else if (provider === Provider.instagram) {
+    try {
+      const creds = conversation.channelAccount.credentials as { accessToken?: string; igUserId?: string } | null
+      if (!creds?.accessToken || !creds?.igUserId) {
+        throw new Error("Instagram credentials missing")
+      }
+
+      let accessToken = creds.accessToken
+      try {
+        accessToken = decryptSecret(creds.accessToken)
+      } catch {
+        // use raw if decryption fails
+      }
+
+      const recipientId = conversation.externalChatId
+
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${creds.igUserId}/messages`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            recipient: { id: recipientId },
+            message: { text: message.text },
+          }),
+        }
+      )
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        const errMsg = (errBody as { error?: { message?: string } }).error?.message || "Instagram send failed"
+        throw new Error(errMsg)
+      }
+
+      const resData = await res.json() as { message_id?: string }
+
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          status: "sent",
+          externalMessageId: resData.message_id,
+        },
+      })
+
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: message.createdAt },
+      })
+
+      await recordTimelineEvent({
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "conversation.message_sent",
+        payload: {
+          provider: "instagram",
+          messageId: message.id,
+          externalMessageId: resData.message_id,
+          text: message.text,
+        },
+      })
+
+      await emitEvent({
+        name: "message.sent",
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          channel: Provider.instagram,
+        },
+      })
+
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "sent",
+        },
+      })
+
+      return
+      } catch (err) {
+        logger.error({ job, err }, "[outbound] instagram send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+  } else if (provider === Provider.tiktok) {
+    try {
+      const accessToken = conversation.channelAccount.accessTokenEncrypted
+      if (!accessToken) {
+        throw new Error("TikTok access token missing")
+      }
+
+      const { sendTikTokMessage } = await import("./tiktok-client")
+      const result = await sendTikTokMessage(
+        accessToken,
+        conversation.channelAccount.externalId!,
+        conversation.externalChatId,
+        message.text
+      )
+
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          status: "sent",
+          externalMessageId: result?.message_id?.toString(),
+        },
+      })
+
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: message.createdAt },
+      })
+
+      await recordTimelineEvent({
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "conversation.message_sent",
+        payload: {
+          provider: "tiktok",
+          messageId: message.id,
+          externalMessageId: result?.message_id?.toString(),
+          text: message.text,
+        },
+      })
+
+      await emitEvent({
+        name: "message.sent",
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          channel: Provider.tiktok,
+        },
+      })
+
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "sent",
+        },
+      })
+
+      return
+      } catch (err) {
+        logger.error({ job, err }, "[outbound] tiktok send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+  } else {
+    await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+    broadcastRealtime(job.workspaceId, {
+      type: "message.sent",
+      payload: {
+        conversationId: conversation.id,
+        messageId: message.id,
+        status: "failed",
+      },
+    })
+    throw new Error("unsupported provider")
+  }
+}

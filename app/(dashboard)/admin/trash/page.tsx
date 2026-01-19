@@ -1,0 +1,298 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
+import { format } from 'date-fns';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { 
+  Table, 
+  TableBody, 
+  TableCell, 
+  TableHead, 
+  TableHeader, 
+  TableRow 
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+
+interface TrashItem {
+  id: string;
+  type: string;
+  displayName: string;
+  deletedAt: string;
+}
+
+export default function TrashPage() {
+  const [items, setItems] = useState<TrashItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState('all');
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    type: 'restore' | 'purge';
+    item: TrashItem | null;
+  }>({ open: false, type: 'restore', item: null });
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const fetchTrash = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/trash');
+      if (res.ok) {
+        const data = await res.json();
+        setItems(data.items);
+      }
+    } catch {
+      toast.error("O'chirilgan elementlarni yuklashda xatolik");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTrash();
+  }, []);
+
+  const handleRestore = async (type: string, id: string) => {
+    setActionLoading(true);
+    try {
+      const res = await fetch('/api/admin/trash/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, itemIds: [id] }),
+      });
+
+      if (res.ok) {
+        toast.success('Element muvaffaqiyatli tiklandi');
+        fetchTrash();
+      } else {
+        const data = await res.json();
+        toast.error(data.error || 'Elementni tiklashda xatolik');
+      }
+    } catch {
+      toast.error('Tiklashda xatolik');
+    } finally {
+      setActionLoading(false);
+      setConfirmDialog({ open: false, type: 'restore', item: null });
+    }
+  };
+
+  const handlePurge = async (type: string, id: string) => {
+    setActionLoading(true);
+    try {
+      const res = await fetch('/api/admin/trash/purge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, itemIds: [id] }),
+      });
+
+      if (res.ok) {
+        toast.success('Element butunlay o\'chirildi');
+        fetchTrash();
+      } else {
+        const data = await res.json();
+        toast.error(data.error || 'O\'chirishda xatolik');
+      }
+    } catch {
+      toast.error('O\'chirishda xatolik');
+    } finally {
+      setActionLoading(false);
+      setConfirmDialog({ open: false, type: 'purge', item: null });
+    }
+  };
+
+  const openConfirmDialog = (type: 'restore' | 'purge', item: TrashItem) => {
+    setConfirmDialog({ open: true, type, item });
+  };
+
+  const handleConfirmAction = () => {
+    if (!confirmDialog.item) return;
+    if (confirmDialog.type === 'restore') {
+      handleRestore(confirmDialog.item.type, confirmDialog.item.id);
+    } else {
+      handlePurge(confirmDialog.item.type, confirmDialog.item.id);
+    }
+  };
+
+  const filteredItems = items.filter(item => {
+    const matchesSearch = item.displayName.toLowerCase().includes(search.toLowerCase());
+    const matchesType = filterType === 'all' || item.type === filterType;
+    return matchesSearch && matchesType;
+  });
+
+  const getTypeColor = (type: string) => {
+    switch (type) {
+      case 'contact': return 'bg-blue-100 text-blue-700';
+      case 'deal': return 'bg-green-100 text-green-700';
+      case 'task': return 'bg-amber-100 text-amber-700';
+      case 'pipeline': return 'bg-purple-100 text-purple-700';
+      case 'stage': return 'bg-indigo-100 text-indigo-700';
+      case 'webform': return 'bg-cyan-100 text-cyan-700';
+      case 'note': return 'bg-orange-100 text-orange-700';
+      default: return 'bg-gray-100 text-gray-700';
+    }
+  };
+
+  const getTypeLabel = (type: string) => {
+    switch (type) {
+      case 'contact': return 'Kontakt';
+      case 'deal': return 'Bitim';
+      case 'task': return 'Vazifa';
+      case 'pipeline': return 'Voronka';
+      case 'stage': return 'Bosqich';
+      case 'webform': return 'Veb-forma';
+      case 'note': return 'Eslatma';
+      default: return type;
+    }
+  };
+
+  return (
+    <div className="p-6 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold flex items-center gap-2">
+              <Trash2 className="w-6 h-6 text-red-500" />
+              Axlat qutisi
+            </h1>
+            <p className="text-muted-foreground">O'chirilgan elementlarni boshqaring va tiklang.</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchTrash} disabled={loading}>
+            <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+            Yangilash
+          </Button>
+        </div>
+
+      <div className="flex flex-col sm:flex-row gap-4">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input 
+            placeholder="O'chirilgan elementlarni qidirish..." 
+            className="pl-10"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className="flex gap-2">
+          <select 
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+          >
+              <option value="all">Barcha turlar</option>
+              <option value="contact">Kontaktlar</option>
+              <option value="deal">Bitimlar</option>
+              <option value="task">Vazifalar</option>
+              <option value="pipeline">Voronkalar</option>
+              <option value="stage">Bosqichlar</option>
+              <option value="webform">Veb-formalar</option>
+              <option value="note">Eslatmalar</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="border rounded-lg bg-card overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Element</TableHead>
+              <TableHead>Tur</TableHead>
+              <TableHead>O'chirilgan sana</TableHead>
+              <TableHead className="text-right">Amal</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={4} className="text-center py-10">Yuklanmoqda...</TableCell>
+              </TableRow>
+            ) : filteredItems.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
+                  Axlat qutisi bo'sh
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredItems.map((item) => (
+                <TableRow key={`${item.type}-${item.id}`}>
+                  <TableCell className="font-medium">{item.displayName}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary" className={getTypeColor(item.type)}>
+                        {getTypeLabel(item.type)}
+                      </Badge>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {format(new Date(item.deletedAt), 'dd.MM.yyyy HH:mm')}
+                  </TableCell>
+                  <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          className="gap-1"
+                          onClick={() => openConfirmDialog('restore', item)}
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          Tiklash
+                        </Button>
+                        <Button 
+                          variant="destructive" 
+                          size="sm" 
+                          className="gap-1"
+                          onClick={() => openConfirmDialog('purge', item)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          O'chirish
+                        </Button>
+                      </div>
+                    </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <Dialog open={confirmDialog.open} onOpenChange={(open) => setConfirmDialog({ ...confirmDialog, open })}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {confirmDialog.type === 'purge' && <AlertTriangle className="w-5 h-5 text-red-500" />}
+              {confirmDialog.type === 'restore' ? 'Elementni tiklash' : 'Elementni butunlay o\'chirish'}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmDialog.type === 'restore' 
+                ? `"${confirmDialog.item?.displayName}" elementini tiklamoqchimisiz? Element asl joyiga qaytariladi.`
+                : `"${confirmDialog.item?.displayName}" elementini butunlay o'chirmoqchimisiz? Bu amalni qaytarib bo'lmaydi!`
+              }
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button 
+              variant="outline" 
+              onClick={() => setConfirmDialog({ open: false, type: 'restore', item: null })}
+              disabled={actionLoading}
+            >
+              Bekor qilish
+            </Button>
+            <Button 
+              variant={confirmDialog.type === 'purge' ? 'destructive' : 'default'}
+              onClick={handleConfirmAction}
+              disabled={actionLoading}
+            >
+              {actionLoading ? 'Bajarilmoqda...' : confirmDialog.type === 'restore' ? 'Tiklash' : 'O\'chirish'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

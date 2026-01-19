@@ -1,0 +1,46 @@
+import { Provider, Role } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { requireRole } from "@/lib/server/tenant"
+import { disconnectClient } from "@/lib/server/whatsapp-client"
+
+export async function POST(req: NextRequest) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  requireRole(auth, Role.admin)
+
+  const workspaceId = auth.workspace.id
+
+  const account = await prisma.channelAccount.findFirst({
+    where: { workspaceId, provider: Provider.whatsapp },
+  })
+
+  if (!account) {
+    return NextResponse.json({ error: "WhatsApp account topilmadi" }, { status: 404 })
+  }
+
+    try {
+      await disconnectClient(account.id)
+
+      await prisma.whatsAppSession.delete({
+        where: { channelAccountId: account.id },
+      }).catch(() => {})
+
+      await prisma.channelAccount.delete({
+        where: { id: account.id },
+      }).catch(() => {})
+
+      return NextResponse.json({
+        success: true,
+        message: "WhatsApp uzildi va sessiya o'chirildi",
+      })
+    } catch (error: any) {
+      console.error("WhatsApp disconnect error:", error)
+      return NextResponse.json(
+        { error: error?.message || "Uzishda xatolik" },
+        { status: 400 }
+      )
+    }
+}

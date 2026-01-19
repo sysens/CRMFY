@@ -1,0 +1,346 @@
+// ============================================
+// CRM MODELS - Contacts, Deals, Leads, Tasks, Notes
+// prisma/schema/03_crm.prisma
+// ============================================
+
+model Contact {
+  id            String            @id @default(cuid())
+  workspaceId   String
+  branchId      String?
+  ownerId       String?
+  name          String?
+  phone         String?
+  email         String?
+  leadSourceId  String?
+  archivedAt    DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime          @default(now())
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+
+  leadSource    LeadSource?       @relation("ContactLeadSource", fields: [leadSourceId], references: [id])
+  owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  branch        Branch?           @relation(fields: [branchId], references: [id])
+  identities    ContactIdentity[]
+  conversations Conversation[]
+  deals         Deal[]
+  leads         Lead[]
+  notes         Note[]
+  tasks         Task[]
+  internalMessages InternalMessage[]
+  applications  Application[]
+
+  @@unique([workspaceId, email])
+  @@unique([workspaceId, phone])
+  @@index([workspaceId, deletedAt])
+  @@index([workspaceId, name])
+  @@index([workspaceId, phone])
+  @@index([workspaceId, email])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([workspaceId, deletedAt, archivedAt])
+  @@index([workspaceId, leadSourceId])
+  @@index([branchId])
+  @@index([ownerId])
+}
+
+model ContactIdentity {
+  id          String    @id @default(cuid())
+  workspaceId String
+  contactId   String
+  provider    Provider
+  externalId  String
+  username    String?
+  phone       String?
+  createdAt   DateTime  @default(now())
+  contact     Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider, externalId])
+  @@unique([workspaceId, provider, phone])
+}
+
+model Pipeline {
+  id              String           @id @default(cuid())
+  workspaceId     String
+  name            String
+  deletedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  automationRules AutomationRule[]
+  deals           Deal[]
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stages          Stage[]
+  webforms        Webform[]
+
+  @@index([workspaceId])
+}
+
+model Stage {
+  id              String           @id @default(cuid())
+  workspaceId     String
+  pipelineId      String
+  creatorId       String?
+  workspaceName   String?
+  pipelineName    String?
+  creatorName     String?
+  name            String
+  color           String
+  order           Int
+  stageType       StageType        @default(normal)
+  maxInactiveDays Int              @default(3)
+  deletedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  automationRules AutomationRule[]
+  deals           Deal[]
+  pipeline        Pipeline         @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator         User?            @relation("StageCreator", fields: [creatorId], references: [id])
+  webforms        Webform[]
+
+  @@index([workspaceId, deletedAt])
+  @@index([pipelineId, order])
+}
+
+model Deal {
+  id            String         @id @default(cuid())
+  workspaceId   String
+  branchId      String?
+  pipelineId    String
+  stageId       String
+  contactId     String?
+  ownerId       String?
+  leadId        String?
+  title         String
+  valueCents    Int            @default(0)
+  currency      String         @default("USD")
+  status        String         @default("open")
+  priority      String         @default("medium")
+  isUnsorted    Boolean        @default(false)
+  leadSource    String?
+  leadSourceId  String?
+  tags          String[]       @default([])
+  deletedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  closedAt      DateTime?
+  stageChangedAt DateTime      @default(now())
+  version       Int            @default(1)
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+
+  conversations Conversation[]
+  contact       Contact?       @relation(fields: [contactId], references: [id])
+  lead          Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [leadSourceId], references: [id], onDelete: SetNull)
+  owner         User?          @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  pipeline      Pipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  stage         Stage          @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  branch        Branch?        @relation(fields: [branchId], references: [id])
+  notes         Note[]
+  tasks         Task[]
+  internalMessages InternalMessage[]
+  observers        User[]            @relation("DealObservers")
+
+  @@index([workspaceId, deletedAt])
+  @@index([workspaceId, pipelineId, stageId])
+  @@index([workspaceId, status, deletedAt])
+  @@index([workspaceId, closedAt])
+  @@index([workspaceId, ownerId, status])
+  @@index([workspaceId, stageId, stageChangedAt(sort: Desc)])
+  @@index([stageId, workspaceId, deletedAt])
+  @@index([branchId])
+  @@index([stageId])
+  @@index([contactId])
+  @@index([leadSourceId])
+  @@index([leadId])
+}
+
+model Lead {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  ownerId       String?
+  contactId     String?
+  title         String?
+  name          String?
+  phone         String?
+  email         String?
+  status        String    @default("NEW")
+  leadSourceId  String?
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+
+  leadSource    LeadSource? @relation("LeadSourceLeads", fields: [leadSourceId], references: [id], onDelete: SetNull)
+  owner         User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact       Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  notes         Note[]
+  tasks         Task[]
+  conversations Conversation[]
+  deals         Deal[]
+  internalMessages InternalMessage[]
+
+  @@index([workspaceId, deletedAt])
+  @@index([ownerId])
+  @@index([leadSourceId])
+  @@index([status])
+}
+
+model Task {
+  id          String    @id @default(cuid())
+  workspaceId String
+  branchId    String?
+  dealId      String?
+  contactId   String?
+  leadId      String?
+  ownerId     String
+  type        TaskType
+  dueAt       DateTime
+  isDone      Boolean   @default(false)
+  doneAt      DateTime?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  description String?
+  title       String?
+  reminderAt  DateTime?
+  reminderSent Boolean   @default(false)
+
+  contact       Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  owner       User      @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  assignees   User[]    @relation("TaskAssignees")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  branch      Branch?   @relation(fields: [branchId], references: [id])
+
+  @@index([workspaceId, deletedAt])
+  @@index([workspaceId, ownerId])
+  @@index([workspaceId, dueAt, isDone])
+  @@index([workspaceId, dueAt])
+  @@index([workspaceId, ownerId, isDone])
+  @@index([branchId])
+  @@index([dealId])
+  @@index([contactId])
+  @@index([leadId])
+  @@index([isDone, dueAt])
+}
+
+model Note {
+  id          String    @id @default(cuid())
+  workspaceId String
+  dealId      String?
+  contactId   String?
+  leadId      String?
+  authorId    String
+  body        String
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  author      User      @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  contact     Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, deletedAt])
+  @@index([dealId])
+  @@index([contactId])
+  @@index([leadId])
+}
+
+model InternalMessage {
+  id          String    @id @default(cuid())
+  workspaceId String
+  dealId      String?
+  contactId   String?
+  leadId      String?
+  authorId    String
+  body        String
+  mentions    String[]  @default([])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  author      User      @relation(fields: [authorId], references: [id])
+  deal        Deal?     @relation(fields: [dealId], references: [id])
+  contact     Contact?  @relation(fields: [contactId], references: [id])
+  lead        Lead?     @relation(fields: [leadId], references: [id])
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([dealId])
+  @@index([contactId])
+  @@index([leadId])
+}
+
+model TimelineEvent {
+  id          String             @id @default(cuid())
+  workspaceId String
+  entityType  TimelineEntityType
+  entityId    String
+  type        String
+  payloadJson Json
+  createdAt   DateTime           @default(now())
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([workspaceId, entityType, entityId])
+}
+
+model LeadSource {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  slug        String
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  contacts    Contact[] @relation("ContactLeadSource")
+  deals       Deal[]    @relation("DealLeadSource")
+  leads       Lead[]    @relation("LeadSourceLeads")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+}
+
+model SalesTarget {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  targetCents Int
+  period      String
+  startDate   DateTime
+  endDate     DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([userId])
+}
+
+model MarketingSpend {
+  id          String   @id @default(cuid())
+  workspaceId String
+  utmSource   String
+  amountCents Int      @default(0)
+  currency    String   @default("USD")
+  periodStart DateTime
+  periodEnd   DateTime
+  createdAt   DateTime @default(now())
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, utmSource])
+}

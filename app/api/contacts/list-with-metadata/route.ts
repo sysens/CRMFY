@@ -1,0 +1,190 @@
+import { NextRequest, NextResponse } from "next/server"
+import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { hasPermission } from "@/lib/server/permissions"
+import { slugifyLeadSource } from "@/lib/server/lead-sources"
+import { contactSearchSchema } from "@/lib/validations/schemas"
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const validation = contactSearchSchema.safeParse(Object.fromEntries(url.searchParams))
+  if (!validation.success) {
+    return NextResponse.json(
+      { error: "Invalid search parameters", issues: validation.error.flatten() },
+      { status: 400 }
+    )
+  }
+
+  const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId } = validation.data
+  const skip = (page - 1) * limit
+  const take = limit
+  const workspaceId = auth.workspace.id
+
+  const canViewAll = hasPermission(auth.member.role, "contacts:view_all")
+
+  const where: Prisma.ContactWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(includeArchived ? {} : { archivedAt: null }),
+    ...(!canViewAll ? { ownerId: auth.user.id } : ownerId ? { ownerId } : {}),
+  }
+
+  if (q) {
+    where.OR = [
+      { name: { contains: q, mode: "insensitive" } },
+      { phone: { contains: q, mode: "insensitive" } },
+      { email: { contains: q, mode: "insensitive" } },
+      {
+        identities: {
+          some: {
+            OR: [
+              { externalId: { contains: q, mode: "insensitive" } },
+              { username: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+            ],
+          },
+        },
+      },
+    ]
+  }
+
+  if (leadSource) where.leadSource = { slug: slugifyLeadSource(leadSource) }
+  if (leadSourceId) where.leadSourceId = leadSourceId
+
+  const [
+    total,
+    contacts,
+    leadSources,
+    customFieldDefinitions,
+    members
+  ] = await Promise.all([
+    prisma.contact.count({ where }),
+    prisma.contact.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        archivedAt: true,
+        createdAt: true,
+        ownerId: true,
+        leadSourceId: true,
+        workspaceId: true,
+        identities: {
+          select: {
+            id: true,
+            provider: true,
+            externalId: true,
+            username: true,
+            phone: true,
+          },
+        },
+        owner: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+        leadSource: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take,
+      skip,
+    }),
+    prisma.leadSource.findMany({
+      where: { workspaceId, active: true },
+      select: { id: true, name: true, slug: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.customFieldDefinition.findMany({
+      where: { workspaceId, entityType: CustomFieldEntityType.contact },
+      select: {
+        id: true,
+        key: true,
+        label: true,
+        type: true,
+        optionsJson: true,
+        required: true,
+        order: true,
+      },
+      orderBy: { order: "asc" },
+    }),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      select: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
+    }),
+  ])
+
+  const contactIds = contacts.map((c) => c.id)
+
+  const customFieldsData =
+    contactIds.length > 0
+      ? await prisma.customFieldValue.findMany({
+          where: {
+            workspaceId,
+            entityType: CustomFieldEntityType.contact,
+            entityId: { in: contactIds },
+          },
+          select: {
+            id: true,
+            entityId: true,
+            valueString: true,
+            valueNumber: true,
+            valueBool: true,
+            valueDate: true,
+            valueJson: true,
+            fieldId: true,
+            field: {
+              select: {
+                id: true,
+                key: true,
+                label: true,
+                type: true,
+                optionsJson: true,
+              },
+            },
+          },
+        })
+      : []
+
+  const cfByContact = new Map<string, typeof customFieldsData>()
+  for (const cf of customFieldsData) {
+    const list = cfByContact.get(cf.entityId) || []
+    list.push(cf)
+    cfByContact.set(cf.entityId, list)
+  }
+
+  return NextResponse.json({
+    contacts: contacts.map((c) => ({
+      ...c,
+      customFields: cfByContact.get(c.id) || [],
+    })),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    metadata: {
+      leadSources,
+      customFields: customFieldDefinitions,
+      members,
+    },
+  })
+})

@@ -1,0 +1,114 @@
+"use server"
+
+import { z } from "zod"
+import { cookies } from "next/headers"
+import { prisma } from "@/lib/server/db"
+import { createSession, verifyPassword, createRefreshToken, SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from "@/lib/server/auth"
+
+const loginSchema = z.object({
+  email: z.string().email("Email noto'g'ri"),
+  password: z.string().min(1, "Parol kiritilishi shart"),
+  workspaceId: z.string().optional(),
+  rememberMe: z.boolean().optional(),
+})
+
+export async function loginAction(values: z.infer<typeof loginSchema>) {
+  const parsed = loginSchema.safeParse(values)
+  if (!parsed.success) {
+    return { error: "Ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }
+  }
+
+  const { email, password, workspaceId, rememberMe } = parsed.data
+  const normalizedEmail = email.trim().toLowerCase()
+
+  try {
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
+    if (!user) {
+      return { error: "Email yoki parol noto'g'ri" }
+    }
+
+    const ok = await verifyPassword(password, user.passwordHash)
+    if (!ok) {
+      return { error: "Email yoki parol noto'g'ri" }
+    }
+
+    const memberships = await prisma.workspaceMember.findMany({
+      where: { userId: user.id },
+      include: { workspace: true },
+    })
+
+    if (memberships.length === 0) {
+      return { error: "Sizda hech qanday ish joyi (workspace) yo'q" }
+    }
+
+    const chosen = workspaceId
+      ? memberships.find((m) => m.workspaceId === workspaceId)
+      : memberships[0]
+
+    if (!chosen) {
+      return { error: "Tanlangan ish joyi topilmadi" }
+    }
+
+      const sessionResult = await createSession(user.id, chosen.workspaceId)
+      const cookieStore = await cookies()
+      
+      cookieStore.set({
+        name: SESSION_COOKIE_NAME,
+        value: sessionResult.session.id,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        expires: sessionResult.session.expiresAt,
+      })
+
+    if (rememberMe) {
+      const { token, expiresAt } = await createRefreshToken(user.id)
+      cookieStore.set({
+        name: REFRESH_COOKIE_NAME,
+        value: token,
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/",
+        expires: expiresAt,
+      })
+    }
+
+    return { 
+      success: true, 
+      isAdmin: user.isAdmin,
+      workspace: { id: chosen.workspace.id, name: chosen.workspace.name }
+    }
+  } catch (error) {
+    console.error("Login error:", error)
+    return { error: "Tizimda xatolik yuz berdi" }
+  }
+}
+
+export async function getWorkspacesForEmail(email: string) {
+  if (!email || !email.includes("@")) return []
+  
+  try {
+    const user = await prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+      select: {
+        memberships: {
+          select: {
+            workspace: {
+              select: {
+                id: true,
+                name: true
+              }
+            }
+          }
+        }
+      }
+    })
+
+    return user?.memberships.map(m => m.workspace) || []
+  } catch (error) {
+    console.error("Get workspaces error:", error)
+    return []
+  }
+}

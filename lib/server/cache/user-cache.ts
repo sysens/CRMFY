@@ -1,0 +1,260 @@
+import { redis } from "../redis"
+import { prisma } from "../db"
+import { logger } from "../logger"
+import type { Prisma } from "@prisma/client"
+
+const USER_CACHE_PREFIX = "user:"
+const USER_PREFS_PREFIX = "userprefs:"
+const USER_SETTINGS_PREFIX = "usersettings:"
+const DEFAULT_USER_TTL = 1800
+const DEFAULT_PREFS_TTL = 3600
+
+let redisAvailable = true
+let lastRedisCheck = 0
+const REDIS_CHECK_INTERVAL = 30000
+
+async function isRedisAvailable(): Promise<boolean> {
+  const now = Date.now()
+  if (now - lastRedisCheck < REDIS_CHECK_INTERVAL && !redisAvailable) {
+    return false
+  }
+  
+  try {
+    await redis.ping()
+    redisAvailable = true
+    lastRedisCheck = now
+    return true
+  } catch {
+    redisAvailable = false
+    lastRedisCheck = now
+    return false
+  }
+}
+
+async function safeRedisGet(key: string): Promise<string | null> {
+  if (!await isRedisAvailable()) return null
+  try {
+    return await redis.get(key) as string | null
+  } catch {
+    redisAvailable = false
+    return null
+  }
+}
+
+async function safeRedisSet(key: string, value: string, ttl: number): Promise<void> {
+  if (!await isRedisAvailable()) return
+  try {
+    await redis.set(key, value, { ex: ttl })
+  } catch {
+    redisAvailable = false
+  }
+}
+
+async function safeRedisDel(key: string): Promise<void> {
+  if (!await isRedisAvailable()) return
+  try {
+    await redis.del(key)
+  } catch {
+    redisAvailable = false
+  }
+}
+
+export interface UserPreferences {
+  theme?: "light" | "dark" | "system"
+  language?: string
+  timezone?: string
+  emailNotifications?: boolean
+  pushNotifications?: boolean
+  sidebarCollapsed?: boolean
+  defaultView?: string
+  kanbanSettings?: Record<string, unknown>
+  dashboardConfig?: Record<string, unknown>
+}
+
+export interface UserSettings {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  isAdmin: boolean
+  workspaces: Array<{
+    workspaceId: string
+    workspaceName: string
+    role: string
+    branchId: string | null
+    departmentId: string | null
+  }>
+}
+
+export async function getCachedUserSettings(userId: string): Promise<UserSettings | null> {
+  try {
+    const cacheKey = `${USER_SETTINGS_PREFIX}${userId}`
+    const cached = await safeRedisGet(cacheKey)
+    
+    if (cached) {
+      return JSON.parse(cached) as UserSettings
+    }
+    
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        avatarUrl: true,
+        isAdmin: true,
+        memberships: {
+          select: {
+            workspaceId: true,
+            role: true,
+            branchId: true,
+            departmentId: true,
+            workspace: {
+              select: { name: true }
+            }
+          }
+        }
+      }
+    })
+    
+    if (!user) return null
+    
+    const settings: UserSettings = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      isAdmin: user.isAdmin,
+      workspaces: user.memberships.map(m => ({
+        workspaceId: m.workspaceId,
+        workspaceName: m.workspace.name,
+        role: m.role,
+        branchId: m.branchId,
+        departmentId: m.departmentId,
+      }))
+    }
+    
+    await safeRedisSet(cacheKey, JSON.stringify(settings), DEFAULT_USER_TTL)
+    
+    return settings
+  } catch (error) {
+    logger.error({ err: error, userId }, "Failed to get cached user settings")
+    return null
+  }
+}
+
+export async function invalidateUserSettings(userId: string): Promise<void> {
+  try {
+    await safeRedisDel(`${USER_SETTINGS_PREFIX}${userId}`)
+    logger.debug({ userId }, "User settings cache invalidated")
+  } catch (error) {
+    logger.error({ err: error, userId }, "Failed to invalidate user settings cache")
+  }
+}
+
+export async function getCachedUserPreferences(userId: string): Promise<UserPreferences | null> {
+  try {
+    const cacheKey = `${USER_PREFS_PREFIX}${userId}`
+    const cached = await safeRedisGet(cacheKey)
+    
+    if (cached) {
+      return JSON.parse(cached) as UserPreferences
+    }
+    
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        kanbanSettings: true,
+        dashboardConfig: true,
+      }
+    })
+    
+    if (!user) return null
+    
+    const prefs: UserPreferences = {
+      theme: "system",
+      language: "uz",
+      timezone: "Asia/Tashkent",
+      emailNotifications: true,
+      pushNotifications: true,
+      sidebarCollapsed: false,
+      defaultView: "dashboard",
+      kanbanSettings: user.kanbanSettings as Record<string, unknown> || {},
+      dashboardConfig: user.dashboardConfig as Record<string, unknown> || {},
+    }
+    
+    await safeRedisSet(cacheKey, JSON.stringify(prefs), DEFAULT_PREFS_TTL)
+    
+    return prefs
+  } catch (error) {
+    logger.error({ err: error, userId }, "Failed to get cached user preferences")
+    return null
+  }
+}
+
+export async function setCachedUserPreferences(
+  userId: string, 
+  prefs: Partial<UserPreferences>
+): Promise<void> {
+  try {
+    const cacheKey = `${USER_PREFS_PREFIX}${userId}`
+    
+    const existing = await getCachedUserPreferences(userId)
+    const merged = { ...existing, ...prefs }
+    
+    await safeRedisSet(cacheKey, JSON.stringify(merged), DEFAULT_PREFS_TTL)
+    
+    if (prefs.kanbanSettings !== undefined || prefs.dashboardConfig !== undefined) {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(prefs.kanbanSettings !== undefined && { kanbanSettings: prefs.kanbanSettings as Prisma.InputJsonValue }),
+          ...(prefs.dashboardConfig !== undefined && { dashboardConfig: prefs.dashboardConfig as Prisma.InputJsonValue }),
+        }
+      })
+    }
+    
+    logger.debug({ userId }, "User preferences cached and saved")
+  } catch (error) {
+    logger.error({ err: error, userId }, "Failed to set cached user preferences")
+  }
+}
+
+export async function invalidateUserPreferences(userId: string): Promise<void> {
+  try {
+    await safeRedisDel(`${USER_PREFS_PREFIX}${userId}`)
+    logger.debug({ userId }, "User preferences cache invalidated")
+  } catch (error) {
+    logger.error({ err: error, userId }, "Failed to invalidate user preferences cache")
+  }
+}
+
+export async function invalidateAllUserCache(userId: string): Promise<void> {
+  await Promise.all([
+    invalidateUserSettings(userId),
+    invalidateUserPreferences(userId),
+    safeRedisDel(`${USER_CACHE_PREFIX}${userId}`),
+  ])
+}
+
+export async function getUserSessionData(userId: string, workspaceId: string): Promise<{
+  settings: UserSettings | null
+  preferences: UserPreferences | null
+  workspaceRole: string | null
+}> {
+  const [settings, preferences] = await Promise.all([
+    getCachedUserSettings(userId),
+    getCachedUserPreferences(userId),
+  ])
+  
+  const workspaceRole = settings?.workspaces.find(w => w.workspaceId === workspaceId)?.role || null
+  
+  return { settings, preferences, workspaceRole }
+}
+
+export async function preloadUserCache(userId: string): Promise<void> {
+  await Promise.all([
+    getCachedUserSettings(userId),
+    getCachedUserPreferences(userId),
+  ])
+}

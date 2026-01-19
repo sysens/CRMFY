@@ -1,0 +1,285 @@
+import { prisma } from "./db"
+import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
+import { emitEvent, recordTimelineEvent } from "./events"
+import { ensureLeadSource } from "./lead-sources"
+import { broadcastRealtime } from "./realtime"
+import { logger } from "./logger"
+
+const TIKTOK_BUSINESS_API = "https://business-api.tiktok.com/open_api/v1.3"
+
+interface TikTokTokenResponse {
+  access_token: string
+  open_id: string
+  refresh_token: string
+  expires_in: number
+  refresh_expires_in: number
+  scope: string
+  token_type: string
+  error?: string
+  error_description?: string
+}
+
+export async function exchangeTikTokCodeForToken(
+  code: string,
+  clientKey: string,
+  clientSecret: string,
+  redirectUri: string,
+  codeVerifier: string
+): Promise<TikTokTokenResponse> {
+  const response = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_key: clientKey,
+      client_secret: clientSecret,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: redirectUri,
+      code_verifier: codeVerifier,
+    }),
+  })
+
+  const data = await response.json()
+
+  if (!response.ok || data.error) {
+    throw new Error(data.error_description || data.message || "TikTok token olishda xatolik")
+  }
+
+  return data
+}
+
+// PKCE helper functions
+function generateCodeVerifier(): string {
+  const array = new Uint8Array(32)
+  crypto.getRandomValues(array)
+  return Array.from(array, (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+async function generateCodeChallenge(verifier: string): Promise<string> {
+  const encoder = new TextEncoder()
+  const data = encoder.encode(verifier)
+  const digest = await crypto.subtle.digest("SHA-256", data)
+  const base64 = btoa(String.fromCharCode(...new Uint8Array(digest)))
+  return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
+export async function buildTikTokOAuthUrl(
+  clientKey: string,
+  redirectUri: string,
+  state: string
+): Promise<{ url: string; codeVerifier: string }> {
+    // TikTok Login Kit scope
+    const scopes = "user.info.basic"
+
+  const codeVerifier = generateCodeVerifier()
+  const codeChallenge = await generateCodeChallenge(codeVerifier)
+
+  const url = new URL("https://www.tiktok.com/v2/auth/authorize/")
+  url.searchParams.set("client_key", clientKey)
+  url.searchParams.set("redirect_uri", redirectUri)
+  url.searchParams.set("scope", scopes)
+  url.searchParams.set("response_type", "code")
+  url.searchParams.set("state", state)
+  url.searchParams.set("code_challenge", codeChallenge)
+  url.searchParams.set("code_challenge_method", "S256")
+
+  return { url: url.toString(), codeVerifier }
+}
+
+export async function getTikTokUserInfo(accessToken: string) {
+  const response = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,union_id,avatar_url,display_name", {
+    headers: {
+      "Authorization": `Bearer ${accessToken}`,
+    },
+  })
+
+  const data = await response.json()
+  logger.info({ data }, "[TikTok user info response]")
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || `TikTok user info olishda xatolik: ${response.status}`)
+  }
+
+  // TikTok v2 API javob formati: { data: { user: {...} }, error: {...} }
+  if (data.error && data.error.code !== "ok") {
+    throw new Error(data.error.message || "TikTok API xatoligi")
+  }
+
+  // User ma'lumotlari yo'q bo'lsa default qaytarish
+  const user = data.data?.user || {}
+  return {
+    open_id: user.open_id || "",
+    display_name: user.display_name || "TikTok User",
+    avatar_url: user.avatar_url || "",
+    union_id: user.union_id || "",
+  }
+}
+
+export async function getTikTokBusinessUserInfo(accessToken: string) {
+  const response = await fetch(`${TIKTOK_BUSINESS_API}/business/account/info/`, {
+    headers: {
+      "Access-Token": accessToken,
+    },
+  })
+
+  const data = await response.json()
+
+  if (!response.ok || data.code !== 0) {
+    throw new Error(data.message || "TikTok API xatoligi")
+  }
+
+  return data.data
+}
+
+export async function sendTikTokMessage(
+  accessToken: string,
+  openId: string,
+  recipientOpenId: string,
+  text: string
+) {
+  const response = await fetch(`${TIKTOK_BUSINESS_API}/business/message/send/`, {
+    method: "POST",
+    headers: {
+      "Access-Token": accessToken,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      recipient_open_id: recipientOpenId,
+      message_content: {
+        text,
+      },
+    }),
+  })
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(error.message || "TikTok xabar yuborishda xatolik")
+  }
+
+  const data = await response.json()
+  if (data.code !== 0) {
+    throw new Error(data.message || "TikTok API xatoligi")
+  }
+
+  return data.data
+}
+
+export async function processTikTokWebhook(
+  workspaceId: string,
+  channelAccountId: string,
+  event: any
+): Promise<void> {
+  // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin
+  // Odatda: event.event_type === "message" yoki event.event === "message"
+  const eventType = event.event_type || event.event
+  if (eventType !== "message") return
+
+  const data = event.data || event
+  const senderId = data.sender_open_id || data.user_openid || data.open_id
+  const text = data.message_content?.text || (typeof data.content === 'string' ? JSON.parse(data.content).text : undefined)
+  const messageId = data.message_id || data.create_time?.toString()
+
+  if (!senderId || !text) {
+    logger.warn({ senderId, text }, "[tiktok webhook] Missing senderId or text")
+    return
+  }
+
+  const existingIdentity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId,
+        provider: Provider.tiktok,
+        externalId: senderId,
+      },
+    },
+  })
+
+  let contactId = existingIdentity?.contactId
+  if (!contactId) {
+    const leadSource = await ensureLeadSource(workspaceId, "tiktok", "TikTok")
+    const contact = await prisma.contact.create({
+      data: {
+        workspaceId,
+        name: `TikTok User ${senderId.slice(-6)}`,
+        leadSourceId: leadSource.id,
+      },
+    })
+    contactId = contact.id
+    await prisma.contactIdentity.create({
+      data: {
+        workspaceId,
+        contactId,
+        provider: Provider.tiktok,
+        externalId: senderId,
+      },
+    })
+  }
+
+  const conversation = await prisma.conversation.upsert({
+    where: {
+      workspaceId_externalChatId: {
+        workspaceId,
+        externalChatId: senderId,
+      },
+    },
+    update: {
+      lastMessageAt: new Date(),
+      unreadCount: { increment: 1 },
+      contactId,
+      channelAccountId,
+    },
+    create: {
+      workspaceId,
+      channelAccountId,
+      externalChatId: senderId,
+      contactId,
+      lastMessageAt: new Date(),
+      unreadCount: 1,
+    },
+  })
+
+  const savedMessage = await prisma.message.create({
+    data: {
+      workspaceId,
+      conversationId: conversation.id,
+      direction: Direction.in,
+      externalMessageId: messageId,
+      text,
+      status: MessageStatus.sent,
+    },
+  })
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversation.id,
+    type: "message.received.tiktok",
+    payload: { messageId: savedMessage.id, text },
+  })
+
+  await emitEvent({
+    name: "message.received",
+    workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversation.id,
+    payload: {
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      channel: Provider.tiktok,
+    },
+  })
+
+  broadcastRealtime(workspaceId, {
+    type: "message.received",
+    payload: {
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      message: {
+        id: savedMessage.id,
+        text: savedMessage.text,
+        direction: savedMessage.direction,
+        createdAt: savedMessage.createdAt,
+      },
+    },
+  })
+}

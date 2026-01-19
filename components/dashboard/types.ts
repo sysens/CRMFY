@@ -1,0 +1,160 @@
+export interface StageStats {
+  stageId: string
+  stageName: string
+  stageColor: string
+  stageOrder: number
+  count: number
+  totalValueCents: number
+  conversionRate?: number
+  dropOffRate?: number
+}
+
+export interface PipelineStats {
+  pipelineId: string
+  pipelineName: string
+  totalValueCents: number
+  dealCount: number
+  stages: StageStats[]
+}
+
+export interface TaskStats {
+  overdueCount: number
+  todayCount: number
+  tomorrowCount: number
+  totalPendingCount: number
+}
+
+export interface ManagerStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+}
+
+export interface BranchStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+  wonValueCents: number
+}
+
+export interface SourceStats {
+  id: string
+  name: string
+  dealCount: number
+  totalValueCents: number
+}
+
+export interface ForecastPoint {
+  name: string
+  value: number
+}
+
+export interface PriorityStats {
+  priority: string
+  count: number
+}
+
+export interface ErrorStats {
+  count: number
+  recentErrors: { id: string; message: string; provider: string; createdAt: string }[]
+}
+
+export interface TargetStats {
+  targetCents: number
+  actualCents: number
+  fulfillment: number
+  period: string
+}
+
+export interface TopDeal {
+  id: string
+  name: string
+  valueCents: number
+  contactName: string
+  stageName: string
+}
+
+export interface RecentActivity {
+  id: string
+  action: string
+  entityType: string
+  entityId: string
+  details: unknown
+  createdAt: Date
+  user: { name: string }
+}
+
+export interface DashboardStatsResponse {
+  pipelines: PipelineStats[]
+  allPipelines: { id: string; name: string }[]
+  allBranches: { id: string; name: string }[]
+  tasks: TaskStats
+  managers: ManagerStats[]
+  leadSources: SourceStats[]
+  forecast: ForecastPoint[]
+  branches: BranchStats[]
+  priorityStats: PriorityStats[]
+  errorStats: ErrorStats
+  wonValueCents: number
+  wonValueTrend: number
+  totalOpenValueCents: number
+  totalOpenCount: number
+  totalOpenCountTrend: number
+  winRate: number
+  unsortedCount: number
+  avgDealDurationDays: number
+  targetStats: TargetStats | null
+  topDeals: TopDeal[]
+  recentActivities: RecentActivity[]
+}
+
+export interface DashboardWidgetConfig {
+  id: string
+  label: string
+  visible: boolean
+}
+
+export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
+  { id: 'row1_stats', label: 'Asosiy statistika', visible: true },
+  { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
+  { id: 'deal_duration', label: 'O\'rtacha ariza muddati', visible: true },
+  { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
+  { id: 'pipeline_distribution', label: 'Voronkalar bo\'yicha taqsimot', visible: true },
+  { id: 'lead_sources', label: 'Talaba manbalari', visible: true },
+  { id: 'top_deals', label: 'Eng yaxshi arizalar', visible: true },
+  { id: 'sales_activity', label: 'Arizalar faolligi', visible: true },
+  { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
+  { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
+  { id: 'recent_activity', label: 'Oxirgi harakatlar', visible: true },
+  { id: 'automation_health', label: 'Avtomatizatsiya holati', visible: true },
+  { id: 'bottom_stats', label: 'Pastki tezkor statistika', visible: true },
+]
+
+export const PERIOD_LABEL_MAP: Record<string, string> = {
+  today: 'kechagiga nisbatan',
+  yesterday: 'oldingi kunga nisbatan',
+  last7days: 'oxirgi 7 kunga nisbatan',
+  thisMonth: 'o\'tgan oyga nisbatan',
+  lastMonth: 'oldingi oyga nisbatan',
+  thisYear: 'o\'tgan yilga nisbatan',
+  custom: 'tanlangan davr uchun',
+  all: ''
+}
+
+export const WIDGET_SPANS: Record<string, string> = {
+  row1_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
+  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-6',
+  pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-6',
+  lead_sources: 'col-span-2 md:col-span-1 lg:col-span-3',
+  top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',
+  sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
+  manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
+  branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
+  recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
+  target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
+  deal_duration: 'col-span-1 md:col-span-1 lg:col-span-3',
+  automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
+  bottom_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
+}

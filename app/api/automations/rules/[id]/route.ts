@@ -1,0 +1,141 @@
+import { Prisma } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations"
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import type { ActionType, TriggerType } from "@/lib/types/automation"
+
+interface RouteParams {
+  params: Promise<{ id: string }>
+}
+
+const actionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("create_task" satisfies ActionType), configJson: actionConfigSchemas.create_task, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("add_tag" satisfies ActionType), configJson: actionConfigSchemas.add_tag, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("remove_tag" satisfies ActionType), configJson: actionConfigSchemas.remove_tag, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("assign_user" satisfies ActionType), configJson: actionConfigSchemas.assign_user, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("change_field" satisfies ActionType), configJson: actionConfigSchemas.change_field, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("complete_task" satisfies ActionType), configJson: actionConfigSchemas.complete_task, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_email" satisfies ActionType), configJson: actionConfigSchemas.send_email, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_webhook" satisfies ActionType), configJson: actionConfigSchemas.send_webhook, order: z.number().int().nonnegative().optional() }),
+])
+
+const triggerUpdateSchema = z.union([
+  z.object({ triggerType: z.literal("stage_entry" satisfies TriggerType), triggerConfigJson: triggerConfigSchemas.stage_entry }),
+  z.object({ triggerType: z.literal("lead_created" satisfies TriggerType), triggerConfigJson: triggerConfigSchemas.lead_created }),
+  z.object({ triggerType: z.literal("message_received" satisfies TriggerType), triggerConfigJson: triggerConfigSchemas.message_received }),
+  z.object({ triggerType: z.literal("time_based" satisfies TriggerType), triggerConfigJson: triggerConfigSchemas.time_based }),
+  z.object({ triggerType: z.undefined(), triggerConfigJson: z.undefined() }),
+])
+
+const updateSchema = z.intersection(
+  z.object({
+    pipelineId: z.string().min(1).nullable().optional(),
+    stageId: z.string().min(1).nullable().optional(),
+    enabled: z.boolean().optional(),
+    actions: z.array(actionSchema).optional(),
+  }),
+  triggerUpdateSchema,
+)
+
+export async function GET(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const { id } = await params
+
+  const rule = await prisma.automationRule.findFirst({
+    where: { id, workspaceId: auth.workspace.id },
+    include: {
+      actions: { orderBy: { order: "asc" } },
+      pipeline: { select: { id: true, name: true } },
+      stage: { select: { id: true, name: true } },
+    },
+  })
+
+  if (!rule) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  return NextResponse.json(rule)
+}
+
+export async function PATCH(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const { id } = await params
+  const parsed = updateSchema.safeParse(await req.json().catch(() => null))
+
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const existing = await prisma.automationRule.findFirst({
+    where: { id, workspaceId: auth.workspace.id },
+  })
+
+  if (!existing) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  const { actions, triggerType, triggerConfigJson, pipelineId, stageId, enabled } = parsed.data
+
+  const updateData: Prisma.AutomationRuleUpdateInput = {}
+  if (pipelineId !== undefined) updateData.pipeline = pipelineId ? { connect: { id: pipelineId } } : { disconnect: true }
+  if (stageId !== undefined) updateData.stage = stageId ? { connect: { id: stageId } } : { disconnect: true }
+  if (enabled !== undefined) updateData.enabled = enabled
+  if (triggerType !== undefined) updateData.triggerType = triggerType
+  if (triggerConfigJson !== undefined) updateData.triggerConfigJson = triggerConfigJson as Prisma.InputJsonValue
+
+  if (actions) {
+    await prisma.automationAction.deleteMany({ where: { ruleId: id } })
+    const createActions: Prisma.AutomationActionCreateManyInput[] = actions.map((action, index) => ({
+      workspaceId: auth.workspace!.id,
+      ruleId: id,
+      type: action.type,
+      configJson: action.configJson as Prisma.InputJsonValue,
+      order: action.order ?? index,
+    }))
+    await prisma.automationAction.createMany({ data: createActions })
+  }
+
+  const rule = await prisma.automationRule.update({
+    where: { id },
+    data: updateData,
+    include: {
+      actions: { orderBy: { order: "asc" } },
+      pipeline: { select: { id: true, name: true } },
+      stage: { select: { id: true, name: true } },
+    },
+  })
+
+  return NextResponse.json(rule)
+}
+
+export async function DELETE(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const { id } = await params
+
+  const existing = await prisma.automationRule.findFirst({
+    where: { id, workspaceId: auth.workspace.id },
+  })
+
+  if (!existing) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  await prisma.automationRule.delete({ where: { id } })
+
+  return NextResponse.json({ success: true })
+}

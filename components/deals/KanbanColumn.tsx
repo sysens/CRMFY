@@ -1,0 +1,190 @@
+'use client'
+
+import React from 'react'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { Trash2, Zap, Check, X, Loader2, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+import type { DealColumn } from './types'
+import { SortableDealItem, DroppableColumnBody } from './DealsSortable'
+
+interface KanbanColumnProps {
+  column: DealColumn
+  selectedDeals: Set<string>
+  onSelectDeal: (id: string, selected: boolean) => void
+  onDealClick: (dealId: string) => void
+  userRole: string | null
+  editingStageId: string | null
+  stageNameInput: string
+  stageTypeInput: 'normal' | 'won' | 'lost'
+  onEditStage: (stageId: string, name: string, type: 'normal' | 'won' | 'lost') => void
+  onStageNameChange: (name: string) => void
+  onStageTypeChange: (type: 'normal' | 'won' | 'lost') => void
+  onSaveStage: (stageId: string) => void
+  onCancelEdit: () => void
+  onDeleteStage: (stageId: string, name: string) => void
+  onAutomation: (stageId: string, name: string) => void
+}
+
+const calcColumnTotal = (col: DealColumn) => col.deals.reduce((sum, d) => sum + (d.value || 0), 0)
+
+export function KanbanColumn({
+  column,
+  selectedDeals,
+  onSelectDeal,
+  onDealClick,
+  userRole,
+  editingStageId,
+  stageNameInput,
+  stageTypeInput,
+  onEditStage,
+  onStageNameChange,
+  onStageTypeChange,
+  onSaveStage,
+  onCancelEdit,
+  onDeleteStage,
+  onAutomation,
+}: KanbanColumnProps) {
+  const count = column.deals.length
+  const totalValueCol = calcColumnTotal(column)
+
+  return (
+    <div className="w-[340px] flex flex-col h-full rounded-lg overflow-hidden bg-muted/30">
+      <div 
+        className="p-3 flex flex-col items-center justify-between border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 border-t-4"
+        style={{ borderTopColor: column.color || 'hsl(var(--muted-foreground))' }}
+      >
+        <div className="flex items-center justify-between w-full mb-1">
+          {editingStageId === column.id ? (
+            <div className="flex flex-col gap-2 w-full p-2 bg-muted/50 rounded-md border border-border shadow-inner">
+              <Input
+                autoFocus
+                className="h-8 text-xs font-bold uppercase"
+                value={stageNameInput}
+                onChange={(e) => onStageNameChange(e.target.value)}
+                placeholder="Bosqich nomi"
+              />
+              <Select 
+                value={stageTypeInput} 
+                onValueChange={(val: any) => onStageTypeChange(val)}
+              >
+                <SelectTrigger className="h-8 text-[10px] uppercase bg-card border-border">
+                  <SelectValue placeholder="Kategoriya" />
+                </SelectTrigger>
+                <SelectContent className="bg-card border-border">
+                  <SelectItem value="normal">Faol (Jarayon)</SelectItem>
+                  <SelectItem value="won">Muvaffaqiyatli</SelectItem>
+                  <SelectItem value="lost">Muvaffaqiyatsiz</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="flex gap-1 justify-center">
+                <Button 
+                  size="sm" 
+                  className="h-7 px-2 text-[10px] w-full" 
+                  onClick={() => onSaveStage(column.id)}
+                >
+                  <Check className="w-3 h-3 mr-1" /> Saqlash
+                </Button>
+                <Button 
+                  size="sm" 
+                  variant="outline" 
+                  className="h-7 px-2 text-[10px]" 
+                  onClick={onCancelEdit}
+                >
+                  <X className="w-3 h-3" />
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-1 group/header w-full">
+              <h3 
+                className={cn(
+                  "text-xs font-bold text-foreground uppercase tracking-wide",
+                  userRole === 'admin' && "cursor-pointer hover:text-primary transition-colors"
+                )}
+                onClick={() => {
+                  if (userRole === 'admin') {
+                    onEditStage(column.id, column.title, column.stageType || 'normal')
+                  }
+                }}
+                title={userRole === 'admin' ? "Tahrirlash uchun bosing" : "Faqat admin tahrirlashi mumkin"}
+              >
+                {column.title}
+              </h3>
+              {userRole === 'admin' && (
+                <div className="opacity-0 group-hover/header:opacity-100 flex items-center transition-all">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onAutomation(column.id, column.title)
+                    }}
+                    className="p-1 text-muted-foreground hover:text-primary rounded"
+                    title="Avtomatizatsiya"
+                  >
+                    <Zap size={14} />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onDeleteStage(column.id, column.title)
+                    }}
+                    className="p-1 text-muted-foreground hover:text-destructive rounded"
+                    title="Bosqichni o'chirish"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="text-[11px] text-muted-foreground font-medium">
+          {count} bitim:{' '}
+          <span className="text-foreground font-bold">
+            {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: column.deals[0]?.currency || 'UZS', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalValueCol / 100)}
+          </span>
+        </div>
+      </div>
+
+      <DroppableColumnBody column={column}>
+        <SortableContext items={column.deals.map((d) => d.id)} strategy={verticalListSortingStrategy}>
+          <div className="flex flex-col gap-3 p-1">
+            {column.deals.map((deal) => (
+              <div key={deal.id} onClick={() => onDealClick(deal.id)}>
+                <SortableDealItem 
+                  deal={deal} 
+                  isSelected={selectedDeals.has(deal.id)}
+                  onSelect={onSelectDeal}
+                />
+              </div>
+            ))}
+          </div>
+        </SortableContext>
+      </DroppableColumnBody>
+    </div>
+  )
+}
+
+interface AddStageButtonProps {
+  isAddingStage: boolean
+  userRole: string | null
+  onClick: () => void
+}
+
+export function AddStageButton({ isAddingStage, userRole, onClick }: AddStageButtonProps) {
+  return (
+    <div className="w-12 h-full pt-14 flex justify-center opacity-50 hover:opacity-100 transition-opacity">
+      <Button 
+        variant="secondary" 
+        size="icon" 
+        className="w-8 h-8 bg-muted text-foreground hover:bg-muted/80"
+        onClick={onClick}
+        disabled={isAddingStage || userRole !== 'admin'}
+      >
+        {isAddingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus size={20} />}
+      </Button>
+    </div>
+  )
+}

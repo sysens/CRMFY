@@ -1,0 +1,77 @@
+import { TimelineEntityType } from "@prisma/client"
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { recordTimelineEvent } from "@/lib/server/events"
+import { isAgent } from "@/lib/server/tenant"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { taskService } from "@/lib/server/services/task.service"
+
+const completeSchema = z.object({
+  done: z.boolean().optional(),
+})
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const parsed = completeSchema.safeParse(await req.json().catch(() => ({})))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const workspaceId = auth.workspace!.id
+  const existingTask = await taskService.findById(id, workspaceId)
+  if (!existingTask) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (isAgent(auth) && existingTask.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const done = parsed.data.done ?? true
+  if (existingTask.isDone === done) {
+    return NextResponse.json({ task: existingTask })
+  }
+
+  const task = await taskService.complete(id, workspaceId, done)
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "task",
+    entityId: id,
+    userId: auth.user.id,
+    workspaceId,
+    payload: { action: done ? "complete" : "reopen", title: existingTask.title }
+  })
+
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TimelineEntityType.task,
+    entityId: id,
+    type: done ? "task.completed" : "task.reopened",
+    payload: { done, title: existingTask.title },
+  })
+
+  if (existingTask.contactId) {
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.contact,
+      entityId: existingTask.contactId,
+      type: done ? "task.completed" : "task.reopened",
+      payload: { taskId: id, taskTitle: existingTask.title, done },
+    })
+  }
+
+  if (existingTask.dealId) {
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.deal,
+      entityId: existingTask.dealId,
+      type: done ? "task.completed" : "task.reopened",
+      payload: { taskId: id, taskTitle: existingTask.title, done },
+    })
+  }
+
+  return NextResponse.json({ task })
+}

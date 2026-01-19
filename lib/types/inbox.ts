@@ -1,0 +1,118 @@
+export interface ConversationChannel {
+  id: string;
+  name: string;
+  provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | string;
+}
+
+export interface ConversationContact {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  avatarUrl?: string | null;
+  photoUrl?: string | null;
+}
+
+export interface ConversationDeal {
+  id: string;
+  title: string;
+}
+
+export interface ConversationLastMessage {
+  id: string;
+  text: string;
+  direction: 'in' | 'out';
+  createdAt: string;
+}
+
+export interface Conversation {
+  id: string;
+  externalChatId: string;
+  unreadCount: number;
+  lastMessageAt: string | null;
+  contact: ConversationContact | null;
+  deal: ConversationDeal | null;
+  channel: ConversationChannel | null;
+  lastMessage: ConversationLastMessage | null;
+}
+
+export interface ConversationsResponse {
+  conversations: Conversation[];
+  nextCursor: string | null;
+}
+
+export interface Message {
+  id: string;
+  direction: 'in' | 'out';
+  text: string;
+  mediaUrl: string | null;
+  mediaType: string | null;
+  mediaGroupId: string | null;
+  status: 'pending' | 'sent' | 'failed';
+  createdAt: string;
+  externalMessageId: string | null;
+}
+
+export interface MessagesResponse {
+  messages: Message[];
+  nextCursor: string | null;
+}
+
+export interface LinkConversationInput {
+  contactId?: string;
+  dealId?: string;
+}
+
+export interface CreateLeadInput {
+  contactName?: string;
+  dealTitle: string;
+  pipelineId: string;
+  stageId: string;
+  valueCents?: number;
+}
+
+export interface Pipeline {
+  id: string;
+  name: string;
+}
+
+export interface Stage {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
+}
+
+export interface CustomFieldDefinition {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'boolean' | 'single_select' | 'multi_select' | 'file' | 'phone' | 'email';
+  optionsJson?: string[] | null;
+  entityType: string;
+  isRequired: boolean;
+}
+
+export type CustomFieldValue = string | number | boolean | string[] | { url: string; text?: string } | null;
+
+export interface CustomFieldPayload {
+  fieldId: string;
+  entityType: string;
+  entityId: string;
+  valueString?: string;
+  valueNumber?: number;
+  valueBool?: boolean;
+  valueDate?: string;
+  valueJson?: string[] | { url: string; text?: string };
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  body: string;
+  shortcut?: string | null;
+  createdAt: string;
+}
+
+export interface TemplatesResponse {
+  templates: Template[];
+}

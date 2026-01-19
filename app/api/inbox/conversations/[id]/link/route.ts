@@ -1,0 +1,77 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
+import { isAgent } from "@/lib/server/tenant"
+
+type RouteParams = { params: Promise<{ id: string }> }
+
+const linkSchema = z.object({
+  contactId: z.string().optional(),
+  dealId: z.string().optional(),
+})
+
+export async function POST(req: NextRequest, { params }: RouteParams) {
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const parsed = linkSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const { contactId, dealId } = parsed.data
+  const workspaceId = auth.workspace.id
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id, workspaceId },
+    select: { id: true, assignedUserId: true },
+  })
+
+  if (!conversation) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
+  }
+  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  if (contactId) {
+    const contact = await prisma.contact.findFirst({
+      where: { id: contactId, workspaceId },
+    })
+    if (!contact) {
+      return NextResponse.json({ error: "Contact not found" }, { status: 404 })
+    }
+  }
+
+  if (dealId) {
+    const deal = await prisma.deal.findFirst({
+      where: { id: dealId, workspaceId },
+    })
+    if (!deal) {
+      return NextResponse.json({ error: "Deal not found" }, { status: 404 })
+    }
+  }
+
+  const updated = await prisma.conversation.update({
+    where: { id },
+    data: {
+      ...(contactId !== undefined && { contactId }),
+      ...(dealId !== undefined && { dealId }),
+    },
+    include: {
+      contact: { select: { id: true, name: true } },
+      deal: { select: { id: true, title: true } },
+    },
+  })
+
+  return NextResponse.json({
+    conversation: {
+      id: updated.id,
+      contact: updated.contact,
+      deal: updated.deal,
+    },
+  })
+}

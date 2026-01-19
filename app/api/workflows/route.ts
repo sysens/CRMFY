@@ -1,0 +1,203 @@
+import { NextRequest } from "next/server"
+import { z } from "zod"
+import { Prisma } from "@prisma/client"
+
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/response"
+
+const workflowCreateSchema = z.object({
+  name: z.string().min(1).max(100),
+  description: z.string().optional().nullable(),
+  trigger: z.object({
+    type: z.string(),
+    config: z.record(z.unknown()).optional(),
+  }),
+  nodes: z.array(z.object({
+    id: z.string(),
+    type: z.string(),
+    config: z.record(z.unknown()),
+    position: z.object({ x: z.number(), y: z.number() }),
+    nextNodes: z.array(z.string()).default([]),
+  })).optional(),
+  isActive: z.boolean().default(true),
+})
+
+const workflowUpdateSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  description: z.string().optional().nullable(),
+  trigger: z.object({
+    type: z.string(),
+    config: z.record(z.unknown()).optional(),
+  }).optional(),
+  isActive: z.boolean().optional(),
+})
+
+const nodesUpdateSchema = z.object({
+  nodes: z.array(z.object({
+    id: z.string(),
+    type: z.string(),
+    config: z.record(z.unknown()),
+    position: z.object({ x: z.number(), y: z.number() }),
+    nextNodes: z.array(z.string()).default([]),
+  })),
+})
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const id = url.searchParams.get("id")
+
+  if (id) {
+    const workflow = await prisma.workflow.findFirst({
+      where: { id, workspaceId: auth.workspace.id },
+      include: {
+        nodes: { orderBy: { createdAt: "asc" } },
+        executions: { 
+          orderBy: { startedAt: "desc" },
+          take: 10,
+        },
+      },
+    })
+    if (!workflow) return notFound("Workflow not found")
+    return jsonSuccess({ workflow })
+  }
+
+  const workflows = await prisma.workflow.findMany({
+    where: { workspaceId: auth.workspace.id },
+    include: {
+      nodes: true,
+      _count: { select: { executions: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+  })
+
+  return jsonSuccess({ workflows })
+})
+
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (auth.member.role !== "admin") {
+    return forbidden("Only admins can create workflows")
+  }
+
+  const parsed = workflowCreateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+const workflow = await prisma.$transaction(async (tx) => {
+      const newWorkflow = await tx.workflow.create({
+        data: {
+          workspaceId: auth.workspace.id,
+          name: parsed.data.name,
+          description: parsed.data.description,
+          trigger: parsed.data.trigger as Prisma.InputJsonValue,
+          isActive: parsed.data.isActive,
+        },
+      })
+
+      if (parsed.data.nodes?.length) {
+        await tx.workflowNode.createMany({
+          data: parsed.data.nodes.map(node => ({
+            id: node.id,
+            workflowId: newWorkflow.id,
+            type: node.type,
+            config: node.config as Prisma.InputJsonValue,
+            position: node.position as Prisma.InputJsonValue,
+            nextNodes: node.nextNodes,
+          })),
+        })
+      }
+
+      return tx.workflow.findUnique({
+        where: { id: newWorkflow.id },
+        include: { nodes: true },
+      })
+    })
+
+  return jsonSuccess({ workflow }, 201)
+})
+
+export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const id = url.searchParams.get("id")
+  const action = url.searchParams.get("action")
+
+  if (!id) return badRequest("Workflow ID required")
+
+  if (auth.member.role !== "admin") {
+    return forbidden("Only admins can update workflows")
+  }
+
+  const existing = await prisma.workflow.findFirst({
+    where: { id, workspaceId: auth.workspace.id },
+  })
+  if (!existing) return notFound("Workflow not found")
+
+  if (action === "nodes") {
+    const parsed = nodesUpdateSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    }
+
+await prisma.$transaction(async (tx) => {
+        await tx.workflowNode.deleteMany({ where: { workflowId: id } })
+
+        if (parsed.data.nodes.length) {
+          await tx.workflowNode.createMany({
+            data: parsed.data.nodes.map(node => ({
+              id: node.id,
+              workflowId: id,
+              type: node.type,
+              config: node.config as Prisma.InputJsonValue,
+              position: node.position as Prisma.InputJsonValue,
+              nextNodes: node.nextNodes,
+            })),
+          })
+        }
+      })
+
+    const workflow = await prisma.workflow.findUnique({
+      where: { id },
+      include: { nodes: true },
+    })
+
+    return jsonSuccess({ workflow })
+  }
+
+  const parsed = workflowUpdateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+const workflow = await prisma.workflow.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        description: parsed.data.description,
+        trigger: parsed.data.trigger as Prisma.InputJsonValue,
+        isActive: parsed.data.isActive,
+      },
+      include: { nodes: true },
+    })
+
+  return jsonSuccess({ workflow })
+})
+
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const id = url.searchParams.get("id")
+
+  if (!id) return badRequest("Workflow ID required")
+
+  if (auth.member.role !== "admin") {
+    return forbidden("Only admins can delete workflows")
+  }
+
+  const existing = await prisma.workflow.findFirst({
+    where: { id, workspaceId: auth.workspace.id },
+  })
+  if (!existing) return notFound("Workflow not found")
+
+  await prisma.workflow.delete({ where: { id } })
+  return jsonSuccess({ success: true })
+})
