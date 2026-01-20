@@ -52,7 +52,7 @@ export const deliverWebhook = inngest.createFunction(
     id: "deliver-webhook", 
     retries: 5,
     concurrency: {
-      limit: 10, // 20 dan 10 ga kamaytirildi
+      limit: 5, // Free plan limit
     },
   },
   { event: "crm/webhook.deliver" },
