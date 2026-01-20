@@ -36,8 +36,6 @@ model Workspace {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   channelAccounts ChannelAccount[]
-
-  @@map("workspaces")
 }
 
 model ChannelAccount {
@@ -56,6 +54,5 @@ model ChannelAccount {
   @@index([workspaceId])
   @@index([workspaceId, userId])
   @@index([provider, externalId])
-  @@map("channel_accounts")
 }
 
