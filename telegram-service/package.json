@@ -1,11 +1,10 @@
 {
   "name": "telegram-service",
   "version": "1.0.0",
-  "type": "module",
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "dev": "node --loader ts-node/esm --watch server.ts"
+    "dev": "tsx watch server.ts"
   },
   "dependencies": {
     "telegram": "^2.26.22",
@@ -15,7 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.0.9",
-    "ts-node": "^10.9.2",
+    "tsx": "^4.7.0",
     "typescript": "^5.9.3"
   }
 }
