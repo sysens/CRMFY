@@ -27,14 +27,18 @@ Add these in Render dashboard:
 ```
 DATABASE_URL=postgresql://neondb_owner:npg_XtUro3lL1YiZ@ep-divine-mud-agjgar7u-pooler.c-2.eu-central-1.aws.neon.tech/neondb?sslmode=require
 
-UPSTASH_REDIS_REST_URL=https://deep-parakeet-13615.upstash.io
-UPSTASH_REDIS_REST_TOKEN=ATUvAAIncDI4MWRlNzk5OTlmODg0NmZiOTJmMGQ3YmMzNDYwYmI1ZnAyMTM2MTU
+REDIS_URL=redis://default:ATUvAAIncDI4MWRlNzk5OTlmODg0NmZiOTJmMGQ3YmMzNDYwYmI1ZnAyMTM2MTU@deep-parakeet-13615.upstash.io:6379
 
 TELEGRAM_API_ID=2309450
 TELEGRAM_API_HASH=7f7473b3cd5f85fbf5e95c61b4293a53
 
 PORT=3002
 ```
+
+**Important Notes:**
+- Use standard Redis URL (redis://...), NOT REST URL (https://...)
+- Get Redis URL from Upstash dashboard under "Redis URL" section
+- Use the SAME database as your main app (no migrations needed)
 
 ### 4. Deploy
 

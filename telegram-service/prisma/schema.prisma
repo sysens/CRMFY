@@ -1,5 +1,5 @@
 // Telegram Service - Minimal Prisma Schema
-// Only includes models needed for telegram service
+// Only includes models needed for telegram client management
 
 generator client {
   provider = "prisma-client-js"
@@ -20,13 +20,9 @@ enum Provider {
   instagram
   facebook
   tiktok
+  amocrm
+  sleekflow
   email
-}
-
-enum ChannelAccountStatus {
-  active
-  inactive
-  error
 }
 
 // ============================================
@@ -45,23 +41,21 @@ model Workspace {
 }
 
 model ChannelAccount {
-  id                   String               @id @default(cuid())
+  id                   String   @id @default(cuid())
   workspaceId          String
-  workspace            Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId               String?
   provider             Provider
-  accountName          String?
-  accountIdentifier    String?
-  accessTokenEncrypted String?              @db.Text
-  refreshToken         String?              @db.Text
-  expiresAt            DateTime?
-  metadata             Json?
-  status               ChannelAccountStatus @default(active)
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
+  name                 String
+  externalId           String?
+  accessTokenEncrypted String
+  status               String
+  credentials          Json?
+  createdAt            DateTime @default(now())
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@unique([workspaceId, provider, accountIdentifier])
   @@index([workspaceId])
-  @@index([provider])
-  @@index([status])
+  @@index([workspaceId, userId])
+  @@index([provider, externalId])
   @@map("channel_accounts")
 }
+

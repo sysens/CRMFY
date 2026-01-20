@@ -10,7 +10,7 @@ const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
 })
 
-const redis = new Redis(process.env.REDIS_URL || process.env.UPSTASH_REDIS_REST_URL!)
+const redis = new Redis(process.env.REDIS_URL!)
 
 const API_ID = parseInt(process.env.TELEGRAM_API_ID!)
 const API_HASH = process.env.TELEGRAM_API_HASH!
