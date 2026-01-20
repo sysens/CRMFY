@@ -4,35 +4,16 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-const IS_PRODUCTION = process.env.NODE_ENV === "production";
-
 Sentry.init({
-  dsn: process.env.SENTRY_DSN || "https://6b4198d302ed6d1d2daa19e784fec2d4@o4508101743280128.ingest.us.sentry.io/4510727010582528",
+  dsn: "https://75ea038a23d2554719835c569383324b@o4508101743280128.ingest.us.sentry.io/4510741220622336",
 
-  tracesSampleRate: IS_PRODUCTION ? 0.1 : 1,
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1,
 
-  profilesSampleRate: IS_PRODUCTION ? 0.1 : 1,
-
+  // Enable logs to be sent to Sentry
   enableLogs: true,
 
+  // Enable sending user PII (Personally Identifiable Information)
+  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
   sendDefaultPii: true,
-
-  integrations: [
-    Sentry.httpIntegration(),
-    Sentry.prismaIntegration(),
-  ],
-
-  beforeSend(event) {
-    if (event.request?.url?.includes('/api/health')) {
-      return null;
-    }
-    return event;
-  },
-
-  ignoreErrors: [
-    'ECONNRESET',
-    'ENOTFOUND',
-    'fetch failed',
-    'AbortError',
-  ],
 });

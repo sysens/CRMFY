@@ -53,7 +53,7 @@ export default function Page() {
           <a
             target="_blank"
             rel="noopener"
-            href="https://cyberacademy.sentry.io/issues/?project=4510727010582528"
+            href="https://cyberacademy.sentry.io/issues/?project=4510741220622336"
           >
             Issues Page
           </a>
