@@ -1,11 +1,11 @@
 "use client"
 
 import * as React from "react"
-import { io, Socket } from "socket.io-client"
+import Pusher from "pusher-js"
 import { toast } from "sonner"
 
 interface RealtimeContextValue {
-  socket: Socket | null
+  pusher: Pusher | null
   connected: boolean
   notifications: any[]
   unreadCount: number
@@ -13,7 +13,7 @@ interface RealtimeContextValue {
 }
 
 const RealtimeContext = React.createContext<RealtimeContextValue>({
-  socket: null,
+  pusher: null,
   connected: false,
   notifications: [],
   unreadCount: 0,
@@ -29,7 +29,7 @@ export function RealtimeProvider({
   children: React.ReactNode
   workspaceId?: string 
 }) {
-  const [socket, setSocket] = React.useState<Socket | null>(null)
+  const [pusher, setPusher] = React.useState<Pusher | null>(null)
   const [connected, setConnected] = React.useState(false)
   const [notifications, setNotifications] = React.useState<any[]>([])
   const [unreadCount, setUnreadCount] = React.useState(0)
@@ -50,27 +50,29 @@ export function RealtimeProvider({
   React.useEffect(() => {
     if (!workspaceId) return
 
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:3001"
-    const s = io(socketUrl, {
-      query: { workspaceId },
-      transports: ["websocket"],
+    // Initialize Pusher
+    const pusherClient = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY!, {
+      cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
     })
 
-    s.on("connect", () => {
+    pusherClient.connection.bind("connected", () => {
       setConnected(true)
-      console.log("Socket.io connected")
+      console.log("Pusher connected")
     })
 
-    s.on("disconnect", () => {
+    pusherClient.connection.bind("disconnected", () => {
       setConnected(false)
-      console.log("Socket.io disconnected")
+      console.log("Pusher disconnected")
     })
 
-    s.on("notification", (data) => {
+    // Subscribe to workspace channel
+    const channel = pusherClient.subscribe(`workspace-${workspaceId}`)
+
+    channel.bind("notification", (data: any) => {
       addNotification(data)
     })
 
-    s.on("TASK_REMINDER", (data) => {
+    channel.bind("TASK_REMINDER", (data: any) => {
       addNotification({
         title: data.title || "Task Reminder",
         message: data.description || "You have a task due now.",
@@ -79,15 +81,17 @@ export function RealtimeProvider({
       })
     })
 
-    setSocket(s)
+    setPusher(pusherClient)
 
     return () => {
-      s.disconnect()
+      channel.unbind_all()
+      channel.unsubscribe()
+      pusherClient.disconnect()
     }
   }, [workspaceId, addNotification])
 
   return (
-    <RealtimeContext.Provider value={{ socket, connected, notifications, unreadCount, markAllAsRead }}>
+    <RealtimeContext.Provider value={{ pusher, connected, notifications, unreadCount, markAllAsRead }}>
       {children}
     </RealtimeContext.Provider>
   )
