@@ -8,7 +8,7 @@ export const pusher = new Pusher({
   useTLS: true,
 })
 
-export async function sendRealtimeNotification(
+export async function broadcastToWorkspace(
   workspaceId: string,
   event: string,
   data: any
@@ -16,8 +16,16 @@ export async function sendRealtimeNotification(
   try {
     await pusher.trigger(`workspace-${workspaceId}`, event, data)
   } catch (error) {
-    console.error("Failed to send realtime notification:", error)
+    console.error("Failed to broadcast to workspace:", error)
   }
+}
+
+export async function sendRealtimeNotification(
+  workspaceId: string,
+  event: string,
+  data: any
+) {
+  await broadcastToWorkspace(workspaceId, event, data)
 }
 
 export async function sendTaskReminder(
