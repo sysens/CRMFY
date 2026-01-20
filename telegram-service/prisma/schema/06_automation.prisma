@@ -1,0 +1,252 @@
+// ============================================
+// AUTOMATION & WEBHOOKS
+// prisma/schema/06_automation.prisma
+// ============================================
+
+model AutomationRule {
+  id                String             @id @default(cuid())
+  workspaceId       String
+  pipelineId        String?
+  stageId           String?
+  triggerType       String
+  triggerConfigJson Json
+  enabled           Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  actions           AutomationAction[]
+  pipeline          Pipeline?          @relation(fields: [pipelineId], references: [id])
+  stage             Stage?             @relation(fields: [stageId], references: [id])
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model AutomationAction {
+  id          String         @id @default(cuid())
+  workspaceId String
+  ruleId      String
+  type        String
+  configJson  Json
+  order       Int            @default(0)
+  createdAt   DateTime       @default(now())
+  rule        AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([ruleId])
+}
+
+model Webform {
+  id          String              @id @default(cuid())
+  workspaceId String
+  name        String
+  pipelineId  String
+  stageId     String
+  fieldsJson  Json
+  enabled     Boolean             @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime            @default(now())
+  pipeline    Pipeline            @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  stage       Stage               @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  submissions WebformSubmission[]
+
+  @@index([workspaceId])
+}
+
+model WebformSubmission {
+  id          String    @id @default(cuid())
+  workspaceId String
+  webformId   String
+  payloadJson Json
+  createdAt   DateTime  @default(now())
+  webform     Webform   @relation(fields: [webformId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([webformId])
+}
+
+model WebhookIdempotency {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  provider        Provider
+  externalEventId String
+  createdAt       DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider, externalEventId])
+}
+
+model WebhookLog {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  provider        Provider
+  externalEventId String
+  status          String
+  deduped         Boolean   @default(false)
+  message         String?
+  metadata        Json?
+  createdAt       DateTime  @default(now())
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, provider, externalEventId])
+  @@index([workspaceId, createdAt])
+}
+
+model WebhookSubscription {
+  id          String    @id @default(cuid())
+  workspaceId String
+  url         String
+  secret      String
+  eventsJson  Json
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model CustomFieldDefinition {
+  id          String                @id @default(cuid())
+  workspaceId String
+  entityType  CustomFieldEntityType
+  key         String
+  label       String
+  type        CustomFieldType
+  optionsJson Json?
+  required    Boolean               @default(false)
+  order       Int                   @default(0)
+  createdAt   DateTime              @default(now())
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  values      CustomFieldValue[]
+
+  @@unique([workspaceId, entityType, key])
+  @@index([workspaceId])
+}
+
+model CustomFieldValue {
+  id          String                @id @default(cuid())
+  workspaceId String
+  entityType  CustomFieldEntityType
+  entityId    String
+  fieldId     String
+  valueString String?
+  valueNumber Decimal?              @db.Decimal(18, 4)
+  valueBool   Boolean?
+  valueDate   DateTime?
+  valueJson   Json?
+  createdAt   DateTime              @default(now())
+  field       CustomFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, entityType, entityId])
+  @@index([fieldId])
+}
+
+model Permission {
+  id          String    @id @default(cuid())
+  workspaceId String
+  roleId      String
+  resource    String
+  action      String
+  allowed     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  role        CustomRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, roleId, resource, action])
+  @@index([workspaceId])
+  @@index([roleId])
+}
+
+model CustomRole {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  isDefault   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  permissions Permission[]
+  members     WorkspaceMember[] @relation("CustomRoleMembers")
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+enum ReportType {
+  TABLE
+  CHART
+  PIVOT
+  SUMMARY
+}
+
+model Workflow {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  trigger     Json
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  nodes       WorkflowNode[]
+  executions  WorkflowExecution[]
+
+  @@index([workspaceId])
+}
+
+model WorkflowNode {
+  id          String   @id @default(cuid())
+  workflowId  String
+  type        String
+  config      Json
+  position    Json
+  nextNodes   String[] @default([])
+  createdAt   DateTime @default(now())
+
+  workflow    Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+}
+
+model WorkflowExecution {
+  id          String    @id @default(cuid())
+  workflowId  String
+  status      String    @default("running")
+  triggeredBy Json?
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  error       String?
+  logs        Json[]    @default([])
+
+  workflow    Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+  @@index([status])
+}
+
+model SavedReport {
+  id          String     @id @default(cuid())
+  workspaceId String
+  creatorId   String
+  name        String
+  description String?
+  type        ReportType
+  config      Json
+  schedule    String?
+  lastRunAt   DateTime?
+  isPublic    Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([creatorId])
+}
