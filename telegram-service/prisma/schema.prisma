@@ -1,0 +1,67 @@
+// Telegram Service - Minimal Prisma Schema
+// Only includes models needed for telegram service
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Provider {
+  telegram
+  whatsapp
+  instagram
+  facebook
+  tiktok
+  email
+}
+
+enum ChannelAccountStatus {
+  active
+  inactive
+  error
+}
+
+// ============================================
+// MODELS - Only what telegram-service needs
+// ============================================
+
+model Workspace {
+  id              String           @id @default(cuid())
+  name            String
+  slug            String           @unique
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  channelAccounts ChannelAccount[]
+
+  @@map("workspaces")
+}
+
+model ChannelAccount {
+  id                   String               @id @default(cuid())
+  workspaceId          String
+  workspace            Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  provider             Provider
+  accountName          String?
+  accountIdentifier    String?
+  accessTokenEncrypted String?              @db.Text
+  refreshToken         String?              @db.Text
+  expiresAt            DateTime?
+  metadata             Json?
+  status               ChannelAccountStatus @default(active)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  @@unique([workspaceId, provider, accountIdentifier])
+  @@index([workspaceId])
+  @@index([provider])
+  @@index([status])
+  @@map("channel_accounts")
+}
