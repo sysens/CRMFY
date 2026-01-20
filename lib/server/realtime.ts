@@ -28,7 +28,7 @@ export async function broadcastToWorkspace(
   const eventWithTs = { ...event, ts: event.ts ?? Date.now() }
 
   try {
-    await pusherBroadcast(workspaceId, event.type, eventWithTs.payload || {}, { immediate: true })
+    await pusherBroadcast(workspaceId, event.type, eventWithTs.payload || {})
 
     const channel = `${CHANNEL_PREFIX}${workspaceId}`
     const recentKey = `recent:${channel}`

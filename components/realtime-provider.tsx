@@ -10,6 +10,7 @@ interface RealtimeContextValue {
   notifications: any[]
   unreadCount: number
   markAllAsRead: () => void
+  sendTypingIndicator: (conversationId: string, isTyping: boolean) => void
 }
 
 const RealtimeContext = React.createContext<RealtimeContextValue>({
@@ -18,6 +19,7 @@ const RealtimeContext = React.createContext<RealtimeContextValue>({
   notifications: [],
   unreadCount: 0,
   markAllAsRead: () => {},
+  sendTypingIndicator: () => {},
 })
 
 export const useRealtime = () => React.useContext(RealtimeContext)
@@ -46,6 +48,17 @@ export function RealtimeProvider({
   const markAllAsRead = React.useCallback(() => {
     setUnreadCount(0)
   }, [])
+
+  const sendTypingIndicator = React.useCallback((conversationId: string, isTyping: boolean) => {
+    if (!pusher || !workspaceId) return
+    
+    // Pusher da client-to-client events uchun API route kerak
+    fetch("/api/pusher/typing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId, conversationId, isTyping }),
+    }).catch(console.error)
+  }, [pusher, workspaceId])
 
   React.useEffect(() => {
     if (!workspaceId) return
@@ -91,7 +104,7 @@ export function RealtimeProvider({
   }, [workspaceId, addNotification])
 
   return (
-    <RealtimeContext.Provider value={{ pusher, connected, notifications, unreadCount, markAllAsRead }}>
+    <RealtimeContext.Provider value={{ pusher, connected, notifications, unreadCount, markAllAsRead, sendTypingIndicator }}>
       {children}
     </RealtimeContext.Provider>
   )

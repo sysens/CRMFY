@@ -1,0 +1,20 @@
+{
+  "name": "telegram-service",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node --loader ts-node/esm server.ts",
+    "dev": "node --loader ts-node/esm --watch server.ts"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22",
+    "dotenv": "^17.2.3",
+    "ioredis": "^5.9.2",
+    "@prisma/client": "6.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  }
+}

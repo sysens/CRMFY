@@ -3,6 +3,7 @@ import { prisma, withRetry, batchOperation } from "../db"
 import { sendEmail } from "../email"
 import { logger } from "../logger"
 import { processTimeBasedAutomation } from "../automations"
+import { processInboundMessage, type InboundMessageJob } from "../inbound"
 import crypto from "crypto"
 
 export const sendOutboundMessage = inngest.createFunction(
@@ -423,6 +424,84 @@ export const syncTelegramHistoryJob = inngest.createFunction(
   }
 )
 
+export const processInboundMessageJob = inngest.createFunction(
+  {
+    id: "process-inbound-message",
+    retries: 3,
+    concurrency: {
+      limit: 10,
+      key: "event.data.workspaceId",
+    },
+  },
+  { event: "crm/message.inbound" },
+  async ({ event, step }) => {
+    const messageData = event.data as InboundMessageJob
+
+    await step.run("process-message", async () => {
+      await withRetry(async () => {
+        await processInboundMessage(messageData)
+      })
+    })
+
+    return { success: true }
+  }
+)
+
+export const processAppEventJob = inngest.createFunction(
+  {
+    id: "process-app-event",
+    retries: 2,
+    concurrency: {
+      limit: 20,
+      key: "event.data.workspaceId",
+    },
+  },
+  { event: "crm/app.event" },
+  async ({ event, step }) => {
+    const { workspaceId, name, entityType, entityId, payload, timestamp } = event.data
+
+    // Record timeline
+    await step.run("record-timeline", async () => {
+      const { recordTimelineEvent } = await import("../events")
+      await recordTimelineEvent({
+        workspaceId,
+        entityType,
+        entityId,
+        type: name,
+        payload,
+      })
+    })
+
+    // Handle automations
+    await step.run("handle-automations", async () => {
+      const { handleAutomationsForEvent } = await import("../automations")
+      await handleAutomationsForEvent({
+        name,
+        workspaceId,
+        entityType,
+        entityId,
+        payload,
+        timestamp,
+      })
+    })
+
+    // Dispatch webhooks
+    await step.run("dispatch-webhooks", async () => {
+      const { dispatchWebhooksForEvent } = await import("../webhooks")
+      await dispatchWebhooksForEvent({
+        name,
+        workspaceId,
+        entityType,
+        entityId,
+        payload,
+        timestamp,
+      })
+    })
+
+    return { success: true }
+  }
+)
+
 export const allFunctions = [
   sendOutboundMessage,
   deliverWebhook,
@@ -434,4 +513,6 @@ export const allFunctions = [
   bulkMessageSend,
   cleanupOldData,
   syncTelegramHistoryJob,
+  processInboundMessageJob,
+  processAppEventJob,
 ]

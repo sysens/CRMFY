@@ -8,6 +8,15 @@ export const pusher = new Pusher({
   useTLS: true,
 })
 
+// Aliases for backward compatibility
+export function getPusherInstance() {
+  return pusher
+}
+
+export function getPusherServer() {
+  return pusher
+}
+
 export async function broadcastToWorkspace(
   workspaceId: string,
   event: string,
@@ -18,6 +27,17 @@ export async function broadcastToWorkspace(
   } catch (error) {
     console.error("Failed to broadcast to workspace:", error)
   }
+}
+
+export async function broadcastTypingIndicator(
+  workspaceId: string,
+  data: {
+    userId: string
+    conversationId: string
+    isTyping: boolean
+  }
+) {
+  await broadcastToWorkspace(workspaceId, "typing", data)
 }
 
 export async function sendRealtimeNotification(

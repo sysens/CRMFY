@@ -1,0 +1,472 @@
+import 'dotenv/config'
+import { TelegramClient, Api } from 'telegram'
+import { StringSession } from 'telegram/sessions'
+import { NewMessage } from 'telegram/events'
+import { Redis } from 'ioredis'
+import { PrismaClient } from '@prisma/client'
+import * as http from 'http'
+
+const prisma = new PrismaClient({
+  datasourceUrl: process.env.DATABASE_URL,
+})
+
+const redis = new Redis(process.env.REDIS_URL || process.env.UPSTASH_REDIS_REST_URL!)
+
+const API_ID = parseInt(process.env.TELEGRAM_API_ID!)
+const API_HASH = process.env.TELEGRAM_API_HASH!
+
+const activeClients = new Map<string, TelegramClient>()
+const tempClients = new Map<string, TelegramClient>() // For auth flow
+
+console.log('[telegram-service] Starting...')
+
+// ============================================
+// CLIENT INITIALIZATION
+// ============================================
+
+async function initializeTelegramClients() {
+  const channels = await prisma.channelAccount.findMany({
+    where: {
+      provider: 'telegram',
+      status: 'active',
+    },
+  })
+
+  console.log(`[telegram-service] Found ${channels.length} Telegram channels`)
+
+  for (const channel of channels) {
+    try {
+      const sessionString = channel.accessTokenEncrypted || ''
+      
+      const session = new StringSession(sessionString)
+      const client = new TelegramClient(session, API_ID, API_HASH, {
+        connectionRetries: 5,
+      })
+
+      await client.connect()
+      console.log(`[telegram-service] Connected: ${channel.id}`)
+      
+      activeClients.set(channel.id, client)
+
+      // Listen for new messages
+      client.addEventHandler(async (event: any) => {
+        const message = event.message
+        
+        // Extract sender ID safely
+        let senderId: string | undefined
+        if (message.fromId) {
+          if ('userId' in message.fromId) {
+            senderId = message.fromId.userId?.toString()
+          } else if ('channelId' in message.fromId) {
+            senderId = message.fromId.channelId?.toString()
+          } else if ('chatId' in message.fromId) {
+            senderId = message.fromId.chatId?.toString()
+          }
+        }
+        
+        // Send to main app via Redis
+        await redis.publish('telegram:message', JSON.stringify({
+          channelAccountId: channel.id,
+          workspaceId: channel.workspaceId,
+          chatId: message.chatId?.toString(),
+          messageId: message.id,
+          text: message.text || '',
+          fromId: senderId,
+          media: message.media ? true : false,
+          timestamp: Date.now(),
+        }))
+        
+        console.log(`[telegram-service] Message received: ${channel.id}`)
+      }, new NewMessage({}))
+
+    } catch (error) {
+      console.error(`[telegram-service] Failed to connect ${channel.id}:`, error)
+    }
+  }
+}
+
+// ============================================
+// AUTHENTICATION FUNCTIONS
+// ============================================
+
+async function handleAuthRequest(data: any) {
+  const { action, sessionId, phone, code, password } = data
+
+  try {
+    if (action === 'create-client') {
+      // Create new client for auth
+      const session = new StringSession('')
+      const client = new TelegramClient(session, API_ID, API_HASH, {
+        connectionRetries: 5,
+      })
+      
+      await client.connect()
+      tempClients.set(sessionId, client)
+      
+      await redis.publish('telegram:auth-response', JSON.stringify({
+        sessionId,
+        success: true,
+        action: 'client-created',
+      }))
+      
+    } else if (action === 'send-code') {
+      const client = tempClients.get(sessionId)
+      if (!client) throw new Error('Client not found')
+      
+      await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
+      
+      await redis.publish('telegram:auth-response', JSON.stringify({
+        sessionId,
+        success: true,
+        action: 'code-sent',
+      }))
+      
+    } else if (action === 'sign-in') {
+      const client = tempClients.get(sessionId)
+      if (!client) throw new Error('Client not found')
+      
+      await client.invoke(
+        new Api.auth.SignIn({
+          phoneNumber: phone,
+          phoneCodeHash: data.phoneCodeHash,
+          phoneCode: code,
+        })
+      )
+      
+      const sessionString = (client.session as StringSession).save()
+      
+      await redis.publish('telegram:auth-response', JSON.stringify({
+        sessionId,
+        success: true,
+        action: 'signed-in',
+        sessionString,
+      }))
+      
+      tempClients.delete(sessionId)
+      
+    } else if (action === 'sign-in-2fa') {
+      const client = tempClients.get(sessionId)
+      if (!client) throw new Error('Client not found')
+      
+      // Sign in with 2FA password
+      try {
+        await client.signInWithPassword(
+          { apiId: API_ID, apiHash: API_HASH },
+          {
+            password,
+            onError: (err: Error) => {
+              throw err
+            },
+          }
+        )
+        
+        const sessionString = (client.session as StringSession).save()
+        
+        await redis.publish('telegram:auth-response', JSON.stringify({
+          sessionId,
+          success: true,
+          action: 'signed-in',
+          sessionString,
+        }))
+        
+        tempClients.delete(sessionId)
+      } catch (error) {
+        throw new Error('Invalid 2FA password')
+      }
+    }
+    
+  } catch (error) {
+    await redis.publish('telegram:auth-response', JSON.stringify({
+      sessionId,
+      success: false,
+      action,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }))
+  }
+}
+
+// ============================================
+// MESSAGE SENDING
+// ============================================
+
+async function handleSendMessage(data: any) {
+  const { channelAccountId, chatId, text, messageId, media } = data
+  
+  try {
+    const client = activeClients.get(channelAccountId)
+    if (!client) {
+      throw new Error(`Client not found: ${channelAccountId}`)
+    }
+
+    let result
+    if (media) {
+      // Send media message
+      result = await client.sendFile(chatId, {
+        file: media.url,
+        caption: text,
+      })
+    } else {
+      // Send text message
+      result = await client.sendMessage(chatId, { message: text })
+    }
+    
+    await redis.publish('telegram:sent', JSON.stringify({
+      messageId,
+      success: true,
+      externalMessageId: result.id,
+      timestamp: Date.now(),
+    }))
+    
+    console.log(`[telegram-service] Message sent: ${channelAccountId} -> ${chatId}`)
+  } catch (error) {
+    console.error('[telegram-service] Failed to send message:', error)
+    
+    await redis.publish('telegram:sent', JSON.stringify({
+      messageId,
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+      timestamp: Date.now(),
+    }))
+  }
+}
+
+// ============================================
+// HISTORY SYNC
+// ============================================
+
+async function handleSyncHistory(data: any) {
+  const { channelAccountId, workspaceId, chatId, limit = 100 } = data
+  
+  try {
+    const client = activeClients.get(channelAccountId)
+    if (!client) {
+      throw new Error(`Client not found: ${channelAccountId}`)
+    }
+
+    const messages = await client.getMessages(chatId, { limit })
+    
+    for (const message of messages) {
+      if (message.message) {
+        // Extract sender ID safely
+        let senderId: string | undefined
+        if (message.fromId) {
+          if ('userId' in message.fromId) {
+            senderId = message.fromId.userId?.toString()
+          } else if ('channelId' in message.fromId) {
+            senderId = message.fromId.channelId?.toString()
+          } else if ('chatId' in message.fromId) {
+            senderId = message.fromId.chatId?.toString()
+          }
+        }
+        
+        await redis.publish('telegram:message', JSON.stringify({
+          channelAccountId,
+          workspaceId,
+          chatId: message.chatId?.toString(),
+          messageId: message.id,
+          text: message.message,
+          fromId: senderId,
+          media: message.media ? true : false,
+          timestamp: message.date * 1000,
+          isHistory: true,
+        }))
+      }
+    }
+    
+    await redis.publish('telegram:sync-complete', JSON.stringify({
+      channelAccountId,
+      chatId,
+      count: messages.length,
+      success: true,
+    }))
+    
+    console.log(`[telegram-service] History synced: ${messages.length} messages`)
+  } catch (error) {
+    console.error('[telegram-service] Failed to sync history:', error)
+    
+    await redis.publish('telegram:sync-complete', JSON.stringify({
+      channelAccountId,
+      chatId,
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }))
+  }
+}
+
+// ============================================
+// GET USER INFO
+// ============================================
+
+async function handleGetMe(data: any) {
+  const { channelAccountId, requestId } = data
+  
+  try {
+    const client = activeClients.get(channelAccountId)
+    if (!client) {
+      throw new Error(`Client not found: ${channelAccountId}`)
+    }
+
+    const me = await client.getMe() as Api.User
+    
+    await redis.publish('telegram:user-info', JSON.stringify({
+      requestId,
+      success: true,
+      user: {
+        id: me.id.toString(),
+        firstName: me.firstName,
+        lastName: me.lastName,
+        username: me.username,
+        phone: me.phone,
+      },
+    }))
+    
+  } catch (error) {
+    await redis.publish('telegram:user-info', JSON.stringify({
+      requestId,
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }))
+  }
+}
+
+// ============================================
+// DISCONNECT CLIENT
+// ============================================
+
+async function handleDisconnect(data: any) {
+  const { channelAccountId } = data
+  
+  try {
+    const client = activeClients.get(channelAccountId)
+    if (client) {
+      await client.disconnect()
+      activeClients.delete(channelAccountId)
+      console.log(`[telegram-service] Disconnected: ${channelAccountId}`)
+    }
+    
+    await redis.publish('telegram:disconnect-response', JSON.stringify({
+      channelAccountId,
+      success: true,
+    }))
+    
+  } catch (error) {
+    await redis.publish('telegram:disconnect-response', JSON.stringify({
+      channelAccountId,
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    }))
+  }
+}
+
+// ============================================
+// REDIS SUBSCRIPTIONS
+// ============================================
+
+redis.subscribe(
+  'telegram:send',
+  'telegram:auth',
+  'telegram:sync-history',
+  'telegram:get-me',
+  'telegram:disconnect',
+  (err) => {
+    if (err) {
+      console.error('[telegram-service] Failed to subscribe:', err)
+    } else {
+      console.log('[telegram-service] Subscribed to all channels')
+    }
+  }
+)
+
+redis.on('message', async (channel, message) => {
+  try {
+    const data = JSON.parse(message)
+    
+    switch (channel) {
+      case 'telegram:send':
+        await handleSendMessage(data)
+        break
+      case 'telegram:auth':
+        await handleAuthRequest(data)
+        break
+      case 'telegram:sync-history':
+        await handleSyncHistory(data)
+        break
+      case 'telegram:get-me':
+        await handleGetMe(data)
+        break
+      case 'telegram:disconnect':
+        await handleDisconnect(data)
+        break
+    }
+  } catch (error) {
+    console.error(`[telegram-service] Error handling ${channel}:`, error)
+  }
+})
+
+// ============================================
+// HTTP SERVER
+// ============================================
+
+const server = http.createServer((req: http.IncomingMessage, res: http.ServerResponse) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ 
+      status: 'ok', 
+      service: 'telegram',
+      activeClients: activeClients.size,
+      tempClients: tempClients.size,
+    }))
+  } else if (req.url === '/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      activeClients: activeClients.size,
+      tempClients: tempClients.size,
+      clients: Array.from(activeClients.keys()),
+    }))
+  } else {
+    res.writeHead(404)
+    res.end()
+  }
+})
+
+const PORT = process.env.PORT || 3002
+server.listen(PORT, () => {
+  console.log(`[telegram-service] HTTP server on port ${PORT}`)
+})
+
+// ============================================
+// INITIALIZATION
+// ============================================
+
+initializeTelegramClients()
+  .then(() => console.log('[telegram-service] All clients initialized'))
+  .catch((err) => console.error('[telegram-service] Initialization failed:', err))
+
+// ============================================
+// GRACEFUL SHUTDOWN
+// ============================================
+
+process.on('SIGTERM', async () => {
+  console.log('[telegram-service] Shutting down...')
+  
+  for (const [id, client] of activeClients.entries()) {
+    try {
+      await client.disconnect()
+      console.log(`[telegram-service] Disconnected: ${id}`)
+    } catch (error) {
+      console.error(`[telegram-service] Failed to disconnect ${id}:`, error)
+    }
+  }
+  
+  for (const [id, client] of tempClients.entries()) {
+    try {
+      await client.disconnect()
+    } catch (error) {
+      console.error(`[telegram-service] Failed to disconnect temp ${id}:`, error)
+    }
+  }
+  
+  await prisma.$disconnect()
+  await redis.quit()
+  process.exit(0)
+})

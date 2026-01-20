@@ -7,10 +7,11 @@ export async function register() {
       await import('./sentry.server.config')
     }
 
-    const { initializeAllClients } = await import('./lib/server/telegram-client')
-    initializeAllClients()
-      .then(() => logger.info('[telegram] Telegram clients initialized via instrumentation'))
-      .catch((err) => logger.error({ err }, '[telegram] Failed to initialize clients in instrumentation'))
+    // Telegram: Using microservice on Render.com
+    // Microservice sends messages via Redis pub/sub
+    const { startTelegramBridge } = await import('./lib/server/telegram-bridge')
+    startTelegramBridge()
+    logger.info('[telegram] Bridge started (listening to microservice)')
       
     const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
     initializeAllWhatsAppClients()

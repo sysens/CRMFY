@@ -30,7 +30,17 @@ export type InboundMessageJob = {
 const inboundQueue = createQueue<InboundMessageJob>(INBOUND_MESSAGE_QUEUE)
 
 export async function enqueueInboundMessage(job: InboundMessageJob) {
-  await inboundQueue.add("process", job)
+  // Vercel serverless environment da Inngest ishlatamiz
+  if (process.env.VERCEL) {
+    const { inngest } = await import("./inngest")
+    await inngest.send({
+      name: "crm/message.inbound",
+      data: job,
+    })
+  } else {
+    // Local development da Redis queue ishlatamiz
+    await inboundQueue.add("process", job)
+  }
 }
 
 export function startInboundWorker() {

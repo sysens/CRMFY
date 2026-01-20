@@ -11,6 +11,34 @@ type Events = {
       chatId: string
     }
   }
+  "crm/message.inbound": {
+    data: {
+      workspaceId: string
+      channelAccountId: string
+      provider: string
+      externalChatId: string
+      externalMessageId?: string
+      mediaGroupId?: string
+      text: string
+      mediaUrl?: string
+      mediaType?: string
+      contactName?: string
+      username?: string
+      phone?: string
+      email?: string
+      timestamp?: number
+    }
+  }
+  "crm/app.event": {
+    data: {
+      workspaceId: string
+      name: string
+      entityType: "deal" | "contact" | "task" | "conversation" | "lead"
+      entityId: string
+      payload?: Record<string, unknown>
+      timestamp?: number
+    }
+  }
   "crm/webhook.deliver": {
     data: {
       subscriptionId: string
