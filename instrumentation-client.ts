@@ -5,27 +5,35 @@
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
-  dsn: "https://6b4198d302ed6d1d2daa19e784fec2d4@o4508101743280128.ingest.us.sentry.io/4510727010582528",
+  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
 
   // Add optional integrations for additional features
   integrations: [Sentry.replayIntegration()],
 
   // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
+  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
+  
+  // Disable logs in production
+  enableLogs: process.env.NODE_ENV !== 'production',
 
   // Define how likely Replay events are sampled.
-  // This sets the sample rate to be 10%. You may want this to be 100% while
-  // in development and sample at a lower rate in production
-  replaysSessionSampleRate: 0.1,
+  replaysSessionSampleRate: 0.01, // 1% in production
+  replaysOnErrorSampleRate: 0.1, // 10% on errors
 
-  // Define how likely Replay events are sampled when an error occurs.
-  replaysOnErrorSampleRate: 1.0,
-
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+  // Disable PII in production
+  sendDefaultPii: process.env.NODE_ENV !== 'production',
+  
+  beforeSend(event) {
+    // Filter out monitoring requests
+    if (event.request?.url?.includes('monitoring')) {
+      return null
+    }
+    // Filter out 404 errors
+    if (event.request?.url && event.contexts?.response?.status_code === 404) {
+      return null
+    }
+    return event
+  },
 });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
