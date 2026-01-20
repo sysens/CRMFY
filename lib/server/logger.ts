@@ -1,35 +1,16 @@
 import pino from "pino";
 
 const isDev = process.env.NODE_ENV === "development";
+const isVercel = !!process.env.VERCEL;
 
-const targets: pino.TransportTargetOptions[] = [];
+// Vercel serverless environment da transport ishlamaydi
+// Oddiy console logging ishlatamiz
+let logger: pino.Logger;
 
-if (isDev) {
-  targets.push({
-    target: "pino-pretty",
-    options: {
-      colorize: true,
-      translateTime: "SYS:standard",
-      ignore: "pid,hostname",
-    },
-    level: "debug",
-  });
-} else {
-  targets.push({
-    target: "pino/file",
-    options: {
-      destination: "./logs/app.log",
-      mkdir: true,
-    },
-    level: "info",
-  });
-}
-
-const transport = pino.transport({ targets });
-
-export const logger = pino(
-  {
-    level: process.env.LOG_LEVEL || (isDev ? "debug" : "info"),
+if (isVercel) {
+  // Vercel uchun oddiy pino (transport siz)
+  logger = pino({
+    level: process.env.LOG_LEVEL || "info",
     base: {
       env: process.env.NODE_ENV,
       service: "crm-api",
@@ -37,6 +18,69 @@ export const logger = pino(
     formatters: {
       level: (label) => ({ level: label }),
     },
+    redact: {
+      paths: [
+        "password",
+        "accessToken",
+        "refreshToken",
+        "accessTokenEncrypted",
+        "sessionSecret",
+        "*.password",
+        "*.token",
+        "*.secret",
+        "req.headers.authorization",
+        "req.headers.cookie",
+        "email",
+        "phone",
+        "*.email",
+        "*.phone",
+        "user.email",
+        "user.phone",
+        "contact.email",
+        "contact.phone",
+        "data.email",
+        "data.phone",
+      ],
+      censor: "[REDACTED]",
+    },
+  });
+} else {
+  // Local development uchun transport bilan
+  const targets: pino.TransportTargetOptions[] = [];
+
+  if (isDev) {
+    targets.push({
+      target: "pino-pretty",
+      options: {
+        colorize: true,
+        translateTime: "SYS:standard",
+        ignore: "pid,hostname",
+      },
+      level: "debug",
+    });
+  } else {
+    targets.push({
+      target: "pino/file",
+      options: {
+        destination: "./logs/app.log",
+        mkdir: true,
+      },
+      level: "info",
+    });
+  }
+
+  const transport = pino.transport({ targets });
+
+  logger = pino(
+    {
+      level: process.env.LOG_LEVEL || (isDev ? "debug" : "info"),
+      base: {
+        env: process.env.NODE_ENV,
+        service: "crm-api",
+      },
+      formatters: {
+        level: (label) => ({ level: label }),
+      },
       redact: {
         paths: [
           "password",
@@ -62,9 +106,12 @@ export const logger = pino(
         ],
         censor: "[REDACTED]",
       },
-  },
-  transport
-);
+    },
+    transport
+  );
+}
+
+export { logger };
 
 export function createChildLogger(context: Record<string, unknown>) {
   return logger.child(context);
