@@ -15,6 +15,10 @@ Sentry.init({
     if (event.request?.url?.includes('monitoring')) {
       return null
     }
+    // Filter out 404 errors
+    if (event.request?.url && event.contexts?.response?.status_code === 404) {
+      return null
+    }
     return event
   },
 })
