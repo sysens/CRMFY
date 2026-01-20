@@ -33,8 +33,25 @@ export function InboxPage() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showInfo, setShowInfo] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   
   const selectedIdRef = useRef<string | null>(null);
+
+  // Fetch workspace ID
+  useEffect(() => {
+    async function getWorkspace() {
+      try {
+        const res = await fetch('/api/me');
+        if (res.ok) {
+          const data = await res.json();
+          setWorkspaceId(data.workspace?.id || null);
+        }
+      } catch (err) {
+        console.error('Failed to fetch workspace:', err);
+      }
+    }
+    getWorkspace();
+  }, []);
 
   const {
     conversations,
@@ -87,6 +104,7 @@ export function InboxPage() {
     onMessageReceived: handleMessageReceived,
     onMessageSent: handleMessageSent,
     selectedIdRef,
+    workspaceId,
   });
 
   useEffect(() => {

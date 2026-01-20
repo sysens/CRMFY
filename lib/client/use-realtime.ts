@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useCallback, useState } from 'react'
+import { usePusher } from './use-pusher'
 
 export type RealtimeEventType = 
   | 'new_message'
@@ -37,117 +38,63 @@ export function useRealtime(workspaceId: string | undefined, options: UseRealtim
     onConversationUpdated,
     onDealUpdated,
     onContactUpdated,
-    onError,
     enabled = true 
   } = options
 
-  const eventSourceRef = useRef<EventSource | null>(null)
-  const [isConnected, setIsConnected] = useState(false)
   const [lastEvent, setLastEvent] = useState<RealtimePayload | null>(null)
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-  const reconnectAttemptsRef = useRef(0)
-  const MAX_RECONNECT_ATTEMPTS = 10
-  const mountedRef = useRef(true)
 
-  const handleEvent = useCallback((event: RealtimePayload) => {
-    if (!mountedRef.current) return
-    
+  const handlePusherMessage = useCallback((data: any) => {
+    const event: RealtimePayload = {
+      type: 'new_message',
+      payload: data,
+      ts: Date.now()
+    }
     setLastEvent(event)
+    onMessage?.(event)
+  }, [onMessage])
 
-    switch (event.type) {
-      case 'new_message':
-        onMessage?.(event)
-        break
-      case 'notification':
-        onNotification?.(event)
-        break
-      case 'conversation_updated':
-        onConversationUpdated?.(event)
-        break
-      case 'deal_updated':
-        onDealUpdated?.(event)
-        break
-      case 'contact_updated':
-        onContactUpdated?.(event)
-        break
-      case 'ready':
-        break
+  const handlePusherDealUpdate = useCallback((data: any) => {
+    const event: RealtimePayload = {
+      type: 'deal_updated',
+      payload: data,
+      ts: Date.now()
     }
-  }, [onMessage, onNotification, onConversationUpdated, onDealUpdated, onContactUpdated])
+    setLastEvent(event)
+    onDealUpdated?.(event)
+  }, [onDealUpdated])
 
-  const connect = useCallback(() => {
-    if (!workspaceId || !enabled || !mountedRef.current) return
-
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close()
+  const handlePusherNotification = useCallback((data: any) => {
+    const event: RealtimePayload = {
+      type: 'notification',
+      payload: data,
+      ts: Date.now()
     }
+    setLastEvent(event)
+    onNotification?.(event)
+  }, [onNotification])
 
-    const es = new EventSource('/api/realtime/stream')
-    eventSourceRef.current = es
-
-    es.onopen = () => {
-      if (!mountedRef.current) return
-      setIsConnected(true)
-      reconnectAttemptsRef.current = 0
+  const handlePusherConversationUpdate = useCallback((data: any) => {
+    const event: RealtimePayload = {
+      type: 'conversation_updated',
+      payload: data,
+      ts: Date.now()
     }
+    setLastEvent(event)
+    onConversationUpdated?.(event)
+  }, [onConversationUpdated])
 
-    es.onmessage = (event) => {
-      if (!mountedRef.current) return
-      try {
-        const data = JSON.parse(event.data) as RealtimePayload
-        handleEvent(data)
-      } catch (err) {
-        console.error('Failed to parse SSE event:', err)
-      }
-    }
-
-    es.onerror = () => {
-      if (!mountedRef.current) return
-      setIsConnected(false)
-      es.close()
-      eventSourceRef.current = null
-
-      if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
-        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
-        reconnectTimeoutRef.current = setTimeout(() => {
-          if (mountedRef.current) {
-            reconnectAttemptsRef.current++
-            connect()
-          }
-        }, delay)
-      } else {
-        onError?.(new Error('Max reconnection attempts reached'))
-      }
-    }
-  }, [workspaceId, enabled, handleEvent, onError])
+  const { isConnected, reconnect, state, error } = usePusher({
+    workspaceId: workspaceId || null,
+    onMessage: handlePusherMessage,
+    onDealUpdate: handlePusherDealUpdate,
+    onNotification: handlePusherNotification,
+    onConversationUpdate: handlePusherConversationUpdate,
+    enabled,
+  })
 
   const disconnect = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current)
-      reconnectTimeoutRef.current = null
-    }
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close()
-      eventSourceRef.current = null
-    }
-    setIsConnected(false)
+    // Pusher handles disconnection automatically
   }, [])
-
-  const reconnect = useCallback(() => {
-    reconnectAttemptsRef.current = 0
-    disconnect()
-    connect()
-  }, [disconnect, connect])
-
-  useEffect(() => {
-    mountedRef.current = true
-    connect()
-
-    return () => {
-      mountedRef.current = false
-      disconnect()
-    }
-  }, [connect, disconnect])
 
   return {
     isConnected,
