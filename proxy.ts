@@ -59,6 +59,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/inngest') || // Inngest webhook endpoint
     pathname === '/api/health'
 
   // If user is logged in (has cookie) and trying to access public pages (not API), redirect to dashboard
