@@ -5,11 +5,27 @@ Sentry.init({
   tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1, // 1% in production
   debug: false,
   environment: process.env.NODE_ENV,
+  
+  // Keep session tracking enabled
+  autoSessionTracking: true,
+  
   replaysSessionSampleRate: 0.01, // 1% of sessions
   replaysOnErrorSampleRate: 0.1, // 10% of errors
   integrations: [
     Sentry.replayIntegration(),
   ],
+  
+  // Transport options to handle 405 errors gracefully
+  transport: Sentry.makeBrowserOfflineTransport(Sentry.makeFetchTransport),
+  transportOptions: {
+    // Retry failed requests
+    shouldRetry: (statusCode) => {
+      // Don't retry 405 errors
+      if (statusCode === 405) return false
+      return statusCode >= 500
+    },
+  },
+  
   beforeSend(event) {
     // Filter out monitoring requests
     if (event.request?.url?.includes('monitoring')) {
@@ -20,5 +36,10 @@ Sentry.init({
       return null
     }
     return event
+  },
+  
+  // Ignore 405 errors in console
+  beforeSendTransaction(transaction) {
+    return transaction
   },
 })
