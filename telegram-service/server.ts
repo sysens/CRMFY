@@ -10,16 +10,30 @@ const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
 })
 
-const redis = new Redis(process.env.REDIS_URL!, {
-  tls: {
-    rejectUnauthorized: false
-  },
-  maxRetriesPerRequest: 3,
-  retryStrategy(times) {
-    const delay = Math.min(times * 50, 2000)
-    return delay
-  }
-})
+let redis: Redis | null = null
+
+try {
+  redis = new Redis(process.env.REDIS_URL!, {
+    tls: {
+      rejectUnauthorized: false
+    },
+    maxRetriesPerRequest: 3,
+    retryStrategy(times) {
+      const delay = Math.min(times * 50, 2000)
+      return delay
+    }
+  })
+  
+  redis.on('error', (err) => {
+    console.error('[telegram-service] Redis error:', err.message)
+  })
+  
+  redis.on('connect', () => {
+    console.log('[telegram-service] Redis connected')
+  })
+} catch (error) {
+  console.error('[telegram-service] Failed to initialize Redis:', error)
+}
 
 const API_ID = parseInt(process.env.TELEGRAM_API_ID!)
 const API_HASH = process.env.TELEGRAM_API_HASH!
@@ -28,6 +42,19 @@ const activeClients = new Map<string, TelegramClient>()
 const tempClients = new Map<string, TelegramClient>() // For auth flow
 
 console.log('[telegram-service] Starting...')
+
+// Helper function for safe Redis publish
+async function safeRedisPublish(channel: string, message: string) {
+  if (redis) {
+    try {
+      await redis.publish(channel, message)
+    } catch (error) {
+      console.error(`[telegram-service] Failed to publish to ${channel}:`, error)
+    }
+  } else {
+    console.warn(`[telegram-service] Cannot publish to ${channel}: Redis not connected`)
+  }
+}
 
 // ============================================
 // CLIENT INITIALIZATION
@@ -371,49 +398,8 @@ async function handleDisconnect(data: any) {
 // REDIS SUBSCRIPTIONS
 // ============================================
 
-redis.subscribe(
-  'telegram:send',
-  'telegram:auth',
-  'telegram:sync-history',
-  'telegram:get-me',
-  'telegram:disconnect',
-  (err) => {
-    if (err) {
-      console.error('[telegram-service] Failed to subscribe:', err)
-    } else {
-      console.log('[telegram-service] Subscribed to all channels')
-    }
-  }
-)
-
-redis.on('message', async (channel, message) => {
-  try {
-    const data = JSON.parse(message)
-    
-    switch (channel) {
-      case 'telegram:send':
-        await handleSendMessage(data)
-        break
-      case 'telegram:auth':
-        await handleAuthRequest(data)
-        break
-      case 'telegram:sync-history':
-        await handleSyncHistory(data)
-        break
-      case 'telegram:get-me':
-        await handleGetMe(data)
-        break
-      case 'telegram:disconnect':
-        await handleDisconnect(data)
-        break
-    }
-  } catch (error) {
-    console.error(`[telegram-service] Error handling ${channel}:`, error)
-  }
-})
-
 // ============================================
-// HTTP SERVER
+// HTTP SERVER - Start first for health checks
 // ============================================
 
 const server = http.createServer((req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -422,6 +408,7 @@ const server = http.createServer((req: http.IncomingMessage, res: http.ServerRes
     res.end(JSON.stringify({ 
       status: 'ok', 
       service: 'telegram',
+      redisConnected: redis !== null,
       activeClients: activeClients.size,
       tempClients: tempClients.size,
     }))
@@ -441,15 +428,69 @@ const server = http.createServer((req: http.IncomingMessage, res: http.ServerRes
 const PORT = process.env.PORT || 3002
 server.listen(PORT, () => {
   console.log(`[telegram-service] HTTP server on port ${PORT}`)
+  console.log(`[telegram-service] Health check: http://localhost:${PORT}/health`)
 })
+
+// ============================================
+// REDIS SUBSCRIPTIONS
+// ============================================
+
+if (redis) {
+  redis.subscribe(
+    'telegram:send',
+    'telegram:auth',
+    'telegram:sync-history',
+    'telegram:get-me',
+    'telegram:disconnect',
+    (err) => {
+      if (err) {
+        console.error('[telegram-service] Failed to subscribe:', err)
+      } else {
+        console.log('[telegram-service] Subscribed to all channels')
+      }
+    }
+  )
+
+  redis.on('message', async (channel, message) => {
+    try {
+      const data = JSON.parse(message)
+      
+      switch (channel) {
+        case 'telegram:send':
+          await handleSendMessage(data)
+          break
+        case 'telegram:auth':
+          await handleAuthRequest(data)
+          break
+        case 'telegram:sync-history':
+          await handleSyncHistory(data)
+          break
+        case 'telegram:get-me':
+          await handleGetMe(data)
+          break
+        case 'telegram:disconnect':
+          await handleDisconnect(data)
+          break
+      }
+    } catch (error) {
+      console.error(`[telegram-service] Error handling ${channel}:`, error)
+    }
+  })
+} else {
+  console.warn('[telegram-service] Redis not available, running in health-check-only mode')
+}
 
 // ============================================
 // INITIALIZATION
 // ============================================
 
-initializeTelegramClients()
-  .then(() => console.log('[telegram-service] All clients initialized'))
-  .catch((err) => console.error('[telegram-service] Initialization failed:', err))
+if (redis) {
+  initializeTelegramClients()
+    .then(() => console.log('[telegram-service] All clients initialized'))
+    .catch((err) => console.error('[telegram-service] Initialization failed:', err))
+} else {
+  console.warn('[telegram-service] Skipping Telegram client initialization (no Redis)')
+}
 
 // ============================================
 // GRACEFUL SHUTDOWN
@@ -476,6 +517,8 @@ process.on('SIGTERM', async () => {
   }
   
   await prisma.$disconnect()
-  await redis.quit()
+  if (redis) {
+    await redis.quit()
+  }
   process.exit(0)
 })
