@@ -101,7 +101,7 @@ async function initializeTelegramClients() {
         }
         
         // Send to main app via Redis
-        await redis.publish('telegram:message', JSON.stringify({
+        await safeRedisPublish('telegram:message', JSON.stringify({
           channelAccountId: channel.id,
           workspaceId: channel.workspaceId,
           chatId: message.chatId?.toString(),
@@ -139,7 +139,7 @@ async function handleAuthRequest(data: any) {
       await client.connect()
       tempClients.set(sessionId, client)
       
-      await redis.publish('telegram:auth-response', JSON.stringify({
+      await safeRedisPublish('telegram:auth-response', JSON.stringify({
         sessionId,
         success: true,
         action: 'client-created',
@@ -151,7 +151,7 @@ async function handleAuthRequest(data: any) {
       
       await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
       
-      await redis.publish('telegram:auth-response', JSON.stringify({
+      await safeRedisPublish('telegram:auth-response', JSON.stringify({
         sessionId,
         success: true,
         action: 'code-sent',
@@ -171,7 +171,7 @@ async function handleAuthRequest(data: any) {
       
       const sessionString = (client.session as StringSession).save()
       
-      await redis.publish('telegram:auth-response', JSON.stringify({
+      await safeRedisPublish('telegram:auth-response', JSON.stringify({
         sessionId,
         success: true,
         action: 'signed-in',
@@ -198,7 +198,7 @@ async function handleAuthRequest(data: any) {
         
         const sessionString = (client.session as StringSession).save()
         
-        await redis.publish('telegram:auth-response', JSON.stringify({
+        await safeRedisPublish('telegram:auth-response', JSON.stringify({
           sessionId,
           success: true,
           action: 'signed-in',
@@ -212,7 +212,7 @@ async function handleAuthRequest(data: any) {
     }
     
   } catch (error) {
-    await redis.publish('telegram:auth-response', JSON.stringify({
+    await safeRedisPublish('telegram:auth-response', JSON.stringify({
       sessionId,
       success: false,
       action,
@@ -246,7 +246,7 @@ async function handleSendMessage(data: any) {
       result = await client.sendMessage(chatId, { message: text })
     }
     
-    await redis.publish('telegram:sent', JSON.stringify({
+    await safeRedisPublish('telegram:sent', JSON.stringify({
       messageId,
       success: true,
       externalMessageId: result.id,
@@ -257,7 +257,7 @@ async function handleSendMessage(data: any) {
   } catch (error) {
     console.error('[telegram-service] Failed to send message:', error)
     
-    await redis.publish('telegram:sent', JSON.stringify({
+    await safeRedisPublish('telegram:sent', JSON.stringify({
       messageId,
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
@@ -295,7 +295,7 @@ async function handleSyncHistory(data: any) {
           }
         }
         
-        await redis.publish('telegram:message', JSON.stringify({
+        await safeRedisPublish('telegram:message', JSON.stringify({
           channelAccountId,
           workspaceId,
           chatId: message.chatId?.toString(),
@@ -309,7 +309,7 @@ async function handleSyncHistory(data: any) {
       }
     }
     
-    await redis.publish('telegram:sync-complete', JSON.stringify({
+    await safeRedisPublish('telegram:sync-complete', JSON.stringify({
       channelAccountId,
       chatId,
       count: messages.length,
@@ -320,7 +320,7 @@ async function handleSyncHistory(data: any) {
   } catch (error) {
     console.error('[telegram-service] Failed to sync history:', error)
     
-    await redis.publish('telegram:sync-complete', JSON.stringify({
+    await safeRedisPublish('telegram:sync-complete', JSON.stringify({
       channelAccountId,
       chatId,
       success: false,
@@ -344,7 +344,7 @@ async function handleGetMe(data: any) {
 
     const me = await client.getMe() as Api.User
     
-    await redis.publish('telegram:user-info', JSON.stringify({
+    await safeRedisPublish('telegram:user-info', JSON.stringify({
       requestId,
       success: true,
       user: {
@@ -357,7 +357,7 @@ async function handleGetMe(data: any) {
     }))
     
   } catch (error) {
-    await redis.publish('telegram:user-info', JSON.stringify({
+    await safeRedisPublish('telegram:user-info', JSON.stringify({
       requestId,
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
@@ -380,13 +380,13 @@ async function handleDisconnect(data: any) {
       console.log(`[telegram-service] Disconnected: ${channelAccountId}`)
     }
     
-    await redis.publish('telegram:disconnect-response', JSON.stringify({
+    await safeRedisPublish('telegram:disconnect-response', JSON.stringify({
       channelAccountId,
       success: true,
     }))
     
   } catch (error) {
-    await redis.publish('telegram:disconnect-response', JSON.stringify({
+    await safeRedisPublish('telegram:disconnect-response', JSON.stringify({
       channelAccountId,
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
