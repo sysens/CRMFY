@@ -7,13 +7,22 @@ import * as Sentry from "@sentry/nextjs";
 Sentry.init({
   dsn: "https://75ea038a23d2554719835c569383324b@o4508101743280128.ingest.us.sentry.io/4510741220622336",
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
+  // Reduce sample rate to avoid quota limits
+  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
 
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
+  // Disable logs in production to reduce quota usage
+  enableLogs: process.env.NODE_ENV !== 'production',
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+  // Disable PII to reduce data sent
+  sendDefaultPii: false,
+  
+  beforeSend(event) {
+    // Filter out monitoring/health check requests
+    if (event.request?.url?.includes('/api/health') || 
+        event.request?.url?.includes('/monitoring') ||
+        event.request?.url?.includes('/api/cron')) {
+      return null
+    }
+    return event
+  },
 });
