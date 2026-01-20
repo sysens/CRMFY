@@ -9,7 +9,7 @@ Sentry.init({
   replaysOnErrorSampleRate: 0.1, // 10% of errors
   integrations: [
     Sentry.replayIntegration(),
-  ],
+  ], 
   beforeSend(event) {
     // Filter out monitoring requests
     if (event.request?.url?.includes('monitoring')) {

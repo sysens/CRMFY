@@ -5,7 +5,7 @@
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
-  dsn: "https://75ea038a23d2554719835c569383324b@o4508101743280128.ingest.us.sentry.io/4510741220622336",
+  dsn: process.env.SENTRY_DSN,
 
   // Reduce sample rate to avoid quota limits
   tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
