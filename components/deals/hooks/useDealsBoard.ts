@@ -127,11 +127,15 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     } finally {
       setIsLoading(false)
     }
-  }, [activePipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate, options])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate])
 
   useEffect(() => {
-    fetchBoard()
-  }, [fetchBoard])
+    if (activePipelineId) {
+      fetchBoard()
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate])
 
   const dealsById = useMemo(() => {
     const map = new Map<string, Deal>()

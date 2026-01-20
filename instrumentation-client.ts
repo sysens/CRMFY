@@ -32,6 +32,10 @@ Sentry.init({
     if (event.request?.url && event.contexts?.response?.status_code === 404) {
       return null
     }
+    // Filter out 405 errors (Next.js Server Actions)
+    if (event.contexts?.response?.status_code === 405) {
+      return null
+    }
     return event
   },
 });
