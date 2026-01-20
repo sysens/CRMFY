@@ -41,14 +41,14 @@ const IS_SERVERLESS: boolean = IS_NEON
 
 const POOL_CONFIG: PoolConfig = IS_PRODUCTION
   ? {
-      connectionLimit: IS_SERVERLESS ? 20 : 25,
-      poolTimeout: IS_SERVERLESS ? 20 : 15,
-      connectTimeout: IS_SERVERLESS ? 15 : 10,
+      connectionLimit: IS_SERVERLESS ? 5 : 25, // Reduced for serverless
+      poolTimeout: IS_SERVERLESS ? 10 : 15, // Reduced timeout
+      connectTimeout: IS_SERVERLESS ? 10 : 10,
       idleTimeout: IS_SERVERLESS ? 30 : 600,
     }
   : {
-      connectionLimit: IS_SERVERLESS ? 20 : 10,
-      poolTimeout: 20,
+      connectionLimit: IS_SERVERLESS ? 5 : 10,
+      poolTimeout: 10,
       connectTimeout: 10,
       idleTimeout: 60,
     }
