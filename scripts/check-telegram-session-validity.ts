@@ -1,0 +1,126 @@
+// Check if Telegram sessions are still valid
+import { PrismaClient } from '@prisma/client'
+import { Redis } from 'ioredis'
+
+const prisma = new PrismaClient()
+
+const redis = new Redis(process.env.REDIS_URL!, {
+  tls: {
+    rejectUnauthorized: false
+  }
+})
+
+async function main() {
+  console.log('🔍 Checking Telegram session validity...\n')
+
+  const sessions = await prisma.telegramSession.findMany({
+    where: {
+      status: { in: ['active', 'connected'] }
+    },
+    include: {
+      channelAccount: true
+    }
+  })
+
+  console.log(`Found ${sessions.length} active session(s)\n`)
+
+  for (const session of sessions) {
+    console.log(`📱 Checking: ${session.channelAccount.name} (${session.channelAccountId})`)
+    
+    const requestId = `validity-check-${Date.now()}`
+    
+    // Subscribe to response
+    const subscriber = redis.duplicate()
+    
+    const responsePromise = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        subscriber.unsubscribe('telegram:user-info')
+        subscriber.quit()
+        reject(new Error('Timeout - no response from telegram-service'))
+      }, 15000)
+
+      subscriber.subscribe('telegram:user-info', (err) => {
+        if (err) {
+          clearTimeout(timeout)
+          reject(err)
+        }
+      })
+
+      subscriber.on('message', (channel, message) => {
+        if (channel === 'telegram:user-info') {
+          try {
+            const data = JSON.parse(message)
+            if (data.requestId === requestId) {
+              clearTimeout(timeout)
+              subscriber.unsubscribe('telegram:user-info')
+              subscriber.quit()
+              resolve(data)
+            }
+          } catch (error) {
+            // Ignore
+          }
+        }
+      })
+    })
+
+    // Request user info
+    await redis.publish('telegram:get-me', JSON.stringify({
+      channelAccountId: session.channelAccountId,
+      requestId
+    }))
+
+    try {
+      const response = await responsePromise as any
+      
+      if (response.success) {
+        console.log(`   ✅ Session is valid`)
+        console.log(`   User: ${response.user.firstName} (@${response.user.username})`)
+      } else {
+        console.log(`   ❌ Session is INVALID: ${response.error}`)
+        console.log(`   🔄 Marking as disconnected...`)
+        
+        await prisma.channelAccount.update({
+          where: { id: session.channelAccountId },
+          data: { status: 'disconnected' }
+        })
+        
+        await prisma.telegramSession.update({
+          where: { channelAccountId: session.channelAccountId },
+          data: { status: 'disconnected' }
+        })
+        
+        console.log(`   ✅ Marked as disconnected`)
+      }
+    } catch (error: any) {
+      console.log(`   ❌ Failed to check: ${error.message}`)
+      console.log(`   ⚠️  This might mean telegram-service is not running or session is invalid`)
+      console.log(`   🔄 Marking as disconnected...`)
+      
+      await prisma.channelAccount.update({
+        where: { id: session.channelAccountId },
+        data: { status: 'disconnected' }
+      })
+      
+      await prisma.telegramSession.update({
+        where: { channelAccountId: session.channelAccountId },
+        data: { status: 'disconnected' }
+      })
+      
+      console.log(`   ✅ Marked as disconnected`)
+    }
+    
+    console.log()
+  }
+
+  console.log('✅ Check complete!')
+}
+
+main()
+  .catch((e) => {
+    console.error('❌ Error:', e)
+    process.exit(1)
+  })
+  .finally(async () => {
+    await redis.quit()
+    await prisma.$disconnect()
+  })

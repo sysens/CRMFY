@@ -223,7 +223,7 @@ function SortableWidget({ id, className, children }: SortableWidgetProps) {
 
 const WIDGET_SPANS: Record<string, string> = {
   row1_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
-  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-6',
+  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-3',
   pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-6',
   lead_sources: 'col-span-2 md:col-span-1 lg:col-span-3',
   top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',
@@ -233,7 +233,7 @@ const WIDGET_SPANS: Record<string, string> = {
   recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
   deal_duration: 'col-span-1 md:col-span-1 lg:col-span-3',
-    automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
+    automation_health: 'col-span-2 md:col-span-2 lg:col-span-3',
     bottom_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
   };
 
@@ -425,7 +425,7 @@ export default function DashboardPage() {
     switch (id) {
       case 'row1_stats':
         return (
-<div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4 md:gap-6">
+<div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-2">
               <StatCard 
                   title="MUVAFFAQIYATLI ARIZALAR"
                   value={`$${(stats?.wonValueCents ? stats.wonValueCents / 100 : 0).toLocaleString()}`}
@@ -597,7 +597,7 @@ export default function DashboardPage() {
           );
         case 'bottom_stats':
           return (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
               <SimpleStatCard title="QABUL DARAJASI" value={`${Math.round(stats?.winRate ?? 0)}%`} icon={Target} />
               <SimpleStatCard title="MUDDATI O'TGAN" value={(stats?.tasks?.overdueCount ?? 0).toString()} icon={AlertCircle} />
               <SimpleStatCard title="BUGUN" value={(stats?.tasks?.todayCount ?? 0).toString()} icon={RefreshCw} />
@@ -691,7 +691,7 @@ export default function DashboardPage() {
           items={config.filter(c => c.visible).map(c => c.id)}
           strategy={rectSortingStrategy}
         >
-            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 md:gap-6">
+            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2">
               {config.filter(c => c.visible).map(c => (
                 <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
                   {renderWidget(c.id)}

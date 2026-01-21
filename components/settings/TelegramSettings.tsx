@@ -72,7 +72,7 @@ const TelegramSettings = () => {
         setConnectedUser((body as any).connectedUser || null)
         setIsOnline((body as any).isOnline || false)
 
-        if ((body as any).account?.status === "connected") {
+        if ((body as any).account?.status === "connected" || (body as any).account?.status === "active") {
           setStep("connected")
         } else if ((body as any).account?.status === "pending_2fa") {
           setStep("enter_2fa")

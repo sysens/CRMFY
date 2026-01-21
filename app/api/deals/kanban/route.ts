@@ -79,6 +79,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         color: true,
         order: true,
         pipelineId: true,
+        stageType: true,
       },
       orderBy: { order: "asc" },
     })

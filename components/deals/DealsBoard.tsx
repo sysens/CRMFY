@@ -115,7 +115,7 @@ function DealsBoardInner() {
     <div className="h-full flex flex-col bg-background overflow-hidden rounded-sm shadow-sm border border-border">
       <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-card">
         <div className="flex items-center gap-4">
-          <h2 className="font-bold text-foreground uppercase tracking-tight text-lg">
+          <h2 className="font-bold text-foreground uppercase tracking-tight text-lg whitespace-nowrap">
             {kanban.pipelines.find(p => p.id === kanban.activePipelineId)?.name || 'Voronka'}
           </h2>
           <Separator orientation="vertical" className="h-6" />

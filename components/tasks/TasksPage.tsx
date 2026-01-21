@@ -111,7 +111,7 @@ const DroppableColumnBody = ({ column, children }: { column: TaskColumn; childre
   const { setNodeRef } = useDroppable({ id: column.id })
 
   return (
-    <div ref={setNodeRef} className="flex-1 overflow-y-auto pr-2 custom-scrollbar pb-4 min-h-[100px]">
+    <div ref={setNodeRef} className="flex-1 overflow-y-auto px-2 custom-scrollbar pb-4 min-h-[100px] bg-[#060606]">
       {children}
     </div>
   )
@@ -829,7 +829,7 @@ const TasksPageInner = () => {
             onDragEnd={handleDragEnd}
           >
             <div className="flex-1 overflow-x-auto bg-muted/30">
-              <div className="flex h-full min-w-max">
+              <div className="flex h-full min-w-max p-4 gap-4">
                 {filteredColumns.map((col) => {
                   const count = col.tasks.length
                   return (

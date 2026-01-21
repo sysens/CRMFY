@@ -9,9 +9,9 @@ interface TopStatsBarProps {
   currency?: string
 }
 
-export function TopStatsBar({ dealsCount, overdueCount, totalValue, currency = 'UZS' }: TopStatsBarProps) {
+export function TopStatsBar({ dealsCount, overdueCount, totalValue, currency = 'USD' }: TopStatsBarProps) {
   const formatCurrency = (cents: number) => {
-    return new Intl.NumberFormat('uz-UZ', {
+    return new Intl.NumberFormat('us-US', {
       style: 'currency',
       currency: currency,
       minimumFractionDigits: 0,

@@ -15,7 +15,6 @@ import {
   getSessionString,
   getMe,
   startMessageListener,
-syncTelegramHistory,
 } from "@/lib/server/telegram-client"
 
 // Temporary local helpers since the exports from lib/server/redis are failing to be detected
@@ -210,17 +209,23 @@ export async function POST(req: NextRequest) {
       await prisma.channelAccount.update({
         where: { id: channelAccountId },
         data: {
-          status: "connected",
+          status: "active",
           name: user.firstName || user.username || "Telegram Account",
+          externalId: user.id?.toString(),
+          accessTokenEncrypted: encryptSecret(finalSessionString),
+          credentials: {
+            id: user.id?.toString(),
+            phone: telegramSession.phone,
+            username: user.username,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          },
         },
       })
 
       await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
 
       await startMessageListener(channelAccountId)
-
-      // Start history sync in background
-      void syncTelegramHistory(channelAccountId, workspaceId)
 
       return NextResponse.json({
         success: true,
@@ -319,17 +324,23 @@ export async function POST(req: NextRequest) {
       await prisma.channelAccount.update({
         where: { id: channelAccountId },
         data: {
-          status: "connected",
+          status: "active",
           name: user.firstName || user.username || "Telegram Account",
+          externalId: user.id?.toString(),
+          accessTokenEncrypted: encryptSecret(finalSessionString),
+          credentials: {
+            id: user.id?.toString(),
+            phone: telegramSession.phone,
+            username: user.username,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          },
         },
       })
 
       await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
 
       await startMessageListener(channelAccountId)
-
-      // Start history sync in background
-      void syncTelegramHistory(channelAccountId, workspaceId)
 
       return NextResponse.json({
         success: true,

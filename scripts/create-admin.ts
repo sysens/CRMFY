@@ -66,7 +66,7 @@ async function main() {
     pipeline = await prisma.pipeline.create({
       data: {
         workspaceId: workspace.id,
-        name: 'Sales Pipeline',
+        name: 'Sotuv varonkasi',
       }
     })
     

@@ -10,8 +10,18 @@ const io = new Server(httpServer, {
   }
 })
 
-const redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379")
-const subRedis = new Redis(process.env.REDIS_URL || "redis://localhost:6379")
+const redisUrl = process.env.REDIS_URL || "redis://localhost:6379"
+const redisOptions = redisUrl.startsWith('rediss://') ? {
+  tls: { rejectUnauthorized: false },
+  maxRetriesPerRequest: 3,
+  retryStrategy: (times: number) => {
+    if (times > 3) return null
+    return Math.min(times * 200, 2000)
+  }
+} : {}
+
+const redis = new Redis(redisUrl, redisOptions)
+const subRedis = new Redis(redisUrl, redisOptions)
 
 subRedis.subscribe("realtime:events")
 

@@ -17,7 +17,7 @@ interface CreateDealModalProps {
 export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: CreateDealModalProps) {
     const [title, setTitle] = useState('');
     const [value, setValue] = useState('');
-    const [currency, setCurrency] = useState('UZS');
+    const [currency, setCurrency] = useState('USD');
     const [stageId, setStageId] = useState(stages[0]?.id || '');
     const [loading, setLoading] = useState(false);
     const [customFields, setCustomFields] = useState<any[]>([]);

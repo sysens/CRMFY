@@ -3,14 +3,24 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 
+// Layout config for grid positioning
+const layoutItemSchema = z.object({
+  i: z.string(),
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number(),
+})
+
+// Widget config for visibility and ordering
+const widgetConfigSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  visible: z.boolean(),
+})
+
 const dashboardConfigSchema = z.object({
-  layout: z.array(z.object({
-    i: z.string(),
-    x: z.number(),
-    y: z.number(),
-    w: z.number(),
-    h: z.number(),
-  })).max(50),
+  layout: z.array(z.union([layoutItemSchema, widgetConfigSchema])).max(50),
 })
 
 export async function GET(req: NextRequest) {

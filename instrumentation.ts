@@ -10,8 +10,13 @@ export async function register() {
     // Telegram: Using microservice on Render.com
     // Microservice sends messages via Redis pub/sub
     const { startTelegramBridge } = await import('./lib/server/telegram-bridge')
-    startTelegramBridge()
+    await startTelegramBridge()
     logger.info('[telegram] Bridge started (listening to microservice)')
+    
+    // Start Telegram health check
+    const { startTelegramHealthCheck } = await import('./lib/server/telegram-health-check')
+    startTelegramHealthCheck()
+    logger.info('[telegram] Health check started')
       
     const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
     initializeAllWhatsAppClients()
@@ -20,12 +25,6 @@ export async function register() {
 
     const { startTelegramMediaWorker } = await import('./workers/telegram-media.worker')
     startTelegramMediaWorker()
-
-    if (process.env.NODE_ENV === 'development') {
-      const { startInboundWorker } = await import('./lib/server/inbound')
-      startInboundWorker()
-      logger.info('[inbound] Inbound worker started via instrumentation')
-    }
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {

@@ -178,7 +178,7 @@ export function useDashboardStats(filters: {
 
 export function BottomStatsWidget({ stats }: { stats: DashboardStatsResponse | null }) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
       <SimpleStatCard title="QABUL DARAJASI" value={`${Math.round(stats?.winRate ?? 0)}%`} icon={Target} />
       <SimpleStatCard title="MUDDATI O'TGAN" value={(stats?.tasks?.overdueCount ?? 0).toString()} icon={AlertCircle} />
       <SimpleStatCard title="BUGUN" value={(stats?.tasks?.todayCount ?? 0).toString()} icon={RefreshCw} />

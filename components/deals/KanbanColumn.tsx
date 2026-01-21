@@ -143,7 +143,7 @@ export function KanbanColumn({
         <div className="text-[11px] text-muted-foreground font-medium">
           {count} bitim:{' '}
           <span className="text-foreground font-bold">
-            {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: column.deals[0]?.currency || 'UZS', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalValueCol / 100)}
+            {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: column.deals[0]?.currency || 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalValueCol / 100)}
           </span>
         </div>
       </div>

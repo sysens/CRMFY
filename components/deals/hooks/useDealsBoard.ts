@@ -100,23 +100,23 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
       if (!contentType || !contentType.includes('application/json')) throw new Error('Non-JSON response')
       const data = await res.json()
       
-      if (data.stages) {
-        const mappedColumns: DealColumn[] = data.stages.map((stage: any) => ({
-          id: stage.id,
-          title: stage.name,
-          color: stage.color,
-          stageType: stage.stageType,
+      if (data.columns) {
+        const mappedColumns: DealColumn[] = data.columns.map((col: any) => ({
+          id: col.id,
+          title: col.name,
+          color: col.color,
+          stageType: col.stageType,
           borderClass: 'border-t-border',
-          deals: data.deals.filter((d: any) => d.stageId === stage.id).map((d: any) => ({
+          deals: (col.deals || []).map((d: any) => ({
             id: d.id,
             dealId: d.title,
             title: d.title,
             value: d.valueCents,
             currency: d.currency,
             date: new Date(d.createdAt).toLocaleDateString(),
-            tags: d.tags.map((t: string) => ({ label: t, color: 'bg-muted text-muted-foreground' })),
-            overdueTaskCount: d.overdueTaskCount,
-            status: { label: stage.name, color: stage.color || 'hsl(var(--muted-foreground))' }
+            tags: (d.tags || []).map((t: string) => ({ label: t, color: 'bg-muted text-muted-foreground' })),
+            overdueTaskCount: d._count?.tasks || 0,
+            status: { label: col.name, color: col.color || 'hsl(var(--muted-foreground))' }
           }))
         }))
         setColumns(mappedColumns)
@@ -127,14 +127,12 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     } finally {
       setIsLoading(false)
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate])
 
   useEffect(() => {
     if (activePipelineId) {
       fetchBoard()
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate])
 
   const dealsById = useMemo(() => {

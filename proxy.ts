@@ -52,18 +52,19 @@ export async function proxy(request: NextRequest) {
   }
 
   // 3. Routing & Session Check
-  // Public paths
+  // Public paths (accessible without login)
   const isPublicPath = 
     pathname === '/' || 
     pathname === '/login' || 
     pathname.startsWith('/setup-password') ||
+    pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/inngest') || // Inngest webhook endpoint
     pathname === '/api/health'
 
-  // If user is logged in (has cookie) and trying to access public pages (not API), redirect to dashboard
-  if (isPublicPath && sessionId && !pathname.startsWith('/api')) {
+  // If user is logged in and trying to access login page, redirect to dashboard
+  if (pathname === '/login' && sessionId) {
     const dashboardResponse = NextResponse.redirect(new URL('/dashboard', request.url))
     // Copy security headers to redirect response
     response.headers.forEach((value, key) => {

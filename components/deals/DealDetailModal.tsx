@@ -183,7 +183,7 @@ export function DealDetailModal({
     const formatCurrency = (cents: number, currency: string) => {
       return new Intl.NumberFormat('uz-UZ', {
         style: 'currency',
-        currency: currency || 'UZS',
+        currency: currency || 'USD',
       }).format(cents / 100);
     };
 

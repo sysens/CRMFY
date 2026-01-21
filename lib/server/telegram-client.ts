@@ -253,7 +253,7 @@ export async function getConnectedClient(channelAccountId: string): Promise<Tele
       where: { channelAccountId },
     })
 
-    if (!telegramSession || telegramSession.status !== "connected") {
+    if (!telegramSession || (telegramSession.status !== "connected" && telegramSession.status !== "active")) {
       await releaseSession(channelAccountId)
       return null
     }
@@ -471,7 +471,7 @@ async function attachListener(
         select: { workspaceId: true, status: true }
       })
 
-      if (!session || session.status !== "connected") {
+      if (!session || (session.status !== "connected" && session.status !== "active")) {
         logger.info({ channelAccountId }, "Session no longer connected, stopping listener")
         await disconnectClient(channelAccountId)
         return
@@ -541,7 +541,7 @@ export async function startMessageListener(channelAccountId: string): Promise<vo
     where: { channelAccountId },
   })
 
-  if (!telegramSession || telegramSession.status !== "connected") return
+  if (!telegramSession || (telegramSession.status !== "connected" && telegramSession.status !== "active")) return
 
   await attachListener(client, channelAccountId, telegramSession.workspaceId, telegramSession.phone)
 }
@@ -551,7 +551,9 @@ export async function initializeAllClients(): Promise<void> {
   await stopAllListeners()
 
   const sessions = await prisma.telegramSession.findMany({
-    where: { status: "connected" },
+    where: { 
+      status: { in: ["connected", "active"] }
+    },
   })
 
   for (const session of sessions) {

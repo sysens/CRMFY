@@ -53,6 +53,24 @@ export async function POST(req: NextRequest) {
         role: 'admin'
       }
     })
+
+    // Create default pipeline with stages
+    const defaultPipeline = await prisma.pipeline.create({
+      data: {
+        name: "Sotuv voronkasi",
+        workspaceId: workspace.id,
+        stages: {
+          create: [
+            { name: "Yangi", color: "#3B82F6", order: 0, stageType: "normal", workspaceId: workspace.id },
+            { name: "Aloqa qilindi", color: "#8B5CF6", order: 1, stageType: "normal", workspaceId: workspace.id },
+            { name: "Taklif yuborildi", color: "#EC4899", order: 2, stageType: "normal", workspaceId: workspace.id },
+            { name: "Muzokara", color: "#F59E0B", order: 3, stageType: "normal", workspaceId: workspace.id },
+            { name: "Yopildi (Muvaffaqiyatli)", color: "#10B981", order: 4, stageType: "won", workspaceId: workspace.id },
+            { name: "Yopildi (Rad etildi)", color: "#EF4444", order: 5, stageType: "lost", workspaceId: workspace.id },
+          ]
+        }
+      }
+    })
   }
 
   // Update current session to include this workspaceId

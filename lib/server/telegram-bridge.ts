@@ -5,63 +5,97 @@ import { enqueueInboundMessage } from "./inbound"
 let subscriber: Redis | null = null
 let publisher: Redis | null = null
 
-export function startTelegramBridge() {
+export async function startTelegramBridge() {
   if (subscriber) return
 
-  const redisUrl = process.env.REDIS_URL || process.env.UPSTASH_REDIS_REST_URL
+  const redisUrl = process.env.REDIS_URL
   if (!redisUrl) {
-    logger.warn("Redis URL not configured, Telegram bridge disabled")
+    logger.warn("REDIS_URL not configured, Telegram bridge disabled")
     return
   }
 
-  subscriber = new Redis(redisUrl)
-  publisher = new Redis(redisUrl)
+  try {
+    subscriber = new Redis(redisUrl, {
+      tls: redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      maxRetriesPerRequest: 3,
+      retryStrategy: (times) => {
+        if (times > 3) return null
+        return Math.min(times * 200, 2000)
+      },
+    })
 
-  // Subscribe to all Telegram channels
-  subscriber.subscribe(
-    "telegram:message",
-    "telegram:sent",
-    "telegram:auth-response",
-    "telegram:sync-complete",
-    "telegram:user-info",
-    "telegram:disconnect-response",
-    (err) => {
-      if (err) {
-        logger.error({ err }, "Failed to subscribe to Telegram channels")
-      } else {
-        logger.info("Subscribed to all Telegram channels")
+    publisher = new Redis(redisUrl, {
+      tls: redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      maxRetriesPerRequest: 3,
+      retryStrategy: (times) => {
+        if (times > 3) return null
+        return Math.min(times * 200, 2000)
+      },
+    })
+
+    // Wait for connections
+    await Promise.all([
+      new Promise((resolve, reject) => {
+        subscriber!.once('ready', resolve)
+        subscriber!.once('error', reject)
+      }),
+      new Promise((resolve, reject) => {
+        publisher!.once('ready', resolve)
+        publisher!.once('error', reject)
+      })
+    ])
+    // Subscribe to all Telegram channels
+    subscriber.subscribe(
+      "telegram:message",
+      "telegram:sent",
+      "telegram:auth-response",
+      "telegram:sync-complete",
+      "telegram:user-info",
+      "telegram:disconnect-response",
+      (err) => {
+        if (err) {
+          logger.error({ err }, "Failed to subscribe to Telegram channels")
+        } else {
+          logger.info("Subscribed to all Telegram channels")
+        }
       }
-    }
-  )
+    )
 
-  subscriber.on("message", async (channel, message) => {
-    try {
-      const data = JSON.parse(message)
+    subscriber.on("message", async (channel, message) => {
+      try {
+        const data = JSON.parse(message)
 
-      switch (channel) {
-        case "telegram:message":
-          await handleInboundMessage(data)
-          break
-        case "telegram:sent":
-          await handleSentStatus(data)
-          break
-        case "telegram:auth-response":
-          logger.info({ data }, "Telegram auth response")
-          break
-        case "telegram:sync-complete":
-          logger.info({ data }, "Telegram history sync complete")
-          break
-        case "telegram:user-info":
-          logger.info({ data }, "Telegram user info")
-          break
-        case "telegram:disconnect-response":
-          logger.info({ data }, "Telegram disconnect response")
-          break
+        switch (channel) {
+          case "telegram:message":
+            await handleInboundMessage(data)
+            break
+          case "telegram:sent":
+            await handleSentStatus(data)
+            break
+          case "telegram:auth-response":
+            logger.info({ data }, "Telegram auth response")
+            break
+          case "telegram:sync-complete":
+            logger.info({ data }, "Telegram history sync complete")
+            break
+          case "telegram:user-info":
+            logger.info({ data }, "Telegram user info")
+            break
+          case "telegram:disconnect-response":
+            logger.info({ data }, "Telegram disconnect response")
+            break
+        }
+      } catch (error) {
+        logger.error({ err: error, channel }, "Failed to process Telegram message")
       }
-    } catch (error) {
-      logger.error({ err: error, channel }, "Failed to process Telegram message")
-    }
-  })
+    })
+  } catch (error) {
+    logger.error({ err: error }, "Failed to initialize Telegram bridge")
+    subscriber = null
+    publisher = null
+  }
+
+  logger.info("[telegram] Bridge started (listening to microservice)")
 }
 
 async function handleInboundMessage(data: any) {

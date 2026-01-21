@@ -39,7 +39,7 @@ model Workspace {
 }
 
 model ChannelAccount {
-  id                   String   @id @default(cuid())
+  id                   String           @id @default(cuid())
   workspaceId          String
   userId               String?
   provider             Provider
@@ -48,11 +48,33 @@ model ChannelAccount {
   accessTokenEncrypted String
   status               String
   credentials          Json?
-  createdAt            DateTime @default(now())
-  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt            DateTime         @default(now())
+  workspace            Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  telegramSession      TelegramSession?
 
   @@index([workspaceId])
   @@index([workspaceId, userId])
   @@index([provider, externalId])
 }
 
+model TelegramSession {
+  id                  String         @id @default(cuid())
+  workspaceId         String
+  channelAccountId    String         @unique
+  phone               String
+  apiId               String
+  apiHash             String
+  phoneCodeHash       String?
+  sessionString       String
+  status              String
+  connectedUserId     String?
+  connectedUsername   String?
+  connectedFirstName  String?
+  lastSyncAt          DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  channelAccount      ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([channelAccountId])
+}

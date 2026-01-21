@@ -5,10 +5,64 @@ import { NewMessage } from 'telegram/events'
 import { Redis } from 'ioredis'
 import { PrismaClient } from '@prisma/client'
 import * as http from 'http'
+import * as crypto from 'crypto'
 
 const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
 })
+
+// Decrypt function (same as in main app)
+function decryptSecret(payload: string): string {
+  if (!payload) return ""
+  
+  const secret = process.env.SESSION_SECRET
+  if (!secret || secret.length < 16) {
+    throw new Error("SESSION_SECRET is required and must be at least 16 characters")
+  }
+  const key = crypto.createHash("sha256").update(secret).digest()
+  
+  const parts = payload.split(":")
+  
+  // New format: v1:iv:tag:data
+  if (parts.length === 4 && parts[0]?.startsWith("v")) {
+    const [, ivB64, tagB64, dataB64] = parts
+    if (!ivB64 || !tagB64 || !dataB64) return payload
+    
+    try {
+      const iv = Buffer.from(ivB64, "base64")
+      const tag = Buffer.from(tagB64, "base64")
+      const encrypted = Buffer.from(dataB64, "base64")
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv)
+      decipher.setAuthTag(tag)
+      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
+      return decrypted.toString("utf8")
+    } catch (err) {
+      console.error('[telegram-service] Decryption failed:', err)
+      return payload
+    }
+  }
+  
+  // Old format: iv:tag:data
+  if (parts.length === 3) {
+    const [ivB64, tagB64, dataB64] = parts
+    if (!ivB64 || !tagB64 || !dataB64) return payload
+    
+    try {
+      const iv = Buffer.from(ivB64, "base64")
+      const tag = Buffer.from(tagB64, "base64")
+      const encrypted = Buffer.from(dataB64, "base64")
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv)
+      decipher.setAuthTag(tag)
+      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
+      return decrypted.toString("utf8")
+    } catch (err) {
+      console.error('[telegram-service] Decryption failed:', err)
+      return payload
+    }
+  }
+  
+  return payload
+}
 
 let redis: Redis | null = null
 
@@ -64,15 +118,24 @@ async function initializeTelegramClients() {
   const channels = await prisma.channelAccount.findMany({
     where: {
       provider: 'telegram',
-      status: 'active',
+      status: { in: ['active', 'connected'] },
     },
+    include: {
+      telegramSession: true
+    }
   })
 
   console.log(`[telegram-service] Found ${channels.length} Telegram channels`)
 
   for (const channel of channels) {
     try {
-      const sessionString = channel.accessTokenEncrypted || ''
+      if (!channel.telegramSession) {
+        console.log(`[telegram-service] No telegramSession for ${channel.id}, skipping`)
+        continue
+      }
+
+      const encryptedSessionString = channel.telegramSession.sessionString
+      const sessionString = decryptSecret(encryptedSessionString)
       
       const session = new StringSession(sessionString)
       const client = new TelegramClient(session, API_ID, API_HASH, {
@@ -82,11 +145,40 @@ async function initializeTelegramClients() {
       await client.connect()
       console.log(`[telegram-service] Connected: ${channel.id}`)
       
+      // Check if session is still valid
+      const isAuthorized = await client.isUserAuthorized()
+      if (!isAuthorized) {
+        console.log(`[telegram-service] Session invalid for ${channel.id}, marking as disconnected`)
+        await prisma.channelAccount.update({
+          where: { id: channel.id },
+          data: { status: 'disconnected' }
+        })
+        await prisma.telegramSession.update({
+          where: { channelAccountId: channel.id },
+          data: { status: 'disconnected' }
+        })
+        continue
+      }
+      
       activeClients.set(channel.id, client)
 
       // Listen for new messages
       client.addEventHandler(async (event: any) => {
+        console.log(`[telegram-service] Event received for ${channel.id}`)
         const message = event.message
+        
+        // Get chat to check if it's a user chat
+        const chat = await message.getChat().catch(() => null)
+        if (!chat) {
+          console.log(`[telegram-service] Could not get chat for message ${message.id}`)
+          return
+        }
+        
+        // Only process user chats (not groups or channels)
+        if (chat.className !== 'User') {
+          console.log(`[telegram-service] Ignoring non-user chat: ${chat.className}`)
+          return
+        }
         
         // Extract sender ID safely
         let senderId: string | undefined
@@ -112,11 +204,27 @@ async function initializeTelegramClients() {
           timestamp: Date.now(),
         }))
         
-        console.log(`[telegram-service] Message received: ${channel.id}`)
+        console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
       }, new NewMessage({}))
 
-    } catch (error) {
+    } catch (error: any) {
       console.error(`[telegram-service] Failed to connect ${channel.id}:`, error)
+      
+      // Check if it's an auth error
+      if (error?.message?.includes('AUTH_KEY') || 
+          error?.message?.includes('SESSION_') || 
+          error?.code === 401) {
+        console.log(`[telegram-service] Auth error for ${channel.id}, marking as disconnected`)
+        await prisma.channelAccount.update({
+          where: { id: channel.id },
+          data: { status: 'disconnected' }
+        }).catch(err => console.error('Failed to update account status:', err))
+        
+        await prisma.telegramSession.update({
+          where: { channelAccountId: channel.id },
+          data: { status: 'disconnected' }
+        }).catch(err => console.error('Failed to update session status:', err))
+      }
     }
   }
 }
@@ -254,8 +362,28 @@ async function handleSendMessage(data: any) {
     }))
     
     console.log(`[telegram-service] Message sent: ${channelAccountId} -> ${chatId}`)
-  } catch (error) {
+  } catch (error: any) {
     console.error('[telegram-service] Failed to send message:', error)
+    
+    // Check if it's an auth error
+    if (error?.message?.includes('AUTH_KEY') || 
+        error?.message?.includes('SESSION_') || 
+        error?.code === 401) {
+      console.log(`[telegram-service] Auth error for ${channelAccountId}, marking as disconnected`)
+      
+      await prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: { status: 'disconnected' }
+      }).catch(err => console.error('Failed to update account status:', err))
+      
+      await prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: { status: 'disconnected' }
+      }).catch(err => console.error('Failed to update session status:', err))
+      
+      // Remove from active clients
+      activeClients.delete(channelAccountId)
+    }
     
     await safeRedisPublish('telegram:sent', JSON.stringify({
       messageId,
@@ -281,31 +409,42 @@ async function handleSyncHistory(data: any) {
 
     const messages = await client.getMessages(chatId, { limit })
     
-    for (const message of messages) {
-      if (message.message) {
-        // Extract sender ID safely
-        let senderId: string | undefined
-        if (message.fromId) {
-          if ('userId' in message.fromId) {
-            senderId = message.fromId.userId?.toString()
-          } else if ('channelId' in message.fromId) {
-            senderId = message.fromId.channelId?.toString()
-          } else if ('chatId' in message.fromId) {
-            senderId = message.fromId.chatId?.toString()
+    // Send messages in batches with delay to avoid concurrent processing
+    const batchSize = 10
+    for (let i = 0; i < messages.length; i += batchSize) {
+      const batch = messages.slice(i, i + batchSize)
+      
+      for (const message of batch) {
+        if (message.message || message.media) {
+          // Extract sender ID safely
+          let senderId: string | undefined
+          if (message.fromId) {
+            if ('userId' in message.fromId) {
+              senderId = message.fromId.userId?.toString()
+            } else if ('channelId' in message.fromId) {
+              senderId = message.fromId.channelId?.toString()
+            } else if ('chatId' in message.fromId) {
+              senderId = message.fromId.chatId?.toString()
+            }
           }
+          
+          await safeRedisPublish('telegram:message', JSON.stringify({
+            channelAccountId,
+            workspaceId,
+            chatId: message.chatId?.toString(),
+            messageId: message.id,
+            text: message.message || '',
+            fromId: senderId,
+            media: message.media ? true : false,
+            timestamp: message.date * 1000,
+            isHistory: true,
+          }))
         }
-        
-        await safeRedisPublish('telegram:message', JSON.stringify({
-          channelAccountId,
-          workspaceId,
-          chatId: message.chatId?.toString(),
-          messageId: message.id,
-          text: message.message,
-          fromId: senderId,
-          media: message.media ? true : false,
-          timestamp: message.date * 1000,
-          isHistory: true,
-        }))
+      }
+      
+      // Small delay between batches
+      if (i + batchSize < messages.length) {
+        await new Promise(resolve => setTimeout(resolve, 100))
       }
     }
     
