@@ -64,10 +64,12 @@ function decryptSecret(payload: string): string {
   return payload
 }
 
-let redis: Redis | null = null
+let subscriber: Redis | null = null
+let publisher: Redis | null = null
 
 try {
-  redis = new Redis(process.env.REDIS_URL!, {
+  // Subscriber for receiving messages
+  subscriber = new Redis(process.env.REDIS_URL!, {
     tls: {
       rejectUnauthorized: false
     },
@@ -78,15 +80,37 @@ try {
     }
   })
   
-  redis.on('error', (err) => {
-    console.error('[telegram-service] Redis error:', err.message)
+  // Publisher for sending messages
+  publisher = new Redis(process.env.REDIS_URL!, {
+    tls: {
+      rejectUnauthorized: false
+    },
+    maxRetriesPerRequest: 3,
+    retryStrategy(times) {
+      const delay = Math.min(times * 50, 2000)
+      return delay
+    }
   })
   
-  redis.on('connect', () => {
-    console.log('[telegram-service] Redis connected')
+  subscriber.on('error', (err) => {
+    console.error('[telegram-service] Subscriber error:', err.message)
+  })
+  
+  subscriber.on('connect', () => {
+    console.log('[telegram-service] Redis subscriber connected')
+  })
+  
+  publisher.on('error', (err) => {
+    console.error('[telegram-service] Publisher error:', err.message)
+  })
+  
+  publisher.on('connect', () => {
+    console.log('[telegram-service] Redis publisher connected')
   })
 } catch (error) {
   console.error('[telegram-service] Failed to initialize Redis:', error)
+  subscriber = null
+  publisher = null
 }
 
 const API_ID = parseInt(process.env.TELEGRAM_API_ID!)
@@ -99,14 +123,14 @@ console.log('[telegram-service] Starting...')
 
 // Helper function for safe Redis publish
 async function safeRedisPublish(channel: string, message: string) {
-  if (redis) {
+  if (publisher) {
     try {
-      await redis.publish(channel, message)
+      await publisher.publish(channel, message)
     } catch (error) {
       console.error(`[telegram-service] Failed to publish to ${channel}:`, error)
     }
   } else {
-    console.warn(`[telegram-service] Cannot publish to ${channel}: Redis not connected`)
+    console.warn(`[telegram-service] Cannot publish to ${channel}: Publisher not connected`)
   }
 }
 
@@ -574,8 +598,8 @@ server.listen(PORT, () => {
 // REDIS SUBSCRIPTIONS
 // ============================================
 
-if (redis) {
-  redis.subscribe(
+if (subscriber) {
+  subscriber.subscribe(
     'telegram:send',
     'telegram:auth',
     'telegram:sync-history',
@@ -590,7 +614,7 @@ if (redis) {
     }
   )
 
-  redis.on('message', async (channel, message) => {
+  subscriber.on('message', async (channel, message) => {
     try {
       const data = JSON.parse(message)
       
@@ -616,14 +640,14 @@ if (redis) {
     }
   })
 } else {
-  console.warn('[telegram-service] Redis not available, running in health-check-only mode')
+  console.warn('[telegram-service] Subscriber not available, running in health-check-only mode')
 }
 
 // ============================================
 // INITIALIZATION
 // ============================================
 
-if (redis) {
+if (subscriber && publisher) {
   initializeTelegramClients()
     .then(() => console.log('[telegram-service] All clients initialized'))
     .catch((err) => console.error('[telegram-service] Initialization failed:', err))
@@ -656,8 +680,11 @@ process.on('SIGTERM', async () => {
   }
   
   await prisma.$disconnect()
-  if (redis) {
-    await redis.quit()
+  if (subscriber) {
+    await subscriber.quit()
+  }
+  if (publisher) {
+    await publisher.quit()
   }
   process.exit(0)
 })
