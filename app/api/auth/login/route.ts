@@ -7,6 +7,10 @@ import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { generateCsrfToken, setCsrfCookieOnResponse } from "@/lib/server/csrf"
 
+// Route segment config for Next.js
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
 const schema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
