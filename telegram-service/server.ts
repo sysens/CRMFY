@@ -571,7 +571,7 @@ const server = http.createServer((req: http.IncomingMessage, res: http.ServerRes
     res.end(JSON.stringify({ 
       status: 'ok', 
       service: 'telegram',
-      redisConnected: redis !== null,
+      redisConnected: subscriber !== null && publisher !== null,
       activeClients: activeClients.size,
       tempClients: tempClients.size,
     }))

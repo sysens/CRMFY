@@ -1,4 +1,5 @@
 // Telegram session health check
+import { Redis } from "ioredis"
 import { prisma } from "./db"
 import { logger } from "./logger"
 import { redis } from "./redis"
@@ -84,14 +85,19 @@ async function waitForResponse(requestId: string, timeout: number): Promise<any>
   return new Promise((resolve) => {
     const timeoutId = setTimeout(() => {
       subscriber.unsubscribe("telegram:user-info")
+      subscriber.quit()
       resolve(null)
     }, timeout)
     
-    const subscriber = redis.duplicate()
+    // Create a new Redis subscriber instance
+    const subscriber = new Redis(process.env.REDIS_URL!, {
+      tls: process.env.REDIS_URL!.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    })
     
     subscriber.subscribe("telegram:user-info", (err) => {
       if (err) {
         clearTimeout(timeoutId)
+        subscriber.quit()
         resolve(null)
       }
     })
