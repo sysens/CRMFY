@@ -11,6 +11,7 @@ vi.mock('@/lib/server/db', () => ({
     },
     stage: {
       findMany: vi.fn(),
+      findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -27,6 +28,19 @@ vi.mock('@/lib/server/csrf', () => ({
   isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
 }))
 
+vi.mock('@/lib/server/cache', () => ({
+  withCache: vi.fn((key, ttl, fn) => fn()),
+  invalidateCache: vi.fn(),
+  CACHE_TTL: { PIPELINES: 300 },
+}))
+
+vi.mock('@/lib/server/audit-logger', () => ({
+  createAuditLog: vi.fn(),
+  AuditAction: {
+    CREATE: 'CREATE',
+  },
+}))
+
 describe('Pipelines API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -38,9 +52,9 @@ describe('Pipelines API', () => {
       const { prisma } = await import('@/lib/server/db')
 
       vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'ADMIN' },
+        user: { id: 'user-1', name: 'Test User' },
+        workspace: { id: 'ws-1', name: 'Test Workspace' },
+        membership: { role: 'admin' },
         session: { id: 'sess-1' },
       } as any)
 
@@ -71,9 +85,9 @@ describe('Pipelines API', () => {
       const { prisma } = await import('@/lib/server/db')
 
       vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'ADMIN' },
+        user: { id: 'user-1', name: 'Test User' },
+        workspace: { id: 'ws-1', name: 'Test Workspace' },
+        membership: { role: 'admin' },
         session: { id: 'sess-1' },
       } as any)
 
@@ -110,10 +124,17 @@ describe('Stages API', () => {
       const { prisma } = await import('@/lib/server/db')
 
       vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'ADMIN' },
+        user: { id: 'user-1', name: 'Test User' },
+        workspace: { id: 'ws-1', name: 'Test Workspace' },
+        membership: { role: 'admin' },
         session: { id: 'sess-1' },
+      } as any)
+
+      vi.mocked(prisma.stage.findFirst).mockResolvedValue({
+        id: 's1',
+        name: 'Original Stage',
+        workspaceId: 'ws-1',
+        deletedAt: null,
       } as any)
 
       vi.mocked(prisma.stage.update).mockResolvedValue({

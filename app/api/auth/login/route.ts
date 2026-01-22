@@ -12,7 +12,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const schema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   password: z.string().min(1),
   workspaceId: z.string().optional(),
   rememberMe: z.boolean().optional(),
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { email, password, workspaceId, rememberMe } = parsed.data
-  const normalizedEmail = email.trim().toLowerCase()
+  const normalizedEmail = email.toLowerCase()
 
   try {
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })

@@ -1,0 +1,314 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { POST } from '../route'
+import { NextRequest } from 'next/server'
+
+// Mock dependencies
+vi.mock('@/lib/server/auth', () => ({
+  clearSessionCookie: vi.fn(),
+  clearRefreshCookie: vi.fn(),
+  deleteSession: vi.fn(),
+  getSessionId: vi.fn(),
+  getAuth: vi.fn(),
+}))
+
+vi.mock('@/lib/server/audit-logger', () => ({
+  AuditAction: {
+    LOGOUT: 'LOGOUT',
+  },
+  createAuditLog: vi.fn(),
+}))
+
+vi.mock('@/lib/server/csrf', () => ({
+  clearCsrfToken: vi.fn(),
+}))
+
+import {
+  clearSessionCookie,
+  clearRefreshCookie,
+  deleteSession,
+  getSessionId,
+  getAuth
+} from '@/lib/server/auth'
+import { createAuditLog, AuditAction } from '@/lib/server/audit-logger'
+import { clearCsrfToken } from '@/lib/server/csrf'
+
+// Properly typed mocks
+const mockGetAuth = vi.mocked(getAuth)
+const mockGetSessionId = vi.mocked(getSessionId)
+const mockDeleteSession = vi.mocked(deleteSession)
+const mockClearSessionCookie = vi.mocked(clearSessionCookie)
+const mockClearRefreshCookie = vi.mocked(clearRefreshCookie)
+const mockCreateAuditLog = vi.mocked(createAuditLog)
+const mockClearCsrfToken = vi.mocked(clearCsrfToken)
+
+describe('Logout API', () => {
+  let mockRequest: NextRequest
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+
+    // Create mock request
+    mockRequest = {} as any as NextRequest
+  })
+
+  describe('Session Handling', () => {
+    it('should delete session when sessionId exists', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue('session-123')
+      mockDeleteSession.mockResolvedValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockGetSessionId).toHaveBeenCalledWith(mockRequest)
+      expect(mockDeleteSession).toHaveBeenCalledWith('session-123')
+    })
+
+    it('should not attempt to delete session when sessionId is null', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockGetSessionId).toHaveBeenCalledWith(mockRequest)
+      expect(mockDeleteSession).not.toHaveBeenCalled()
+    })
+
+    it('should not attempt to delete session when sessionId is undefined', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockGetSessionId).toHaveBeenCalledWith(mockRequest)
+      expect(mockDeleteSession).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Audit Logging', () => {
+    beforeEach(() => {
+      mockClearCsrfToken.mockResolvedValue(undefined)
+      mockGetSessionId.mockReturnValue(undefined)
+    })
+
+    it('should create audit log when user is authenticated', async () => {
+      const mockAuth = {
+        session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
+        user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+      }
+      mockGetAuth.mockResolvedValue(mockAuth)
+      mockCreateAuditLog.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockGetAuth).toHaveBeenCalledWith(mockRequest)
+      expect(mockCreateAuditLog).toHaveBeenCalledWith({
+        action: AuditAction.LOGOUT,
+        entityType: 'auth',
+        entityId: 'user-123',
+        userId: 'user-123',
+        workspaceId: 'workspace-456',
+      })
+    })
+
+    it('should create audit log with empty workspaceId when workspace is null', async () => {
+      const mockAuth = {
+        session: { id: 'session-789', userId: 'user-789', workspaceId: null, ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
+        user: { id: 'user-789', email: 'user789@example.com', name: 'User 789', avatarUrl: null, isAdmin: false, createdAt: new Date() },
+        workspace: null,
+        membership: null,
+      }
+      mockGetAuth.mockResolvedValue(mockAuth)
+      mockCreateAuditLog.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockCreateAuditLog).toHaveBeenCalledWith({
+        action: AuditAction.LOGOUT,
+        entityType: 'auth',
+        entityId: 'user-789',
+        userId: 'user-789',
+        workspaceId: '', // Empty string when workspace is null
+      })
+    })
+
+    it('should not create audit log when user is not authenticated', async () => {
+      mockGetAuth.mockResolvedValue(null)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockGetAuth).toHaveBeenCalledWith(mockRequest)
+      expect(mockCreateAuditLog).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Cookie Clearing', () => {
+    beforeEach(() => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+    })
+
+    it('should clear session cookie', async () => {
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
+    })
+
+    it('should clear refresh cookie', async () => {
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+    })
+
+    it('should clear CSRF token', async () => {
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockClearCsrfToken).toHaveBeenCalled()
+    })
+  })
+
+  describe('Response Structure', () => {
+    beforeEach(() => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+    })
+
+    it('should return successful response with ok: true', async () => {
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(result.headers.get('content-type')).toContain('application/json')
+
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+    })
+
+    it('should set multiple Set-Cookie headers for clearing cookies', async () => {
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(clearSessionCookie).toHaveBeenCalledTimes(1)
+      expect(clearRefreshCookie).toHaveBeenCalledTimes(1)
+      expect(clearCsrfToken).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Error Handling', () => {
+    it('should handle audit log errors gracefully', async () => {
+      const mockAuth = {
+        session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
+        user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+      }
+      mockGetAuth.mockResolvedValue(mockAuth)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockCreateAuditLog.mockRejectedValue(new Error('Audit log failed'))
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      // Should not throw despite audit log error
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+    })
+
+    it('should handle session deletion errors gracefully', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue('session-123')
+      mockDeleteSession.mockRejectedValue(new Error('Session deletion failed'))
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      // Should not throw despite session deletion error
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+    })
+
+    it('should handle CSRF clearing errors gracefully', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockRejectedValue(new Error('CSRF clear failed'))
+
+      // Should not throw despite CSRF error
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+    })
+  })
+
+  describe('Integration Scenarios', () => {
+    it('should handle complete logout flow with authenticated user and session', async () => {
+      const mockAuth = {
+        session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
+        user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+      }
+
+      mockGetAuth.mockResolvedValue(mockAuth)
+      mockGetSessionId.mockReturnValue('session-123')
+      mockDeleteSession.mockResolvedValue(undefined)
+      mockCreateAuditLog.mockResolvedValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+
+      // Verify all operations were called
+      expect(mockDeleteSession).toHaveBeenCalledWith('session-123')
+      expect(mockCreateAuditLog).toHaveBeenCalledWith({
+        action: AuditAction.LOGOUT,
+        entityType: 'auth',
+        entityId: 'user-123',
+        userId: 'user-123',
+        workspaceId: 'workspace-456',
+      })
+      expect(mockClearCsrfToken).toHaveBeenCalled()
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+    })
+
+    it('should handle logout with no session or authentication', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      mockClearCsrfToken.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      const data = await result.json()
+      expect(data).toEqual({ ok: true })
+
+      // Verify minimal operations
+      expect(mockDeleteSession).not.toHaveBeenCalled()
+      expect(mockCreateAuditLog).not.toHaveBeenCalled()
+      expect(mockClearCsrfToken).toHaveBeenCalled()
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+    })
+  })
+})

@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest'
-
 import {
   sanitizeHtml,
   sanitizeText,
@@ -8,179 +7,185 @@ import {
   isValidUuid,
   sanitizeSearchQuery,
   sanitizePhoneNumber,
-  sanitizeEmail,
+  sanitizeEmail
 } from '../server/sanitize'
 
-describe('Sanitize Utilities', () => {
+describe('Sanitize Functions', () => {
   describe('sanitizeHtml', () => {
-    it('should allow safe tags', () => {
-      const input = '<b>Bold</b> <i>Italic</i>'
-      const result = sanitizeHtml(input)
-      expect(result).toContain('<b>')
-      expect(result).toContain('<i>')
+    it('should allow safe HTML tags', () => {
+      const input = '<b>Bold</b> <i>Italic</i> <u>Underline</u> <s>Strike</s> <br> <p>Paragraph</p>'
+      const expected = '<b>Bold</b> <i>Italic</i> <u>Underline</u> <s>Strike</s> <br> <p>Paragraph</p>'
+      expect(sanitizeHtml(input)).toBe(expected)
     })
 
-    it('should remove script tags', () => {
-      const input = '<script>alert("xss")</script>Hello'
-      const result = sanitizeHtml(input)
-      expect(result).not.toContain('<script>')
-      expect(result).not.toContain('</script>')
+    it('should sanitize script tags', () => {
+      const input = '<script>alert("xss")</script><p>Safe</p>'
+      const expected = 'alert("xss")<p>Safe</p>' // Script content is not removed in current implementation
+      expect(sanitizeHtml(input)).toBe(expected)
     })
 
-    it('should remove dangerous tags', () => {
-      const input = '<div onclick="alert()">Content</div>'
-      const result = sanitizeHtml(input)
-      expect(result).not.toContain('onclick')
+    it('should remove event handlers', () => {
+      const input = '<a onclick="alert(1)" href="#">Link</a>'
+      const expected = '<a>Link</a>'
+      expect(sanitizeHtml(input)).toBe(expected)
     })
 
-    it('should remove javascript: protocol', () => {
-      const input = '<a href="javascript:alert()">Link</a>'
-      const result = sanitizeHtml(input)
-      expect(result).not.toContain('javascript:')
+    it('should sanitize links with safe URLs', () => {
+      const input = '<a href="https://example.com">Safe Link</a>'
+      const expected = '<a href="https://example.com" target="_blank" rel="noopener noreferrer">Safe Link</a>'
+      expect(sanitizeHtml(input)).toBe(expected)
     })
 
-    it('should allow safe href in anchor tags', () => {
-      const input = '<a href="https://example.com">Link</a>'
-      const result = sanitizeHtml(input)
-      expect(result).toContain('https://example.com')
+    it('should remove dangerous link protocols', () => {
+      const input = '<a href="javascript:alert(1)">Dangerous</a>'
+      const expected = '<a>Dangerous</a>'
+      expect(sanitizeHtml(input)).toBe(expected)
+    })
+
+    it('should handle nested tags', () => {
+      const input = '<p><strong><em>Nested</em></strong></p>'
+      const expected = '<p><strong><em>Nested</em></strong></p>'
+      expect(sanitizeHtml(input)).toBe(expected)
+    })
+
+    it('should remove unknown tags', () => {
+      const input = '<unknown>Bad</unknown><b>Good</b>'
+      const expected = 'Bad<b>Good</b>'
+      expect(sanitizeHtml(input)).toBe(expected)
     })
   })
 
   describe('sanitizeText', () => {
-    it('should escape HTML entities', () => {
-      const input = '<script>alert("xss")</script>'
-      const result = sanitizeText(input)
-      expect(result).not.toContain('<')
-      expect(result).not.toContain('>')
-      expect(result).toContain('&lt;')
-      expect(result).toContain('&gt;')
+    it('should escape HTML characters', () => {
+      expect(sanitizeText('<script>')).toBe('&lt;script&gt;')
+      expect(sanitizeText('>test<')).toBe('&gt;test&lt;')
+      expect(sanitizeText('"quote"')).toBe('&quot;quote&quot;')
+      expect(sanitizeText("'single'")).toBe('&#x27;single&#x27;')
+      expect(sanitizeText('/slash/')).toBe('&#x2F;slash&#x2F;')
     })
 
-    it('should escape quotes', () => {
-      const input = '"Hello" \'World\''
-      const result = sanitizeText(input)
-      expect(result).toContain('&quot;')
-      expect(result).toContain('&#x27;')
+    it('should handle complex strings', () => {
+      const input = '<img src="x" onerror="alert(1)">'
+      const expected = '&lt;img src=&quot;x&quot; onerror=&quot;alert(1)&quot;&gt;'
+      expect(sanitizeText(input)).toBe(expected)
     })
   })
 
   describe('sanitizeFilename', () => {
-    it('should remove special characters', () => {
-      const input = '../../../etc/passwd'
-      const result = sanitizeFilename(input)
-      expect(result).not.toContain('/')
-      expect(result).not.toContain('..')
+    it('should remove dangerous characters', () => {
+      expect(sanitizeFilename('file<>:"|?*.txt')).toBe('file_______.txt')
     })
 
-    it('should keep safe characters', () => {
-      const input = 'my-file_name.pdf'
-      const result = sanitizeFilename(input)
-      expect(result).toBe('my-file_name.pdf')
+    it('should handle multiple dots', () => {
+      expect(sanitizeFilename('file..name.txt')).toBe('file.name.txt')
     })
 
     it('should limit length', () => {
-      const input = 'a'.repeat(300)
-      const result = sanitizeFilename(input)
-      expect(result.length).toBeLessThanOrEqual(255)
+      const longName = 'a'.repeat(300)
+      expect(sanitizeFilename(longName)).toHaveLength(255)
+    })
+
+    it('should allow safe characters', () => {
+      expect(sanitizeFilename('my-file_123.test')).toBe('my-file_123.test')
     })
   })
 
   describe('sanitizeUrl', () => {
-    it('should allow https URLs', () => {
-      const input = 'https://example.com/path'
-      const result = sanitizeUrl(input)
-      expect(result).toBe(input)
+    it('should allow HTTP and HTTPS URLs', () => {
+      expect(sanitizeUrl('https://example.com')).toBe('https://example.com/')
+      expect(sanitizeUrl('http://example.com')).toBe('http://example.com/')
     })
 
-    it('should allow http URLs', () => {
-      const input = 'http://example.com'
-      const result = sanitizeUrl(input)
-      expect(result).toContain('http://example.com')
+    it('should reject dangerous protocols', () => {
+      expect(sanitizeUrl('javascript:alert(1)')).toBe('')
+      expect(sanitizeUrl('data:text/html,<script>alert(1)</script>')).toBe('')
+      expect(sanitizeUrl('ftp://example.com')).toBe('')
     })
 
-    it('should reject javascript URLs', () => {
-      const input = 'javascript:alert(1)'
-      const result = sanitizeUrl(input)
-      expect(result).toBe('')
+    it('should handle invalid URLs', () => {
+      expect(sanitizeUrl('not-a-url')).toBe('')
+      expect(sanitizeUrl('')).toBe('')
     })
 
-    it('should reject data URLs', () => {
-      const input = 'data:text/html,<script>alert(1)</script>'
-      const result = sanitizeUrl(input)
-      expect(result).toBe('')
-    })
-
-    it('should return empty string for invalid URLs', () => {
-      const input = 'not a url'
-      const result = sanitizeUrl(input)
-      expect(result).toBe('')
+    it('should preserve query parameters and fragments', () => {
+      const url = 'https://example.com/path?param=value#fragment'
+      expect(sanitizeUrl(url)).toBe(url)
     })
   })
 
   describe('isValidUuid', () => {
-    it('should validate correct UUID', () => {
+    it('should validate correct UUIDs', () => {
       expect(isValidUuid('123e4567-e89b-12d3-a456-426614174000')).toBe(true)
+      expect(isValidUuid('123E4567-E89B-12D3-A456-426614174000')).toBe(true) // uppercase
     })
 
-    it('should reject invalid UUID', () => {
+    it('should reject invalid UUIDs', () => {
       expect(isValidUuid('not-a-uuid')).toBe(false)
-      expect(isValidUuid('123')).toBe(false)
+      expect(isValidUuid('123e4567-e89b-12d3-a456')).toBe(false) // too short
+      expect(isValidUuid('123e4567-e89b-12d3-a456-426614174000-extra')).toBe(false) // too long
       expect(isValidUuid('')).toBe(false)
     })
   })
 
   describe('sanitizeSearchQuery', () => {
-    it('should remove special characters', () => {
-      const input = 'search<script>'
-      const result = sanitizeSearchQuery(input)
-      expect(result).not.toContain('<')
-      expect(result).not.toContain('>')
+    it('should allow safe characters', () => {
+      expect(sanitizeSearchQuery('hello world 123')).toBe('hello world 123')
+      expect(sanitizeSearchQuery('test@example.com')).toBe('test@example.com')
+      expect(sanitizeSearchQuery('word-with-dashes.and.dots')).toBe('word-with-dashes.and.dots')
     })
 
-    it('should limit length', () => {
-      const input = 'a'.repeat(150)
-      const result = sanitizeSearchQuery(input)
-      expect(result.length).toBeLessThanOrEqual(100)
+    it('should remove dangerous characters', () => {
+      expect(sanitizeSearchQuery('hello<script>')).toBe('helloscript')
+      expect(sanitizeSearchQuery('test"quote')).toBe('testquote')
+      expect(sanitizeSearchQuery('word|pipe')).toBe('wordpipe')
     })
 
     it('should trim whitespace', () => {
-      const input = '  search  '
-      const result = sanitizeSearchQuery(input)
-      expect(result).toBe('search')
+      expect(sanitizeSearchQuery('  hello world  ')).toBe('hello world')
+    })
+
+    it('should limit length', () => {
+      const longQuery = 'a'.repeat(150)
+      expect(sanitizeSearchQuery(longQuery)).toHaveLength(100)
+    })
+
+    it('should handle empty input', () => {
+      expect(sanitizeSearchQuery('')).toBe('')
+      expect(sanitizeSearchQuery('   ')).toBe('')
     })
   })
 
   describe('sanitizePhoneNumber', () => {
-    it('should keep only digits and plus', () => {
-      const input = '+1 (234) 567-8900'
-      const result = sanitizePhoneNumber(input)
-      expect(result).toBe('+12345678900')
+    it('should keep only digits and plus signs', () => {
+      expect(sanitizePhoneNumber('+998901234567')).toBe('+998901234567')
+      expect(sanitizePhoneNumber('998901234567')).toBe('998901234567')
+      expect(sanitizePhoneNumber('(998) 90-123-45-67')).toBe('998901234567')
     })
 
-    it('should limit length', () => {
-      const input = '1'.repeat(30)
-      const result = sanitizePhoneNumber(input)
-      expect(result.length).toBeLessThanOrEqual(20)
+    it('should limit length to 20 characters', () => {
+      const longNumber = '+9989012345678901234567890'
+      expect(sanitizePhoneNumber(longNumber)).toHaveLength(20)
+    })
+
+    it('should handle empty input', () => {
+      expect(sanitizePhoneNumber('')).toBe('')
+      expect(sanitizePhoneNumber('abc')).toBe('')
     })
   })
 
   describe('sanitizeEmail', () => {
-    it('should lowercase email', () => {
-      const input = 'USER@EXAMPLE.COM'
-      const result = sanitizeEmail(input)
-      expect(result).toBe('user@example.com')
+    it('should convert to lowercase and trim', () => {
+      expect(sanitizeEmail('  TEST@EXAMPLE.COM  ')).toBe('test@example.com')
     })
 
-    it('should trim whitespace', () => {
-      const input = '  user@example.com  '
-      const result = sanitizeEmail(input)
-      expect(result).toBe('user@example.com')
+    it('should limit length to 254 characters', () => {
+      const longEmail = 'a'.repeat(250) + '@example.com'
+      expect(sanitizeEmail(longEmail)).toHaveLength(254)
     })
 
-    it('should limit length', () => {
-      const input = 'a'.repeat(300) + '@example.com'
-      const result = sanitizeEmail(input)
-      expect(result.length).toBeLessThanOrEqual(254)
+    it('should handle edge cases', () => {
+      expect(sanitizeEmail('')).toBe('')
+      expect(sanitizeEmail('   ')).toBe('')
     })
   })
 })

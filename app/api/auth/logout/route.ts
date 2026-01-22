@@ -7,22 +7,34 @@ import { clearCsrfToken } from "@/lib/server/csrf"
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   const sessionId = getSessionId(req)
-  
+
   if (sessionId) {
-    await deleteSession(sessionId)
+    try {
+      await deleteSession(sessionId)
+    } catch (error) {
+      // Continue despite session deletion error
+    }
   }
 
   if (auth) {
-    await createAuditLog({
-      action: AuditAction.LOGOUT,
-      entityType: "auth",
-      entityId: auth.user.id,
-      userId: auth.user.id,
-      workspaceId: auth.workspace?.id || "",
-    })
+    try {
+      await createAuditLog({
+        action: AuditAction.LOGOUT,
+        entityType: "auth",
+        entityId: auth.user.id,
+        userId: auth.user.id,
+        workspaceId: auth.workspace?.id || "",
+      })
+    } catch (error) {
+      // Continue despite audit log error
+    }
   }
 
-  await clearCsrfToken()
+  try {
+    await clearCsrfToken()
+  } catch (error) {
+    // Continue despite CSRF clearing error
+  }
 
   const res = NextResponse.json({ ok: true })
   clearSessionCookie(res)
