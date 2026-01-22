@@ -17,28 +17,38 @@ export async function fetchManagerStats(filters: DashboardFilters): Promise<Mana
     filters.userId
   )
 
-  const membershipWhere: Prisma.WorkspaceMemberWhereInput = { workspaceId: filters.workspaceId }
-  if (filters.branchIdFilter) membershipWhere.branchId = filters.branchIdFilter
-
-  const managersWithDeals = await prisma.user.findMany({
-    where: { memberships: { some: membershipWhere } },
-    select: {
-      id: true,
-      name: true,
-      ownedDeals: {
-        where: { ...baseWhere, ...createdAtFilter, status: "open" },
-        select: { valueCents: true },
+  // Optimized: Use groupBy to avoid N+1 query
+  const [dealStats, members] = await Promise.all([
+    prisma.deal.groupBy({
+      by: ["ownerId"],
+      where: { ...baseWhere, ...createdAtFilter, status: "open" },
+      _count: { id: true },
+      _sum: { valueCents: true },
+    }),
+    prisma.workspaceMember.findMany({
+      where: { 
+        workspaceId: filters.workspaceId,
+        ...(filters.branchIdFilter ? { branchId: filters.branchIdFilter } : {}),
       },
-    },
-  })
+      select: {
+        userId: true,
+        user: { select: { id: true, name: true } },
+      },
+    }),
+  ])
 
-  return managersWithDeals
-    .map((m) => ({
-      id: m.id,
-      name: m.name || "Unknown",
-      dealCount: m.ownedDeals.length,
-      totalValueCents: m.ownedDeals.reduce((sum, d) => sum + d.valueCents, 0),
-    }))
+  const dealsByOwner = new Map(dealStats.map((d) => [d.ownerId, d]))
+  
+  return members
+    .map((m) => {
+      const stats = dealsByOwner.get(m.userId)
+      return {
+        id: m.user.id,
+        name: m.user.name || "Unknown",
+        dealCount: stats?._count.id || 0,
+        totalValueCents: stats?._sum.valueCents || 0,
+      }
+    })
     .sort((a, b) => b.totalValueCents - a.totalValueCents)
 }
 
@@ -57,22 +67,31 @@ export async function fetchLeadSourceStats(filters: DashboardFilters): Promise<S
     filters.userId
   )
 
-  const leadSources = await prisma.leadSource.findMany({
-    where: { workspaceId: filters.workspaceId },
-    include: {
-      deals: {
-        where: { ...baseWhere, ...createdAtFilter, status: "open" },
-        select: { valueCents: true },
-      },
-    },
-  })
+  // Optimized: Use groupBy to avoid N+1 query
+  const [dealStats, leadSources] = await Promise.all([
+    prisma.deal.groupBy({
+      by: ["leadSourceId"],
+      where: { ...baseWhere, ...createdAtFilter, status: "open", leadSourceId: { not: null } },
+      _count: { id: true },
+      _sum: { valueCents: true },
+    }),
+    prisma.leadSource.findMany({
+      where: { workspaceId: filters.workspaceId },
+      select: { id: true, name: true },
+    }),
+  ])
+
+  const dealsBySource = new Map(dealStats.map((d) => [d.leadSourceId, d]))
 
   return leadSources
-    .map((s) => ({
-      id: s.id,
-      name: s.name,
-      dealCount: s.deals.length,
-      totalValueCents: s.deals.reduce((sum, d) => sum + d.valueCents, 0),
-    }))
+    .map((s) => {
+      const stats = dealsBySource.get(s.id)
+      return {
+        id: s.id,
+        name: s.name,
+        dealCount: stats?._count.id || 0,
+        totalValueCents: stats?._sum.valueCents || 0,
+      }
+    })
     .sort((a, b) => b.totalValueCents - a.totalValueCents)
 }

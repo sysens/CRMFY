@@ -21,11 +21,11 @@ export default defineConfig({
         'e2e/**',
       ],
       thresholds: {
-        // Start with low thresholds - increase as coverage improves
-        lines: 3,
-        functions: 10,
-        branches: 40,
-        statements: 3,
+        // Target 80% coverage
+        lines: 80,
+        functions: 80,
+        branches: 70,
+        statements: 80,
       },
     },
   },

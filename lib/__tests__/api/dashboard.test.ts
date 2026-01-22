@@ -1,40 +1,91 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import type { Role } from '@prisma/client'
 
-vi.mock('@/lib/server/db', () => ({
-  prisma: {
-    deal: {
-      count: vi.fn(),
-      groupBy: vi.fn(),
-      findMany: vi.fn(),
-    },
-    contact: { count: vi.fn() },
-    task: { count: vi.fn() },
-    lead: { count: vi.fn() },
-    activity: { findMany: vi.fn() },
-    pipeline: {
-      findMany: vi.fn(),
-    },
+// Full mock auth context helper
+const createMockAuth = (overrides: Partial<{
+  user: Partial<{ id: string; email: string; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date }>;
+  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }>;
+  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null }>;
+  session: Partial<{ id: string; userId: string; workspaceId: string | null; ipAddress: string; userAgent: string; expiresAt: Date }>;
+}> = {}) => ({
+  user: {
+    id: 'user-1',
+    email: 'test@example.com',
+    name: 'Test User',
+    avatarUrl: null,
+    isAdmin: false,
+    createdAt: new Date(),
+    ...overrides.user,
   },
-}))
+  workspace: {
+    id: 'ws-1',
+    name: 'Test Workspace',
+    hasBranches: false,
+    autoAssignLeads: false,
+    createdAt: new Date(),
+    ...overrides.workspace,
+  },
+  membership: {
+    workspaceId: 'ws-1',
+    userId: 'user-1',
+    role: 'admin' as Role,
+    branchId: null,
+    ...overrides.membership,
+  },
+  session: {
+    id: 'sess-1',
+    userId: 'user-1',
+    workspaceId: 'ws-1',
+    ipAddress: '127.0.0.1',
+    userAgent: 'test-agent',
+    expiresAt: new Date(Date.now() + 86400000),
+    ...overrides.session,
+  },
+})
 
 vi.mock('@/lib/server/auth', () => ({
-  getAuth: vi.fn(),
+  getAuth: vi.fn(() => Promise.resolve(createMockAuth())),
 }))
 
-vi.mock('@/lib/server/cache', () => ({
-  getCached: vi.fn((key, fn) => fn()),
-  invalidateTag: vi.fn(),
-  withSWRCache: vi.fn((key, options, fn) => fn()),
+vi.mock('@/lib/server/db', () => ({
+  prisma: {},
+  getIsolatedPrisma: vi.fn(() => ({})),
 }))
 
 vi.mock('@/lib/server/rate-limit', () => ({
   checkApiRateLimit: vi.fn(() => Promise.resolve({ isAllowed: true, retryAfter: 0 })),
+  rateLimit: vi.fn(() => Promise.resolve({ isAllowed: true, retryAfter: 0 })),
+  getIP: vi.fn(() => '127.0.0.1'),
+}))
+
+vi.mock('@/lib/server/csrf', () => ({
+  validateCsrfToken: vi.fn(() => true),
+  isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+}))
+
+vi.mock('@/lib/server/cache', () => ({
+  getCached: vi.fn((_key: string, fn: () => Promise<unknown>) => fn()),
+  invalidateTag: vi.fn(),
+  withSWRCache: vi.fn((_key: string, _options: unknown, fn: () => Promise<unknown>) => fn()),
+}))
+
+vi.mock('@/lib/server/permissions', () => ({
+  hasPermission: vi.fn(() => true),
+}))
+
+vi.mock('@/lib/server/logger', () => ({
+  logger: {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  },
 }))
 
 vi.mock('@/lib/server/services/dashboard', () => ({
   fetchPipelineStats: vi.fn(() => Promise.resolve({ pipelines: [], allPipelines: [] })),
-  fetchTaskStats: vi.fn(() => Promise.resolve({})),
+  fetchTaskStats: vi.fn(() => Promise.resolve({ overdue: 0, dueToday: 0, upcoming: 0, completed: 0 })),
   fetchManagerStats: vi.fn(() => Promise.resolve([])),
   fetchLeadSourceStats: vi.fn(() => Promise.resolve([])),
   fetchBranchStats: vi.fn(() => Promise.resolve({ branches: [], allBranches: [] })),
@@ -50,6 +101,9 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     winRate: 0,
     unsortedCount: 0,
     avgDealDurationDays: 0,
+    targetStats: null,
+    topDeals: [],
+    recentActivities: [],
   })),
 }))
 
@@ -61,64 +115,43 @@ describe('Dashboard Stats API', () => {
   describe('GET /api/dashboard/stats', () => {
     it('should return dashboard statistics', async () => {
       const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
-
-      vi.mocked(prisma.deal.count).mockResolvedValue(50)
-      vi.mocked(prisma.contact.count).mockResolvedValue(100)
-      vi.mocked(prisma.task.count).mockResolvedValue(25)
-      vi.mocked(prisma.lead.count).mockResolvedValue(30)
-
-      // Mock prisma calls used by service functions
-      vi.mocked(prisma.pipeline.findMany).mockResolvedValue([])
-      vi.mocked(prisma.deal.groupBy).mockResolvedValue([])
-      vi.mocked(prisma.activity.findMany).mockResolvedValue([])
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
 
       const req = new NextRequest('http://localhost:3000/api/dashboard/stats')
       const { GET } = await import('@/app/api/dashboard/stats/route')
       const response = await GET(req)
 
-      expect(response.status).not.toBe(500) // Should not throw internal server error
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data).toHaveProperty('pipelines')
     })
 
     it('should filter by period', async () => {
       const { getAuth } = await import('@/lib/server/auth')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'MANAGER' },
-        session: { id: 'sess-1' },
-      } as any)
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth({ membership: { role: 'manager' as Role } }))
 
       const req = new NextRequest('http://localhost:3000/api/dashboard/stats?period=month')
       const { GET } = await import('@/app/api/dashboard/stats/route')
       const response = await GET(req)
 
-      expect(response.status).not.toBe(500) // Should not throw internal server error
+      expect(response.status).toBe(200)
     })
 
     it('should filter by branch', async () => {
       const { getAuth } = await import('@/lib/server/auth')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1', hasBranches: true },
-        membership: { role: 'MANAGER', branchId: 'branch-1' },
-        session: { id: 'sess-1' },
-      } as any)
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth({
+        workspace: { hasBranches: true },
+        membership: { role: 'manager' as Role, branchId: 'branch-1' },
+      }))
 
       const req = new NextRequest('http://localhost:3000/api/dashboard/stats?branchId=branch-1')
       const { GET } = await import('@/app/api/dashboard/stats/route')
       const response = await GET(req)
 
-      expect(response.status).not.toBe(500) // Should not throw internal server error
+      expect(response.status).toBe(200)
     })
   })
 })

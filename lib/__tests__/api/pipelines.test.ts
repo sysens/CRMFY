@@ -1,12 +1,37 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import type { Role, Prisma } from '@prisma/client'
+
+// Mock auth first
+const mockAuth = {
+  user: { id: 'user-1', name: 'Test User' },
+  workspace: { id: 'ws-1', name: 'Test Workspace' },
+  membership: { role: 'admin' as Role },
+  session: { id: 'sess-1' },
+}
+
+vi.mock('@/lib/server/auth', () => ({
+  getAuth: vi.fn(() => Promise.resolve(mockAuth)),
+}))
+
+const mockPipeline = {
+  id: 'p1',
+  name: 'Sales Pipeline',
+  workspaceId: 'ws-1',
+  deletedAt: null,
+  createdAt: new Date(),
+  stages: [
+    { id: 's1', name: 'Lead', order: 0, color: '#000', pipelineId: 'p1', workspaceId: 'ws-1', deletedAt: null, createdAt: new Date(), creatorId: null, workspaceName: null, pipelineName: null, creatorName: null, maxInactiveDays: 30, stageType: 'normal' },
+    { id: 's2', name: 'Qualified', order: 1, color: '#111', pipelineId: 'p1', workspaceId: 'ws-1', deletedAt: null, createdAt: new Date(), creatorId: null, workspaceName: null, pipelineName: null, creatorName: null, maxInactiveDays: 30, stageType: 'normal' },
+  ]
+}
 
 vi.mock('@/lib/server/db', () => ({
   prisma: {
     pipeline: {
-      findMany: vi.fn(),
+      findMany: vi.fn(() => Promise.resolve([mockPipeline])),
       findUnique: vi.fn(),
-      create: vi.fn(),
+      create: vi.fn(() => Promise.resolve({ id: 'new-pipeline', name: 'New Pipeline', workspaceId: 'ws-1' })),
       update: vi.fn(),
     },
     stage: {
@@ -17,19 +42,16 @@ vi.mock('@/lib/server/db', () => ({
       delete: vi.fn(),
     },
   },
-}))
-
-vi.mock('@/lib/server/auth', () => ({
-  getAuth: vi.fn(),
+  getIsolatedPrisma: vi.fn(() => ({})),
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(() => true),
-  isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+  isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
 }))
 
 vi.mock('@/lib/server/cache', () => ({
-  withCache: vi.fn((key, ttl, fn) => fn()),
+  withCache: vi.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
   invalidateCache: vi.fn(),
   CACHE_TTL: { PIPELINES: 300 },
 }))
@@ -41,6 +63,66 @@ vi.mock('@/lib/server/audit-logger', () => ({
   },
 }))
 
+vi.mock('@/lib/server/rate-limit', () => ({
+  rateLimit: vi.fn(() => Promise.resolve({ isAllowed: true, retryAfter: 0 })),
+  getIP: vi.fn(() => '127.0.0.1'),
+}))
+
+vi.mock('@/lib/server/logger', () => ({
+  logger: {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  },
+}))
+
+vi.mock('@/lib/server/tenant', () => ({
+  requireRole: vi.fn(),
+}))
+
+// Full mock auth context
+const createMockAuth = (overrides: Partial<{
+  user: Partial<{ id: string; email: string; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date }>;
+  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }>;
+  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null }>;
+  session: Partial<{ id: string; userId: string; workspaceId: string | null; ipAddress: string; userAgent: string; expiresAt: Date }>;
+}> = {}) => ({
+  user: {
+    id: 'user-1',
+    email: 'test@example.com',
+    name: 'Test User',
+    avatarUrl: null,
+    isAdmin: false,
+    createdAt: new Date(),
+    ...overrides.user,
+  },
+  workspace: {
+    id: 'ws-1',
+    name: 'Test Workspace',
+    hasBranches: false,
+    autoAssignLeads: false,
+    createdAt: new Date(),
+    ...overrides.workspace,
+  },
+  membership: {
+    workspaceId: 'ws-1',
+    userId: 'user-1',
+    role: 'admin' as Role,
+    branchId: null,
+    ...overrides.membership,
+  },
+  session: {
+    id: 'sess-1',
+    userId: 'user-1',
+    workspaceId: 'ws-1',
+    ipAddress: '127.0.0.1',
+    userAgent: 'test-agent',
+    expiresAt: new Date(Date.now() + 86400000),
+    ...overrides.session,
+  },
+})
+
 describe('Pipelines API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -51,23 +133,9 @@ describe('Pipelines API', () => {
       const { getAuth } = await import('@/lib/server/auth')
       const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1', name: 'Test User' },
-        workspace: { id: 'ws-1', name: 'Test Workspace' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
 
-      vi.mocked(prisma.pipeline.findMany).mockResolvedValue([
-        {
-          id: 'p1',
-          name: 'Sales Pipeline',
-          stages: [
-            { id: 's1', name: 'Lead', order: 0 },
-            { id: 's2', name: 'Qualified', order: 1 },
-          ]
-        },
-      ] as any)
+      vi.mocked(prisma.pipeline.findMany).mockResolvedValue([mockPipeline] as Prisma.PipelineGetPayload<{ include: { stages: true } }>[])
 
       const req = new NextRequest('http://localhost:3000/api/pipelines')
       const { GET } = await import('@/app/api/pipelines/route')
@@ -75,7 +143,7 @@ describe('Pipelines API', () => {
 
       expect(response.status).toBe(200)
       const data = await response.json()
-      expect(Array.isArray(data.data || data)).toBe(true)
+      expect(data).toHaveProperty('pipelines')
     })
   })
 
@@ -84,24 +152,21 @@ describe('Pipelines API', () => {
       const { getAuth } = await import('@/lib/server/auth')
       const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1', name: 'Test User' },
-        workspace: { id: 'ws-1', name: 'Test Workspace' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
 
       vi.mocked(prisma.pipeline.create).mockResolvedValue({
         id: 'new-pipeline',
         name: 'New Pipeline',
-      } as any)
+        workspaceId: 'ws-1',
+        deletedAt: null,
+        createdAt: new Date(),
+      } satisfies Prisma.PipelineGetPayload<{}>)
 
       const req = new NextRequest('http://localhost:3000/api/pipelines', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
         body: JSON.stringify({
           name: 'New Pipeline',
-          stages: ['Lead', 'Qualified', 'Proposal', 'Closed'],
         }),
       })
 

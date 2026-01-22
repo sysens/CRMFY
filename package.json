@@ -69,6 +69,7 @@
     "@types/react-window": "^2.0.0",
     "@upstash/ratelimit": "^2.0.8",
     "@upstash/redis": "^1.36.1",
+    "@vitest/ui": "^4.0.18",
     "@whiskeysockets/baileys": "7.0.0-rc.6",
     "bcryptjs": "^2.4.3",
     "class-variance-authority": "^0.7.1",
