@@ -1,0 +1,307 @@
+import { Prisma, Contact, Provider, CustomFieldEntityType } from "@prisma/client"
+import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput } from "./contact.types"
+import * as repo from "./contact.repository"
+import { logger } from "@/lib/server/logger"
+import { cache } from "@/lib/server/cache"
+import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
+
+const CACHE_TTL = 300
+
+// --- Helper Functions ---
+
+export function normalizeEmail(email?: string | null): string | null {
+  if (!email) return null
+  return email.trim().toLowerCase()
+}
+
+export function normalizePhone(phone?: string | null): string | null {
+  if (!phone) return null
+  const digits = phone.replace(/\D/g, "")
+  if (!digits) return null
+  return `+${digits}`
+}
+
+export function formatName(name?: string | null): string | null {
+  if (!name) return null
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ")
+}
+
+// --- Service Class ---
+
+export class ContactService {
+  async findMany(filters: ContactFilters): Promise<ContactListResult> {
+    const {
+      workspaceId,
+      q,
+      ownerId,
+      leadSourceId,
+      page = 1,
+      limit = 50,
+      cursor,
+    } = filters
+
+    const shouldCache = !q && !leadSourceId && !ownerId && !cursor && page === 1
+    const cacheKey = getCacheKey("contacts", workspaceId, `list:${page}:${limit}`)
+
+    const fetchData = async () => {
+      const { contacts, total, take } = await repo.findContacts(filters)
+
+      const contactIds = contacts.map(c => c.id)
+      const customFieldValues = await repo.findCustomFieldValues(workspaceId, contactIds)
+
+      const cfvByContactId = customFieldValues.reduce((acc, cfv) => {
+        if (!acc[cfv.entityId]) acc[cfv.entityId] = []
+        acc[cfv.entityId].push(cfv)
+        return acc
+      }, {} as Record<string, typeof customFieldValues>)
+
+      const contactsWithCfv = contacts.map(c => ({
+        ...c,
+        customFieldValues: cfvByContactId[c.id] || [],
+      }))
+
+      return { contacts: contactsWithCfv, total, take }
+    }
+
+    const { contacts, total, take } = shouldCache
+      ? await cachedQuery(cacheKey, fetchData, {
+        ttl: CACHE_STRATEGIES.contacts.ttl,
+        tags: [`contacts:${workspaceId}`]
+      })
+      : await fetchData()
+
+    const hasMore = contacts.length > take
+    const resultContacts = hasMore ? contacts.slice(0, -1) : contacts
+    const nextCursor = hasMore ? resultContacts[resultContacts.length - 1]?.id : null
+
+    return {
+      data: resultContacts.map(c => ({ ...c, customFields: c.customFieldValues || [] })),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        nextCursor,
+        hasMore,
+      },
+    }
+  }
+
+  async findById(id: string, workspaceId: string) {
+    const cacheKey = `contact:${id}`
+    const cached = await cache.get<any>(cacheKey) // Using simple any to avoid complex type reconstruction for now
+    if (cached) return cached
+
+    const contact = await repo.findContactById(id, workspaceId)
+
+    if (contact) {
+      await cache.set(cacheKey, contact, CACHE_TTL)
+    }
+
+    return contact
+  }
+
+  async create(input: ContactCreateInput) {
+    const { workspaceId, customFields, identities, ...data } = input
+
+    const contact = await repo.createContact({
+      ...data,
+      workspaceId,
+      identities: identities ? {
+        create: identities.map(i => ({
+          workspaceId,
+          provider: i.provider as Provider,
+          externalId: i.externalId,
+          username: i.username,
+        })),
+      } : undefined,
+    })
+
+    if (customFields?.length) {
+      await repo.createCustomFieldValues(customFields.map(cf => ({
+        workspaceId,
+        entityType: CustomFieldEntityType.contact,
+        entityId: contact.id,
+        fieldId: cf.fieldId,
+        valueJson: cf.value as Prisma.InputJsonValue,
+      })))
+    }
+
+    await invalidateEntityCache("contacts", workspaceId)
+
+    logger.info({
+      type: "business_event",
+      event: "contact_created",
+      contactId: contact.id,
+      workspaceId,
+    })
+
+    return contact
+  }
+
+  async update(id: string, workspaceId: string, data: Partial<ContactCreateInput>) {
+    const { customFields, identities, ...updateData } = data
+
+    const contact = await repo.updateContact(id, workspaceId, updateData)
+
+    await cache.del(`contact:${id}`)
+    await invalidateEntityCache("contacts", workspaceId)
+
+    logger.info({
+      type: "business_event",
+      event: "contact_updated",
+      contactId: id,
+      workspaceId,
+    })
+
+    return contact
+  }
+
+  async delete(id: string, workspaceId: string, hard = false) {
+    if (hard) {
+      await repo.deleteContact(id, workspaceId)
+    } else {
+      await repo.softDeleteContact(id, workspaceId)
+    }
+
+    await cache.del(`contact:${id}`)
+    await invalidateEntityCache("contacts", workspaceId)
+
+    logger.info({
+      type: "business_event",
+      event: hard ? "contact_deleted" : "contact_soft_deleted",
+      contactId: id,
+      workspaceId,
+    })
+  }
+
+  async archive(id: string, workspaceId: string) {
+    await repo.archiveContact(id, workspaceId)
+
+    await cache.del(`contact:${id}`)
+    await invalidateEntityCache("contacts", workspaceId)
+
+    logger.info({
+      type: "business_event",
+      event: "contact_archived",
+      contactId: id,
+      workspaceId,
+    })
+  }
+}
+
+// Keeping the standalone logic functions as well for backward compatibility if needed, 
+// using the same repository methods.
+
+export async function assertNoIdentifierConflicts(params: {
+  workspaceId: string
+  contactId?: string
+  email?: string | null
+  phone?: string | null
+  identities?: ContactIdentityInput[]
+}) {
+  const normalizedEmail = normalizeEmail(params.email ?? null)
+  if (normalizedEmail) {
+    const conflict = await repo.findContactByEmail(params.workspaceId, normalizedEmail, params.contactId)
+    if (conflict) {
+      throw new IdentityConflictError("Email already used by another contact")
+    }
+  }
+
+  const normalizedPhone = normalizePhone(params.phone ?? null)
+  if (normalizedPhone) {
+    const conflict = await repo.findContactByPhone(params.workspaceId, normalizedPhone, params.contactId)
+    if (conflict) {
+      throw new IdentityConflictError("Phone already used by another contact")
+    }
+  }
+
+  const identityFilters: Prisma.ContactIdentityWhereInput[] = []
+  for (const ident of params.identities ?? []) {
+    identityFilters.push({ provider: ident.provider, externalId: ident.externalId })
+    if (ident.username) identityFilters.push({ provider: ident.provider, username: ident.username })
+    const normalizedIdentityPhone = normalizePhone(ident.phone ?? null)
+    if (normalizedIdentityPhone) {
+      identityFilters.push({ provider: ident.provider, phone: normalizedIdentityPhone })
+    }
+  }
+
+  if (identityFilters.length) {
+    const conflict = await repo.findContactByIdentityFilters(params.workspaceId, identityFilters, params.contactId)
+    if (conflict) {
+      throw new IdentityConflictError("Identity already linked to another contact")
+    }
+  }
+}
+
+export async function findContactByIdentifiers(params: {
+  workspaceId: string
+  email?: string | null
+  phone?: string | null
+  identities?: ContactIdentityInput[]
+}): Promise<Contact | null> {
+  const email = normalizeEmail(params.email)
+  const phone = normalizePhone(params.phone)
+
+  const identityFilters = (params.identities ?? []).flatMap((ident) => {
+    const filters: Prisma.ContactIdentityWhereInput[] = [
+      { provider: ident.provider, externalId: ident.externalId },
+    ]
+    if (ident.username) {
+      filters.push({ provider: ident.provider, username: ident.username })
+    }
+    const normalizedIdentityPhone = normalizePhone(ident.phone)
+    if (normalizedIdentityPhone) {
+      filters.push({ provider: ident.provider, phone: normalizedIdentityPhone })
+    }
+    return filters
+  })
+
+  if (identityFilters.length > 0) {
+    const identity = await repo.findIdentityWithContact(params.workspaceId, identityFilters)
+    if (identity?.contact) {
+      return identity.contact
+    }
+  }
+
+  const orFilters: Prisma.ContactWhereInput[] = []
+  if (email) orFilters.push({ email })
+  if (phone) orFilters.push({ phone })
+
+  if (orFilters.length === 0) {
+    return null
+  }
+
+  return repo.findContactByOrFilters(params.workspaceId, orFilters)
+}
+
+export async function upsertIdentitiesForContact(
+  workspaceId: string,
+  contactId: string,
+  identities: ContactIdentityInput[],
+): Promise<void> {
+  for (const ident of identities) {
+    const normalizedIdentityPhone = normalizePhone(ident.phone)
+
+    const existingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId)
+
+    if (existingExternal && existingExternal.contactId !== contactId) {
+      throw new IdentityConflictError("Identity already linked to another contact")
+    }
+
+    if (normalizedIdentityPhone) {
+      const conflict = await repo.findIdentityByPhone(workspaceId, ident.provider, normalizedIdentityPhone, contactId)
+      if (conflict) {
+        throw new IdentityConflictError("Identity phone already linked to another contact")
+      }
+    }
+
+    await repo.upsertIdentity(workspaceId, contactId, ident, normalizedIdentityPhone)
+  }
+}
+
+export const contactService = new ContactService()

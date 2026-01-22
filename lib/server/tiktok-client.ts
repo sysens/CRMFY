@@ -68,8 +68,8 @@ export async function buildTikTokOAuthUrl(
   redirectUri: string,
   state: string
 ): Promise<{ url: string; codeVerifier: string }> {
-    // TikTok Login Kit scope
-    const scopes = "user.info.basic"
+  // TikTok Login Kit scope
+  const scopes = "user.info.basic"
 
   const codeVerifier = generateCodeVerifier()
   const codeChallenge = await generateCodeChallenge(codeVerifier)
@@ -167,6 +167,7 @@ export async function sendTikTokMessage(
 export async function processTikTokWebhook(
   workspaceId: string,
   channelAccountId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   event: any
 ): Promise<void> {
   // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin

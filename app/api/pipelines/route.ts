@@ -7,7 +7,7 @@ import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
-import { badRequest, forbidden, jsonSuccess } from "@/lib/server/response"
+import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),

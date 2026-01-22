@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { leadService } from "@/lib/server/services/lead.service"
 import { leadSearchSchema } from "@/lib/validations/schemas"
-import { badRequest, jsonSuccess, handleApiError } from "@/lib/server/response"
+import { badRequest, jsonSuccess, handleApiError } from "@/lib/server/responses"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 
 export const dynamic = "force-dynamic"
@@ -31,7 +31,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const validation = leadSearchSchema.safeParse(Object.fromEntries(url.searchParams))
-  
+
   if (!validation.success) {
     return badRequest("Invalid search parameters", validation.error.flatten() as Record<string, unknown>)
   }

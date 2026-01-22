@@ -1,10 +1,7 @@
 export * from '../inbound'
 export * from '../outbound'
 export * from '../templates'
-export { 
-  activeClients as telegramActiveClients, 
-  activeListeners as telegramActiveListeners,
-  getWorkerId,
+export {
   createTelegramClient,
   sendPhoneCode,
   signInWithCode,
@@ -12,8 +9,6 @@ export {
   getSessionString,
   getConnectedClient as getTelegramConnectedClient,
   sendTelegramMessage,
-  disconnectClient as disconnectTelegramClient,
-  stopAllListeners as cleanupAllTelegramClients
 } from '../telegram-client'
 export {
   createWhatsAppClient,

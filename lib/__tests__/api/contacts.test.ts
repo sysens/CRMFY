@@ -1,0 +1,125 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { NextRequest } from 'next/server'
+
+// Mock dependencies
+vi.mock('@/lib/server/db', () => ({
+  prisma: {
+    contact: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      count: vi.fn(),
+    },
+  },
+}))
+
+vi.mock('@/lib/server/auth', () => ({
+  getAuth: vi.fn(),
+}))
+
+vi.mock('@/lib/server/csrf', () => ({
+  validateCsrfToken: vi.fn(() => true),
+  isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+}))
+
+describe('Contacts API', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  describe('GET /api/contacts', () => {
+    it('should return unauthorized without session', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      vi.mocked(getAuth).mockResolvedValue(null)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts')
+
+      // Import after mocks are set up
+      const { GET } = await import('@/app/api/contacts/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(401)
+    })
+
+    it('should return contacts list when authenticated', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+
+      vi.mocked(getAuth).mockResolvedValue({
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'ADMIN', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      } as any)
+
+      vi.mocked(prisma.contact.findMany).mockResolvedValue([
+        { id: 'c1', name: 'John', email: 'john@test.com', phone: '+998901234567' },
+      ] as any)
+      vi.mocked(prisma.contact.count).mockResolvedValue(1)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts')
+      const { GET } = await import('@/app/api/contacts/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.data).toBeDefined()
+    })
+  })
+
+  describe('POST /api/contacts', () => {
+    it('should create contact with valid data', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+
+      vi.mocked(getAuth).mockResolvedValue({
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'ADMIN', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      } as any)
+
+      vi.mocked(prisma.contact.create).mockResolvedValue({
+        id: 'new-contact',
+        name: 'New Contact',
+        email: 'new@test.com',
+        phone: '+998901234567',
+      } as any)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'valid-token' },
+        body: JSON.stringify({ name: 'New Contact', phone: '+998901234567' }),
+      })
+
+      const { POST } = await import('@/app/api/contacts/route')
+      const response = await POST(req)
+
+      expect(response.status).toBe(201)
+    })
+
+    it('should reject invalid phone number', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+
+      vi.mocked(getAuth).mockResolvedValue({
+        user: { id: 'user-1' },
+        workspace: { id: 'ws-1' },
+        membership: { role: 'ADMIN' },
+        session: { id: 'sess-1' },
+      } as any)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'valid-token' },
+        body: JSON.stringify({ name: '', phone: 'invalid' }),
+      })
+
+      const { POST } = await import('@/app/api/contacts/route')
+      const response = await POST(req)
+
+      expect(response.status).toBe(400)
+    })
+  })
+})

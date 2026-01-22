@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const universityUpdateSchema = z.object({
@@ -68,13 +68,13 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   })
 
   if (!university) return notFound("University not found")
-  
+
   if (university._count.applications > 0) {
     return badRequest("Cannot delete university with existing applications")
   }
 
   await prisma.university.delete({ where: { id: params?.id } })
   await invalidateUniversitiesCache(workspaceId)
-  
+
   return jsonSuccess({ success: true })
 })

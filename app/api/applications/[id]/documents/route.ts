@@ -4,7 +4,7 @@ import { DocStatus } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const documentCreateSchema = z.object({
   templateId: z.string().cuid().optional().nullable(),
@@ -70,7 +70,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   const url = new URL(req.url)
   const documentId = url.searchParams.get("documentId")
-  
+
   if (!documentId) return badRequest("Document ID required")
 
   const parsed = documentUpdateSchema.safeParse(await req.json().catch(() => null))
@@ -89,11 +89,11 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (!existing) return notFound("Document not found")
 
   const updateData: Record<string, unknown> = { ...parsed.data }
-  
+
   if (parsed.data.expiresAt) {
     updateData.expiresAt = new Date(parsed.data.expiresAt)
   }
-  
+
   if (parsed.data.fileUrl && !existing.uploadedAt) {
     updateData.uploadedAt = new Date()
   }
@@ -114,7 +114,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   const url = new URL(req.url)
   const documentId = url.searchParams.get("documentId")
-  
+
   if (!documentId) return badRequest("Document ID required")
 
   const application = await prisma.application.findFirst({

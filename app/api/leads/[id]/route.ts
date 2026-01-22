@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/response"
+import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { canAccessEntity } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import { z } from "zod"
@@ -40,7 +40,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
   try {
     const body = await req.json().catch(() => ({}))
     const parsed = updateLeadSchema.safeParse(body)
-    
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid body", issues: parsed.error.flatten() },

@@ -1,3 +1,22 @@
+/**
+ * ============================================
+ * SESSION MANAGEMENT MODULE
+ * ============================================
+ * 
+ * Bu modul foydalanuvchi sessiyalarini boshqaradi:
+ * - Session yaratish va o'chirish
+ * - Redis orqali session keshlash
+ * - Cookie bilan ishlash
+ * - Session rotation (xavfsizlik uchun)
+ * - IP/UserAgent validation
+ * 
+ * Asosiy funksiyalar:
+ * - getSession() - Joriy sessiyani olish
+ * - createSession() - Yangi sessiya yaratish
+ * - getAuth() - To'liq autentifikatsiya kontekstini olish
+ * - switchWorkspace() - Workspace almashtirish
+ */
+
 import { Role } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { cookies } from "next/headers"
@@ -117,21 +136,21 @@ export async function getSession() {
 }
 
 export async function createSession(
-  userId: string, 
-  workspaceId: string | null, 
+  userId: string,
+  workspaceId: string | null,
   req?: NextRequest,
   options: CreateSessionOptions = {}
 ) {
   const { invalidateExisting = true, maxConcurrentSessions = 5 } = options
-  
+
   const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
   const userAgent = req?.headers.get("user-agent") || "unknown"
 
   if (invalidateExisting) {
     await deleteAllUserSessions(userId)
-      await deleteAllUserRefreshTokens(userId)
-      
-      logger.info({ userId }, "[Session Security] Invalidated existing sessions for user")
+    await deleteAllUserRefreshTokens(userId)
+
+    logger.info({ userId }, "[Session Security] Invalidated existing sessions for user")
   }
 
   const user = await prisma.user.findUnique({
@@ -213,22 +232,22 @@ export async function invalidateAllUserSessions(userId: string) {
 function validateSessionContext(cached: CachedSession, req: NextRequest): { valid: boolean; reason?: string } {
   const currentIP = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
   const currentUA = req.headers.get("user-agent") || "unknown"
-  
+
   if (cached.session.ipAddress !== "unknown" && currentIP !== "unknown") {
     const cachedIPParts = cached.session.ipAddress.split(".").slice(0, 2).join(".")
     const currentIPParts = currentIP.split(".").slice(0, 2).join(".")
-    
+
     if (cachedIPParts !== currentIPParts && cached.session.ipAddress !== currentIP) {
       const cachedUABase = cached.session.userAgent.split("/")[0]
       const currentUABase = currentUA.split("/")[0]
-      
+
       if (cachedUABase !== currentUABase) {
-          logger.warn({ sessionId: cached.session.id, oldIP: cached.session.ipAddress, newIP: currentIP }, "[Session Security] Suspicious context change")
-          return { valid: false, reason: "context_changed" }
+        logger.warn({ sessionId: cached.session.id, oldIP: cached.session.ipAddress, newIP: currentIP }, "[Session Security] Suspicious context change")
+        return { valid: false, reason: "context_changed" }
       }
     }
   }
-  
+
   return { valid: true }
 }
 
@@ -239,12 +258,12 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     const cached = await getRedisSession(sessionId)
     if (cached) {
       const contextCheck = validateSessionContext(cached, req)
-        if (!contextCheck.valid) {
-          logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
-          await deleteRedisSession(sessionId)
+      if (!contextCheck.valid) {
+        logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
+        await deleteRedisSession(sessionId)
         return null
       }
-      
+
       if (needsSessionRotation(cached)) {
         const rotated = await rotateSession(sessionId)
         if (rotated) {

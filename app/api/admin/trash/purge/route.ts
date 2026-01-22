@@ -3,7 +3,7 @@ import { z } from "zod"
 import { Role } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { forbidden, badRequest } from "@/lib/server/response"
+import { forbidden, badRequest } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { permanentlyDeleteTrashItems, isValidTrashType } from "@/lib/server/trash"
@@ -22,7 +22,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const body = await req.json().catch(() => null)
   const parsed = purgeSchema.safeParse(body)
-  
+
   if (!parsed.success) {
     return badRequest("Invalid body")
   }

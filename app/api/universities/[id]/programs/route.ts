@@ -4,7 +4,7 @@ import { ProgramDegree } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programCreateSchema = z.object({

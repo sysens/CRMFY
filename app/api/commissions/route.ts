@@ -4,7 +4,7 @@ import { CommissionType, CommissionStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const commissionCreateSchema = z.object({
   universityId: z.string().cuid(),
@@ -52,7 +52,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   if (type === "earnings") {
     const where: Prisma.CommissionEarningWhereInput = { workspaceId: auth.workspace.id }
-    
+
     const earnings = await prisma.commissionEarning.findMany({
       where,
       include: {
@@ -78,7 +78,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     return jsonSuccess({ earnings, stats })
   }
 
-  const where: Prisma.UniversityCommissionWhereInput = { 
+  const where: Prisma.UniversityCommissionWhereInput = {
     workspaceId: auth.workspace.id,
     isActive: true,
   }

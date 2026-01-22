@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth, AuthContext } from "./auth"
-import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden } from "./response"
+import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden } from "./responses"
 import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
 import { getIsolatedPrisma, WorkspaceScopedPrisma } from "./db"
 import { hasPermission, Permission } from "./permissions"
 
-export type AuthenticatedContext = AuthContext & { 
+export type AuthenticatedContext = AuthContext & {
   workspace: NonNullable<AuthContext["workspace"]>
   member: NonNullable<AuthContext["membership"]>
   db: WorkspaceScopedPrisma
@@ -29,6 +29,10 @@ interface AuthOptions {
 
 export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOptions) {
   return async (req: NextRequest, context?: { params: Promise<T> }) => {
+    const start = performance.now()
+    let userId: string | undefined
+    let response: NextResponse | undefined
+
     try {
       if (options?.rateLimit) {
         const ip = getIP(req)
@@ -37,49 +41,77 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
           ...options.rateLimit
         })
         if (!rl.isAllowed) {
-          return rateLimited(rl.retryAfter)
+          response = rateLimited(rl.retryAfter)
+          return response
         }
       }
 
       const auth = await getAuth(req)
       if (!auth) {
-        return unauthorized()
+        response = unauthorized()
+        return response
       }
+      userId = auth.user.id
+
       if (!auth.workspace) {
-        return noWorkspace()
+        response = noWorkspace()
+        return response
       }
 
       const requireCsrf = options?.requireCsrf ?? true
       if (requireCsrf && isMutatingMethod(req.method)) {
         if (!validateCsrfToken(req)) {
           logger.warn({ userId: auth.user.id, path: req.nextUrl.pathname }, "CSRF validation failed")
-          return forbidden("Invalid CSRF token")
+          response = forbidden("Invalid CSRF token")
+          return response
         }
       }
 
       if (options?.requiredPermission && auth.membership) {
         if (!hasPermission(auth.membership.role, options.requiredPermission)) {
-          logger.warn({ 
-            userId: auth.user.id, 
+          logger.warn({
+            userId: auth.user.id,
             permission: options.requiredPermission,
-            role: auth.membership.role 
+            role: auth.membership.role
           }, "Permission denied")
-          return forbidden(`Missing permission: ${options.requiredPermission}`)
+          response = forbidden(`Missing permission: ${options.requiredPermission}`)
+          return response
         }
       }
 
       const params = context?.params ? await context.params : undefined
       const db = getIsolatedPrisma(auth.workspace.id)
-      
+
       const authenticatedAuth: AuthenticatedContext = {
         ...auth,
         workspace: auth.workspace,
         member: auth.membership!,
         db,
       }
-      return await handler(req, authenticatedAuth, params)
+      response = await handler(req, authenticatedAuth, params)
+      return response
     } catch (error) {
-      return handleApiError(error, "withAuth")
+      response = handleApiError(error, "withAuth")
+      return response
+    } finally {
+      const duration = Math.round(performance.now() - start)
+      // Log request via imported logRequest function (we need to import it properly if not already)
+      // But api-handler imports `logger` object, not `logRequest`. 
+      // We need to import `logRequest` from "./logger".
+      // Since I cannot change imports in this block easily without replacing whole file or multi-replace,
+      // I will assume explicit logRequest import is added or I use logger.info manually here matching logRequest signature.
+      // Actually logRequest is exported from logger.ts. I should check imports first. 
+      // Step 880 showed `import { logger } from "./logger"`. using logger.info is safer if I don't update imports.
+      // But logRequest logic is: { type: "http_request", method, path, statusCode, durationMs, userId }
+
+      logger.info({
+        type: "http_request",
+        method: req.method,
+        path: req.nextUrl.pathname,
+        statusCode: response?.status || 500,
+        durationMs: duration,
+        userId,
+      })
     }
   }
 }
@@ -88,18 +120,35 @@ export function withOptionalAuth<T = unknown>(
   handler: (req: NextRequest, auth: AuthContext | null, params?: T) => Promise<NextResponse>
 ) {
   return async (req: NextRequest, context?: { params: Promise<T> }) => {
+    const start = performance.now()
+    let response: NextResponse | undefined
+
     try {
       const auth = await getAuth(req)
       const params = context?.params ? await context.params : undefined
-      return await handler(req, auth, params)
+      response = await handler(req, auth, params)
+      return response
     } catch (error) {
-      return handleApiError(error, "withOptionalAuth")
+      response = handleApiError(error, "withOptionalAuth")
+      return response
+    } finally {
+      const duration = Math.round(performance.now() - start)
+      logger.info({
+        type: "http_request",
+        method: req.method,
+        path: req.nextUrl.pathname,
+        statusCode: response?.status || 500,
+        durationMs: duration,
+      })
     }
   }
 }
 
 export function withPublic(handler: PublicRouteHandler, options?: { rateLimit?: { limit: number; windowSeconds: number } }) {
   return async (req: NextRequest) => {
+    const start = performance.now()
+    let response: NextResponse | undefined
+
     try {
       if (options?.rateLimit) {
         const rl = await rateLimit({
@@ -107,13 +156,25 @@ export function withPublic(handler: PublicRouteHandler, options?: { rateLimit?: 
           ...options.rateLimit
         })
         if (!rl.isAllowed) {
-          return rateLimited(rl.retryAfter)
+          response = rateLimited(rl.retryAfter)
+          return response
         }
       }
 
-      return await handler(req)
+      response = await handler(req)
+      return response
     } catch (error) {
-      return handleApiError(error, "withPublic")
+      response = handleApiError(error, "withPublic")
+      return response
+    } finally {
+      const duration = Math.round(performance.now() - start)
+      logger.info({
+        type: "http_request",
+        method: req.method,
+        path: req.nextUrl.pathname,
+        statusCode: response?.status || 500,
+        durationMs: duration,
+      })
     }
   }
 }

@@ -7,7 +7,7 @@ import { Role } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
-import { handleApiError } from "@/lib/server/response"
+import { handleApiError } from "@/lib/server/responses"
 import crypto from "crypto"
 
 const addMemberSchema = z.object({
@@ -65,19 +65,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-    try {
-      const body = await req.json().catch(() => null)
-      const parsed = addMemberSchema.safeParse(body)
-      
-      if (!parsed.success) {
-        return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-      }
+  try {
+    const body = await req.json().catch(() => null)
+    const parsed = addMemberSchema.safeParse(body)
 
-      const { email, role, branchId, departmentId } = parsed.data
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    }
 
-      if (!isAllowedEmailDomain(email)) {
-        return NextResponse.json({ error: "Faqat gmail.com va mail.ru emaillari qabul qilinadi." }, { status: 400 })
-      }
+    const { email, role, branchId, departmentId } = parsed.data
+
+    if (!isAllowedEmailDomain(email)) {
+      return NextResponse.json({ error: "Faqat gmail.com va mail.ru emaillari qabul qilinadi." }, { status: 400 })
+    }
 
 
     let user = await prisma.user.findUnique({ where: { email } })
@@ -103,15 +103,15 @@ export async function POST(req: NextRequest) {
           expiresAt,
         }
       })
-      
+
       setupLink = `${process.env.APP_URL || 'http://localhost:3000'}/setup-password?token=${token}`
 
-        // Send email
-        try {
-          await sendEmail({
-            to: email,
-            subject: `Sizni ${auth.workspace.name} jamoasiga taklif qilishdi`,
-            html: `
+      // Send email
+      try {
+        await sendEmail({
+          to: email,
+          subject: `Sizni ${auth.workspace.name} jamoasiga taklif qilishdi`,
+          html: `
               <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
                 <h2 style="color: #111827;">Salom!</h2>
                 <p style="color: #4b5563; line-height: 1.5;">
@@ -129,11 +129,11 @@ export async function POST(req: NextRequest) {
                 </p>
               </div>
             `
-          })
-        } catch (mailError) {
-          logger.warn({ email, err: mailError }, "Failed to send invite email")
-        }
+        })
+      } catch (mailError) {
+        logger.warn({ email, err: mailError }, "Failed to send invite email")
       }
+    }
 
     const existing = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId: auth.workspace.id, userId: user.id } },
@@ -183,21 +183,21 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null)
     const parsed = updateMemberSchema.safeParse(body)
-    
+
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
     const { memberId, role, branchId, departmentId } = parsed.data
 
-      const member = await prisma.workspaceMember.update({
-        where: { id: memberId, workspaceId: auth.workspace.id },
-        data: { 
-          role,
-          branchId,
-          departmentId
-        },
-      })
+    const member = await prisma.workspaceMember.update({
+      where: { id: memberId, workspaceId: auth.workspace.id },
+      data: {
+        role,
+        branchId,
+        departmentId
+      },
+    })
 
 
     return NextResponse.json({ member })
@@ -226,20 +226,20 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Member ID is required" }, { status: 400 })
     }
 
-      // Check if it's the last admin
-      const member = await prisma.workspaceMember.findUnique({ where: { id: memberId } })
-      if (member?.role === Role.admin) {
-        const adminCount = await prisma.workspaceMember.count({
-          where: { workspaceId: auth.workspace!.id, role: Role.admin },
-        })
-        if (adminCount <= 1) {
-          return NextResponse.json({ error: "Cannot remove the last admin" }, { status: 400 })
-        }
-      }
-
-      await prisma.workspaceMember.delete({
-        where: { id: memberId, workspaceId: auth.workspace!.id },
+    // Check if it's the last admin
+    const member = await prisma.workspaceMember.findUnique({ where: { id: memberId } })
+    if (member?.role === Role.admin) {
+      const adminCount = await prisma.workspaceMember.count({
+        where: { workspaceId: auth.workspace!.id, role: Role.admin },
       })
+      if (adminCount <= 1) {
+        return NextResponse.json({ error: "Cannot remove the last admin" }, { status: 400 })
+      }
+    }
+
+    await prisma.workspaceMember.delete({
+      where: { id: memberId, workspaceId: auth.workspace!.id },
+    })
 
     return NextResponse.json({ success: true })
   } catch (err: any) {

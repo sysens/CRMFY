@@ -1,4 +1,11 @@
-export function formatAuditLog(log: any): string {
+interface AuditLogInput {
+  action: string
+  entityType?: string | null
+  payload?: Record<string, unknown> | null
+  user?: { name: string | null } | null
+}
+
+export function formatAuditLog(log: AuditLogInput): string {
   const { action, entityType, payload, user } = log
   const userName = user?.name || "Tizim"
 
@@ -18,3 +25,4 @@ export function formatAuditLog(log: any): string {
       return `${userName} ${action} amalini bajardi.`
   }
 }
+

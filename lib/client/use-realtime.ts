@@ -2,8 +2,14 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { usePusher } from './use-pusher'
+import type {
+  MessageReceivedEvent,
+  DealUpdatedEvent,
+  NotificationEvent,
+  ConversationUpdatedEvent
+} from "@/lib/types/pusher"
 
-export type RealtimeEventType = 
+export type RealtimeEventType =
   | 'new_message'
   | 'conversation_updated'
   | 'deal_updated'
@@ -32,51 +38,51 @@ interface UseRealtimeOptions {
 }
 
 export function useRealtime(workspaceId: string | undefined, options: UseRealtimeOptions = {}) {
-  const { 
-    onMessage, 
-    onNotification, 
+  const {
+    onMessage,
+    onNotification,
     onConversationUpdated,
     onDealUpdated,
     onContactUpdated,
-    enabled = true 
+    enabled = true
   } = options
 
   const [lastEvent, setLastEvent] = useState<RealtimePayload | null>(null)
 
-  const handlePusherMessage = useCallback((data: any) => {
+  const handlePusherMessage = useCallback((data: MessageReceivedEvent) => {
     const event: RealtimePayload = {
       type: 'new_message',
-      payload: data,
+      payload: data as unknown as Record<string, unknown>,
       ts: Date.now()
     }
     setLastEvent(event)
     onMessage?.(event)
   }, [onMessage])
 
-  const handlePusherDealUpdate = useCallback((data: any) => {
+  const handlePusherDealUpdate = useCallback((data: DealUpdatedEvent) => {
     const event: RealtimePayload = {
       type: 'deal_updated',
-      payload: data,
+      payload: data as unknown as Record<string, unknown>,
       ts: Date.now()
     }
     setLastEvent(event)
     onDealUpdated?.(event)
   }, [onDealUpdated])
 
-  const handlePusherNotification = useCallback((data: any) => {
+  const handlePusherNotification = useCallback((data: NotificationEvent) => {
     const event: RealtimePayload = {
       type: 'notification',
-      payload: data,
+      payload: data as unknown as Record<string, unknown>,
       ts: Date.now()
     }
     setLastEvent(event)
     onNotification?.(event)
   }, [onNotification])
 
-  const handlePusherConversationUpdate = useCallback((data: any) => {
+  const handlePusherConversationUpdate = useCallback((data: ConversationUpdatedEvent) => {
     const event: RealtimePayload = {
       type: 'conversation_updated',
-      payload: data,
+      payload: data as unknown as Record<string, unknown>,
       ts: Date.now()
     }
     setLastEvent(event)

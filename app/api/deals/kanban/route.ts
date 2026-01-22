@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermission } from "@/lib/server/permissions"
-import { forbidden } from "@/lib/server/response"
+import { forbidden } from "@/lib/server/responses"
 import { Prisma } from "@prisma/client"
 import { cachedQuery, CACHE_STRATEGIES, getCacheKey } from "@/lib/server/db/cache"
 
@@ -100,7 +100,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const fetchKanbanData = async () => {
     const dealsCacheKey = getCacheKey("deals-list", auth.workspace.id, pipelineId || 'all', limit.toString(), cursor || 'none', search || 'none', ownerId || 'all', branchId || 'all', stageId || 'all')
-    
+
     const fetchDeals = () => prisma.deal.findMany({
       where,
       select: {
@@ -150,17 +150,17 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     })
 
     const [deals, stages, stageAggregations] = await Promise.all([
-      cachedQuery(dealsCacheKey, fetchDeals, { 
+      cachedQuery(dealsCacheKey, fetchDeals, {
         ttl: 300,
-        tags: [`deals:${auth.workspace.id}`] 
+        tags: [`deals:${auth.workspace.id}`]
       }),
-      cachedQuery(stagesCacheKey, fetchStages, { 
+      cachedQuery(stagesCacheKey, fetchStages, {
         ttl: 3600,
-        tags: [`stages:${auth.workspace.id}`] 
+        tags: [`stages:${auth.workspace.id}`]
       }),
-      cachedQuery(statsCacheKey, fetchAggregations, { 
+      cachedQuery(statsCacheKey, fetchAggregations, {
         ttl: 300,
-        tags: [`deals:${auth.workspace.id}`] 
+        tags: [`deals:${auth.workspace.id}`]
       }),
     ])
     return { deals, stages, stageAggregations }
@@ -168,9 +168,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const { deals, stages, stageAggregations } = shouldCache
     ? await cachedQuery(cacheKey, fetchKanbanData, {
-        ttl: CACHE_STRATEGIES.deals.ttl,
-        tags: [`deals:${auth.workspace.id}`]
-      })
+      ttl: CACHE_STRATEGIES.deals.ttl,
+      tags: [`deals:${auth.workspace.id}`]
+    })
     : await fetchKanbanData()
 
   const stageStats = new Map<string, { count: number; totalValue: number }>()
@@ -186,11 +186,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const nextCursor = hasMore ? dealsToReturn[dealsToReturn.length - 1]?.id : null
 
   const dealsByStage = new Map<string, typeof dealsToReturn>()
-  
+
   for (const stage of stages) {
     dealsByStage.set(stage.id, [])
   }
-  
+
   for (const deal of dealsToReturn) {
     const stageDeals = dealsByStage.get(deal.stageId)
     if (stageDeals) {

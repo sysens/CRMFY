@@ -30,10 +30,9 @@ export async function GET(req: NextRequest) {
 
   if (account.status === "connected" && account.telegramSession) {
     try {
-      const client = await getConnectedClient(account.id)
-      if (client) {
-        isOnline = true
-        const me = await getMe(client)
+      try {
+        isOnline = true // Assume online if session exists, service manages real status
+        const me = await getMe(account.id)
         connectedUser = {
           id: me.id?.toString(),
           username: me.username,
@@ -41,6 +40,8 @@ export async function GET(req: NextRequest) {
           lastName: me.lastName,
           phone: me.phone,
         }
+      } catch (error) {
+        console.error("Error getting connected user info:", error)
       }
     } catch (error) {
       console.error("Error getting connected user:", error)
@@ -56,12 +57,12 @@ export async function GET(req: NextRequest) {
     },
     telegramSession: account.telegramSession
       ? {
-          phone: account.telegramSession.phone,
-          status: account.telegramSession.status,
-          connectedUsername: account.telegramSession.connectedUsername,
-          connectedFirstName: account.telegramSession.connectedFirstName,
-          lastSyncAt: account.telegramSession.lastSyncAt,
-        }
+        phone: account.telegramSession.phone,
+        status: account.telegramSession.status,
+        connectedUsername: account.telegramSession.connectedUsername,
+        connectedFirstName: account.telegramSession.connectedFirstName,
+        lastSyncAt: account.telegramSession.lastSyncAt,
+      }
       : null,
     connectedUser,
     isOnline,

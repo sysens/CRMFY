@@ -60,7 +60,16 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 | `NEXT_PUBLIC_PUSHER_CLUSTER` | Pusher cluster | Yes |
 | `R2_*` | Cloudflare R2 credentials | For file uploads |
 | `TELEGRAM_*` | Telegram API credentials | For Telegram integration |
+| `TELEGRAM_*` | Telegram API credentials | For Telegram integration |
 | `SMTP_*` | SMTP email credentials | For email sending |
+
+## Architecture
+
+ EduCRM uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
+ - **Domain Services**: Located in `lib/server/services/{domain}/`.
+ - **Repository Pattern**: Data access is separated from business logic.
+ - **Event-Driven**: Uses Redis Pub/Sub for cross-service communication (e.g., Telegram Bridge).
+ - **Modular**: Each domain (Contact, Deal, Task) is self-contained with its own Types, Repository, and Service.
 
 ## Project Structure
 

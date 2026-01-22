@@ -3,10 +3,10 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const RESOURCES = [
-  "deals", "contacts", "leads", "tasks", "inbox", "analytics", 
+  "deals", "contacts", "leads", "tasks", "inbox", "analytics",
   "settings", "members", "pipelines", "automations", "applications",
   "universities", "commissions", "reports", "workflows"
 ] as const
@@ -47,7 +47,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     orderBy: { createdAt: "asc" },
   })
 
-  return jsonSuccess({ 
+  return jsonSuccess({
     roles,
     resources: RESOURCES,
     actions: ACTIONS,

@@ -1,0 +1,80 @@
+import { Provider } from "@prisma/client"
+
+export type ContactIdentityInput = {
+  provider: Provider
+  externalId: string
+  username?: string | null
+  phone?: string | null
+}
+
+export class IdentityConflictError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "IdentityConflictError"
+  }
+}
+
+export interface ContactFilters {
+  workspaceId: string
+  q?: string
+  ownerId?: string
+  leadSourceId?: string
+  includeArchived?: boolean
+  page?: number
+  limit?: number
+  cursor?: string
+  canViewAll?: boolean
+  userId?: string
+}
+
+export interface ContactCreateInput {
+  workspaceId: string
+  name?: string
+  phone?: string
+  email?: string
+  ownerId?: string
+  leadSourceId?: string
+  identities?: Array<{
+    provider: string
+    externalId: string
+    username?: string
+  }>
+  customFields?: Array<{
+    fieldId: string
+    value: unknown
+  }>
+}
+
+export interface ContactListResult {
+  data: ContactWithDetails[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+    nextCursor: string | null
+    hasMore: boolean
+  }
+}
+
+export interface ContactWithDetails {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  archivedAt: Date | null
+  createdAt: Date
+  ownerId: string | null
+  leadSourceId: string | null
+  workspaceId: string
+  owner: { id: string; name: string | null; email: string; avatarUrl: string | null } | null
+  leadSource: { id: string; name: string; slug: string } | null
+  identities: Array<{
+    id: string
+    provider: string
+    externalId: string
+    username: string | null
+    phone: string | null
+  }>
+  customFields?: unknown[]
+}

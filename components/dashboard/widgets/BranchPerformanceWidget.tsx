@@ -1,0 +1,49 @@
+'use client'
+
+import React from 'react'
+import { BarChart3 } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
+import { BranchStats } from '../types'
+
+interface BranchPerformanceWidgetProps {
+  branches: BranchStats[]
+}
+
+export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetProps) {
+  const branchWonValues = (branches ?? []).map(b => b?.wonValueCents ?? 0)
+  const maxBranchWonValue = branchWonValues.length > 0 ? Math.max(...branchWonValues) : 1
+
+  return (
+    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+      <CardContent className="p-6">
+        <div className="flex items-center gap-2 mb-4 text-muted-foreground">
+          <BarChart3 size={18} />
+          <h3 className="font-bold text-xs uppercase tracking-wider">Filiallar samaradorligi</h3>
+        </div>
+        <div className="space-y-4">
+          {(branches ?? []).slice(0, 5).map((branch) => {
+            const wonValueCents = branch?.wonValueCents ?? 0
+            const percentage = maxBranchWonValue > 0 ? (wonValueCents / maxBranchWonValue) * 100 : 0
+            return (
+              <div key={branch?.id ?? Math.random()} className="space-y-1">
+                <div className="flex justify-between text-xs font-bold">
+                  <span>{branch?.name ?? 'Noma\'lum'}</span>
+                  <span className="text-primary">${(wonValueCents / 100).toLocaleString()} yutildi</span>
+                </div>
+                <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
+                  <div
+                    className="bg-primary h-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, percentage)}%` }}
+                  />
+                </div>
+              </div>
+            )
+          })}
+          {(!branches || branches.length === 0) && (
+            <div className="text-sm text-muted-foreground text-center py-4 italic">Filiallar topilmadi</div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}

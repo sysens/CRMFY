@@ -4,7 +4,7 @@ import { VisaAppStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const visaCreateSchema = z.object({
   status: z.nativeEnum(VisaAppStatus).default(VisaAppStatus.NOT_STARTED),
@@ -70,14 +70,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     })
     if (!visaApp) return notFound("Visa application not found")
 
-const event = await prisma.visaEvent.create({
-        data: {
-          visaApplicationId: visaApp.id,
-          type: parsed.data.type,
-          description: parsed.data.description,
-          metadata: parsed.data.metadata as Prisma.InputJsonValue ?? Prisma.JsonNull,
-        },
-      })
+    const event = await prisma.visaEvent.create({
+      data: {
+        visaApplicationId: visaApp.id,
+        type: parsed.data.type,
+        description: parsed.data.description,
+        metadata: parsed.data.metadata as Prisma.InputJsonValue ?? Prisma.JsonNull,
+      },
+    })
 
     return jsonSuccess({ event }, 201)
   }
@@ -124,7 +124,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (!existing) return notFound("Visa application not found")
 
   const updateData: Record<string, unknown> = {}
-  
+
   if (parsed.data.status !== undefined) updateData.status = parsed.data.status
   if (parsed.data.appointmentDate !== undefined) {
     updateData.appointmentDate = parsed.data.appointmentDate ? new Date(parsed.data.appointmentDate) : null

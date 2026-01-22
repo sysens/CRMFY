@@ -55,10 +55,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
 
   if (provider === Provider.telegram) {
     try {
-      const client = await getConnectedClient(conversation.channelAccount.id)
-      if (!client) {
-        throw new Error("Telegram client not connected")
-      }
+      // client check removed - bridge handles connection status internally
+
 
       const result = await sendTelegramMessage(
         conversation.channelAccount.id,
@@ -127,8 +125,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         },
       })
       throw new Error("telegram_send_failed")
-      } catch (err) {
-        logger.error({ job, err }, "[outbound] send failed")
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
         type: "message.sent",
@@ -145,7 +143,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       let client = await getWhatsAppClient(conversation.channelAccount.id)
 
       if (!client) {
-        await createWhatsAppClient(conversation.channelAccount.id, job.workspaceId).catch(() => {})
+        await createWhatsAppClient(conversation.channelAccount.id, job.workspaceId).catch(() => { })
         client = await waitForWhatsAppClientConnected(conversation.channelAccount.id, 20000)
       }
 
@@ -220,8 +218,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         },
       })
       throw new Error("whatsapp_send_failed")
-      } catch (err) {
-        logger.error({ job, err }, "[outbound] whatsapp send failed")
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] whatsapp send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
         type: "message.sent",
@@ -320,8 +318,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
 
       return
-      } catch (err) {
-        logger.error({ job, err }, "[outbound] instagram send failed")
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] instagram send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
         type: "message.sent",
@@ -396,8 +394,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
 
       return
-      } catch (err) {
-        logger.error({ job, err }, "[outbound] tiktok send failed")
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] tiktok send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
         type: "message.sent",

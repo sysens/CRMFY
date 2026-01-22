@@ -4,7 +4,7 @@ import { ApplicationStatus, VisaStatus, DocumentsStatus, PaymentType, PaymentSta
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),

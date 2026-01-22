@@ -159,6 +159,8 @@ model Deal {
   @@index([contactId])
   @@index([leadSourceId])
   @@index([leadId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
 }
 
 model Lead {
@@ -195,6 +197,7 @@ model Lead {
   @@index([ownerId])
   @@index([leadSourceId])
   @@index([status])
+  @@index([workspaceId, status, deletedAt])
 }
 
 model Task {
@@ -234,6 +237,7 @@ model Task {
   @@index([contactId])
   @@index([leadId])
   @@index([isDone, dueAt])
+  @@index([workspaceId, isDone, dueAt])
 }
 
 model Note {

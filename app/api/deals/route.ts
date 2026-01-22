@@ -8,9 +8,9 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { isAgent } from "@/lib/server/tenant"
 import { autoAssignDeal } from "@/lib/server/assignment"
-import { dealService } from "@/lib/server/services/deal.service"
+import { dealService } from "@/lib/server/services/deal/deal.service"
 import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
-import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/response"
+import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { sanitizeSearchQuery } from "@/lib/server/sanitize"
 
 async function serializeDeal(workspaceId: string, dealId: string) {
@@ -24,25 +24,25 @@ async function serializeDeal(workspaceId: string, dealId: string) {
       leadSourceRef: true,
     },
   })
-  
+
   if (!deal) return null
 
   const customFieldValues = await prisma.customFieldValue.findMany({
-    where: { 
+    where: {
       entityType: CustomFieldEntityType.deal,
       entityId: dealId,
       workspaceId,
     },
     include: { field: true },
   })
-  
+
   return { ...deal, customFields: customFieldValues }
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const validation = dealSearchSchema.safeParse(Object.fromEntries(url.searchParams))
-  
+
   if (!validation.success) {
     return badRequest("Invalid search parameters", validation.error.flatten() as Record<string, unknown>)
   }

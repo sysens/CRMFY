@@ -4,7 +4,7 @@ import { ApplicationStatus, VisaStatus, DocumentsStatus, Prisma } from "@prisma/
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const applicationCreateSchema = z.object({
   contactId: z.string().cuid(),
@@ -26,7 +26,7 @@ const applicationSearchSchema = z.object({
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const validation = applicationSearchSchema.safeParse(Object.fromEntries(url.searchParams))
-  
+
   if (!validation.success) {
     return badRequest("Invalid search parameters", validation.error.flatten() as Record<string, unknown>)
   }

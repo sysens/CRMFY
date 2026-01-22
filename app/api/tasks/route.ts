@@ -5,8 +5,8 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { isAgent } from "@/lib/server/tenant"
-import { taskService } from "@/lib/server/services/task.service"
-import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/response"
+import { taskService } from "@/lib/server/services/task/task.service"
+import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 
 type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
 

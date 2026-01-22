@@ -5,7 +5,7 @@ import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetTok
 import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
-import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/response"
+import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
 
 const updateMeSchema = z.object({
   name: z.string().max(100).optional(),
@@ -36,7 +36,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const rawBody = await req.json().catch(() => null)
     const parsed = updateMeSchema.safeParse(rawBody)
-    
+
     if (!parsed.success) {
       return badRequest("Invalid body")
     }
@@ -55,7 +55,7 @@ export async function PATCH(req: NextRequest) {
     let emailVerificationSent = false
     if (email !== undefined && email !== auth.user.email) {
       const normalizedEmail = email.toLowerCase()
-      
+
       if (!isAllowedEmailDomain(normalizedEmail)) {
         return badRequest("Faqat gmail.com, mail.ru va duck.com emaillari qabul qilinadi.")
       }
@@ -66,7 +66,7 @@ export async function PATCH(req: NextRequest) {
       }
 
       const { token, tokenHash, expiresAt } = createResetToken(60)
-      
+
       await prisma.user.update({
         where: { id: auth.user.id },
         data: {

@@ -4,7 +4,7 @@ import { DeadlineType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const deadlineCreateSchema = z.object({
   type: z.nativeEnum(DeadlineType),
@@ -64,7 +64,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   const url = new URL(req.url)
   const deadlineId = url.searchParams.get("deadlineId")
-  
+
   if (!deadlineId) return badRequest("Deadline ID required")
 
   const parsed = deadlineUpdateSchema.safeParse(await req.json().catch(() => null))
@@ -83,7 +83,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (!existing) return notFound("Deadline not found")
 
   const updateData: Record<string, unknown> = {}
-  
+
   if (parsed.data.type !== undefined) updateData.type = parsed.data.type
   if (parsed.data.title !== undefined) updateData.title = parsed.data.title
   if (parsed.data.dueDate !== undefined) updateData.dueDate = new Date(parsed.data.dueDate)
@@ -108,7 +108,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   const url = new URL(req.url)
   const deadlineId = url.searchParams.get("deadlineId")
-  
+
   if (!deadlineId) return badRequest("Deadline ID required")
 
   const application = await prisma.application.findFirst({

@@ -41,17 +41,17 @@ const IS_SERVERLESS: boolean = IS_NEON
 
 const POOL_CONFIG: PoolConfig = IS_PRODUCTION
   ? {
-      connectionLimit: IS_SERVERLESS ? 5 : 25, // Reduced for serverless
-      poolTimeout: IS_SERVERLESS ? 10 : 15, // Reduced timeout
-      connectTimeout: IS_SERVERLESS ? 10 : 10,
-      idleTimeout: IS_SERVERLESS ? 30 : 600,
-    }
+    connectionLimit: IS_SERVERLESS ? 5 : 25, // Reduced for serverless
+    poolTimeout: IS_SERVERLESS ? 10 : 15, // Reduced timeout
+    connectTimeout: IS_SERVERLESS ? 10 : 10,
+    idleTimeout: IS_SERVERLESS ? 30 : 600,
+  }
   : {
-      connectionLimit: IS_SERVERLESS ? 5 : 10,
-      poolTimeout: 10,
-      connectTimeout: 10,
-      idleTimeout: 60,
-    }
+    connectionLimit: IS_SERVERLESS ? 5 : 10,
+    poolTimeout: 10,
+    connectTimeout: 10,
+    idleTimeout: 60,
+  }
 
 function getCircuitBreaker(): CircuitBreaker {
   if (!global.__circuitBreaker) {
@@ -66,14 +66,14 @@ function getCircuitBreaker(): CircuitBreaker {
 
 function updateCircuitBreaker(success: boolean): void {
   const cb = getCircuitBreaker()
-  
+
   if (success) {
     cb.failures = 0
     cb.state = 'closed'
   } else {
     cb.failures++
     cb.lastFailure = Date.now()
-    
+
     if (cb.failures >= CIRCUIT_BREAKER_CONFIG.failureThreshold) {
       cb.state = 'open'
       logger.error({ failures: cb.failures }, "Circuit breaker opened - database connection failing")
@@ -83,9 +83,9 @@ function updateCircuitBreaker(success: boolean): void {
 
 function canAttemptRequest(): boolean {
   const cb = getCircuitBreaker()
-  
+
   if (cb.state === 'closed') return true
-  
+
   if (cb.state === 'open') {
     const timeSinceLastFailure = Date.now() - cb.lastFailure
     if (timeSinceLastFailure >= CIRCUIT_BREAKER_CONFIG.resetTimeout) {
@@ -95,7 +95,7 @@ function canAttemptRequest(): boolean {
     }
     return false
   }
-  
+
   return true
 }
 
@@ -104,11 +104,11 @@ function isRetryableError(error: unknown): boolean {
     const retryableCodes = ['P1001', 'P1002', 'P1008', 'P1017', 'P2024']
     return retryableCodes.includes(error.code)
   }
-  
+
   if (error instanceof Prisma.PrismaClientInitializationError) {
     return true
   }
-  
+
   if (error instanceof Error) {
     const retryableMessages = [
       'Connection refused',
@@ -123,7 +123,7 @@ function isRetryableError(error: unknown): boolean {
     ]
     return retryableMessages.some(msg => error.message.includes(msg))
   }
-  
+
   return false
 }
 
@@ -140,9 +140,9 @@ export async function withRetry<T>(
     const retryAfter = Math.ceil((CIRCUIT_BREAKER_CONFIG.resetTimeout - (Date.now() - cb.lastFailure)) / 1000)
     throw new Error(`Database circuit breaker is open. Retry after ${retryAfter}s`)
   }
-  
+
   let lastError: unknown
-  
+
   for (let attempt = 0; attempt < RETRY_CONFIG.maxRetries; attempt++) {
     try {
       const result = await operation()
@@ -150,16 +150,16 @@ export async function withRetry<T>(
       return result
     } catch (error) {
       lastError = error
-      
+
       if (!isRetryableError(error)) {
         throw error
       }
-      
+
       const delay = Math.min(
         RETRY_CONFIG.initialDelayMs * Math.pow(RETRY_CONFIG.backoffMultiplier, attempt),
         RETRY_CONFIG.maxDelayMs
       )
-      
+
       logger.warn({
         attempt: attempt + 1,
         maxRetries: RETRY_CONFIG.maxRetries,
@@ -167,17 +167,17 @@ export async function withRetry<T>(
         error: error instanceof Error ? error.message : String(error),
         context,
       }, "Database operation failed, retrying...")
-      
+
       await sleep(delay)
     }
   }
-  
+
   updateCircuitBreaker(false)
   logger.error({
     context,
     error: lastError instanceof Error ? lastError.message : String(lastError),
   }, "Database operation failed after all retries")
-  
+
   throw lastError
 }
 
@@ -229,10 +229,10 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
-          { level: "query", emit: "event" },
-          { level: "error", emit: "stdout" },
-          { level: "warn", emit: "stdout" },
-        ],
+        { level: "query", emit: "event" },
+        { level: "error", emit: "stdout" },
+        { level: "warn", emit: "stdout" },
+      ],
     datasources: {
       db: { url: connectionUrl },
     },
@@ -270,7 +270,8 @@ if (!IS_PRODUCTION) {
 }
 
 if (!IS_PRODUCTION) {
-  ;(prisma as any).$on?.("query", (e: any) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ; (prisma as any).$on?.("query", (e: any) => {
     if (e.duration > 500) {
       logger.warn(
         {

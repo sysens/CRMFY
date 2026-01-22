@@ -38,6 +38,7 @@ export async function sendSleekFlowMessage(
 export async function processSleekFlowWebhook(
   workspaceId: string,
   channelAccountId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: any
 ): Promise<void> {
   logger.info({ payload }, "[sleekflow webhook processing]")
@@ -45,7 +46,7 @@ export async function processSleekFlowWebhook(
   // SleekFlow webhook format can vary, but typically:
   // payload.event === 'message.received'
   // payload.data contains message details
-  
+
   const eventType = payload.event
   if (eventType !== "message.received" && eventType !== "message") {
     return

@@ -6,7 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { isAgent } from "@/lib/server/tenant"
-import { taskService } from "@/lib/server/services/task.service"
+import { taskService } from "@/lib/server/services/task/task.service"
 
 const updateSchema = z.object({
   type: z.nativeEnum(TaskType).optional(),

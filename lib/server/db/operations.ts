@@ -22,8 +22,8 @@ export async function withRetry<T>(
         lastError.message?.includes("Too many connections") ||
         lastError.message?.includes("Connection pool timeout") ||
         lastError.message?.includes("prepared statement") ||
-        (lastError as any).code === "P2024" ||
-        (lastError as any).code === "P2010"
+        (lastError as any).code === "P2024" || // eslint-disable-line @typescript-eslint/no-explicit-any
+        (lastError as any).code === "P2010" // eslint-disable-line @typescript-eslint/no-explicit-any
 
       if (!isRetryable || attempt === maxRetries) {
         throw lastError
@@ -72,17 +72,17 @@ export async function batchOperation<T, R>(
 
   for (let i = 0; i < items.length; i += batchSize) {
     const batch = items.slice(i, i + batchSize)
-    
+
     for (let j = 0; j < batch.length; j += concurrency) {
       const chunk = batch.slice(j, j + concurrency)
       const chunkResults = await Promise.all(chunk.map(operation))
       results.push(...chunkResults)
-      
+
       if (delayMs > 0 && j + concurrency < batch.length) {
         await new Promise((resolve) => setTimeout(resolve, delayMs))
       }
     }
-    
+
     if (i + batchSize < items.length && delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
     }
@@ -105,18 +105,19 @@ export async function bulkUpsert<T extends { id?: string }>(
   for (let i = 0; i < items.length; i += batchSize) {
     const batch = items.slice(i, i + batchSize)
     const operations = batch.map((item) => {
-      const where: any = {}
+      const where: Record<string, unknown> = {}
       for (const field of uniqueFields) {
-        where[field] = item[field]
+        where[field as string] = item[field]
       }
 
-      const update: any = {}
+      const update: Record<string, unknown> = {}
       for (const field of updateFields) {
         if (item[field] !== undefined) {
-          update[field] = item[field]
+          update[field as string] = item[field]
         }
       }
 
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return (prisma as any)[model].upsert({
         where,
         update,
@@ -150,14 +151,14 @@ export async function countWithEstimate(
       FROM pg_class 
       WHERE relname = ${tableName}
     `
-    
+
     if (estimate[0]?.reltuples && estimate[0].reltuples > threshold) {
       return { count: Math.round(estimate[0].reltuples), isEstimate: true }
     }
   } catch (error) {
     logger.debug({ err: error }, "Failed to get table estimate, falling back to exact count")
   }
-  
+
   const exactCount = await (prisma as any)[model].count({ where })
   return { count: exactCount, isEstimate: false }
 }

@@ -1,0 +1,13 @@
+// Dashboard Widgets barrel export
+export { ConversionFunnelWidget } from './ConversionFunnelWidget'
+export { PipelineDistributionWidget } from './PipelineDistributionWidget'
+export { LeadSourcesWidget } from './LeadSourcesWidget'
+export { SalesActivityWidget } from './SalesActivityWidget'
+export { TopDealsWidget } from './TopDealsWidget'
+export { ManagerPerformanceWidget } from './ManagerPerformanceWidget'
+export { BranchPerformanceWidget } from './BranchPerformanceWidget'
+export { RecentActivityWidget } from './RecentActivityWidget'
+export { TargetVsActualWidget } from './TargetVsActualWidget'
+export { DealDurationWidget } from './DealDurationWidget'
+export { AutomationHealthWidget } from './AutomationHealthWidget'
+export { BottomStatsWidget } from './BottomStatsWidget'

@@ -4,7 +4,7 @@ import { ReportType, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { MAX_CONFIG_SIZE_BYTES, validateJsonSize } from "@/lib/validations/json-limits"
 
 const reportConfigSchema = z.object({
@@ -54,8 +54,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   if (id) {
     const report = await prisma.savedReport.findFirst({
-      where: { 
-        id, 
+      where: {
+        id,
         workspaceId: auth.workspace.id,
         OR: [
           { creatorId: auth.user.id },
@@ -90,8 +90,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (!id) return badRequest("Report ID required")
 
     const report = await prisma.savedReport.findFirst({
-      where: { 
-        id, 
+      where: {
+        id,
         workspaceId: auth.workspace.id,
         OR: [
           { creatorId: auth.user.id },
@@ -223,16 +223,16 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   })
   if (!existing) return notFound("Report not found or you don't have permission")
 
-const report = await prisma.savedReport.update({
-      where: { id },
-      data: {
-        name: parsed.data.name,
-        description: parsed.data.description,
-        config: parsed.data.config as Prisma.InputJsonValue,
-        schedule: parsed.data.schedule,
-        isPublic: parsed.data.isPublic,
-      },
-    })
+  const report = await prisma.savedReport.update({
+    where: { id },
+    data: {
+      name: parsed.data.name,
+      description: parsed.data.description,
+      config: parsed.data.config as Prisma.InputJsonValue,
+      schedule: parsed.data.schedule,
+      isPublic: parsed.data.isPublic,
+    },
+  })
 
   return jsonSuccess({ report })
 })

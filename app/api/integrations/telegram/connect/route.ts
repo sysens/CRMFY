@@ -14,7 +14,7 @@ import {
   signInWith2FA,
   getSessionString,
   getMe,
-  startMessageListener,
+  TelegramClientStub,
 } from "@/lib/server/telegram-client"
 
 // Temporary local helpers since the exports from lib/server/redis are failing to be detected
@@ -105,18 +105,18 @@ export async function POST(req: NextRequest) {
 
       const account = existing
         ? await prisma.channelAccount.update({
-            where: { id: existing.id },
-            data: { name: name ?? "Telegram Account", status: "pending_code" },
-          })
+          where: { id: existing.id },
+          data: { name: name ?? "Telegram Account", status: "pending_code" },
+        })
         : await prisma.channelAccount.create({
-            data: {
-              workspaceId,
-              provider: Provider.telegram,
-              name: name ?? "Telegram Account",
-              accessTokenEncrypted: "",
-              status: "pending_code",
-            },
-          })
+          data: {
+            workspaceId,
+            provider: Provider.telegram,
+            name: name ?? "Telegram Account",
+            accessTokenEncrypted: "",
+            status: "pending_code",
+          },
+        })
 
       await prisma.telegramSession.upsert({
         where: { channelAccountId: account.id },
@@ -140,6 +140,7 @@ export async function POST(req: NextRequest) {
         },
       })
 
+      // We store sessionString in Redis for consistency, though bridge handles sessions internally in service
       await setRedisValue(`${REDIS_KEY_PREFIX}${account.id}`, sessionString, 600) // 10 minutes
 
       return NextResponse.json({
@@ -168,7 +169,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
     }
 
-    let client: any
+    let client: TelegramClientStub | undefined
     try {
       let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
       if (!sessionString) {
@@ -182,9 +183,11 @@ export async function POST(req: NextRequest) {
         apiId: parseInt(apiIdStr),
         apiHash: apiHash,
         phone: telegramSession.phone,
-        sessionString,
       })
-      await client.connect()
+      if (sessionString) {
+        client.sessionString = sessionString
+      }
+      // client.connect() removed - bridge is stateless/async
 
       const user = await signInWithCode(
         client,
@@ -225,7 +228,7 @@ export async function POST(req: NextRequest) {
 
       await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
 
-      await startMessageListener(channelAccountId)
+      // startMessageListener removed - handled by service
 
       return NextResponse.json({
         success: true,
@@ -237,46 +240,46 @@ export async function POST(req: NextRequest) {
           lastName: user.lastName,
         },
       })
-      } catch (error: any) {
-        const currentSessionString = client ? getSessionString(client) : ""
-        if (error?.message?.includes("SESSION_PASSWORD_NEEDED") || error?.errorMessage === "SESSION_PASSWORD_NEEDED") {
-          await prisma.telegramSession.update({
-            where: { channelAccountId },
-            data: {
-              sessionString: encryptSecret(currentSessionString),
-              status: "pending_2fa",
-            },
-          })
+    } catch (error: any) {
+      const currentSessionString = client ? getSessionString(client) : ""
+      if (error?.message?.includes("SESSION_PASSWORD_NEEDED") || error?.errorMessage === "SESSION_PASSWORD_NEEDED") {
+        await prisma.telegramSession.update({
+          where: { channelAccountId },
+          data: {
+            sessionString: encryptSecret(currentSessionString),
+            status: "pending_2fa",
+          },
+        })
 
-          await prisma.channelAccount.update({
-            where: { id: channelAccountId },
-            data: { status: "pending_2fa" },
-          })
+        await prisma.channelAccount.update({
+          where: { id: channelAccountId },
+          data: { status: "pending_2fa" },
+        })
 
-          await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+        await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
 
-          return NextResponse.json({
-            success: true,
-            step: "need_2fa",
-            channelAccountId,
-            message: "Ikki bosqichli parol kerak",
-          })
-        }
-
-        console.error("Telegram verify code error:", error)
-
-        let errorMessage = error?.message || "Kodni tekshirishda xatolik"
-        if (error?.message?.includes("PHONE_CODE_EXPIRED")) {
-          errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
-        } else if (error?.message?.includes("PHONE_CODE_INVALID")) {
-          errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
-        }
-
-        return NextResponse.json(
-          { error: errorMessage },
-          { status: 400 }
-        )
+        return NextResponse.json({
+          success: true,
+          step: "need_2fa",
+          channelAccountId,
+          message: "Ikki bosqichli parol kerak",
+        })
       }
+
+      console.error("Telegram verify code error:", error)
+
+      let errorMessage = error?.message || "Kodni tekshirishda xatolik"
+      if (error?.message?.includes("PHONE_CODE_EXPIRED")) {
+        errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
+      } else if (error?.message?.includes("PHONE_CODE_INVALID")) {
+        errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
+      }
+
+      return NextResponse.json(
+        { error: errorMessage },
+        { status: 400 }
+      )
+    }
   }
 
   if (parsed.data.step === "verify_2fa") {
@@ -303,9 +306,11 @@ export async function POST(req: NextRequest) {
         apiId: parseInt(apiIdStr),
         apiHash: apiHash,
         phone: telegramSession.phone,
-        sessionString,
       })
-      await client.connect()
+      if (sessionString) {
+        client.sessionString = sessionString
+      }
+      // client.connect() removed
 
       const user = await signInWith2FA(client, password)
       const finalSessionString = getSessionString(client)
@@ -340,7 +345,7 @@ export async function POST(req: NextRequest) {
 
       await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
 
-      await startMessageListener(channelAccountId)
+      // startMessageListener removed
 
       return NextResponse.json({
         success: true,

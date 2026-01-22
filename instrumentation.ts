@@ -9,15 +9,15 @@ export async function register() {
 
     // Telegram: Using microservice on Render.com
     // Microservice sends messages via Redis pub/sub
-    const { startTelegramBridge } = await import('./lib/server/telegram-bridge')
+    const { startTelegramBridge } = await import('./lib/server/telegram-client')
     await startTelegramBridge()
     logger.info('[telegram] Bridge started (listening to microservice)')
-    
+
     // Start Telegram health check
     const { startTelegramHealthCheck } = await import('./lib/server/telegram-health-check')
     startTelegramHealthCheck()
     logger.info('[telegram] Health check started')
-      
+
     const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
     initializeAllWhatsAppClients()
       .then(() => logger.info('[whatsapp] WhatsApp Web clients initialized via instrumentation'))
@@ -34,6 +34,6 @@ export async function register() {
   }
 }
 
-export const onRequestError = process.env.SENTRY_DSN 
-  ? Sentry.captureRequestError 
-  : () => {}
+export const onRequestError = process.env.SENTRY_DSN
+  ? Sentry.captureRequestError
+  : () => { }

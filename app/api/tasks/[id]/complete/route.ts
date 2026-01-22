@@ -6,7 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { isAgent } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { taskService } from "@/lib/server/services/task.service"
+import { taskService } from "@/lib/server/services/task/task.service"
 
 const completeSchema = z.object({
   done: z.boolean().optional(),

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const workflowCreateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -52,7 +52,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       where: { id, workspaceId: auth.workspace.id },
       include: {
         nodes: { orderBy: { createdAt: "asc" } },
-        executions: { 
+        executions: {
           orderBy: { startedAt: "desc" },
           take: 10,
         },
@@ -84,35 +84,35 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
-const workflow = await prisma.$transaction(async (tx) => {
-      const newWorkflow = await tx.workflow.create({
-        data: {
-          workspaceId: auth.workspace.id,
-          name: parsed.data.name,
-          description: parsed.data.description,
-          trigger: parsed.data.trigger as Prisma.InputJsonValue,
-          isActive: parsed.data.isActive,
-        },
-      })
-
-      if (parsed.data.nodes?.length) {
-        await tx.workflowNode.createMany({
-          data: parsed.data.nodes.map(node => ({
-            id: node.id,
-            workflowId: newWorkflow.id,
-            type: node.type,
-            config: node.config as Prisma.InputJsonValue,
-            position: node.position as Prisma.InputJsonValue,
-            nextNodes: node.nextNodes,
-          })),
-        })
-      }
-
-      return tx.workflow.findUnique({
-        where: { id: newWorkflow.id },
-        include: { nodes: true },
-      })
+  const workflow = await prisma.$transaction(async (tx) => {
+    const newWorkflow = await tx.workflow.create({
+      data: {
+        workspaceId: auth.workspace.id,
+        name: parsed.data.name,
+        description: parsed.data.description,
+        trigger: parsed.data.trigger as Prisma.InputJsonValue,
+        isActive: parsed.data.isActive,
+      },
     })
+
+    if (parsed.data.nodes?.length) {
+      await tx.workflowNode.createMany({
+        data: parsed.data.nodes.map(node => ({
+          id: node.id,
+          workflowId: newWorkflow.id,
+          type: node.type,
+          config: node.config as Prisma.InputJsonValue,
+          position: node.position as Prisma.InputJsonValue,
+          nextNodes: node.nextNodes,
+        })),
+      })
+    }
+
+    return tx.workflow.findUnique({
+      where: { id: newWorkflow.id },
+      include: { nodes: true },
+    })
+  })
 
   return jsonSuccess({ workflow }, 201)
 })
@@ -139,22 +139,22 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
     }
 
-await prisma.$transaction(async (tx) => {
-        await tx.workflowNode.deleteMany({ where: { workflowId: id } })
+    await prisma.$transaction(async (tx) => {
+      await tx.workflowNode.deleteMany({ where: { workflowId: id } })
 
-        if (parsed.data.nodes.length) {
-          await tx.workflowNode.createMany({
-            data: parsed.data.nodes.map(node => ({
-              id: node.id,
-              workflowId: id,
-              type: node.type,
-              config: node.config as Prisma.InputJsonValue,
-              position: node.position as Prisma.InputJsonValue,
-              nextNodes: node.nextNodes,
-            })),
-          })
-        }
-      })
+      if (parsed.data.nodes.length) {
+        await tx.workflowNode.createMany({
+          data: parsed.data.nodes.map(node => ({
+            id: node.id,
+            workflowId: id,
+            type: node.type,
+            config: node.config as Prisma.InputJsonValue,
+            position: node.position as Prisma.InputJsonValue,
+            nextNodes: node.nextNodes,
+          })),
+        })
+      }
+    })
 
     const workflow = await prisma.workflow.findUnique({
       where: { id },
@@ -169,16 +169,16 @@ await prisma.$transaction(async (tx) => {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
-const workflow = await prisma.workflow.update({
-      where: { id },
-      data: {
-        name: parsed.data.name,
-        description: parsed.data.description,
-        trigger: parsed.data.trigger as Prisma.InputJsonValue,
-        isActive: parsed.data.isActive,
-      },
-      include: { nodes: true },
-    })
+  const workflow = await prisma.workflow.update({
+    where: { id },
+    data: {
+      name: parsed.data.name,
+      description: parsed.data.description,
+      trigger: parsed.data.trigger as Prisma.InputJsonValue,
+      isActive: parsed.data.isActive,
+    },
+    include: { nodes: true },
+  })
 
   return jsonSuccess({ workflow })
 })

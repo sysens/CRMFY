@@ -23,6 +23,7 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
   }
 
   let creds: AuthenticationCreds
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let keys: any = {}
 
   if (session.authState && session.authState !== "{}" && session.authState !== "") {
@@ -30,15 +31,15 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
       const decrypted = decryptSecret(session.authState)
       const data = JSON.parse(decrypted, BufferJSON.reviver)
       if (data.creds && data.creds.noiseKey && data.creds.signedIdentityKey) {
-          creds = data.creds
-          keys = data.keys || {}
-        } else {
-          logger.info("[whatsapp-auth] invalid creds in authState, initializing fresh creds")
-          creds = initAuthCreds()
-        }
-      } catch (e) {
-        logger.error({ err: e }, "[whatsapp-auth] failed to parse auth state, resetting")
+        creds = data.creds
+        keys = data.keys || {}
+      } else {
+        logger.info("[whatsapp-auth] invalid creds in authState, initializing fresh creds")
         creds = initAuthCreds()
+      }
+    } catch (e) {
+      logger.error({ err: e }, "[whatsapp-auth] failed to parse auth state, resetting")
+      creds = initAuthCreds()
     }
   } else {
     creds = initAuthCreds()
@@ -57,6 +58,7 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
       creds,
       keys: {
         get: (type, ids) => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const data: any = {}
           for (const id of ids) {
             let value = keys[type]?.[id]

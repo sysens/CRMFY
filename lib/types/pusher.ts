@@ -1,0 +1,79 @@
+/**
+ * Pusher Event Types
+ * 
+ * Real-time event type definitions for Pusher channels
+ */
+
+// Message Events
+export interface MessageReceivedEvent {
+  conversationId: string
+  messageId: string
+  text?: string
+  direction: 'in' | 'out'
+  createdAt: string
+}
+
+export interface MessageSentEvent {
+  messageId: string
+  status: 'sent' | 'failed'
+  conversationId?: string
+}
+
+// Deal Events
+export interface DealUpdatedEvent {
+  dealId: string
+  stageId?: string
+  ownerId?: string
+  status?: string
+  title?: string
+}
+
+export interface DealStageChangedEvent {
+  dealId: string
+  fromStageId: string
+  toStageId: string
+  pipelineId: string
+}
+
+// Notification Event
+export interface NotificationEvent {
+  id: string
+  title: string
+  body: string
+  type: string
+  link?: string
+  totalUnread?: number
+}
+
+// Conversation Event
+export interface ConversationUpdatedEvent {
+  conversationId: string
+  unreadCount?: number
+  lastMessage?: {
+    text: string
+    createdAt: string
+  }
+}
+
+// Contact Event
+export interface ContactChangedEvent {
+  contactId: string
+  action: 'created' | 'updated' | 'deleted'
+}
+
+// Generic Pusher Event
+export type PusherEvent =
+  | MessageReceivedEvent
+  | MessageSentEvent
+  | DealUpdatedEvent
+  | DealStageChangedEvent
+  | NotificationEvent
+  | ConversationUpdatedEvent
+  | ContactChangedEvent
+
+// Pusher Channel Data (for trigger)
+export interface PusherChannelData {
+  channel: string
+  event: string
+  data: unknown
+}

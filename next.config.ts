@@ -2,9 +2,9 @@ import type { NextConfig } from "next";
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs";
 
-const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN || "https://pub-bfece986ad964378ac25cf89085f67eb.r2.dev";
-const r2Hostname = r2PublicDomain.replace(/^https?:\/\//, "").replace(/\/$/, "");
-const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER || 'eu';
+const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
+const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
+const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER as string;
 
 const cspDirectives = [
   "default-src 'self'",
@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  allowedDevOrigins: ['192.168.111.4'],
+  allowedDevOrigins: ['*'],
   turbopack: {
     root: path.join(__dirname)
   },

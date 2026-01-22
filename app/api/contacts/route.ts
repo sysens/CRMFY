@@ -6,20 +6,20 @@ import { checkPermission, hasPermission } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { sanitizeText, sanitizeEmail as sanitizeEmailInput, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import {
-    IdentityConflictError,
-    assertNoIdentifierConflicts,
-    findContactByIdentifiers,
-      normalizeEmail,
-      normalizePhone,
-      formatName,
-      upsertIdentitiesForContact,
-      type ContactIdentityInput,
-    } from "@/lib/server/contacts"
+  IdentityConflictError,
+  assertNoIdentifierConflicts,
+  findContactByIdentifiers,
+  normalizeEmail,
+  normalizePhone,
+  formatName,
+  upsertIdentitiesForContact,
+  type ContactIdentityInput,
+} from "@/lib/server/contacts"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
-import { contactService } from "@/lib/server/services/contact.service"
+import { contactService } from "@/lib/server/services/contact/contact.service"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
@@ -34,18 +34,18 @@ async function serializeContact(workspaceId: string, contactId: string) {
       leadSource: true,
     },
   })
-  
+
   if (!contact) return null
 
   const customFieldValues = await prisma.customFieldValue.findMany({
-    where: { 
+    where: {
       entityType: CustomFieldEntityType.contact,
       entityId: contactId,
       workspaceId,
     },
     include: { field: true },
   })
-  
+
   return { ...contact, customFields: customFieldValues }
 }
 
@@ -180,7 +180,7 @@ export async function POST(req: NextRequest) {
       payload: { ...data, deduped: true },
       userId: auth.user.id,
       workspaceId,
-    }).catch(() => {})
+    }).catch(() => { })
   } else {
     const created = await prisma.contact.create({
       data: {
@@ -193,7 +193,7 @@ export async function POST(req: NextRequest) {
       },
     })
     contactId = created.id
-    
+
     Promise.all([
       createAuditLog({
         action: AuditAction.CREATE,
@@ -210,22 +210,22 @@ export async function POST(req: NextRequest) {
         type: "contact.created",
         payload: { name: body.name, email, phone },
       }),
-    ]).catch(() => {})
+    ]).catch(() => { })
   }
 
   const identityPromise = identities.length
     ? upsertIdentitiesForContact(workspaceId, contactId, identities).catch((err) => {
-        if (err instanceof IdentityConflictError) throw err
-      })
+      if (err instanceof IdentityConflictError) throw err
+    })
     : Promise.resolve()
 
   const customFieldPromise = body.customFields?.length
     ? upsertCustomFieldValues({
-        workspaceId,
-        entityType: CustomFieldEntityType.contact,
-        entityId: contactId,
-        values: body.customFields,
-      }).catch(() => {})
+      workspaceId,
+      entityType: CustomFieldEntityType.contact,
+      entityId: contactId,
+      values: body.customFields,
+    }).catch(() => { })
     : Promise.resolve()
 
   try {

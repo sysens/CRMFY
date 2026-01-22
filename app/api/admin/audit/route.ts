@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { forbidden, handleApiError } from "@/lib/server/response"
+import { forbidden, handleApiError } from "@/lib/server/responses"
 import { Prisma } from "@prisma/client"
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

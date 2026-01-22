@@ -4,7 +4,7 @@ import { DocumentCategory } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const templateUpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),

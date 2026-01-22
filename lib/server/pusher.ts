@@ -20,7 +20,7 @@ export function getPusherServer() {
 export async function broadcastToWorkspace(
   workspaceId: string,
   event: string,
-  data: any
+  data: unknown
 ) {
   try {
     await pusher.trigger(`workspace-${workspaceId}`, event, data)
@@ -43,7 +43,7 @@ export async function broadcastTypingIndicator(
 export async function sendRealtimeNotification(
   workspaceId: string,
   event: string,
-  data: any
+  data: unknown
 ) {
   await broadcastToWorkspace(workspaceId, event, data)
 }
@@ -59,3 +59,4 @@ export async function sendTaskReminder(
 ) {
   await sendRealtimeNotification(workspaceId, "TASK_REMINDER", taskData)
 }
+

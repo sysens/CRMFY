@@ -7,10 +7,8 @@ export * from './automations'
 export * from './audit-logger'
 export * from './webhooks'
 export * from './trash'
-export * from './tasks'
-export * from './reports'
-export * from './permissions'
-export * from './contacts'
+// export * from './tasks' // Covered by ./services
+// export * from './contacts' // Covered by ./services
 export * from './custom-fields'
 export * from './lead-sources'
 export * from './events'

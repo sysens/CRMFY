@@ -34,7 +34,7 @@ export { logger, createChildLogger, logRequest, logDatabaseQuery, logExternalApi
 export type { Logger } from 'pino'
 
 export * from '../api-handler'
-export * from '../response'
+export * from '../responses'
 export * from '../rate-limit'
 export * from '../cache'
 export * from '../session'

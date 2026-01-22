@@ -9,7 +9,7 @@ interface PendingUpdate {
   id: string;
   url: string;
   method: string;
-  body: any;
+  body: unknown;
   timestamp: number;
 }
 
@@ -21,7 +21,7 @@ export function getPendingUpdates(): PendingUpdate[] {
   return stored ? JSON.parse(stored) : [];
 }
 
-export function addPendingUpdate(url: string, method: string, body: any) {
+export function addPendingUpdate(url: string, method: string, body: unknown) {
   const updates = getPendingUpdates();
   const newUpdate: PendingUpdate = {
     id: Math.random().toString(36).substr(2, 9),

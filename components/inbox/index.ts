@@ -7,3 +7,5 @@ export { ConversationListHeader, ConversationSearchBar, ConversationFilterTabs, 
 export { ChatDetailsPanel } from './ChatDetailsPanel';
 export { MessageInput } from './MessageInput';
 export { MessageList } from './MessageList';
+export { ConversationsSidebar } from './ConversationsSidebar';
+export { ChatArea } from './ChatArea';

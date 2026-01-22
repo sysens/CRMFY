@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/response"
+import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache, getCachedUniversities } from "@/lib/server/cached-queries"
 
 const universityCreateSchema = z.object({
@@ -20,7 +20,7 @@ const universityUpdateSchema = universityCreateSchema.partial()
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const includeInactive = url.searchParams.get("includeInactive") === "true"
-  
+
   if (includeInactive) {
     const universities = await prisma.university.findMany({
       where: { workspaceId: auth.workspace.id },

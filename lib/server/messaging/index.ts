@@ -1,4 +1,4 @@
-export { activeClients, activeListeners, getWorkerId } from '../telegram-client'
+// export { activeClients, activeListeners, getWorkerId } from '../telegram-client'
 export * from '../whatsapp-service'
 export * from '../whatsapp-auth-state'
 export * from '../whatsapp-client'

@@ -1,1 +1,1 @@
-export { handleApiError } from "./response"
+export { handleApiError } from "./responses"

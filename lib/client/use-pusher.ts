@@ -3,13 +3,22 @@
 import { useEffect, useRef, useCallback, useState } from "react"
 import PusherClient from "pusher-js"
 import type { Channel } from "pusher-js"
+import type {
+  MessageReceivedEvent,
+  DealUpdatedEvent,
+  NotificationEvent,
+  ConversationUpdatedEvent,
+} from "@/lib/types/pusher"
+
+// Generic event data type for Pusher events (used for raw channel data)
+type PusherEventData = Record<string, unknown>
 
 interface UsePusherOptions {
   workspaceId: string | null
-  onMessage?: (data: any) => void
-  onDealUpdate?: (data: any) => void
-  onNotification?: (data: any) => void
-  onConversationUpdate?: (data: any) => void
+  onMessage?: (data: MessageReceivedEvent) => void
+  onDealUpdate?: (data: DealUpdatedEvent) => void
+  onNotification?: (data: NotificationEvent) => void
+  onConversationUpdate?: (data: ConversationUpdatedEvent) => void
   enabled?: boolean
 }
 
@@ -72,7 +81,7 @@ function getPusher(): PusherClient | null {
       notifyStateListeners()
     })
 
-    globalPusher.connection.bind("error", (err: any) => {
+    globalPusher.connection.bind("error", (err: { message?: string }) => {
       connectionState = {
         ...connectionState,
         isConnected: false,
@@ -98,11 +107,11 @@ function getPusher(): PusherClient | null {
   return globalPusher
 }
 
-function handleBatchedEvent(data: any, handler: (item: any) => void) {
+function handleBatchedEvent<T>(data: PusherEventData, handler: (item: T) => void) {
   if (data?.batch && Array.isArray(data.items)) {
-    data.items.forEach(handler)
+    (data.items as T[]).forEach(handler)
   } else {
-    handler(data)
+    handler(data as T)
   }
 }
 
@@ -155,41 +164,41 @@ export function usePusher({
       notifyStateListeners()
     })
 
-    channel.bind("pusher:subscription_error", (err: any) => {
+    channel.bind("pusher:subscription_error", (err: { message?: string }) => {
       console.error("Pusher subscription error:", err)
       scheduleReconnect()
     })
 
-    channel.bind("message.received", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onMessage?.(item))
+    channel.bind("message.received", (data: PusherEventData) => {
+      handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
     })
 
-    channel.bind("message:new", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onMessage?.(item))
+    channel.bind("message:new", (data: PusherEventData) => {
+      handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
     })
 
-    channel.bind("deal.updated", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    channel.bind("deal.updated", (data: PusherEventData) => {
+      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
     })
 
-    channel.bind("deal:change", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    channel.bind("deal:change", (data: PusherEventData) => {
+      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
     })
 
-    channel.bind("deal.stage_changed", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onDealUpdate?.(item))
+    channel.bind("deal.stage_changed", (data: PusherEventData) => {
+      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
     })
 
-    channel.bind("notification", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onNotification?.(item))
+    channel.bind("notification", (data: PusherEventData) => {
+      handleBatchedEvent<NotificationEvent>(data, (item) => handlersRef.current.onNotification?.(item))
     })
 
-    channel.bind("conversation.updated", (data: any) => {
-      handleBatchedEvent(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+    channel.bind("conversation.updated", (data: PusherEventData) => {
+      handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
     })
 
-    channel.bind("contact:change", (data: any) => {
-      handleBatchedEvent(data, () => {})
+    channel.bind("contact:change", (data: PusherEventData) => {
+      handleBatchedEvent<PusherEventData>(data, () => { })
     })
   }, [workspaceId, enabled])
 
@@ -292,7 +301,7 @@ export function usePusher({
   }
 }
 
-export function usePusherMessages(workspaceId: string | null, onMessage: (data: any) => void) {
+export function usePusherMessages(workspaceId: string | null, onMessage: (data: MessageReceivedEvent) => void) {
   return usePusher({
     workspaceId,
     onMessage,

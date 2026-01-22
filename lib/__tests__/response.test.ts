@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { 
-  jsonError, 
-  jsonSuccess, 
-  unauthorized, 
-  forbidden, 
-  notFound, 
-  badRequest, 
+import {
+  jsonError,
+  jsonSuccess,
+  unauthorized,
+  forbidden,
+  notFound,
+  badRequest,
   noWorkspace,
   requireWorkspace,
   handleApiError
-} from '@/lib/server/response'
+} from '@/lib/server/responses'
 import { ZodError } from 'zod'
 
 describe('Response Helpers', () => {
@@ -17,7 +17,7 @@ describe('Response Helpers', () => {
     it('should return error response with status', async () => {
       const response = jsonError('Test error', 400, 'BAD_REQUEST')
       const data = await response.json()
-      
+
       expect(response.status).toBe(400)
       expect(data.error).toBe('Test error')
       expect(data.code).toBe('BAD_REQUEST')
@@ -29,7 +29,7 @@ describe('Response Helpers', () => {
       const testData = { id: '123', name: 'Test' }
       const response = jsonSuccess(testData)
       const data = await response.json()
-      
+
       expect(response.status).toBe(200)
       expect(data).toEqual(testData)
     })
@@ -72,7 +72,7 @@ describe('Response Helpers', () => {
       const issues = { field: ['error'] }
       const response = badRequest('Validation failed', issues)
       const data = await response.json()
-      
+
       expect(response.status).toBe(400)
       expect(data.issues).toEqual(issues)
     })
@@ -82,7 +82,7 @@ describe('Response Helpers', () => {
     it('should return workspace error', async () => {
       const response = noWorkspace()
       const data = await response.json()
-      
+
       expect(response.status).toBe(400)
       expect(data.code).toBe('NO_WORKSPACE')
     })
@@ -99,9 +99,9 @@ describe('Response Helpers', () => {
     })
 
     it('should return true when workspace exists', () => {
-      const auth = { 
-        user: { id: '1' }, 
-        workspace: { id: 'ws1', name: 'Test' } 
+      const auth = {
+        user: { id: '1' },
+        workspace: { id: 'ws1', name: 'Test' }
       } as never
       expect(requireWorkspace(auth)).toBe(true)
     })
@@ -112,7 +112,7 @@ describe('Response Helpers', () => {
       const zodError = new ZodError([
         { code: 'invalid_type', expected: 'string', received: 'number', path: ['name'], message: 'Expected string' }
       ])
-      
+
       const response = handleApiError(zodError)
       expect(response.status).toBe(400)
     })

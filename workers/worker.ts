@@ -13,7 +13,7 @@ import {
 import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob } from "../lib/server/outbound"
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
 import { captureError } from "../lib/server/monitoring"
-import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
+// import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
 
@@ -89,13 +89,14 @@ console.log(`[webhooks] listening on queue: ${WEBHOOK_DELIVERY_QUEUE}`)
 console.log(`[outbound] listening on queue: ${OUTBOUND_MESSAGE_QUEUE}`)
 console.log(`[automation-time-based] listening on queue: ${TIME_BASED_AUTOMATION_QUEUE}`)
 
-initializeAllClients()
-  .then(() => {
-    console.log("[telegram] Telegram clients initialized")
-    startHealthCheck(60000)
-    console.log("[telegram] Health check started (60s interval)")
-  })
-  .catch((err: Error) => console.error("[telegram] Failed to initialize clients:", err))
+// Telegram clients are now handled by the bridge/microservice
+// initializeAllClients()
+//   .then(() => {
+//     console.log("[telegram] Telegram clients initialized")
+//     startHealthCheck(60000)
+//     console.log("[telegram] Health check started (60s interval)")
+//   })
+//   .catch((err: Error) => console.error("[telegram] Failed to initialize clients:", err))
 
 setInterval(async () => {
   try {
@@ -120,7 +121,7 @@ setInterval(async () => {
 }, 24 * 60 * 60 * 1000)
 
 async function shutdown() {
-  stopHealthCheck()
+  // stopHealthCheck()
   await Promise.allSettled([
     worker.close(),
     inboundWorker.close(),
