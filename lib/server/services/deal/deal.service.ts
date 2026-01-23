@@ -3,13 +3,27 @@ import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput } from "./deal.types"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
+import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 
 const CACHE_TTL = 300
 
 export class DealService {
   async findMany(filters: DealFilters) {
-    const { page = 1, limit = 50 } = filters
-    const { deals, total } = await repo.findDeals(filters)
+    const { workspaceId, page = 1, limit = 50, pipelineId, stageId, contactId, ownerId, status, q } = filters
+
+    const shouldCache = !q && !contactId && !ownerId && !status && page === 1
+    const cacheKey = getCacheKey("deals", workspaceId, `list:${pipelineId || 'all'}:${stageId || 'all'}:${page}:${limit}`)
+
+    const fetchData = async () => {
+      return repo.findDeals(filters)
+    }
+
+    const { deals, total } = shouldCache
+      ? await cachedQuery(cacheKey, fetchData, {
+          ttl: CACHE_STRATEGIES.deals.ttl,
+          tags: [`deals:${workspaceId}`]
+        })
+      : await fetchData()
 
     return {
       data: deals,
@@ -60,6 +74,9 @@ export class DealService {
       })))
     }
 
+    await invalidateEntityCache("deals", workspaceId)
+    await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
+
     logger.info({
       type: "business_event",
       event: "deal_created",
@@ -77,6 +94,7 @@ export class DealService {
     const deal = await repo.updateDeal(id, workspaceId, updateData)
 
     await cache.del(`deal:${id}`)
+    await invalidateEntityCache("deals", workspaceId)
 
     logger.info({
       type: "business_event",
@@ -104,6 +122,8 @@ export class DealService {
     const updated = await repo.updateDeal(id, workspaceId, { stageId })
 
     await cache.del(`deal:${id}`)
+    await invalidateEntityCache("deals", workspaceId)
+    await cache.del(`kanban:${workspaceId}:${deal.pipelineId}`)
 
     logger.info({
       type: "business_event",
@@ -118,8 +138,13 @@ export class DealService {
   }
 
   async delete(id: string, workspaceId: string) {
+    const deal = await this.findById(id, workspaceId)
     await repo.deleteDeal(id, workspaceId)
     await cache.del(`deal:${id}`)
+    await invalidateEntityCache("deals", workspaceId)
+    if (deal) {
+      await cache.del(`kanban:${workspaceId}:${deal.pipelineId}`)
+    }
 
     logger.info({
       type: "business_event",
