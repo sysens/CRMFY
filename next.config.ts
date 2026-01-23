@@ -80,6 +80,8 @@ export default withSentryConfig(nextConfig, {
 
   widenClientFileUpload: true,
 
+  tunnelRoute: "/monitoring",
+
   sourcemaps: {
     ignore: [
       '**/page_client-reference-manifest.js',
