@@ -69,6 +69,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     page: result.pagination.page,
     limit: result.pagination.limit,
     totalPages: result.pagination.totalPages,
+    nextCursor: result.pagination.nextCursor,
+    hasMore: result.pagination.hasMore,
   })
 })
 

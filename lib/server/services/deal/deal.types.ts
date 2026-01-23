@@ -10,6 +10,7 @@ export interface DealFilters {
   leadSourceId?: string
   page?: number
   limit?: number
+  cursor?: string | null
 }
 
 export interface DealCreateInput {

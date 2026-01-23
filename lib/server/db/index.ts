@@ -18,3 +18,20 @@ export {
   optimizedFindMany, 
   countWithEstimate 
 } from "./operations"
+export {
+  buildCursorQuery,
+  processCursorResults,
+  processHybridResults,
+  getOffsetFromPage,
+  encodeCursor,
+  decodeCursor,
+  buildCompositeCursor,
+  parseCompositeCursor,
+  type CursorPaginationParams,
+  type CursorPaginationResult,
+  type OffsetPaginationParams,
+  type OffsetPaginationResult,
+  type HybridPaginationParams,
+  type HybridPaginationResult,
+  type CompositeCursor,
+} from "./pagination"

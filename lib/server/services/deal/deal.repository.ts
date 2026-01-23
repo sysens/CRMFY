@@ -2,7 +2,6 @@ import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { DealFilters, DealCreateInput } from "./deal.types"
 
-// Includes needed for Deal Lists and Kanban
 const DEAL_INCLUDE = {
   contact: { select: { id: true, name: true, email: true, phone: true } },
   owner: { select: { id: true, name: true, email: true } },
@@ -12,7 +11,7 @@ const DEAL_INCLUDE = {
 }
 
 export async function findDeals(filters: DealFilters) {
-  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, page = 1, limit = 50 } = filters
+  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, page = 1, limit = 50, cursor } = filters
 
   const where: Prisma.DealWhereInput = {
     workspaceId,
@@ -32,18 +31,24 @@ export async function findDeals(filters: DealFilters) {
     }),
   }
 
+  const take = limit + 1
+
   const [deals, total] = await Promise.all([
     prisma.deal.findMany({
       where,
       include: DEAL_INCLUDE,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
+      take,
     }),
     prisma.deal.count({ where }),
   ])
 
-  return { deals, total }
+  const hasMore = deals.length > limit
+  const resultDeals = hasMore ? deals.slice(0, limit) : deals
+  const nextCursor = hasMore && resultDeals.length > 0 ? resultDeals[resultDeals.length - 1].id : null
+
+  return { deals: resultDeals, total, nextCursor, hasMore }
 }
 
 export async function findDealById(id: string, workspaceId: string) {

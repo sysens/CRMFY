@@ -10,6 +10,7 @@ export interface LeadFilters {
   ownerId?: string
   page?: number
   limit?: number
+  cursor?: string | null
 }
 
 export interface LeadCreateInput {
@@ -35,7 +36,7 @@ export interface LeadUpdateInput {
 
 export class LeadService {
   async findMany(filters: LeadFilters) {
-    const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50 } = filters
+    const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
     
     const where: Prisma.LeadWhereInput = {
       workspaceId,
@@ -53,6 +54,8 @@ export class LeadService {
       }),
     }
 
+    const take = limit + 1
+
     const [leads, total] = await Promise.all([
       prisma.lead.findMany({
         where,
@@ -60,20 +63,26 @@ export class LeadService {
           owner: { select: { id: true, name: true, email: true } },
           leadSource: { select: { id: true, name: true, slug: true } },
         },
-        orderBy: { createdAt: "desc" },
-        skip: (page - 1) * limit,
-        take: limit,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
+        take,
       }),
       prisma.lead.count({ where }),
     ])
 
+    const hasMore = leads.length > limit
+    const resultLeads = hasMore ? leads.slice(0, limit) : leads
+    const nextCursor = hasMore && resultLeads.length > 0 ? resultLeads[resultLeads.length - 1].id : null
+
     return {
-      data: leads,
+      data: resultLeads,
       pagination: {
-        page,
+        page: cursor ? 1 : page,
         limit,
         total,
         totalPages: Math.ceil(total / limit),
+        nextCursor,
+        hasMore,
       },
     }
   }

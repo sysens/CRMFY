@@ -9,16 +9,16 @@ const CACHE_TTL = 300
 
 export class DealService {
   async findMany(filters: DealFilters) {
-    const { workspaceId, page = 1, limit = 50, pipelineId, stageId, contactId, ownerId, status, q } = filters
+    const { workspaceId, page = 1, limit = 50, pipelineId, stageId, contactId, ownerId, status, q, cursor } = filters
 
-    const shouldCache = !q && !contactId && !ownerId && !status && page === 1
+    const shouldCache = !q && !contactId && !ownerId && !status && page === 1 && !cursor
     const cacheKey = getCacheKey("deals", workspaceId, `list:${pipelineId || 'all'}:${stageId || 'all'}:${page}:${limit}`)
 
     const fetchData = async () => {
       return repo.findDeals(filters)
     }
 
-    const { deals, total } = shouldCache
+    const { deals, total, nextCursor, hasMore } = shouldCache
       ? await cachedQuery(cacheKey, fetchData, {
           ttl: CACHE_STRATEGIES.deals.ttl,
           tags: [`deals:${workspaceId}`]
@@ -28,10 +28,12 @@ export class DealService {
     return {
       data: deals,
       pagination: {
-        page,
+        page: cursor ? 1 : page,
         limit,
         total,
         totalPages: Math.ceil(total / limit),
+        nextCursor,
+        hasMore,
       },
     }
   }
