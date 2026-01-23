@@ -17,7 +17,7 @@ import {
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
-import { NotFoundError, AuthenticationError, AuthorizationError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
+import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
 
 const identitySchema = z.object({
   provider: z.nativeEnum(Provider),
@@ -76,29 +76,28 @@ async function serializeContact(workspaceId: string, contactId: string) {
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await getAuth(req)
-    if (!auth || !auth.workspace) throw new AuthenticationError()
-    if (!auth.membership) throw new AuthorizationError()
+    if (!auth || !auth.workspace) throw new UnauthorizedError()
+    if (!auth.membership) throw new ForbiddenError()
 
     const { id } = await params
     const contact = await serializeContact(auth.workspace.id, id)
     if (!contact) throw new NotFoundError("Contact", id)
 
     if (!canAccessEntity(auth, contact, "contacts:view_all")) {
-      throw new AuthorizationError("No access to this contact")
+      throw new ForbiddenError("No access to this contact")
     }
 
     return NextResponse.json({ contact })
   } catch (error) {
-    const { statusCode, body } = handleError(error)
-    return NextResponse.json(body, { status: statusCode })
+    return handleError(error)
   }
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await getAuth(req)
-    if (!auth || !auth.workspace) throw new AuthenticationError()
-    if (!auth.membership) throw new AuthorizationError()
+    if (!auth || !auth.workspace) throw new UnauthorizedError()
+    if (!auth.membership) throw new ForbiddenError()
 
     const { id } = await params
     const workspaceId = auth.workspace.id
@@ -106,13 +105,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!contact) throw new NotFoundError("Contact", id)
 
     if (!canAccessEntity(auth, contact, "contacts:edit_all")) {
-      throw new AuthorizationError("No edit access")
+      throw new ForbiddenError("No edit access")
     }
 
     const body = await req.json().catch(() => ({}))
     const parsed = updateSchema.safeParse(body)
     if (!parsed.success) {
-      throw new ValidationError("Invalid body", parsed.error.flatten().fieldErrors as any)
+      throw new ValidationError(parsed.error.issues, "Invalid body")
     }
 
     const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
@@ -186,10 +185,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (error) {
     if (error instanceof IdentityConflictError) {
       const conflictErr = new ConflictError(error.message)
-      return NextResponse.json(conflictErr.toJSON(), { status: conflictErr.statusCode })
+      return conflictErr.toResponse()
     }
-    const { statusCode, body } = handleError(error)
-    return NextResponse.json(body, { status: statusCode })
+    return handleError(error)
   }
 }
 
@@ -197,8 +195,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   try {
     const { id } = await params
     const auth = await getAuth(req)
-    if (!auth || !auth.workspace) throw new AuthenticationError()
-    if (!auth.membership) throw new AuthorizationError()
+    if (!auth || !auth.workspace) throw new UnauthorizedError()
+    if (!auth.membership) throw new ForbiddenError()
 
     const contact = await prisma.contact.findFirst({
       where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
@@ -206,7 +204,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (!contact) throw new NotFoundError("Contact", id)
 
     if (!canAccessEntity(auth, contact, "contacts:delete_all")) {
-      throw new AuthorizationError("No delete access")
+      throw new ForbiddenError("No delete access")
     }
 
     const now = new Date()
@@ -246,7 +244,6 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     return NextResponse.json({ ok: true })
   } catch (error) {
-    const { statusCode, body } = handleError(error)
-    return NextResponse.json(body, { status: statusCode })
+    return handleError(error)
   }
 }
