@@ -8,7 +8,7 @@ const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER as string;
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval' blob:",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.sentry.io",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
@@ -72,26 +72,14 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  // For all available options, see:
-  // https://www.npmjs.com/package/@sentry/webpack-plugin#options
-
   org: "cyberacademy",
 
   project: "crmpro",
 
-  // Only print logs for uploading source maps in CI
   silent: !process.env.CI,
 
-  // For all available options, see:
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
-
-  // Upload a larger set of source maps for prettier stack traces (increases build time)
   widenClientFileUpload: true,
 
-  // Route browser requests to Sentry through a Next.js rewrite to circumvent ad-blockers.
-  tunnelRoute: "/monitoring",
-  
-  // Ignore source map warnings for reference manifests (they don't need source maps)
   sourcemaps: {
     ignore: [
       '**/page_client-reference-manifest.js',
@@ -100,12 +88,9 @@ export default withSentryConfig(nextConfig, {
   },
 
   webpack: {
-    // Enables automatic instrumentation of Vercel Cron Monitors
     automaticVercelMonitors: true,
 
-    // Tree-shaking options for reducing bundle size
     treeshake: {
-      // Automatically tree-shake Sentry logger statements to reduce bundle size
       removeDebugLogging: true,
     },
   },
