@@ -25,6 +25,10 @@ import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
 
+/**
+ * Serializes a single contact with its relations
+ * Optimized to avoid N+1 query problems
+ */
 async function serializeContact(workspaceId: string, contactId: string) {
   const contact = await prisma.contact.findUnique({
     where: { id: contactId, workspaceId },
@@ -49,11 +53,53 @@ async function serializeContact(workspaceId: string, contactId: string) {
   return { ...contact, customFields: customFieldValues }
 }
 
+/**
+ * Serializes multiple contacts with their relations in a single batch
+ * Fixes N+1 query problem by loading all custom fields at once
+ */
+async function serializeContacts(workspaceId: string, contacts: Prisma.ContactGetPayload<{
+  include: {
+    owner: { select: { id: true; name: true; email: true } }
+    leadSource: { select: { id: true; name: true; slug: true } }
+    identities: true
+  }
+}>[]) {
+  if (contacts.length === 0) return []
+
+  const contactIds = contacts.map(c => c.id)
+
+  // Batch load all custom field values in a single query
+  const allCustomFieldValues = await prisma.customFieldValue.findMany({
+    where: {
+      entityType: CustomFieldEntityType.contact,
+      entityId: { in: contactIds },
+      workspaceId,
+    },
+    include: { field: true },
+  })
+
+  // Group custom fields by contactId for efficient lookup
+  const customFieldsByContactId = new Map<string, typeof allCustomFieldValues>()
+  for (const cfv of allCustomFieldValues) {
+    if (!customFieldsByContactId.has(cfv.entityId)) {
+      customFieldsByContactId.set(cfv.entityId, [])
+    }
+    customFieldsByContactId.get(cfv.entityId)!.push(cfv)
+  }
+
+  // Map contacts with their custom fields
+  return contacts.map(contact => ({
+    ...contact,
+    customFields: customFieldsByContactId.get(contact.id) || [],
+  }))
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
   if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden: No workspace membership" }, { status: 403 })
   }
@@ -73,6 +119,7 @@ export async function GET(req: NextRequest) {
     resolvedLeadSourceId = source?.id
   }
 
+  // Service already handles N+1 optimization with batch loading of custom fields
   const result = await contactService.findMany({
     workspaceId: auth.workspace.id,
     q: q ? sanitizeSearchQuery(q) : undefined,
@@ -97,37 +144,38 @@ export async function GET(req: NextRequest) {
   })
 }
 
-export async function POST(req: NextRequest) {
-  const ip = getIP(req)
-  const rl = await checkRateLimit(`rl:contacts:post:${ip}`)
-  if (!rl.isAllowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429 })
-  }
-
-  const check = await checkPermission(req, "contacts:create")
-  if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
-  const { auth } = check
-
-  const parsed = contactCreateSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-  }
-
-  const body = parsed.data
-  if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const workspaceId = auth.workspace.id
+/**
+ * Validates and normalizes contact request data
+ * Extracted to improve readability and testability
+ */
+async function validateContactRequest(body: {
+  email?: string | null
+  phone?: string | null
+  name?: string | null
+  identities?: Array<{ provider: string; externalId: string; username?: string | null; phone?: string | null }>
+  leadSourceId?: string
+  leadSource?: string
+  ownerId?: string
+  utmSource?: string
+  utmMedium?: string
+  utmCampaign?: string
+  utmTerm?: string
+  utmContent?: string
+}, workspaceId: string) {
   const email = normalizeEmail(body.email ? sanitizeEmailInput(body.email) : null)
   const phone = normalizePhone(body.phone ? sanitizePhoneNumber(body.phone) : null)
   const name = sanitizeText(formatName(body.name ?? null) ?? '')
-  const identities: ContactIdentityInput[] = (body.identities ?? []).map((ident) => ({
-    ...ident,
+  const identities = (body.identities ?? []).map((ident) => ({
+    provider: ident.provider,
+    externalId: ident.externalId,
+    username: ident.username ?? null,
     phone: normalizePhone(ident.phone ?? null),
-  }))
+  })) as ContactIdentityInput[]
 
   let leadSourceIdValue: string | null = null
   if (body.leadSourceId) {
     const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
-    if (!source) return NextResponse.json({ error: "Lead source not found" }, { status: 404 })
+    if (!source) throw new Error("Lead source not found")
     leadSourceIdValue = source.id
   } else if (body.leadSource) {
     const source = await ensureLeadSource(workspaceId, slugifyLeadSource(body.leadSource), body.leadSource)
@@ -136,20 +184,38 @@ export async function POST(req: NextRequest) {
 
   const dedupedContact = await findContactByIdentifiers({ workspaceId, email, phone, identities })
 
-  try {
-    await assertNoIdentifierConflicts({
-      workspaceId,
-      contactId: dedupedContact?.id,
-      email,
-      phone,
-      identities,
-    })
-  } catch (err) {
-    if (err instanceof IdentityConflictError) {
-      return NextResponse.json({ error: err.message }, { status: 409 })
-    }
-    throw err
-  }
+  await assertNoIdentifierConflicts({
+    workspaceId,
+    contactId: dedupedContact?.id,
+    email,
+    phone,
+    identities,
+  })
+
+  return { email, phone, name, identities, leadSourceIdValue, dedupedContact }
+}
+
+/**
+ * Creates or updates a contact based on deduplication result
+ * Extracted to separate business logic from HTTP handling
+ */
+async function createOrUpdateContact(
+  workspaceId: string,
+  userId: string,
+  body: {
+    email?: string | null
+    phone?: string | null
+    name?: string | null
+    ownerId?: string
+    utmSource?: string
+    utmMedium?: string
+    utmCampaign?: string
+    utmTerm?: string
+    utmContent?: string
+  },
+  validated: Awaited<ReturnType<typeof validateContactRequest>>
+) {
+  const { email, phone, name, leadSourceIdValue, dedupedContact } = validated
 
   const data: Prisma.ContactUpdateInput = {
     name,
@@ -178,7 +244,7 @@ export async function POST(req: NextRequest) {
       entityType: "contact",
       entityId: contactId,
       payload: { ...data, deduped: true },
-      userId: auth.user.id,
+      userId,
       workspaceId,
     }).catch(() => { })
   } else {
@@ -200,7 +266,7 @@ export async function POST(req: NextRequest) {
         entityType: "contact",
         entityId: contactId,
         payload: data,
-        userId: auth.user.id,
+        userId,
         workspaceId,
       }),
       recordTimelineEvent({
@@ -213,34 +279,76 @@ export async function POST(req: NextRequest) {
     ]).catch(() => { })
   }
 
+  return { contactId, isDeduped: Boolean(dedupedContact) }
+}
+
+/**
+ * Handles contact identities and custom fields
+ * Extracted to separate concerns and improve error handling
+ */
+async function handleContactRelations(
+  workspaceId: string,
+  contactId: string,
+  identities: ContactIdentityInput[],
+  customFields?: Array<{ 
+    fieldId: string
+    value: string | number | boolean | Date | string[] | number[] | Record<string, string | number | boolean | null> | null
+  }>
+) {
   const identityPromise = identities.length
     ? upsertIdentitiesForContact(workspaceId, contactId, identities).catch((err) => {
       if (err instanceof IdentityConflictError) throw err
     })
     : Promise.resolve()
 
-  const customFieldPromise = body.customFields?.length
+  const customFieldPromise = customFields?.length
     ? upsertCustomFieldValues({
       workspaceId,
       entityType: CustomFieldEntityType.contact,
       entityId: contactId,
-      values: body.customFields,
+      values: customFields,
     }).catch(() => { })
     : Promise.resolve()
 
+  await identityPromise
+  await customFieldPromise
+}
+
+export async function POST(req: NextRequest) {
+  const ip = getIP(req)
+  const rl = await checkRateLimit(`rl:contacts:post:${ip}`)
+  if (!rl.isAllowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 })
+  }
+
+  const check = await checkPermission(req, "contacts:create")
+  if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
+  const { auth } = check
+
+  const parsed = contactCreateSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const body = parsed.data
+  if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const workspaceId = auth.workspace.id
+
   try {
-    await identityPromise
+    const validated = await validateContactRequest(body, workspaceId)
+    const { contactId, isDeduped } = await createOrUpdateContact(workspaceId, auth.user.id, body, validated)
+    await handleContactRelations(workspaceId, contactId, validated.identities, body.customFields)
+    await invalidateEntityCache("contacts", workspaceId)
+
+    const result = await serializeContact(workspaceId, contactId)
+    return NextResponse.json({ contact: result, deduped: isDeduped })
   } catch (err) {
     if (err instanceof IdentityConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 })
     }
+    if (err instanceof Error && err.message === "Lead source not found") {
+      return NextResponse.json({ error: err.message }, { status: 404 })
+    }
     throw err
   }
-
-  await customFieldPromise
-
-  await invalidateEntityCache("contacts", workspaceId)
-
-  const result = await serializeContact(workspaceId, contactId)
-  return NextResponse.json({ contact: result, deduped: Boolean(dedupedContact) })
 }

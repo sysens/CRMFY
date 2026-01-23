@@ -1,13 +1,27 @@
 import { redis } from "./redis"
 import { logger } from "./logger"
 
+// Time conversion constants - improves readability and maintainability
+const SECONDS_IN_MINUTE = 60
+const MINUTES_IN_HOUR = 60
+const SECONDS_IN_HOUR = SECONDS_IN_MINUTE * MINUTES_IN_HOUR
+
+/**
+ * Cache TTL (Time To Live) values in seconds
+ * - WORKSPACE: 1 hour - workspace data changes infrequently
+ * - PIPELINES: 30 minutes - pipeline configuration is relatively stable
+ * - USER: 1 hour - user data rarely changes during a session
+ * - DASHBOARD: 5 minutes - dashboard stats need frequent updates
+ * - CONTACTS: 10 minutes - balance between freshness and performance
+ * - DEALS: 10 minutes - balance between freshness and performance
+ */
 export const CACHE_TTL = {
-  WORKSPACE: 3600,
-  PIPELINES: 1800,
-  USER: 3600,
-  DASHBOARD: 300,
-  CONTACTS: 600,
-  DEALS: 600,
+  WORKSPACE: SECONDS_IN_HOUR,
+  PIPELINES: 30 * SECONDS_IN_MINUTE,
+  USER: SECONDS_IN_HOUR,
+  DASHBOARD: 5 * SECONDS_IN_MINUTE,
+  CONTACTS: 10 * SECONDS_IN_MINUTE,
+  DEALS: 10 * SECONDS_IN_MINUTE,
 }
 
 export const CACHE_KEYS = {
@@ -31,7 +45,7 @@ export async function getCached<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function setCache(key: string, data: unknown, ttlSeconds: number = 3600, tags?: string[]): Promise<void> {
+export async function setCache(key: string, data: unknown, ttlSeconds: number = SECONDS_IN_HOUR, tags?: string[]): Promise<void> {
   try {
     await redis.set(key, JSON.stringify(data), { ex: ttlSeconds })
     

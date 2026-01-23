@@ -33,9 +33,27 @@ export function sessionExpiry(days = 1): Date {
   return expiresAt
 }
 
-export const PASSWORD_MIN_LENGTH = 8
+export const PASSWORD_MIN_LENGTH = 12 // Increased from 8 for better security
 export const PASSWORD_MAX_LENGTH = 128
 
+// Common weak passwords to reject
+const COMMON_PASSWORDS = new Set([
+  'password', 'password123', '123456', '12345678', 'qwerty', 'abc123',
+  'monkey', '1234567', 'letmein', 'trustno1', 'dragon', 'baseball',
+  'iloveyou', 'master', 'sunshine', 'ashley', 'bailey', 'passw0rd',
+  'shadow', '123123', '654321', 'superman', 'qazwsx', 'michael',
+])
+
+/**
+ * Validates password strength with comprehensive security checks
+ * Requirements:
+ * - Minimum 12 characters (industry best practice)
+ * - At least one uppercase letter
+ * - At least one lowercase letter
+ * - At least one number
+ * - At least one special character
+ * - Not in common password list
+ */
 export function validatePasswordStrength(password: string): {
   valid: boolean
   errors: string[]
@@ -48,6 +66,31 @@ export function validatePasswordStrength(password: string): {
 
   if (password.length > PASSWORD_MAX_LENGTH) {
     errors.push(`Parol ${PASSWORD_MAX_LENGTH} ta belgidan oshmasligi kerak`)
+  }
+
+  // Check for uppercase letter
+  if (!/[A-Z]/.test(password)) {
+    errors.push('Parol kamida bitta katta harf (A-Z) bo\'lishi kerak')
+  }
+
+  // Check for lowercase letter
+  if (!/[a-z]/.test(password)) {
+    errors.push('Parol kamida bitta kichik harf (a-z) bo\'lishi kerak')
+  }
+
+  // Check for number
+  if (!/\d/.test(password)) {
+    errors.push('Parol kamida bitta raqam (0-9) bo\'lishi kerak')
+  }
+
+  // Check for special character
+  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+    errors.push('Parol kamida bitta maxsus belgi (!@#$%^&* va h.k.) bo\'lishi kerak')
+  }
+
+  // Check against common passwords
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+    errors.push('Bu parol juda oddiy va xavfsiz emas. Boshqa parol tanlang')
   }
 
   return {

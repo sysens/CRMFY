@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import * as repo from "./task.repository"
 import { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task.types"
 import { logger } from "@/lib/server/logger"
+import { DateRangeStrategyFactory } from "./date-range-strategy"
 
 // --- Helper Functions ---
 
@@ -24,21 +25,14 @@ function dateBoundaries(tzOffsetMinutes?: number) {
   return { startOfToday, startOfTomorrow, startOfDayAfterTomorrow, startOfNextWeek }
 }
 
+/**
+ * Calculates date range using Strategy Pattern
+ * Now follows Open/Closed Principle - open for extension, closed for modification
+ */
 function presetRange(preset: string, tzOffsetMinutes?: number) {
   const boundaries = dateBoundaries(tzOffsetMinutes)
-  const { startOfToday, startOfTomorrow, startOfDayAfterTomorrow, startOfNextWeek } = boundaries
-  switch (preset) {
-    case "overdue":
-      return { lt: startOfToday }
-    case "today":
-      return { gte: startOfToday, lt: startOfTomorrow }
-    case "tomorrow":
-      return { gte: startOfTomorrow, lt: startOfDayAfterTomorrow }
-    case "next_week":
-      return { gte: startOfDayAfterTomorrow, lt: startOfNextWeek }
-    default:
-      return undefined
-  }
+  const strategy = DateRangeStrategyFactory.getStrategy(preset)
+  return strategy ? strategy.calculate(boundaries) : undefined
 }
 
 // --- Service Class ---

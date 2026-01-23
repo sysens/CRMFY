@@ -116,12 +116,14 @@ model CustomFieldDefinition {
   optionsJson Json?
   required    Boolean               @default(false)
   order       Int                   @default(0)
+  deletedAt   DateTime?
   createdAt   DateTime              @default(now())
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   values      CustomFieldValue[]
 
   @@unique([workspaceId, entityType, key])
   @@index([workspaceId])
+  @@index([workspaceId, deletedAt])
 }
 
 model CustomFieldValue {

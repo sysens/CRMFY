@@ -153,6 +153,7 @@ model Deal {
   @@index([workspaceId, closedAt])
   @@index([workspaceId, ownerId, status])
   @@index([workspaceId, stageId, stageChangedAt(sort: Desc)])
+  @@index([workspaceId, createdAt(sort: Desc)])
   @@index([stageId, workspaceId, deletedAt])
   @@index([branchId])
   @@index([stageId])
@@ -306,6 +307,7 @@ model LeadSource {
   name        String
   slug        String
   active      Boolean   @default(true)
+  deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   contacts    Contact[] @relation("ContactLeadSource")
   deals       Deal[]    @relation("DealLeadSource")
@@ -314,6 +316,7 @@ model LeadSource {
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
+  @@index([workspaceId, deletedAt])
 }
 
 model SalesTarget {

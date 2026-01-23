@@ -146,7 +146,7 @@ describe('Auth Module', () => {
 
   describe('validatePasswordStrength', () => {
     it('should accept valid password', () => {
-      const result = validatePasswordStrength('ValidPass123')
+      const result = validatePasswordStrength('ValidPass123!')
       
       expect(result.valid).toBe(true)
       expect(result.errors).toHaveLength(0)
