@@ -17,6 +17,7 @@ import {
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
+import { NotFoundError, AuthenticationError, AuthorizationError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
 
 const identitySchema = z.object({
   provider: z.nativeEnum(Provider),
@@ -73,75 +74,80 @@ async function serializeContact(workspaceId: string, contactId: string) {
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  try {
+    const auth = await getAuth(req)
+    if (!auth || !auth.workspace) throw new AuthenticationError()
+    if (!auth.membership) throw new AuthorizationError()
 
-  const { id } = await params
-  const contact = await serializeContact(auth.workspace.id, id)
-  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+    const { id } = await params
+    const contact = await serializeContact(auth.workspace.id, id)
+    if (!contact) throw new NotFoundError("Contact", id)
 
-  if (!canAccessEntity(auth, contact, "contacts:view_all")) {
-    return NextResponse.json({ error: "Forbidden: No access to this contact" }, { status: 403 })
+    if (!canAccessEntity(auth, contact, "contacts:view_all")) {
+      throw new AuthorizationError("No access to this contact")
+    }
+
+    return NextResponse.json({ contact })
+  } catch (error) {
+    const { statusCode, body } = handleError(error)
+    return NextResponse.json(body, { status: statusCode })
   }
-
-  return NextResponse.json({ contact })
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  try {
+    const auth = await getAuth(req)
+    if (!auth || !auth.workspace) throw new AuthenticationError()
+    if (!auth.membership) throw new AuthorizationError()
 
     const { id } = await params
     const workspaceId = auth.workspace.id
     const contact = await prisma.contact.findFirst({ where: { id, workspaceId, deletedAt: null } })
-    if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+    if (!contact) throw new NotFoundError("Contact", id)
 
-  if (!canAccessEntity(auth, contact, "contacts:edit_all")) {
-    return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
-  }
+    if (!canAccessEntity(auth, contact, "contacts:edit_all")) {
+      throw new AuthorizationError("No edit access")
+    }
 
-  const body = await req.json().catch(() => ({}))
-  const parsed = updateSchema.safeParse(body)
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-  }
+    const body = await req.json().catch(() => ({}))
+    const parsed = updateSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new ValidationError("Invalid body", parsed.error.flatten().fieldErrors as any)
+    }
 
-  const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
-  const normalizedPhone = body.phone ? normalizePhone(body.phone) : undefined
-  const formattedName = body.name ? formatName(body.name) : undefined
-  const identityUpdates: ContactIdentityInput[] | undefined = body.identities
-    ? body.identities.map((ident: z.infer<typeof identitySchema>) => ({
-        provider: ident.provider,
-        externalId: ident.externalId,
-        username: ident.username,
-        phone: normalizePhone(ident.phone ?? null),
-      }))
-    : undefined
+    const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
+    const normalizedPhone = body.phone ? normalizePhone(body.phone) : undefined
+    const formattedName = body.name ? formatName(body.name) : undefined
+    const identityUpdates: ContactIdentityInput[] | undefined = body.identities
+      ? body.identities.map((ident: z.infer<typeof identitySchema>) => ({
+          provider: ident.provider,
+          externalId: ident.externalId,
+          username: ident.username,
+          phone: normalizePhone(ident.phone ?? null),
+        }))
+      : undefined
 
-  let leadSourceIdValue: string | null | undefined
-  let leadSourceSlug: string | null | undefined
-  if (body.leadSourceId) {
-    const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
-    if (!source) return NextResponse.json({ error: "Lead source not found" }, { status: 404 })
-    leadSourceIdValue = source.id
-    leadSourceSlug = source.slug
-  } else if (body.leadSource) {
-    leadSourceSlug = slugifyLeadSource(body.leadSource)
-  }
+    let leadSourceIdValue: string | null | undefined
+    let leadSourceSlug: string | null | undefined
+    if (body.leadSourceId) {
+      const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
+      if (!source) throw new NotFoundError("Lead source", body.leadSourceId)
+      leadSourceIdValue = source.id
+      leadSourceSlug = source.slug
+    } else if (body.leadSource) {
+      leadSourceSlug = slugifyLeadSource(body.leadSource)
+    }
 
-  const data: Prisma.ContactUpdateInput = {}
-  if (formattedName !== undefined) data.name = formattedName
-  if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
-  if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
-  if (body.ownerId !== undefined) data.owner = body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true }
-  if (body.archived === true) data.archivedAt = new Date()
-  if (body.archived === false) data.archivedAt = null
-  if (leadSourceSlug !== undefined) data.leadSource = leadSourceSlug ? { connect: { id: leadSourceIdValue! } } : { disconnect: true }
-  if (leadSourceIdValue !== undefined && !leadSourceSlug) data.leadSource = leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : { disconnect: true }
+    const data: Prisma.ContactUpdateInput = {}
+    if (formattedName !== undefined) data.name = formattedName
+    if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
+    if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
+    if (body.ownerId !== undefined) data.owner = body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true }
+    if (body.archived === true) data.archivedAt = new Date()
+    if (body.archived === false) data.archivedAt = null
+    if (leadSourceSlug !== undefined) data.leadSource = leadSourceSlug ? { connect: { id: leadSourceIdValue! } } : { disconnect: true }
+    if (leadSourceIdValue !== undefined && !leadSourceSlug) data.leadSource = leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : { disconnect: true }
 
-  try {
     await assertNoIdentifierConflicts({
       workspaceId,
       contactId: contact.id,
@@ -149,102 +155,98 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       phone: data.phone as string | null | undefined,
       identities: identityUpdates,
     })
-  } catch (err) {
-    if (err instanceof IdentityConflictError) {
-      return NextResponse.json({ error: err.message }, { status: 409 })
+
+    if (Object.keys(data).length) {
+      await prisma.contact.update({ where: { id: contact.id }, data })
+      await createAuditLog({
+        action: AuditAction.UPDATE,
+        entityType: "contact",
+        entityId: contact.id,
+        userId: auth.user.id,
+        workspaceId,
+        payload: { old: contact, new: data }
+      })
     }
-    throw err
-  }
 
-  if (Object.keys(data).length) {
-    await prisma.contact.update({ where: { id: contact.id }, data })
-    await createAuditLog({
-      action: AuditAction.UPDATE,
-      entityType: "contact",
-      entityId: contact.id,
-      userId: auth.user.id,
-      workspaceId,
-      payload: { old: contact, new: data }
-    })
-  }
-
-  if (identityUpdates) {
-    try {
+    if (identityUpdates) {
       await upsertIdentitiesForContact(workspaceId, contact.id, identityUpdates)
-    } catch (err) {
-      if (err instanceof IdentityConflictError) {
-        return NextResponse.json({ error: err.message }, { status: 409 })
-      }
-      throw err
     }
-  }
 
-  if (body.customFields?.length) {
-    try {
+    if (body.customFields?.length) {
       await upsertCustomFieldValues({
         workspaceId,
         entityType: CustomFieldEntityType.contact,
         entityId: contact.id,
         values: body.customFields,
       })
-    } catch (err) {
-      return NextResponse.json({ error: "Invalid custom field values" }, { status: 400 })
     }
-  }
 
-  const result = await serializeContact(workspaceId, contact.id)
-  return NextResponse.json({ contact: result })
+    const result = await serializeContact(workspaceId, contact.id)
+    return NextResponse.json({ contact: result })
+  } catch (error) {
+    if (error instanceof IdentityConflictError) {
+      const conflictErr = new ConflictError(error.message)
+      return NextResponse.json(conflictErr.toJSON(), { status: conflictErr.statusCode })
+    }
+    const { statusCode, body } = handleError(error)
+    return NextResponse.json(body, { status: statusCode })
+  }
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  try {
+    const { id } = await params
+    const auth = await getAuth(req)
+    if (!auth || !auth.workspace) throw new AuthenticationError()
+    if (!auth.membership) throw new AuthorizationError()
 
-  const contact = await prisma.contact.findFirst({
-    where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
-  })
-  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
-
-  if (!canAccessEntity(auth, contact, "contacts:delete_all")) {
-    return NextResponse.json({ error: "Forbidden: No delete access" }, { status: 403 })
-  }
-
-  const now = new Date()
-  await prisma.$transaction([
-    prisma.contact.update({
-      where: { id: contact.id },
-      data: { deletedAt: now },
-    }),
-    prisma.task.updateMany({
-      where: { contactId: contact.id, deletedAt: null },
-      data: { deletedAt: now },
-    }),
-    prisma.note.updateMany({
-      where: { contactId: contact.id, deletedAt: null },
-      data: { deletedAt: now },
+    const contact = await prisma.contact.findFirst({
+      where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
     })
-  ])
+    if (!contact) throw new NotFoundError("Contact", id)
 
-  await createAuditLog({
-    action: AuditAction.DELETE,
-    entityType: "contact",
-    entityId: contact.id,
-    userId: auth.user.id,
-    workspaceId: auth.workspace.id,
-    payload: { name: contact.name, email: contact.email }
-  })
-
-  await prisma.timelineEvent.create({
-    data: {
-      workspaceId: auth.workspace.id,
-      entityType: TimelineEntityType.contact,
-      entityId: contact.id,
-      type: "deleted",
-      payloadJson: { name: contact.name, deletedAt: now }
+    if (!canAccessEntity(auth, contact, "contacts:delete_all")) {
+      throw new AuthorizationError("No delete access")
     }
-  })
 
-  return NextResponse.json({ ok: true })
+    const now = new Date()
+    await prisma.$transaction([
+      prisma.contact.update({
+        where: { id: contact.id },
+        data: { deletedAt: now },
+      }),
+      prisma.task.updateMany({
+        where: { contactId: contact.id, deletedAt: null },
+        data: { deletedAt: now },
+      }),
+      prisma.note.updateMany({
+        where: { contactId: contact.id, deletedAt: null },
+        data: { deletedAt: now },
+      })
+    ])
+
+    await createAuditLog({
+      action: AuditAction.DELETE,
+      entityType: "contact",
+      entityId: contact.id,
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      payload: { name: contact.name, email: contact.email }
+    })
+
+    await prisma.timelineEvent.create({
+      data: {
+        workspaceId: auth.workspace.id,
+        entityType: TimelineEntityType.contact,
+        entityId: contact.id,
+        type: "deleted",
+        payloadJson: { name: contact.name, deletedAt: now }
+      }
+    })
+
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    const { statusCode, body } = handleError(error)
+    return NextResponse.json(body, { status: statusCode })
+  }
 }
