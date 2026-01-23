@@ -170,13 +170,14 @@ export async function deleteRedisSession(sessionId: string): Promise<void> {
   sessionLocalCache.delete(sessionId)
   const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
   if (data) {
-    try {
-      const parsed = typeof data === "string" ? JSON.parse(data) : data
-      const session = parsed as CachedSession
-      await redis.srem(`user_sessions:${session.session.userId}`, sessionId)
-    } catch {
+      try {
+        const parsed = typeof data === "string" ? JSON.parse(data) : data
+        const session = parsed as CachedSession
+        await redis.srem(`user_sessions:${session.session.userId}`, sessionId)
+      } catch (error) {
+        logger.warn({ err: error, sessionId }, "[Session] Failed to parse session data during deletion")
+      }
     }
-  }
   await redis.del(`${SESSION_PREFIX}${sessionId}`)
 }
 
@@ -213,7 +214,8 @@ export async function extendSession(sessionId: string): Promise<boolean> {
       { ex: SESSION_TTL_SECONDS }
     )
     return true
-  } catch {
+  } catch (error) {
+    logger.warn({ err: error, sessionId }, "[Session] Failed to extend session")
     return false
   }
 }
@@ -245,7 +247,8 @@ export async function updateSessionWorkspace(
       { ex: remainingTtl || SESSION_TTL_SECONDS }
     )
     return true
-  } catch {
+  } catch (error) {
+    logger.warn({ err: error, sessionId }, "[Session] Failed to update session workspace")
     return false
   }
 }
@@ -303,11 +306,12 @@ export async function validateRefreshToken(token: string): Promise<RefreshTokenD
       return null
     }
 
-    return refreshData
-  } catch {
-    return null
+      return refreshData
+    } catch (error) {
+      logger.warn({ err: error }, "[Session] Failed to validate refresh token")
+      return null
+    }
   }
-}
 
 export async function deleteRefreshToken(tokenHash: string, userId: string): Promise<void> {
   await redis.del(`${REFRESH_PREFIX}${tokenHash}`)

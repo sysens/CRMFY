@@ -24,7 +24,8 @@ async function isRedisAvailable(): Promise<boolean> {
     redisAvailable = true
     lastRedisCheck = now
     return true
-  } catch {
+  } catch (error) {
+    logger.debug({ err: error }, "Redis health check failed, falling back to DB")
     redisAvailable = false
     lastRedisCheck = now
     return false
@@ -35,7 +36,8 @@ async function safeRedisGet(key: string): Promise<string | null> {
   if (!await isRedisAvailable()) return null
   try {
     return await redis.get(key) as string | null
-  } catch {
+  } catch (error) {
+    logger.debug({ err: error, key }, "Redis GET failed")
     redisAvailable = false
     return null
   }
@@ -45,7 +47,8 @@ async function safeRedisSet(key: string, value: string, ttl: number): Promise<vo
   if (!await isRedisAvailable()) return
   try {
     await redis.set(key, value, { ex: ttl })
-  } catch {
+  } catch (error) {
+    logger.debug({ err: error, key }, "Redis SET failed")
     redisAvailable = false
   }
 }
@@ -54,7 +57,8 @@ async function safeRedisDel(key: string): Promise<void> {
   if (!await isRedisAvailable()) return
   try {
     await redis.del(key)
-  } catch {
+  } catch (error) {
+    logger.debug({ err: error, key }, "Redis DEL failed")
     redisAvailable = false
   }
 }

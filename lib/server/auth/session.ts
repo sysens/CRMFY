@@ -276,7 +276,8 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
               path: "/",
               expires: new Date(rotated.session.session.expiresAt),
             })
-          } catch {
+          } catch (error) {
+            logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
           }
           return cachedToAuthContext(rotated.session)
         }
@@ -363,7 +364,8 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       path: "/",
       expires: new Date(sessionData.expiresAt),
     })
-  } catch {
+  } catch (error) {
+    logger.warn({ err: error, userId: user.id }, "Failed to set refresh session cookie")
   }
 
   return {

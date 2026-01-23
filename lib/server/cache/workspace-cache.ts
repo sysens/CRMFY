@@ -21,10 +21,10 @@ async function isRedisAvailable(): Promise<boolean> {
     redisAvailable = true
     lastRedisCheck = now
     return true
-  } catch {
+  } catch (error) {
     redisAvailable = false
     lastRedisCheck = now
-    logger.warn("Redis unavailable, using database fallback")
+    logger.warn({ err: error }, "Redis unavailable, using database fallback")
     return false
   }
 }
