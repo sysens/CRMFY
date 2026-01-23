@@ -5,12 +5,11 @@ import {
   AppError,
   isAppError,
   ValidationError,
-  AuthenticationError,
-  AuthorizationError,
+  UnauthorizedError,
+  ForbiddenError,
   NotFoundError,
   RateLimitError,
   InternalError,
-  ErrorCode,
 } from "./errors"
 
 export interface ErrorResponse {
@@ -34,25 +33,19 @@ export function handleApiError(
   const reqId = requestId || generateRequestId()
 
   if (isAppError(error)) {
-    if (!error.isOperational) {
-      logger.error({
-        type: "non_operational_error",
-        requestId: reqId,
-        context,
-        error: error.message,
-        code: error.code,
-        stack: error.stack,
-      })
+    // Log non-critical errors as warnings
+    logger.warn({
+      type: "api_error",
+      requestId: reqId,
+      context,
+      code: error.code,
+      message: error.message,
+    })
+
+    // Only capture 5xx errors in Sentry
+    if (error.statusCode >= 500) {
       Sentry.captureException(error, {
         tags: { requestId: reqId, context },
-      })
-    } else {
-      logger.warn({
-        type: "operational_error",
-        requestId: reqId,
-        context,
-        code: error.code,
-        message: error.message,
       })
     }
 
@@ -61,7 +54,7 @@ export function handleApiError(
         error: {
           code: error.code,
           message: error.message,
-          details: error.details,
+          details: error.meta,
           requestId: reqId,
         },
       },
@@ -87,7 +80,7 @@ export function handleApiError(
   return NextResponse.json(
     {
       error: {
-        code: ErrorCode.INTERNAL_ERROR,
+        code: "INTERNAL_ERROR",
         message: process.env.NODE_ENV === "production" 
           ? "An unexpected error occurred" 
           : message,
@@ -205,11 +198,10 @@ export function createApiHandler<T>(
 export { 
   AppError, 
   ValidationError, 
-  AuthenticationError, 
-  AuthorizationError, 
+  UnauthorizedError as AuthenticationError,
+  ForbiddenError as AuthorizationError,
   NotFoundError, 
   RateLimitError,
   InternalError,
-  ErrorCode,
   isAppError,
 }

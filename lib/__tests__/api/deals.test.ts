@@ -152,6 +152,8 @@ describe('Deals API', () => {
           page: 1,
           limit: 10,
           totalPages: 1,
+          nextCursor: null,
+          hasMore: false,
         },
       })
 
