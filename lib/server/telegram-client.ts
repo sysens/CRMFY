@@ -1,8 +1,14 @@
 import { Redis } from "ioredis"
 import { logger } from "./logger"
+import { prisma } from "./db"
+import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
+import { ensureLeadSource } from "./lead-sources"
+import { emitEvent, recordTimelineEvent } from "./events"
+import { broadcastRealtime } from "./realtime"
 
 let publisher: Redis | null = null
 let subscriber: Redis | null = null
+let messageSubscriber: Redis | null = null
 
 const REDIS_URL = process.env.REDIS_URL
 const USER_INFO_CACHE_TTL = 300
@@ -280,9 +286,8 @@ export async function sendTelegramMessage(
 // Info Functions
 // ==========================================
 
-// Deprecated: No local clients in bridge mode
-export async function getConnectedClient(channelAccountId: string) {
-  return { isConnected: true }
+export async function getConnectedClient(_channelAccountId: string) {
+  return null
 }
 
 // This now fetches from service via Redis, expects channelAccountId as arg
@@ -332,6 +337,7 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
 export async function startTelegramBridge() {
   try {
     await ensureSubscriber()
+    await startMessageSubscriber()
     if (subscriber) {
       logger.info("Telegram bridge initialized")
     } else {
@@ -340,6 +346,225 @@ export async function startTelegramBridge() {
   } catch (error) {
     logger.warn({ err: error }, "Telegram bridge initialization failed (Redis unavailable)")
   }
+}
+
+async function startMessageSubscriber() {
+  if (messageSubscriber || !REDIS_URL) return
+
+  try {
+    messageSubscriber = new Redis(REDIS_URL, {
+      tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+           REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      maxRetriesPerRequest: 3,
+      lazyConnect: true,
+    })
+
+    await messageSubscriber.connect()
+    await messageSubscriber.subscribe("telegram:message")
+
+    messageSubscriber.on("message", async (_channel, message) => {
+      try {
+        const data = JSON.parse(message) as {
+          channelAccountId: string
+          workspaceId: string
+          chatId: string
+          messageId: number
+          text: string
+          fromId?: string
+          media?: boolean
+          timestamp: number
+          isHistory?: boolean
+        }
+
+        await handleIncomingTelegramMessage(data)
+      } catch (error) {
+        logger.error({ err: error }, "Failed to process telegram:message")
+      }
+    })
+
+    logger.info("Telegram message subscriber started")
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to start telegram message subscriber")
+    messageSubscriber = null
+  }
+}
+
+async function handleIncomingTelegramMessage(data: {
+  channelAccountId: string
+  workspaceId: string
+  chatId: string
+  messageId: number
+  text: string
+  fromId?: string
+  media?: boolean
+  timestamp: number
+  isHistory?: boolean
+}) {
+  const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory } = data
+
+  const account = await prisma.channelAccount.findUnique({
+    where: { id: channelAccountId },
+    select: { id: true, workspaceId: true, credentials: true }
+  })
+
+  if (!account) {
+    logger.warn({ channelAccountId }, "Channel account not found for telegram message")
+    return
+  }
+
+  const credentials = account.credentials as { id?: string } | null
+  const myUserId = credentials?.id
+
+  if (fromId && myUserId && fromId === myUserId) {
+    logger.debug({ messageId }, "Ignoring outgoing message from self")
+    return
+  }
+
+  const existingMessage = await prisma.message.findFirst({
+    where: {
+      workspaceId,
+      externalMessageId: String(messageId),
+    }
+  })
+
+  if (existingMessage) {
+    logger.debug({ messageId }, "Message already exists, skipping")
+    return
+  }
+
+  let contactId: string
+  const existingIdentity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId,
+        provider: Provider.telegram,
+        externalId: chatId,
+      },
+    },
+  })
+
+  if (existingIdentity?.contactId) {
+    contactId = existingIdentity.contactId
+  } else {
+    const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
+    const contact = await prisma.contact.create({
+      data: {
+        workspaceId,
+        name: `Telegram ${chatId}`,
+        leadSourceId: leadSource.id,
+        utmSource: "telegram",
+      },
+    })
+
+    await prisma.contactIdentity.create({
+      data: {
+        workspaceId,
+        contactId: contact.id,
+        provider: Provider.telegram,
+        externalId: chatId,
+      },
+    })
+
+    contactId = contact.id
+
+    if (!isHistory) {
+      const lead = await prisma.lead.create({
+        data: {
+          workspaceId,
+          contactId: contact.id,
+          title: `Telegram so'rovi`,
+          name: `Telegram ${chatId}`,
+          leadSourceId: leadSource.id,
+          utmSource: "telegram",
+          status: "NEW",
+        },
+      })
+
+      broadcastRealtime(workspaceId, {
+        type: "lead.created",
+        payload: { leadId: lead.id, source: "Telegram" },
+      })
+    }
+  }
+
+  const messageAt = new Date(timestamp)
+  const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
+
+  const conversation = await prisma.conversation.upsert({
+    where: {
+      workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+    },
+    update: {
+      lastMessageAt: messageAt,
+      unreadCount: { increment: 1 },
+      contactId,
+      channelAccountId,
+      archivedAt: null,
+      deletedAt: null,
+      slaBreachAt: isHistory ? undefined : slaBreachAt,
+      slaStatus: isHistory ? undefined : "ok",
+    },
+    create: {
+      workspaceId,
+      channelAccountId,
+      externalChatId: chatId,
+      contactId,
+      lastMessageAt: messageAt,
+      unreadCount: 1,
+      slaBreachAt,
+      slaStatus: "ok",
+    },
+  })
+
+  const savedMessage = await prisma.message.create({
+    data: {
+      workspaceId,
+      conversationId: conversation.id,
+      direction: Direction.in,
+      externalMessageId: String(messageId),
+      text: text || "",
+      status: MessageStatus.sent,
+      createdAt: messageAt,
+    },
+  })
+
+  if (!isHistory) {
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      type: "message.received.telegram",
+      payload: {
+        messageId: savedMessage.id,
+        externalMessageId: savedMessage.externalMessageId,
+        text: savedMessage.text,
+        chatId,
+      },
+    })
+
+    await emitEvent({
+      name: "message.received",
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      payload: {
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        channel: Provider.telegram,
+      },
+    })
+
+    broadcastRealtime(workspaceId, {
+      type: "message.received",
+      payload: {
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        message: savedMessage,
+      },
+    })
+  }
+
+  logger.info({ messageId: savedMessage.id, chatId, isHistory }, "Telegram message saved from service")
 }
 
 export async function startMessageListener(channelAccountId: string) {
