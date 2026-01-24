@@ -9,104 +9,56 @@ import {
   PipelineStats,
   StageStats,
   TaskStats,
-  ManagerStats,
-  SourceStats,
-  BranchStats,
-  PriorityStats,
-  ErrorStats,
-  TopDeal,
-  RecentActivity,
   TargetStats,
   ForecastPoint,
 } from "./types"
+import {
+  HOURS_24_IN_MS,
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+  DEFAULT_TOP_DEALS_LIMIT,
+  DEFAULT_RECENT_ERRORS_LIMIT,
+  DEFAULT_RECENT_ACTIVITIES_LIMIT,
+  DEFAULT_FORECAST_DAYS,
+} from "./constants"
 
-interface OptimizedCoreStats {
-  wonValueCents: number
-  prevWonValueCents: number
-  lostCount: number
-  totalOpenValueCents: number
-  totalOpenCount: number
-  prevOpenCount: number
-  unsortedCount: number
+interface DateFilters {
+  createdAtFilter: Prisma.DealWhereInput
+  closedAtFilter: Prisma.DealWhereInput
+  prevClosedAtFilter: Prisma.DealWhereInput
+  prevCreatedAtFilter: Prisma.DealWhereInput
+  start: Date
+  end: Date
 }
 
-async function fetchCoreStatsOptimized(
-  filters: DashboardFilters,
-  baseWhere: Prisma.DealWhereInput,
-  createdAtFilter: Prisma.DealWhereInput,
-  closedAtFilter: Prisma.DealWhereInput,
-  prevClosedAtFilter: Prisma.DealWhereInput,
-  prevCreatedAtFilter: Prisma.DealWhereInput
-): Promise<OptimizedCoreStats> {
-  const result = await prisma.$queryRaw<Array<{
-    won_value: bigint | null
-    prev_won_value: bigint | null
-    lost_count: bigint
-    open_value: bigint | null
-    open_count: bigint
-    prev_open_count: bigint
-    unsorted_count: bigint
-  }>>`
-    SELECT
-      COALESCE(SUM(CASE WHEN status = 'won' AND "closedAt" >= ${closedAtFilter.closedAt ? (closedAtFilter.closedAt as { gte: Date }).gte : new Date(0)} 
-        AND "closedAt" <= ${closedAtFilter.closedAt ? (closedAtFilter.closedAt as { lte: Date }).lte : new Date()} 
-        THEN "valueCents" ELSE 0 END), 0) as won_value,
-      COALESCE(SUM(CASE WHEN status = 'won' AND "closedAt" >= ${prevClosedAtFilter.closedAt ? (prevClosedAtFilter.closedAt as { gte: Date }).gte : new Date(0)} 
-        AND "closedAt" < ${prevClosedAtFilter.closedAt ? (prevClosedAtFilter.closedAt as { lte: Date }).lte : new Date(0)} 
-        THEN "valueCents" ELSE 0 END), 0) as prev_won_value,
-      COUNT(CASE WHEN status = 'lost' AND "closedAt" >= ${closedAtFilter.closedAt ? (closedAtFilter.closedAt as { gte: Date }).gte : new Date(0)} 
-        AND "closedAt" <= ${closedAtFilter.closedAt ? (closedAtFilter.closedAt as { lte: Date }).lte : new Date()} 
-        THEN 1 END) as lost_count,
-      COALESCE(SUM(CASE WHEN status = 'open' AND "createdAt" >= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { gte: Date }).gte : new Date(0)} 
-        AND "createdAt" <= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { lte: Date }).lte : new Date()} 
-        THEN "valueCents" ELSE 0 END), 0) as open_value,
-      COUNT(CASE WHEN status = 'open' AND "createdAt" >= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { gte: Date }).gte : new Date(0)} 
-        AND "createdAt" <= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { lte: Date }).lte : new Date()} 
-        THEN 1 END) as open_count,
-      COUNT(CASE WHEN status = 'open' AND "createdAt" >= ${prevCreatedAtFilter.createdAt ? (prevCreatedAtFilter.createdAt as { gte: Date }).gte : new Date(0)} 
-        AND "createdAt" < ${prevCreatedAtFilter.createdAt ? (prevCreatedAtFilter.createdAt as { lte: Date }).lte : new Date(0)} 
-        THEN 1 END) as prev_open_count,
-      COUNT(CASE WHEN "isUnsorted" = true AND "createdAt" >= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { gte: Date }).gte : new Date(0)} 
-        AND "createdAt" <= ${createdAtFilter.createdAt ? (createdAtFilter.createdAt as { lte: Date }).lte : new Date()} 
-        THEN 1 END) as unsorted_count
-    FROM "Deal"
-    WHERE "workspaceId" = ${filters.workspaceId}
-      AND "deletedAt" IS NULL
-      ${filters.branchIdFilter ? Prisma.sql`AND "branchId" = ${filters.branchIdFilter}` : Prisma.empty}
-      ${!filters.canViewAllDeals ? Prisma.sql`AND "ownerId" = ${filters.userId}` : Prisma.empty}
-  `
-
-  const row = result[0] || {
-    won_value: BigInt(0),
-    prev_won_value: BigInt(0),
-    lost_count: BigInt(0),
-    open_value: BigInt(0),
-    open_count: BigInt(0),
-    prev_open_count: BigInt(0),
-    unsorted_count: BigInt(0),
-  }
+function buildDateFilters(filters: DashboardFilters): DateFilters {
+  const { start, end, prevStart, prevEnd } = getPeriodBoundaries(
+    filters.period,
+    filters.tzOffsetMinutes,
+    filters.customStartDate,
+    filters.customEndDate
+  )
 
   return {
-    wonValueCents: Number(row.won_value),
-    prevWonValueCents: Number(row.prev_won_value),
-    lostCount: Number(row.lost_count),
-    totalOpenValueCents: Number(row.open_value),
-    totalOpenCount: Number(row.open_count),
-    prevOpenCount: Number(row.prev_open_count),
-    unsortedCount: Number(row.unsorted_count),
+    createdAtFilter: filters.period !== "all" ? { createdAt: { gte: start, lte: end } } : {},
+    closedAtFilter: filters.period !== "all" ? { closedAt: { gte: start, lte: end } } : {},
+    prevClosedAtFilter: filters.period !== "all" ? { closedAt: { gte: prevStart, lte: prevEnd } } : {},
+    prevCreatedAtFilter: filters.period !== "all" ? { createdAt: { gte: prevStart, lte: prevEnd } } : {},
+    start,
+    end,
   }
 }
 
 async function fetchTaskStatsOptimized(workspaceId: string, tzOffsetMinutes: number): Promise<TaskStats> {
   const now = new Date()
-  const startOfToday = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+  const startOfToday = new Date(now.getTime() - tzOffsetMinutes * MS_PER_MINUTE)
   startOfToday.setUTCHours(0, 0, 0, 0)
-  startOfToday.setTime(startOfToday.getTime() + tzOffsetMinutes * 60_000)
+  startOfToday.setTime(startOfToday.getTime() + tzOffsetMinutes * MS_PER_MINUTE)
   
   const endOfToday = new Date(startOfToday)
   endOfToday.setUTCHours(23, 59, 59, 999)
   
-  const startOfTomorrow = new Date(startOfToday.getTime() + 24 * 60 * 60 * 1000)
+  const startOfTomorrow = new Date(startOfToday.getTime() + MS_PER_DAY)
   const endOfTomorrow = new Date(startOfTomorrow)
   endOfTomorrow.setUTCHours(23, 59, 59, 999)
 
@@ -135,49 +87,109 @@ async function fetchTaskStatsOptimized(workspaceId: string, tzOffsetMinutes: num
   }
 }
 
-export async function fetchDashboardStatsOptimized(filters: DashboardFilters): Promise<DashboardStatsResponse> {
-  const { start, end, prevStart, prevEnd } = getPeriodBoundaries(
-    filters.period,
-    filters.tzOffsetMinutes,
-    filters.customStartDate,
-    filters.customEndDate
-  )
+async function fetchManagerStats(
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput
+) {
+  const grouped = await prisma.deal.groupBy({
+    by: ["ownerId"],
+    where: { ...baseWhere, ...createdAtFilter },
+    _count: { id: true },
+    _sum: { valueCents: true },
+  })
+  
+  const ownerIds = grouped.map((g) => g.ownerId).filter((id): id is string => !!id)
+  const users = ownerIds.length 
+    ? await prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) 
+    : []
+  const userMap = new Map(users.map((u) => [u.id, u.name]))
+  
+  return grouped.map((g) => ({
+    id: g.ownerId || "unassigned",
+    name: g.ownerId ? userMap.get(g.ownerId) || "Unknown" : "Unassigned",
+    dealCount: g._count.id,
+    totalValueCents: g._sum.valueCents || 0,
+  }))
+}
 
-  const createdAtFilter = filters.period !== "all" ? { createdAt: { gte: start, lte: end } } : {}
-  const closedAtFilter = filters.period !== "all" ? { closedAt: { gte: start, lte: end } } : {}
-  const prevClosedAtFilter = filters.period !== "all" ? { closedAt: { gte: prevStart, lte: prevEnd } } : {}
-  const prevCreatedAtFilter = filters.period !== "all" ? { createdAt: { gte: prevStart, lte: prevEnd } } : {}
+async function fetchLeadSourceStats(
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput
+) {
+  const grouped = await prisma.deal.groupBy({
+    by: ["leadSourceId"],
+    where: { ...baseWhere, ...createdAtFilter },
+    _count: { id: true },
+    _sum: { valueCents: true },
+  })
+  
+  const sourceIds = grouped.map((g) => g.leadSourceId).filter((id): id is string => !!id)
+  const sources = sourceIds.length 
+    ? await prisma.leadSource.findMany({ where: { id: { in: sourceIds } }, select: { id: true, name: true } }) 
+    : []
+  const sourceMap = new Map(sources.map((s) => [s.id, s.name]))
+  
+  return grouped.map((g) => ({
+    id: g.leadSourceId || "unknown",
+    name: g.leadSourceId ? sourceMap.get(g.leadSourceId) || "Unknown" : "No Source",
+    dealCount: g._count.id,
+    totalValueCents: g._sum.valueCents || 0,
+  }))
+}
 
-  const baseWhere = buildBaseWhere(
-    filters.workspaceId,
-    filters.branchIdFilter,
-    filters.canViewAllDeals,
-    filters.userId
-  )
+async function fetchBranchStats(
+  workspaceId: string,
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput,
+  closedAtFilter: Prisma.DealWhereInput
+) {
+  const allBranches = await prisma.branch.findMany({
+    where: { workspaceId },
+    select: { id: true, name: true },
+  })
+  
+  const [branchStats, wonByBranch] = await Promise.all([
+    prisma.deal.groupBy({
+      by: ["branchId"],
+      where: { ...baseWhere, ...createdAtFilter },
+      _count: { id: true },
+      _sum: { valueCents: true },
+    }),
+    prisma.deal.groupBy({
+      by: ["branchId"],
+      where: { ...baseWhere, ...closedAtFilter, status: "won" },
+      _sum: { valueCents: true },
+    }),
+  ])
+  
+  const branchMap = new Map(branchStats.map((b) => [b.branchId, b]))
+  const wonMap = new Map(wonByBranch.map((b) => [b.branchId, b._sum.valueCents || 0]))
+  
+  return {
+    allBranches,
+    branches: allBranches.map((branch) => {
+      const stats = branchMap.get(branch.id)
+      return {
+        id: branch.id,
+        name: branch.name,
+        dealCount: stats?._count.id || 0,
+        totalValueCents: stats?._sum.valueCents || 0,
+        wonValueCents: wonMap.get(branch.id) || 0,
+      }
+    }),
+  }
+}
 
-  const now = new Date()
-  const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  const startOfToday = new Date(now.getTime() - filters.tzOffsetMinutes * 60_000)
-  startOfToday.setHours(0, 0, 0, 0)
+async function fetchPipelineStats(
+  workspaceId: string,
+  pipelineIdFilter: string | undefined,
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput
+): Promise<{ pipelineStats: PipelineStats[]; allPipelines: { id: string; name: string }[] }> {
+  const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId }
+  if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
 
-  const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId: filters.workspaceId }
-  if (filters.pipelineIdFilter) pipelinesWhere.id = filters.pipelineIdFilter
-
-  const [
-    pipelines,
-    dealsGrouped,
-    tasks,
-    managers,
-    leadSources,
-    branches,
-    priorityStats,
-    errorCount,
-    recentErrors,
-    recentActivities,
-    topDeals,
-    closedDeals,
-    target,
-  ] = await Promise.all([
+  const [pipelines, dealsGrouped] = await Promise.all([
     prisma.pipeline.findMany({
       where: pipelinesWhere,
       include: { stages: { orderBy: { order: "asc" } } },
@@ -189,125 +201,11 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
       _count: { id: true },
       _sum: { valueCents: true },
     }),
-    fetchTaskStatsOptimized(filters.workspaceId, filters.tzOffsetMinutes),
-    prisma.deal.groupBy({
-      by: ["ownerId"],
-      where: { ...baseWhere, ...createdAtFilter },
-      _count: { id: true },
-      _sum: { valueCents: true },
-    }).then(async (grouped) => {
-      const ownerIds = grouped.map((g) => g.ownerId).filter((id): id is string => !!id)
-      const users = ownerIds.length ? await prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) : []
-      const userMap = new Map(users.map((u) => [u.id, u.name]))
-      return grouped.map((g) => ({
-        id: g.ownerId || "unassigned",
-        name: g.ownerId ? userMap.get(g.ownerId) || "Unknown" : "Unassigned",
-        dealCount: g._count.id,
-        totalValueCents: g._sum.valueCents || 0,
-      }))
-    }),
-    prisma.deal.groupBy({
-      by: ["leadSourceId"],
-      where: { ...baseWhere, ...createdAtFilter },
-      _count: { id: true },
-      _sum: { valueCents: true },
-    }).then(async (grouped) => {
-      const sourceIds = grouped.map((g) => g.leadSourceId).filter((id): id is string => !!id)
-      const sources = sourceIds.length ? await prisma.leadSource.findMany({ where: { id: { in: sourceIds } }, select: { id: true, name: true } }) : []
-      const sourceMap = new Map(sources.map((s) => [s.id, s.name]))
-      return grouped.map((g) => ({
-        id: g.leadSourceId || "unknown",
-        name: g.leadSourceId ? sourceMap.get(g.leadSourceId) || "Unknown" : "No Source",
-        dealCount: g._count.id,
-        totalValueCents: g._sum.valueCents || 0,
-      }))
-    }),
-    prisma.branch.findMany({
-      where: { workspaceId: filters.workspaceId },
-      select: { id: true, name: true },
-    }).then(async (allBranches) => {
-      const branchStats = await prisma.deal.groupBy({
-        by: ["branchId"],
-        where: { ...baseWhere, ...createdAtFilter },
-        _count: { id: true },
-        _sum: { valueCents: true },
-      })
-      const wonByBranch = await prisma.deal.groupBy({
-        by: ["branchId"],
-        where: { ...baseWhere, ...closedAtFilter, status: "won" },
-        _sum: { valueCents: true },
-      })
-      const branchMap = new Map(branchStats.map((b) => [b.branchId, b]))
-      const wonMap = new Map(wonByBranch.map((b) => [b.branchId, b._sum.valueCents || 0]))
-      
-      return {
-        allBranches,
-        branches: allBranches.map((branch) => {
-          const stats = branchMap.get(branch.id)
-          return {
-            id: branch.id,
-            name: branch.name,
-            dealCount: stats?._count.id || 0,
-            totalValueCents: stats?._sum.valueCents || 0,
-            wonValueCents: wonMap.get(branch.id) || 0,
-          }
-        }),
-      }
-    }),
-    prisma.deal.groupBy({
-      by: ["priority"],
-      where: { ...baseWhere, ...createdAtFilter, status: "open" },
-      _count: { id: true },
-    }),
-    prisma.webhookLog.count({
-      where: { workspaceId: filters.workspaceId, status: "error", createdAt: { gte: twentyFourHoursAgo } },
-    }),
-    prisma.webhookLog.findMany({
-      where: { workspaceId: filters.workspaceId, status: "error" },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      select: { id: true, message: true, provider: true, createdAt: true },
-    }),
-    prisma.auditLog.findMany({
-      where: {
-        workspaceId: filters.workspaceId,
-        ...(filters.period !== "all" ? { createdAt: { gte: start, lte: end } } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: { user: { select: { name: true } } },
-    }),
-    prisma.deal.findMany({
-      where: { ...baseWhere, ...createdAtFilter, status: "open" },
-      orderBy: { valueCents: "desc" },
-      take: 5,
-      include: { contact: { select: { name: true } }, stage: { select: { name: true } } },
-    }),
-    prisma.deal.findMany({
-      where: { ...baseWhere, ...closedAtFilter, status: { in: ["won", "lost"] }, closedAt: { not: null } },
-      select: { createdAt: true, closedAt: true },
-    }),
-    prisma.salesTarget.findFirst({
-      where: {
-        workspaceId: filters.workspaceId,
-        ...(filters.period !== "all"
-          ? {
-              OR: [
-                { startDate: { lte: end }, endDate: { gte: start } },
-                { startDate: { lte: now }, endDate: { gte: now } },
-              ],
-            }
-          : {
-              startDate: { lte: now },
-              endDate: { gte: now },
-            }),
-      },
-      orderBy: { createdAt: "desc" },
-    }),
   ])
 
   const pipelineIds = pipelines.map((p) => p.id)
   const dealsByStage = new Map<string, { count: number; totalValueCents: number }>()
+  
   for (const row of dealsGrouped) {
     if (pipelineIds.includes(row.pipelineId)) {
       dealsByStage.set(row.stageId, {
@@ -340,98 +238,264 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     }
   })
 
-  const wonAgg = await prisma.deal.aggregate({
-    where: { ...baseWhere, ...closedAtFilter, status: "won" },
-    _sum: { valueCents: true },
-    _count: { id: true },
-  })
-  const prevWonAgg = await prisma.deal.aggregate({
-    where: { ...baseWhere, ...prevClosedAtFilter, status: "won" },
-    _sum: { valueCents: true },
-  })
-  const lostCount = await prisma.deal.count({ where: { ...baseWhere, ...closedAtFilter, status: "lost" } })
-  const totalOpenAgg = await prisma.deal.aggregate({
-    where: { ...baseWhere, ...createdAtFilter, status: "open" },
-    _sum: { valueCents: true },
-    _count: { id: true },
-  })
-  const prevOpenAgg = await prisma.deal.aggregate({
-    where: { ...baseWhere, ...prevCreatedAtFilter, status: "open" },
-    _count: { id: true },
-  })
-  const unsortedCount = await prisma.deal.count({ where: { ...baseWhere, ...createdAtFilter, isUnsorted: true } })
+  return { pipelineStats, allPipelines }
+}
 
-  const totalDurationMs = closedDeals.reduce((sum, d) => {
-    if (!d.closedAt) return sum
-    return sum + (d.closedAt.getTime() - d.createdAt.getTime())
-  }, 0)
-  const avgDealDurationDays = closedDeals.length > 0 ? totalDurationMs / closedDeals.length / (1000 * 60 * 60 * 24) : 0
+async function fetchAggregatedDealStats(
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput,
+  closedAtFilter: Prisma.DealWhereInput,
+  prevClosedAtFilter: Prisma.DealWhereInput,
+  prevCreatedAtFilter: Prisma.DealWhereInput
+) {
+  const [wonAgg, prevWonAgg, lostCount, totalOpenAgg, prevOpenAgg, unsortedCount] = await Promise.all([
+    prisma.deal.aggregate({
+      where: { ...baseWhere, ...closedAtFilter, status: "won" },
+      _sum: { valueCents: true },
+      _count: { id: true },
+    }),
+    prisma.deal.aggregate({
+      where: { ...baseWhere, ...prevClosedAtFilter, status: "won" },
+      _sum: { valueCents: true },
+    }),
+    prisma.deal.count({ where: { ...baseWhere, ...closedAtFilter, status: "lost" } }),
+    prisma.deal.aggregate({
+      where: { ...baseWhere, ...createdAtFilter, status: "open" },
+      _sum: { valueCents: true },
+      _count: { id: true },
+    }),
+    prisma.deal.aggregate({
+      where: { ...baseWhere, ...prevCreatedAtFilter, status: "open" },
+      _count: { id: true },
+    }),
+    prisma.deal.count({ where: { ...baseWhere, ...createdAtFilter, isUnsorted: true } }),
+  ])
 
   const wonCount = wonAgg._count.id || 0
   const winRate = wonCount + lostCount > 0 ? (wonCount / (wonCount + lostCount)) * 100 : 0
   const wonValueTrend = calcTrend(wonAgg._sum.valueCents || 0, prevWonAgg._sum.valueCents || 0)
   const totalOpenCountTrend = calcTrend(totalOpenAgg._count.id || 0, prevOpenAgg._count.id || 0)
 
-  const targetStats: TargetStats | null = target
-    ? {
-        targetCents: target.targetCents,
-        actualCents: wonAgg._sum.valueCents || 0,
-        fulfillment: target.targetCents > 0 ? ((wonAgg._sum.valueCents || 0) / target.targetCents) * 100 : 0,
-        period: target.period,
-      }
-    : null
+  return {
+    wonAgg,
+    lostCount,
+    totalOpenAgg,
+    unsortedCount,
+    winRate,
+    wonValueTrend,
+    totalOpenCountTrend,
+  }
+}
 
+async function fetchErrorStats(workspaceId: string, twentyFourHoursAgo: Date) {
+  const [errorCount, recentErrors] = await Promise.all([
+    prisma.webhookLog.count({
+      where: { workspaceId, status: "error", createdAt: { gte: twentyFourHoursAgo } },
+    }),
+    prisma.webhookLog.findMany({
+      where: { workspaceId, status: "error" },
+      orderBy: { createdAt: "desc" },
+      take: DEFAULT_RECENT_ERRORS_LIMIT,
+      select: { id: true, message: true, provider: true, createdAt: true },
+    }),
+  ])
+
+  return {
+    count: errorCount,
+    recentErrors: recentErrors.map((e) => ({
+      id: e.id,
+      message: e.message || "Unknown error",
+      provider: e.provider,
+      createdAt: e.createdAt,
+    })),
+  }
+}
+
+async function fetchRecentActivities(
+  workspaceId: string,
+  period: string,
+  start: Date,
+  end: Date
+) {
+  const activities = await prisma.auditLog.findMany({
+    where: {
+      workspaceId,
+      ...(period !== "all" ? { createdAt: { gte: start, lte: end } } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: DEFAULT_RECENT_ACTIVITIES_LIMIT,
+    include: { user: { select: { name: true } } },
+  })
+
+  return activities.map((a) => ({
+    id: a.id,
+    action: a.action,
+    entityType: a.entityType || "unknown",
+    entityId: a.entityId || "unknown",
+    details: a.payload,
+    createdAt: a.createdAt,
+    user: { name: a.user?.name || "System" },
+  }))
+}
+
+async function fetchTopDeals(
+  baseWhere: Prisma.DealWhereInput,
+  createdAtFilter: Prisma.DealWhereInput
+) {
+  const topDeals = await prisma.deal.findMany({
+    where: { ...baseWhere, ...createdAtFilter, status: "open" },
+    orderBy: { valueCents: "desc" },
+    take: DEFAULT_TOP_DEALS_LIMIT,
+    include: { contact: { select: { name: true } }, stage: { select: { name: true } } },
+  })
+
+  return topDeals.map((d) => ({
+    id: d.id,
+    name: d.title,
+    valueCents: d.valueCents,
+    contactName: d.contact?.name || "No Contact",
+    stageName: d.stage?.name || "No Stage",
+  }))
+}
+
+async function fetchTargetStats(
+  workspaceId: string,
+  period: string,
+  start: Date,
+  end: Date,
+  now: Date,
+  wonValueCents: number
+): Promise<TargetStats | null> {
+  const target = await prisma.salesTarget.findFirst({
+    where: {
+      workspaceId,
+      ...(period !== "all"
+        ? {
+            OR: [
+              { startDate: { lte: end }, endDate: { gte: start } },
+              { startDate: { lte: now }, endDate: { gte: now } },
+            ],
+          }
+        : {
+            startDate: { lte: now },
+            endDate: { gte: now },
+          }),
+    },
+    orderBy: { createdAt: "desc" },
+  })
+
+  if (!target) return null
+
+  return {
+    targetCents: target.targetCents,
+    actualCents: wonValueCents,
+    fulfillment: target.targetCents > 0 ? (wonValueCents / target.targetCents) * 100 : 0,
+    period: target.period,
+  }
+}
+
+function calculateAvgDealDuration(closedDeals: { createdAt: Date; closedAt: Date | null }[]): number {
+  const totalDurationMs = closedDeals.reduce((sum, d) => {
+    if (!d.closedAt) return sum
+    return sum + (d.closedAt.getTime() - d.createdAt.getTime())
+  }, 0)
+  return closedDeals.length > 0 ? totalDurationMs / closedDeals.length / MS_PER_DAY : 0
+}
+
+function generateForecast(period: string, startOfToday: Date, end: Date): ForecastPoint[] {
   const forecast: ForecastPoint[] = []
-  const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
-  for (let i = 6; i >= 0; i--) {
+  const forecastBase = period === "all" || period === "thisYear" ? new Date(startOfToday) : new Date(end)
+  
+  for (let i = DEFAULT_FORECAST_DAYS - 1; i >= 0; i--) {
     const d = new Date(forecastBase)
     d.setDate(d.getDate() - i)
     forecast.push({ name: d.toLocaleDateString("en-US", { weekday: "short" }), value: 0 })
   }
+  
+  return forecast
+}
+
+export async function fetchDashboardStatsOptimized(filters: DashboardFilters): Promise<DashboardStatsResponse> {
+  const dateFilters = buildDateFilters(filters)
+  const { createdAtFilter, closedAtFilter, prevClosedAtFilter, prevCreatedAtFilter, start, end } = dateFilters
+
+  const baseWhere = buildBaseWhere(
+    filters.workspaceId,
+    filters.branchIdFilter,
+    filters.canViewAllDeals,
+    filters.userId
+  )
+
+  const now = new Date()
+  const twentyFourHoursAgo = new Date(Date.now() - HOURS_24_IN_MS)
+  const startOfToday = new Date(now.getTime() - filters.tzOffsetMinutes * MS_PER_MINUTE)
+  startOfToday.setHours(0, 0, 0, 0)
+
+  const [
+    { pipelineStats, allPipelines },
+    tasks,
+    managers,
+    leadSources,
+    branchData,
+    priorityStats,
+    errorStats,
+    recentActivities,
+    topDeals,
+    closedDeals,
+    dealStats,
+  ] = await Promise.all([
+    fetchPipelineStats(filters.workspaceId, filters.pipelineIdFilter, baseWhere, createdAtFilter),
+    fetchTaskStatsOptimized(filters.workspaceId, filters.tzOffsetMinutes),
+    fetchManagerStats(baseWhere, createdAtFilter),
+    fetchLeadSourceStats(baseWhere, createdAtFilter),
+    fetchBranchStats(filters.workspaceId, baseWhere, createdAtFilter, closedAtFilter),
+    prisma.deal.groupBy({
+      by: ["priority"],
+      where: { ...baseWhere, ...createdAtFilter, status: "open" },
+      _count: { id: true },
+    }),
+    fetchErrorStats(filters.workspaceId, twentyFourHoursAgo),
+    fetchRecentActivities(filters.workspaceId, filters.period, start, end),
+    fetchTopDeals(baseWhere, createdAtFilter),
+    prisma.deal.findMany({
+      where: { ...baseWhere, ...closedAtFilter, status: { in: ["won", "lost"] }, closedAt: { not: null } },
+      select: { createdAt: true, closedAt: true },
+    }),
+    fetchAggregatedDealStats(baseWhere, createdAtFilter, closedAtFilter, prevClosedAtFilter, prevCreatedAtFilter),
+  ])
+
+  const avgDealDurationDays = calculateAvgDealDuration(closedDeals)
+  const forecast = generateForecast(filters.period, startOfToday, end)
+  const targetStats = await fetchTargetStats(
+    filters.workspaceId, 
+    filters.period, 
+    start, 
+    end, 
+    now, 
+    dealStats.wonAgg._sum.valueCents || 0
+  )
 
   return {
     pipelines: pipelineStats,
     allPipelines,
-    allBranches: branches.allBranches,
+    allBranches: branchData.allBranches,
     tasks,
     managers,
     leadSources,
     forecast,
-    branches: branches.branches,
+    branches: branchData.branches,
     priorityStats: priorityStats.map((p) => ({ priority: p.priority, count: p._count.id })),
-    errorStats: {
-      count: errorCount,
-      recentErrors: recentErrors.map((e) => ({
-        id: e.id,
-        message: e.message || "Unknown error",
-        provider: e.provider,
-        createdAt: e.createdAt,
-      })),
-    },
-    wonValueCents: wonAgg._sum.valueCents || 0,
-    wonValueTrend,
-    totalOpenValueCents: totalOpenAgg._sum.valueCents || 0,
-    totalOpenCount: totalOpenAgg._count.id || 0,
-    totalOpenCountTrend,
-    winRate,
-    unsortedCount,
+    errorStats,
+    wonValueCents: dealStats.wonAgg._sum.valueCents || 0,
+    wonValueTrend: dealStats.wonValueTrend,
+    totalOpenValueCents: dealStats.totalOpenAgg._sum.valueCents || 0,
+    totalOpenCount: dealStats.totalOpenAgg._count.id || 0,
+    totalOpenCountTrend: dealStats.totalOpenCountTrend,
+    winRate: dealStats.winRate,
+    unsortedCount: dealStats.unsortedCount,
     avgDealDurationDays,
     targetStats,
-    topDeals: topDeals.map((d) => ({
-      id: d.id,
-      name: d.title,
-      valueCents: d.valueCents,
-      contactName: d.contact?.name || "No Contact",
-      stageName: d.stage?.name || "No Stage",
-    })),
-    recentActivities: recentActivities.map((a) => ({
-      id: a.id,
-      action: a.action,
-      entityType: a.entityType || "unknown",
-      entityId: a.entityId || "unknown",
-      details: a.payload,
-      createdAt: a.createdAt,
-      user: { name: a.user?.name || "System" },
-    })),
+    topDeals,
+    recentActivities,
   }
 }

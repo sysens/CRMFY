@@ -12,31 +12,23 @@ import { dealService } from "@/lib/server/services/deal/deal.service"
 import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { sanitizeSearchQuery } from "@/lib/server/sanitize"
+import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
 
 async function serializeDeal(workspaceId: string, dealId: string) {
-  const deal = await prisma.deal.findUnique({
-    where: { id: dealId, workspaceId },
-    include: {
-      pipeline: true,
-      stage: true,
-      contact: true,
-      owner: true,
-      leadSourceRef: true,
-    },
-  })
-
-  if (!deal) return null
-
-  const customFieldValues = await prisma.customFieldValue.findMany({
-    where: {
-      entityType: CustomFieldEntityType.deal,
-      entityId: dealId,
-      workspaceId,
-    },
-    include: { field: true },
-  })
-
-  return { ...deal, customFields: customFieldValues }
+  return serializeEntityWithCustomFields(
+    CustomFieldEntityType.deal,
+    workspaceId,
+    () => prisma.deal.findUnique({
+      where: { id: dealId, workspaceId },
+      include: {
+        pipeline: true,
+        stage: true,
+        contact: true,
+        owner: true,
+        leadSourceRef: true,
+      },
+    })
+  )
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

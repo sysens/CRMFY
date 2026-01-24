@@ -20,37 +20,26 @@ import { prisma } from "@/lib/server/db"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactService } from "@/lib/server/services/contact/contact.service"
+import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
+import { logger } from "@/lib/server/logger"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
 
-/**
- * Serializes a single contact with its relations
- * Optimized to avoid N+1 query problems
- */
 async function serializeContact(workspaceId: string, contactId: string) {
-  const contact = await prisma.contact.findUnique({
-    where: { id: contactId, workspaceId },
-    include: {
-      identities: true,
-      owner: true,
-      leadSource: true,
-    },
-  })
-
-  if (!contact) return null
-
-  const customFieldValues = await prisma.customFieldValue.findMany({
-    where: {
-      entityType: CustomFieldEntityType.contact,
-      entityId: contactId,
-      workspaceId,
-    },
-    include: { field: true },
-  })
-
-  return { ...contact, customFields: customFieldValues }
+  return serializeEntityWithCustomFields(
+    CustomFieldEntityType.contact,
+    workspaceId,
+    () => prisma.contact.findUnique({
+      where: { id: contactId, workspaceId },
+      include: {
+        identities: true,
+        owner: true,
+        leadSource: true,
+      },
+    })
+  )
 }
 
 /**
@@ -240,13 +229,15 @@ async function createOrUpdateContact(
     })
     contactId = updated.id
     createAuditLog({
-      action: AuditAction.UPDATE,
-      entityType: "contact",
-      entityId: contactId,
-      payload: { ...data, deduped: true },
-      userId,
-      workspaceId,
-    }).catch(() => { })
+        action: AuditAction.UPDATE,
+        entityType: "contact",
+        entityId: contactId,
+        payload: { ...data, deduped: true },
+        userId,
+        workspaceId,
+      }).catch((err) => {
+        logger.error({ err, contactId, workspaceId }, "Failed to create audit log for contact update")
+      })
   } else {
     const created = await prisma.contact.create({
       data: {
@@ -261,22 +252,24 @@ async function createOrUpdateContact(
     contactId = created.id
 
     Promise.all([
-      createAuditLog({
-        action: AuditAction.CREATE,
-        entityType: "contact",
-        entityId: contactId,
-        payload: data,
-        userId,
-        workspaceId,
-      }),
-      recordTimelineEvent({
-        workspaceId,
-        entityType: TimelineEntityType.contact,
-        entityId: contactId,
-        type: "contact.created",
-        payload: { name: body.name, email, phone },
-      }),
-    ]).catch(() => { })
+        createAuditLog({
+          action: AuditAction.CREATE,
+          entityType: "contact",
+          entityId: contactId,
+          payload: data,
+          userId,
+          workspaceId,
+        }),
+        recordTimelineEvent({
+          workspaceId,
+          entityType: TimelineEntityType.contact,
+          entityId: contactId,
+          type: "contact.created",
+          payload: { name: body.name, email, phone },
+        }),
+      ]).catch((err) => {
+        logger.error({ err, contactId, workspaceId }, "Failed to create audit log or timeline event for contact creation")
+      })
   }
 
   return { contactId, isDeduped: Boolean(dedupedContact) }
@@ -302,13 +295,15 @@ async function handleContactRelations(
     : Promise.resolve()
 
   const customFieldPromise = customFields?.length
-    ? upsertCustomFieldValues({
-      workspaceId,
-      entityType: CustomFieldEntityType.contact,
-      entityId: contactId,
-      values: customFields,
-    }).catch(() => { })
-    : Promise.resolve()
+      ? upsertCustomFieldValues({
+        workspaceId,
+        entityType: CustomFieldEntityType.contact,
+        entityId: contactId,
+        values: customFields,
+      }).catch((err) => {
+        logger.error({ err, contactId, workspaceId }, "Failed to upsert custom field values")
+      })
+      : Promise.resolve()
 
   await identityPromise
   await customFieldPromise
