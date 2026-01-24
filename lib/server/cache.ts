@@ -37,8 +37,17 @@ const CACHE_TAGS_KEY = "cache:tags"
 
 export async function getCached<T>(key: string): Promise<T | null> {
   try {
-    const data = await redis.get<string>(key)
-    return data ? JSON.parse(data) : null
+    const data = await redis.get(key)
+    if (!data) return null
+    if (typeof data === "object") return data as T
+    if (typeof data === "string") {
+      if (data === "[object Object]") {
+        await redis.del(key)
+        return null
+      }
+      return JSON.parse(data) as T
+    }
+    return data as T
   } catch (e) {
     logger.error({ err: e, key }, "Cache get error")
     return null
