@@ -193,11 +193,11 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
 
   const response = await waitForResponse(
     "telegram:auth-response", 
-    (data) => data.sessionId === client.sessionId && (data.action === 'code-sent' || !!data.error),
+    (data) => data.sessionId === client.sessionId && (data.action === 'code-sent' || (data.action === 'send-code' && !!data.error)),
     AUTH_TIMEOUT_MS
   )
 
-  if (!response.success) {
+  if (!response.success || response.error) {
     throw new Error(response.error || "Failed to send code")
   }
 
