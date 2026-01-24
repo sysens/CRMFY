@@ -69,27 +69,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   })
 
-  // Create notifications for mentions
   if (mentions && mentions.length > 0) {
     const mentionedUsers = await prisma.user.findMany({
       where: {
         id: { in: mentions },
         memberships: { some: { workspaceId: auth.workspace.id } }
-      }
+      },
+      select: { id: true }
     })
 
-    for (const user of mentionedUsers) {
-      if (user.id === auth.user.id) continue // Don't notify self
+    const notifications = mentionedUsers
+      .filter(user => user.id !== auth.user.id)
+      .map(user => ({
+        workspaceId: auth.workspace!.id,
+        userId: user.id,
+        type: "mention",
+        title: "Sizni belgilashdi",
+        body: `${auth.user.name || auth.user.email} sizni "${message.contact?.name || 'kontakt'}" kontakti izohida belgiladi`,
+        link: `/contacts?id=${id}`
+      }))
 
-      await prisma.notification.create({
-        data: {
-          workspaceId: auth.workspace.id,
-          userId: user.id,
-          type: "mention",
-          title: "Sizni belgilashdi",
-          body: `${auth.user.name || auth.user.email} sizni "${message.contact?.name || 'kontakt'}" kontakti izohida belgiladi`,
-          link: `/contacts?id=${id}`
-        }
+    if (notifications.length > 0) {
+      await prisma.notification.createMany({
+        data: notifications,
+        skipDuplicates: true,
       })
     }
   }

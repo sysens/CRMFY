@@ -74,27 +74,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       where: {
         id: { in: mentions },
         memberships: { some: { workspaceId: auth.workspace.id } }
-      }
+      },
+      select: { id: true }
     })
 
-    for (const user of mentionedUsers) {
-      if (user.id === auth.user.id) continue // Don't notify self
+    const notifications = mentionedUsers
+      .filter(user => user.id !== auth.user.id)
+      .map(user => ({
+        workspaceId: auth.workspace!.id,
+        userId: user.id,
+        type: "mention",
+        title: "Sizni belgilashdi",
+        body: `${auth.user.name || auth.user.email} sizni "${message.deal?.title || 'bitim'}" bitimi izohida belgiladi`,
+        link: `/deals?id=${id}`
+      }))
 
-      await prisma.notification.create({
-        data: {
-          workspaceId: auth.workspace.id,
-          userId: user.id,
-          type: "mention",
-          title: "Sizni belgilashdi",
-          body: `${auth.user.name || auth.user.email} sizni "${message.deal?.title || 'bitim'}" bitimi izohida belgiladi`,
-          link: `/deals?id=${id}`
-        }
+    if (notifications.length > 0) {
+      await prisma.notification.createMany({
+        data: notifications,
+        skipDuplicates: true,
       })
     }
   }
-
-  // TODO: Trigger real-time notification via SSE/WebSocket if needed
-  // For now, we assume the client polls or we use an existing stream
 
   return NextResponse.json({ message })
 }

@@ -18,6 +18,8 @@ interface SendResult {
   contactId: string
   success: boolean
   error?: string
+  messageId?: string
+  conversationId?: string
 }
 
 async function sendMessageByProvider(
@@ -59,6 +61,8 @@ async function sendMessageByProvider(
       throw new Error(`Unsupported provider: ${provider}`)
   }
 }
+
+const BATCH_SIZE = 10
 
 export async function POST(req: NextRequest) {
   const check = await checkPermission(req, "contacts:edit_all")
@@ -104,49 +108,83 @@ export async function POST(req: NextRequest) {
   let successCount = 0
   let errorCount = 0
 
-  for (const contact of contacts) {
-    try {
-      const convo = contact.conversations[0]
-      if (!convo || !convo.channelAccount) {
-        results.push({ contactId: contact.id, success: false, error: "No conversation found" })
-        errorCount++
-        continue
-      }
+  for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
+    const batch = contacts.slice(i, i + BATCH_SIZE)
+    
+    const batchResults = await Promise.allSettled(
+      batch.map(async (contact): Promise<SendResult> => {
+        const convo = contact.conversations[0]
+        if (!convo || !convo.channelAccount) {
+          return { contactId: contact.id, success: false, error: "No conversation found" }
+        }
 
-      const provider = convo.channelAccount.provider
-      if (preferredProvider && provider !== preferredProvider) {
-        results.push({ contactId: contact.id, success: false, error: `Provider mismatch: expected ${preferredProvider}, got ${provider}` })
-        errorCount++
-        continue
-      }
+        const provider = convo.channelAccount.provider
+        if (preferredProvider && provider !== preferredProvider) {
+          return { 
+            contactId: contact.id, 
+            success: false, 
+            error: `Provider mismatch: expected ${preferredProvider}, got ${provider}` 
+          }
+        }
 
-      const { messageId } = await sendMessageByProvider(
-        provider,
-        convo.channelAccountId,
-        convo.externalChatId,
-        text,
-        convo.channelAccount.accessTokenEncrypted,
-        convo.channelAccount.externalId
-      )
-      
-      await prisma.message.create({
-        data: {
-          workspaceId,
-          conversationId: convo.id,
-          direction: Direction.out,
-          externalMessageId: messageId,
+        const { messageId } = await sendMessageByProvider(
+          provider,
+          convo.channelAccountId,
+          convo.externalChatId,
           text,
-          status: MessageStatus.sent,
+          convo.channelAccount.accessTokenEncrypted,
+          convo.channelAccount.externalId
+        )
+        
+        return { 
+          contactId: contact.id, 
+          success: true, 
+          messageId, 
+          conversationId: convo.id 
         }
       })
-      
-      results.push({ contactId: contact.id, success: true })
-      successCount++
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Unknown error"
-      logger.error({ err, contactId: contact.id, workspaceId }, "Failed to send bulk message")
-      results.push({ contactId: contact.id, success: false, error: errorMessage })
-      errorCount++
+    )
+
+    const successfulMessages: {
+      workspaceId: string
+      conversationId: string
+      direction: Direction
+      externalMessageId: string | undefined
+      text: string
+      status: MessageStatus
+    }[] = []
+
+    for (const result of batchResults) {
+      if (result.status === "fulfilled") {
+        const value = result.value
+        results.push(value)
+        
+        if (value.success && value.conversationId) {
+          successCount++
+          successfulMessages.push({
+            workspaceId,
+            conversationId: value.conversationId,
+            direction: Direction.out,
+            externalMessageId: value.messageId,
+            text,
+            status: MessageStatus.sent,
+          })
+        } else {
+          errorCount++
+        }
+      } else {
+        const contact = batch[batchResults.indexOf(result)]
+        const errorMessage = result.reason instanceof Error ? result.reason.message : "Unknown error"
+        logger.error({ err: result.reason, contactId: contact.id, workspaceId }, "Failed to send bulk message")
+        results.push({ contactId: contact.id, success: false, error: errorMessage })
+        errorCount++
+      }
+    }
+
+    if (successfulMessages.length > 0) {
+      await prisma.message.createMany({
+        data: successfulMessages,
+      })
     }
   }
 

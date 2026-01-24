@@ -51,7 +51,6 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   try {
     if (type === 'user') {
-      // DELETE USER FLOW
       const user = await prisma.user.findUnique({
         where: { id },
         include: { memberships: true }
@@ -67,54 +66,71 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
       const workspaceIds = user.memberships.map(m => m.workspaceId)
 
-      // First, clean up resources that don't have cascade delete from User
-      // These resources DO have cascade delete from Workspace, so if we delete the workspace later it's fine.
-      // But if we only delete the user, we should at least nullify or delete these.
-      // Given the user request, we want to fully purge.
-      
       await prisma.$transaction([
-        // Delete tokens
         prisma.onboardingToken.deleteMany({ where: { userId: id } }),
         prisma.passwordResetToken.deleteMany({ where: { userId: id } }),
-        // Delete sessions
         prisma.session.deleteMany({ where: { userId: id } }),
-        // Finally delete the user (this cascades to memberships)
         prisma.user.delete({ where: { id } })
       ])
 
-      // After user is gone, check for orphan workspaces (no members left)
-      for (const wsId of workspaceIds) {
-        const memberCount = await prisma.workspaceMember.count({
-          where: { workspaceId: wsId }
+      if (workspaceIds.length > 0) {
+        const memberCounts = await prisma.workspaceMember.groupBy({
+          by: ['workspaceId'],
+          where: { workspaceId: { in: workspaceIds } },
+          _count: { _all: true },
         })
-        if (memberCount === 0) {
-          await prisma.workspace.delete({ where: { id: wsId } }).catch(() => {
-            console.log(`Workspace ${wsId} could not be deleted, might have other relations.`)
+
+        const memberCountMap = new Map(memberCounts.map(mc => [mc.workspaceId, mc._count._all]))
+        
+        const orphanWorkspaceIds = workspaceIds.filter(wsId => (memberCountMap.get(wsId) || 0) === 0)
+        
+        if (orphanWorkspaceIds.length > 0) {
+          await prisma.workspace.deleteMany({
+            where: { id: { in: orphanWorkspaceIds } }
+          }).catch(() => {
+            console.log(`Some workspaces could not be deleted, might have other relations.`)
           })
         }
       }
 
       return NextResponse.json({ success: true })
     } else {
-      // DELETE WORKSPACE FLOW (Old flow, keeping for compatibility)
       const members = await prisma.workspaceMember.findMany({
-        where: { workspaceId: id }
+        where: { workspaceId: id },
+        select: { userId: true }
       })
       const userIds = members.map(m => m.userId)
 
       await prisma.workspace.delete({ where: { id } })
 
-      for (const userId of userIds) {
-        const otherMemberships = await prisma.workspaceMember.count({
-          where: { userId }
+      if (userIds.length > 0) {
+        const userMembershipCounts = await prisma.workspaceMember.groupBy({
+          by: ['userId'],
+          where: { userId: { in: userIds } },
+          _count: { _all: true },
         })
-        if (otherMemberships === 0) {
-          const user = await prisma.user.findUnique({ where: { id: userId } })
-          if (user && !user.isAdmin) {
-            await prisma.user.delete({ where: { id: userId } }).catch(() => {})
+
+        const membershipCountMap = new Map(userMembershipCounts.map(umc => [umc.userId, umc._count._all]))
+        
+        const orphanUserIds = userIds.filter(userId => (membershipCountMap.get(userId) || 0) === 0)
+        
+        if (orphanUserIds.length > 0) {
+          const nonAdminOrphanUsers = await prisma.user.findMany({
+            where: { 
+              id: { in: orphanUserIds },
+              isAdmin: false
+            },
+            select: { id: true }
+          })
+          
+          if (nonAdminOrphanUsers.length > 0) {
+            await prisma.user.deleteMany({
+              where: { id: { in: nonAdminOrphanUsers.map(u => u.id) } }
+            }).catch(() => {})
           }
         }
       }
+
       return NextResponse.json({ success: true })
     }
   } catch (err) {

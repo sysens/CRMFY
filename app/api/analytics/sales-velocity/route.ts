@@ -9,21 +9,37 @@ export async function GET(req: NextRequest) {
   if (!auth.workspace) return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 })
   const workspaceId = auth.workspace.id
 
-  // Calculate average time spent in each stage for WON deals
-  const wonDeals = await prisma.deal.findMany({
-    where: {
-      workspaceId,
-      status: "won",
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      closedAt: true,
-    }
-  })
+  const [wonDeals, openDeals, stages] = await Promise.all([
+    prisma.deal.findMany({
+      where: {
+        workspaceId,
+        status: "won",
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        closedAt: true,
+      }
+    }),
+    prisma.deal.findMany({
+      where: {
+        workspaceId,
+        status: "open",
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        stageId: true,
+        stageChangedAt: true,
+      }
+    }),
+    prisma.stage.findMany({
+      where: { workspaceId, deletedAt: null },
+      select: { id: true, name: true }
+    })
+  ])
 
-  // Basic velocity: Average days from creation to close
   let totalDays = 0
   let count = 0
   for (const deal of wonDeals) {
@@ -36,20 +52,6 @@ export async function GET(req: NextRequest) {
 
   const averageVelocityDays = count > 0 ? totalDays / count : 0
 
-  // More granular: Average time in CURRENT stage for open deals
-  const openDeals = await prisma.deal.findMany({
-    where: {
-      workspaceId,
-      status: "open",
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      stageId: true,
-      stageChangedAt: true,
-    }
-  })
-
   const stageVelocity: Record<string, { totalDays: number, count: number }> = {}
   for (const deal of openDeals) {
     const diff = Date.now() - deal.stageChangedAt.getTime()
@@ -58,11 +60,6 @@ export async function GET(req: NextRequest) {
     stageVelocity[deal.stageId].totalDays += days
     stageVelocity[deal.stageId].count++
   }
-
-  const stages = await prisma.stage.findMany({
-    where: { workspaceId, deletedAt: null },
-    select: { id: true, name: true }
-  })
 
   const stageStats = stages.map(s => ({
     stageId: s.id,
