@@ -6,6 +6,8 @@ let subscriber: Redis | null = null
 
 const REDIS_URL = process.env.REDIS_URL
 const USER_INFO_CACHE_TTL = 300
+const DEFAULT_TIMEOUT_MS = 30000
+const AUTH_TIMEOUT_MS = 60000
 
 function getPublisher() {
   if (!publisher && REDIS_URL) {
@@ -19,12 +21,23 @@ function getPublisher() {
 
 async function ensureSubscriber() {
   if (!subscriber && REDIS_URL) {
-    subscriber = new Redis(REDIS_URL, {
-      tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
-      maxRetriesPerRequest: 3,
-    })
+    try {
+      subscriber = new Redis(REDIS_URL, {
+        tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+        maxRetriesPerRequest: 3,
+        retryStrategy: (times) => {
+          if (times > 3) return null
+          return Math.min(times * 100, 3000)
+        },
+        lazyConnect: true,
+      })
 
-    await subscriber.subscribe("telegram:auth-response", "telegram:sent", "telegram:user-info")
+      await subscriber.connect()
+      await subscriber.subscribe("telegram:auth-response", "telegram:sent", "telegram:user-info")
+    } catch (error) {
+      logger.warn({ err: error }, "Failed to connect Redis subscriber for Telegram")
+      subscriber = null
+    }
   }
   return subscriber
 }
@@ -51,10 +64,17 @@ interface TelegramUserInfo {
   phone?: string
 }
 
+class TelegramTimeoutError extends Error {
+  constructor(operation: string, timeoutMs: number) {
+    super(`Telegram ${operation} timed out after ${timeoutMs}ms`)
+    this.name = "TelegramTimeoutError"
+  }
+}
+
 async function waitForResponse(
   channel: string,
   filter: TelegramResponseFilter,
-  timeoutMs = 30000
+  timeoutMs = DEFAULT_TIMEOUT_MS
 ): Promise<TelegramResponse> {
   const sub = await ensureSubscriber()
   if (!sub) throw new Error("Redis not configured")
@@ -62,7 +82,7 @@ async function waitForResponse(
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       cleanup()
-      reject(new Error("Timeout waiting for response"))
+      reject(new TelegramTimeoutError(channel, timeoutMs))
     }, timeoutMs)
 
     const handler = (ch: string, message: string) => {
@@ -73,8 +93,8 @@ async function waitForResponse(
             cleanup()
             resolve(data)
           }
-        } catch (e) {
-          // ignore
+        } catch {
+          // ignore parse errors
         }
       }
     }
@@ -111,7 +131,11 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
     phone: credentials.phone
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === sessionId)
+  const response = await waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === sessionId,
+    AUTH_TIMEOUT_MS
+  )
 
   if (!response.success) {
     throw new Error(response.error || "Failed to create client")
@@ -130,7 +154,11 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
     phone
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && data.action === 'code-sent')
+  const response = await waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === client.sessionId && data.action === 'code-sent',
+    AUTH_TIMEOUT_MS
+  )
 
   if (!response.success) {
     throw new Error(response.error || "Failed to send code")
@@ -156,7 +184,11 @@ export async function signInWithCode(
     code
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error))
+  const response = await waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+    AUTH_TIMEOUT_MS
+  )
 
   if (!response.success) {
       if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
@@ -167,7 +199,6 @@ export async function signInWithCode(
     throw new Error(response.error || "Failed to sign in")
   }
 
-  // Update client with returned sessionString for getSessionString to work
   if (response.sessionString) {
     client.sessionString = response.sessionString
   }
@@ -193,7 +224,11 @@ export async function signInWith2FA(
     password
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error))
+  const response = await waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+    AUTH_TIMEOUT_MS
+  )
 
   if (!response.success) {
     throw new Error(response.error || "Failed to sign in with 2FA")
@@ -293,8 +328,16 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
 
 
 export async function startTelegramBridge() {
-  await ensureSubscriber()
-  logger.info("Telegram bridge initialized")
+  try {
+    await ensureSubscriber()
+    if (subscriber) {
+      logger.info("Telegram bridge initialized")
+    } else {
+      logger.warn("Telegram bridge not initialized: Redis not configured")
+    }
+  } catch (error) {
+    logger.warn({ err: error }, "Telegram bridge initialization failed (Redis unavailable)")
+  }
 }
 
 export async function startMessageListener(channelAccountId: string) {

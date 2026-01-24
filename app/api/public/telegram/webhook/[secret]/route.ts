@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
           workspace: {
             select: {
               channelAccounts: {
-                where: { provider: Provider.telegram, status: "connected" },
+                where: { provider: Provider.telegram, status: { in: ["connected", "active"] } },
                 take: 1,
               }
             }
@@ -78,7 +78,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     account = existingIdentity.contact.workspace.channelAccounts[0]
   } else {
     account = await prisma.channelAccount.findFirst({
-      where: { provider: Provider.telegram, status: "connected" },
+      where: { 
+        provider: Provider.telegram, 
+        status: { in: ["connected", "active"] },
+      },
     })
   }
 
