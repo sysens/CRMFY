@@ -3,13 +3,57 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { checkPermission } from "@/lib/server/permissions"
 import { sendTelegramMessage } from "@/lib/server/telegram-client"
+import { sendWhatsAppMessage } from "@/lib/server/whatsapp-client"
+import { sendInstagramMessage, sendFacebookMessage } from "@/lib/server/services/meta/meta-messaging.service"
 import { Direction, MessageStatus, Provider } from "@prisma/client"
+import { logger } from "@/lib/server/logger"
 
 const bulkMessageSchema = z.object({
-  contactIds: z.array(z.string()).min(1),
-  text: z.string().min(1),
+  contactIds: z.array(z.string()).min(1).max(100),
+  text: z.string().min(1).max(4096),
   provider: z.nativeEnum(Provider).optional(),
 })
+
+interface SendResult {
+  contactId: string
+  success: boolean
+  error?: string
+}
+
+async function sendMessageByProvider(
+  provider: Provider,
+  channelAccountId: string,
+  externalChatId: string,
+  text: string,
+  accessToken?: string | null,
+  externalAccountId?: string | null
+): Promise<{ messageId?: string }> {
+  switch (provider) {
+    case Provider.telegram:
+      return sendTelegramMessage(channelAccountId, externalChatId, text)
+    
+    case Provider.whatsapp:
+      const waResult = await sendWhatsAppMessage(channelAccountId, externalChatId, text)
+      return { messageId: waResult?.key?.id }
+    
+    case Provider.instagram:
+      if (!accessToken || !externalAccountId) {
+        throw new Error("Instagram credentials not configured")
+      }
+      const igResult = await sendInstagramMessage(externalAccountId, externalChatId, text, accessToken)
+      return { messageId: igResult.message_id }
+    
+    case Provider.facebook:
+      if (!accessToken || !externalAccountId) {
+        throw new Error("Facebook credentials not configured")
+      }
+      const fbResult = await sendFacebookMessage(externalAccountId, externalChatId, text, accessToken)
+      return { messageId: fbResult.message_id }
+    
+    default:
+      throw new Error(`Unsupported provider: ${provider}`)
+  }
+}
 
 export async function POST(req: NextRequest) {
   const check = await checkPermission(req, "contacts:edit_all")
@@ -21,7 +65,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { contactIds, text, provider } = parsed.data
+  const { contactIds, text, provider: preferredProvider } = parsed.data
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
@@ -37,46 +81,74 @@ export async function POST(req: NextRequest) {
         where: { deletedAt: null },
         orderBy: { lastMessageAt: "desc" },
         take: 1,
-        include: { channelAccount: true },
+        include: { 
+          channelAccount: {
+            select: {
+              id: true,
+              provider: true,
+              accessToken: true,
+              externalAccountId: true,
+            }
+          }
+        },
       },
     },
   })
 
+  const results: SendResult[] = []
   let successCount = 0
   let errorCount = 0
 
   for (const contact of contacts) {
-      try {
-        const convo = contact.conversations[0]
-        if (!convo) {
-          errorCount++
-          continue
-        }
-
-        if (convo.channelAccount?.provider === Provider.telegram) {
-        await sendTelegramMessage(convo.channelAccountId, convo.externalChatId, text)
-        
-        // Create message record
-        await prisma.message.create({
-          data: {
-            workspaceId,
-            conversationId: convo.id,
-            direction: Direction.out,
-            text,
-            status: MessageStatus.sent,
-          }
-        })
-        
-        successCount++
-      } else {
-        // TODO: Implement WhatsApp/Instagram/Facebook bulk sending
+    try {
+      const convo = contact.conversations[0]
+      if (!convo || !convo.channelAccount) {
+        results.push({ contactId: contact.id, success: false, error: "No conversation found" })
         errorCount++
+        continue
       }
+
+      const provider = convo.channelAccount.provider
+      if (preferredProvider && provider !== preferredProvider) {
+        results.push({ contactId: contact.id, success: false, error: `Provider mismatch: expected ${preferredProvider}, got ${provider}` })
+        errorCount++
+        continue
+      }
+
+      const { messageId } = await sendMessageByProvider(
+        provider,
+        convo.channelAccountId,
+        convo.externalChatId,
+        text,
+        convo.channelAccount.accessToken,
+        convo.channelAccount.externalAccountId
+      )
+      
+      await prisma.message.create({
+        data: {
+          workspaceId,
+          conversationId: convo.id,
+          direction: Direction.out,
+          externalMessageId: messageId,
+          text,
+          status: MessageStatus.sent,
+        }
+      })
+      
+      results.push({ contactId: contact.id, success: true })
+      successCount++
     } catch (err) {
-      console.error(`Failed to send message to contact ${contact.id}:`, err)
+      const errorMessage = err instanceof Error ? err.message : "Unknown error"
+      logger.error({ err, contactId: contact.id, workspaceId }, "Failed to send bulk message")
+      results.push({ contactId: contact.id, success: false, error: errorMessage })
       errorCount++
     }
   }
 
-  return NextResponse.json({ successCount, errorCount })
+  return NextResponse.json({ 
+    successCount, 
+    errorCount, 
+    total: contacts.length,
+    results 
+  })
 }

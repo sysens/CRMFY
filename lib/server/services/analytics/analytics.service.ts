@@ -205,21 +205,48 @@ export class AnalyticsService {
 
   /**
    * Get ROI metrics by lead source
+   * Uses MarketingSpend table for investment tracking
    */
-  async getROIMetrics(workspaceId: string): Promise<ROIMetrics> {
-    const sources = await prisma.leadSource.findMany({
-      where: { workspaceId, deletedAt: null },
-      include: {
-        deals: {
-          where: { deletedAt: null, status: "won" },
-          select: { valueCents: true },
+  async getROIMetrics(workspaceId: string, periodStart?: Date, periodEnd?: Date): Promise<ROIMetrics> {
+    const now = new Date()
+    const defaultStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    const defaultEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    
+    const start = periodStart || defaultStart
+    const end = periodEnd || defaultEnd
+
+    const [sources, marketingSpends] = await Promise.all([
+      prisma.leadSource.findMany({
+        where: { workspaceId, deletedAt: null },
+        include: {
+          deals: {
+            where: { 
+              deletedAt: null, 
+              status: "won",
+              closedAt: { gte: start, lte: end }
+            },
+            select: { valueCents: true, utmSource: true },
+          },
         },
-      },
-    })
+      }),
+      prisma.marketingSpend.findMany({
+        where: {
+          workspaceId,
+          periodStart: { gte: start },
+          periodEnd: { lte: end },
+        },
+      }),
+    ])
+
+    const spendBySource = new Map<string, number>()
+    for (const spend of marketingSpends) {
+      const current = spendBySource.get(spend.utmSource) || 0
+      spendBySource.set(spend.utmSource, current + spend.amountCents)
+    }
 
     const bySource = sources.map((s) => {
       const revenue = s.deals.reduce((sum, d) => sum + d.valueCents, 0) / 100
-      const investment = 0 // TODO: Add investment tracking
+      const investment = (spendBySource.get(s.slug) || 0) / 100
       const roi = investment > 0 ? ((revenue - investment) / investment) * 100 : 0
 
       return {
