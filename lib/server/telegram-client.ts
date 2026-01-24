@@ -160,7 +160,20 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
+  // Ensure subscriber is ready BEFORE publishing
+  await ensureSubscriber()
+
   logger.info({ sessionId, phone: credentials.phone }, "Creating Telegram client")
+
+  // Set up response listener BEFORE publishing
+  const responsePromise = waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === sessionId && data.action === 'client-created',
+    AUTH_TIMEOUT_MS
+  )
+
+  // Small delay to ensure listener is attached
+  await new Promise(resolve => setTimeout(resolve, 50))
 
   await pub.publish("telegram:auth", JSON.stringify({
     action: "create-client",
@@ -168,11 +181,7 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
     phone: credentials.phone
   }))
 
-  const response = await waitForResponse(
-    "telegram:auth-response", 
-    (data) => data.sessionId === sessionId && data.action === 'client-created',
-    AUTH_TIMEOUT_MS
-  )
+  const response = await responsePromise
 
   if (!response.success) {
     throw new Error(response.error || "Failed to create client")
@@ -187,7 +196,27 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
+  // Ensure subscriber is ready
+  await ensureSubscriber()
+
   logger.info({ sessionId: client.sessionId, phone }, "Sending phone code")
+
+  // Set up response listener BEFORE publishing
+  const responsePromise = waitForResponse(
+    "telegram:auth-response", 
+    (data) => {
+      if (data.sessionId !== client.sessionId) return false
+      // Only accept code-sent action for success
+      if (data.action === 'code-sent' && data.success !== false) return true
+      // Accept error responses with send-code action
+      if (data.action === 'send-code' && data.success === false) return true
+      return false
+    },
+    AUTH_TIMEOUT_MS
+  )
+
+  // Small delay to ensure listener is attached
+  await new Promise(resolve => setTimeout(resolve, 50))
 
   await pub.publish("telegram:auth", JSON.stringify({
     action: "send-code",
@@ -195,16 +224,9 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
     phone
   }))
 
-  const response = await waitForResponse(
-    "telegram:auth-response", 
-    (data) => {
-      if (data.sessionId !== client.sessionId) return false
-      return data.action === 'code-sent' || (data.action === 'send-code' && data.success === false)
-    },
-    AUTH_TIMEOUT_MS
-  )
+  const response = await responsePromise
 
-  if (!response.success || response.error) {
+  if (!response.success || response.error || response.action !== 'code-sent') {
     throw new Error(response.error || "Failed to send code")
   }
 
@@ -226,6 +248,19 @@ export async function signInWithCode(
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
+  // Ensure subscriber is ready
+  await ensureSubscriber()
+
+  // Set up response listener BEFORE publishing
+  const responsePromise = waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+    AUTH_TIMEOUT_MS
+  )
+
+  // Small delay to ensure listener is attached
+  await new Promise(resolve => setTimeout(resolve, 50))
+
   await pub.publish("telegram:auth", JSON.stringify({
     action: "sign-in",
     sessionId: client.sessionId,
@@ -234,11 +269,7 @@ export async function signInWithCode(
     code
   }))
 
-  const response = await waitForResponse(
-    "telegram:auth-response", 
-    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
-    AUTH_TIMEOUT_MS
-  )
+  const response = await responsePromise
 
   if (!response.success) {
       if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
@@ -268,17 +299,26 @@ export async function signInWith2FA(
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
+  // Ensure subscriber is ready
+  await ensureSubscriber()
+
+  // Set up response listener BEFORE publishing
+  const responsePromise = waitForResponse(
+    "telegram:auth-response", 
+    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+    AUTH_TIMEOUT_MS
+  )
+
+  // Small delay to ensure listener is attached
+  await new Promise(resolve => setTimeout(resolve, 50))
+
   await pub.publish("telegram:auth", JSON.stringify({
     action: "sign-in-2fa",
     sessionId: client.sessionId,
     password
   }))
 
-  const response = await waitForResponse(
-    "telegram:auth-response", 
-    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
-    AUTH_TIMEOUT_MS
-  )
+  const response = await responsePromise
 
   if (!response.success) {
     throw new Error(response.error || "Failed to sign in with 2FA")
