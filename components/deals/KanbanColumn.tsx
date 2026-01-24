@@ -68,7 +68,7 @@ export function KanbanColumn({
               />
               <Select 
                 value={stageTypeInput} 
-                onValueChange={(val: any) => onStageTypeChange(val)}
+                onValueChange={(val: 'normal' | 'won' | 'lost') => onStageTypeChange(val)}
               >
                 <SelectTrigger className="h-8 text-[10px] uppercase bg-card border-border">
                   <SelectValue placeholder="Kategoriya" />

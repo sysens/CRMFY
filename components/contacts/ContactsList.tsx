@@ -20,10 +20,10 @@ import {
   formatDate 
 } from './hooks/useContacts'
 
+import type { FixedSizeList as FixedSizeListType } from 'react-window'
 import * as ReactWindow from 'react-window'
-const List = (ReactWindow as any).FixedSizeList
-import { AutoSizer } from 'react-virtualized-auto-sizer'
-const AutoSizerComponent = AutoSizer as any
+const List = ReactWindow.FixedSizeList as typeof FixedSizeListType
+import AutoSizer from 'react-virtualized-auto-sizer'
 
 export function ContactsList() {
   const contactsData = useContacts()
@@ -275,17 +275,17 @@ export function ContactsList() {
               <div className="w-12 py-3 px-4"></div>
             </div>
 
-            <div className="flex-1">
-              {AutoSizerComponent && (
-                <AutoSizerComponent>
-                  {({ height, width }: { height: number; width: number }) => (
-                    <List height={height} itemCount={contactsData.contacts.length} itemSize={64} width={width} className="custom-scrollbar">
-                      {Row}
-                    </List>
-                  )}
-                </AutoSizerComponent>
-              )}
-            </div>
+              <div className="flex-1">
+                {AutoSizer && (
+                  <AutoSizer>
+                    {({ height, width }: { height: number; width: number }) => (
+                      <List height={height} itemCount={contactsData.contacts.length} itemSize={64} width={width} className="custom-scrollbar">
+                        {Row}
+                      </List>
+                    )}
+                  </AutoSizer>
+                )}
+              </div>
           </div>
         )}
       </div>

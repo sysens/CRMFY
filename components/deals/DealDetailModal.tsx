@@ -21,6 +21,28 @@ import { Notes } from '@/components/Notes';
 import { Timeline } from '@/components/Timeline';
 import { cn } from '@/lib/utils';
 
+interface CustomFieldValue {
+  fieldId: string;
+  valueString: string | null;
+  valueNumber: string | null;
+  valueBool: boolean | null;
+  valueDate: string | null;
+  valueJson: string[] | { url: string; text?: string } | null;
+}
+
+interface CustomFieldDefinition {
+  id: string;
+  label: string;
+  type: string;
+  optionsJson?: string[];
+}
+
+interface Stage {
+  id: string;
+  name: string;
+  color?: string;
+}
+
 interface Deal {
   id: string;
   title: string;
@@ -34,7 +56,7 @@ interface Deal {
   stage?: { id: string; name: string; color: string };
   contact?: { id: string; name: string | null; email: string | null; phone: string | null };
   owner?: { name: string | null; email: string };
-  customFields: any[];
+  customFields: CustomFieldValue[];
 }
 
 interface DealDetailModalProps {
@@ -43,19 +65,21 @@ interface DealDetailModalProps {
   onUpdated?: () => void;
 }
 
+type EditableCustomFieldValue = string | number | boolean | string[] | { url: string; text?: string } | null;
+
 export function DealDetailModal({ 
   dealId, 
   onClose,
   onUpdated
 }: DealDetailModalProps) {
   const [deal, setDeal] = useState<Deal | null>(null);
-  const [stages, setStages] = useState<any[]>([]);
-  const [customFields, setCustomFields] = useState<any[]>([]);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'timeline'>('info');
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState({ title: '', value: '', stageId: '' });
-  const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, EditableCustomFieldValue>>({});
   const [savingCustomFields, setSavingCustomFields] = useState(false);
 
   const fetchDeal = useCallback(async () => {
@@ -71,10 +95,10 @@ export function DealDetailModal({
             stageId: data.deal.stageId
           });
           
-          const cfValues: Record<string, any> = {};
-          data.deal.customFields?.forEach((cf: any) => {
+          const cfValues: Record<string, EditableCustomFieldValue> = {};
+          data.deal.customFields?.forEach((cf: CustomFieldValue) => {
             if (cf.valueString !== null) cfValues[cf.fieldId] = cf.valueString;
-            else if (cf.valueNumber !== null) cfValues[cf.fieldId] = cf.valueNumber;
+            else if (cf.valueNumber !== null) cfValues[cf.fieldId] = parseFloat(cf.valueNumber);
             else if (cf.valueBool !== null) cfValues[cf.fieldId] = cf.valueBool;
               else if (cf.valueDate !== null) cfValues[cf.fieldId] = cf.valueDate.split('T')[0];
               else if (cf.valueJson !== null) {
@@ -129,26 +153,35 @@ export function DealDetailModal({
       }
     };
 
-  const saveCustomFieldValue = async (fieldId: string, fieldType: string, value: any) => {
+  const saveCustomFieldValue = async (fieldId: string, fieldType: string, value: EditableCustomFieldValue) => {
     if (!deal) return;
     setSavingCustomFields(true);
     try {
-      const payload: any = { fieldId, entityType: 'deal', entityId: deal.id };
+      const payload: {
+        fieldId: string;
+        entityType: string;
+        entityId: string;
+        valueString?: string | null;
+        valueNumber?: number | null;
+        valueBool?: boolean;
+        valueDate?: string | null;
+        valueJson?: string[] | { url: string; text?: string } | null;
+      } = { fieldId, entityType: 'deal', entityId: deal.id };
       if (fieldType === 'text' || fieldType === 'phone' || fieldType === 'email') {
-        payload.valueString = value || null;
+        payload.valueString = (value as string) || null;
       } else if (fieldType === 'number') {
-        payload.valueNumber = value !== '' ? parseFloat(value) : null;
+        payload.valueNumber = value !== '' ? parseFloat(String(value)) : null;
       } else if (fieldType === 'boolean') {
-        payload.valueBool = value;
+        payload.valueBool = value as boolean;
       } else if (fieldType === 'date') {
-        payload.valueDate = value || null;
+        payload.valueDate = (value as string) || null;
       } else if (fieldType === 'single_select') {
-        payload.valueString = value || null;
+        payload.valueString = (value as string) || null;
       } else if (fieldType === 'multi_select') {
-        payload.valueJson = value;
+        payload.valueJson = value as string[];
       } else if (fieldType === 'file') {
-        payload.valueJson = value;
-        if (value && typeof value === 'object' && value.text) {
+        payload.valueJson = value as { url: string; text?: string } | null;
+        if (value && typeof value === 'object' && 'text' in value && value.text) {
           payload.valueString = value.text;
         }
       }

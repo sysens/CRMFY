@@ -7,12 +7,27 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
+interface Stage {
+  id: string;
+  title?: string;
+  name?: string;
+}
+
+interface CustomFieldDefinition {
+  id: string;
+  label: string;
+  type: string;
+  optionsJson?: string[];
+}
+
 interface CreateDealModalProps {
   pipelineId: string;
-  stages: any[];
+  stages: Stage[];
   onClose: () => void;
   onCreated: () => void;
 }
+
+type CustomFieldValue = string | number | boolean | string[] | { url: string; text: string } | null;
 
 export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: CreateDealModalProps) {
     const [title, setTitle] = useState('');
@@ -20,8 +35,8 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
     const [currency, setCurrency] = useState('USD');
     const [stageId, setStageId] = useState(stages[0]?.id || '');
     const [loading, setLoading] = useState(false);
-    const [customFields, setCustomFields] = useState<any[]>([]);
-      const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+    const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
+      const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldValue>>({});
       const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
   
     useEffect(() => {
@@ -56,19 +71,28 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         for (const field of customFields) {
           const cfValue = customFieldValues[field.id];
           if (cfValue !== undefined && cfValue !== '' && cfValue !== null) {
-            const payload: any = { fieldId: field.id, entityType: 'deal', entityId: deal.id };
+          const payload: {
+            fieldId: string;
+            entityType: string;
+            entityId: string;
+            valueString?: string;
+            valueNumber?: number;
+            valueBool?: boolean;
+            valueDate?: string;
+            valueJson?: string[] | { url: string; text: string };
+          } = { fieldId: field.id, entityType: 'deal', entityId: deal.id };
             if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
-              payload.valueString = cfValue;
+              payload.valueString = cfValue as string;
             } else if (field.type === 'number') {
-              payload.valueNumber = parseFloat(cfValue);
+              payload.valueNumber = parseFloat(String(cfValue));
             } else if (field.type === 'boolean') {
-              payload.valueBool = cfValue;
+              payload.valueBool = cfValue as boolean;
             } else if (field.type === 'date') {
-              payload.valueDate = cfValue;
+              payload.valueDate = cfValue as string;
             } else if (field.type === 'single_select') {
-              payload.valueString = cfValue;
+              payload.valueString = cfValue as string;
             } else if (field.type === 'multi_select' || field.type === 'file') {
-              payload.valueJson = cfValue;
+              payload.valueJson = cfValue as string[] | { url: string; text: string };
             }
             await fetch('/api/custom-fields', {
               method: 'POST',

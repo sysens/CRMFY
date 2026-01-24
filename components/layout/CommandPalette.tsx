@@ -18,10 +18,45 @@ import {
   DialogContent,
 } from "@/components/ui/dialog"
 
+import { LucideIcon } from "lucide-react"
+
+interface NavigationResult {
+  id: string
+  title: string
+  link: string
+}
+
+interface LeadResult {
+  id: string
+  title?: string
+  name?: string
+}
+
+interface ContactResult {
+  id: string
+  name: string
+  email?: string
+}
+
+interface DealResult {
+  id: string
+  title: string
+  valueCents: number
+  currency: string
+}
+
+interface SearchResults {
+  navigation?: NavigationResult[]
+  leads?: LeadResult[]
+  contacts?: ContactResult[]
+  deals?: DealResult[]
+  tasks?: unknown[]
+}
+
 export function CommandPalette() {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState("")
-  const [results, setResults] = React.useState<any>(null)
+  const [results, setResults] = React.useState<SearchResults | null>(null)
   const [loading, setLoading] = React.useState(false)
   const router = useRouter()
 
@@ -90,59 +125,59 @@ export function CommandPalette() {
 
           {results && (
             <div className="space-y-4 p-2">
-              {results.navigation?.length > 0 && (
-                <ResultGroup label="Sahifalar">
-                  {results.navigation.map((item: any) => (
-                    <ResultItem 
-                      key={item.id} 
-                      icon={LayoutDashboard} 
-                      title={item.title} 
-                      onClick={() => onSelect(item.link)} 
-                    />
-                  ))}
-                </ResultGroup>
-              )}
-              
-              {results.leads?.length > 0 && (
-                <ResultGroup label="Lidlar">
-                  {results.leads.map((item: any) => (
-                    <ResultItem 
-                      key={item.id} 
-                      icon={Zap} 
-                      title={item.title || item.name} 
-                      onClick={() => onSelect(`/leads?id=${item.id}`)} 
-                    />
-                  ))}
-                </ResultGroup>
-              )}
+            {results.navigation?.length > 0 && (
+              <ResultGroup label="Sahifalar">
+                {results.navigation.map((item: NavigationResult) => (
+                  <ResultItem 
+                    key={item.id} 
+                    icon={LayoutDashboard} 
+                    title={item.title} 
+                    onClick={() => onSelect(item.link)} 
+                  />
+                ))}
+              </ResultGroup>
+            )}
+            
+            {results.leads?.length > 0 && (
+              <ResultGroup label="Lidlar">
+                {results.leads.map((item: LeadResult) => (
+                  <ResultItem 
+                    key={item.id} 
+                    icon={Zap} 
+                    title={item.title || item.name || 'Nomsiz'} 
+                    onClick={() => onSelect(`/leads?id=${item.id}`)} 
+                  />
+                ))}
+              </ResultGroup>
+            )}
 
-              {results.contacts?.length > 0 && (
-                <ResultGroup label="Kontaktlar">
-                  {results.contacts.map((item: any) => (
-                    <ResultItem 
-                      key={item.id} 
-                      icon={Users} 
-                      title={item.name} 
-                      subtitle={item.email}
-                      onClick={() => onSelect(`/contacts?id=${item.id}`)} 
-                    />
-                  ))}
-                </ResultGroup>
-              )}
+            {results.contacts?.length > 0 && (
+              <ResultGroup label="Kontaktlar">
+                {results.contacts.map((item: ContactResult) => (
+                  <ResultItem 
+                    key={item.id} 
+                    icon={Users} 
+                    title={item.name} 
+                    subtitle={item.email}
+                    onClick={() => onSelect(`/contacts?id=${item.id}`)} 
+                  />
+                ))}
+              </ResultGroup>
+            )}
 
-              {results.deals?.length > 0 && (
-                <ResultGroup label="Bitimlar">
-                  {results.deals.map((item: any) => (
-                    <ResultItem 
-                      key={item.id} 
-                      icon={Briefcase} 
-                      title={item.title} 
-                      subtitle={`${item.valueCents / 100} ${item.currency}`}
-                      onClick={() => onSelect(`/deals?id=${item.id}`)} 
-                    />
-                  ))}
-                </ResultGroup>
-              )}
+            {results.deals?.length > 0 && (
+              <ResultGroup label="Bitimlar">
+                {results.deals.map((item: DealResult) => (
+                  <ResultItem 
+                    key={item.id} 
+                    icon={Briefcase} 
+                    title={item.title} 
+                    subtitle={`${item.valueCents / 100} ${item.currency}`}
+                    onClick={() => onSelect(`/deals?id=${item.id}`)} 
+                  />
+                ))}
+              </ResultGroup>
+            )}
               
               {(!results.contacts?.length && !results.deals?.length && !results.tasks?.length && !results.leads?.length && !results.navigation?.length) && (
                 <div className="p-4 text-center text-sm text-slate-500">Hech narsa topilmadi</div>
@@ -155,7 +190,7 @@ export function CommandPalette() {
   )
 }
 
-function NavItem({ icon: Icon, label, onClick }: { icon: any, label: string, onClick: () => void }) {
+function NavItem({ icon: Icon, label, onClick }: { icon: LucideIcon, label: string, onClick: () => void }) {
   return (
     <button
       onClick={onClick}
@@ -176,7 +211,7 @@ function ResultGroup({ label, children }: { label: string, children: React.React
   )
 }
 
-function ResultItem({ icon: Icon, title, subtitle, onClick }: { icon: any, title: string, subtitle?: string, onClick: () => void }) {
+function ResultItem({ icon: Icon, title, subtitle, onClick }: { icon: LucideIcon, title: string, subtitle?: string, onClick: () => void }) {
   return (
     <button
       onClick={onClick}

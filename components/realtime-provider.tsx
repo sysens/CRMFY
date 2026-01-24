@@ -4,10 +4,19 @@ import * as React from "react"
 import Pusher from "pusher-js"
 import { toast } from "sonner"
 
+interface Notification {
+  title?: string
+  message?: string
+  description?: string
+  type?: string
+  taskId?: string
+  ts?: string
+}
+
 interface RealtimeContextValue {
   pusher: Pusher | null
   connected: boolean
-  notifications: any[]
+  notifications: Notification[]
   unreadCount: number
   markAllAsRead: () => void
   sendTypingIndicator: (conversationId: string, isTyping: boolean) => void
@@ -33,10 +42,10 @@ export function RealtimeProvider({
 }) {
   const [pusher, setPusher] = React.useState<Pusher | null>(null)
   const [connected, setConnected] = React.useState(false)
-  const [notifications, setNotifications] = React.useState<any[]>([])
+  const [notifications, setNotifications] = React.useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = React.useState(0)
 
-  const addNotification = React.useCallback((notif: any) => {
+  const addNotification = React.useCallback((notif: Notification) => {
     setNotifications(prev => [notif, ...prev].slice(0, 50))
     setUnreadCount(prev => prev + 1)
     
@@ -81,11 +90,11 @@ export function RealtimeProvider({
     // Subscribe to workspace channel
     const channel = pusherClient.subscribe(`workspace-${workspaceId}`)
 
-    channel.bind("notification", (data: any) => {
+    channel.bind("notification", (data: Notification) => {
       addNotification(data)
     })
 
-    channel.bind("TASK_REMINDER", (data: any) => {
+    channel.bind("TASK_REMINDER", (data: Notification) => {
       addNotification({
         title: data.title || "Task Reminder",
         message: data.description || "You have a task due now.",

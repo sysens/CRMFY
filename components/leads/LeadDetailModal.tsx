@@ -29,12 +29,45 @@ interface LeadDetailModalProps {
   onUpdated: () => void
 }
 
+interface LeadNote {
+  id: string
+  body: string
+  createdAt: string
+  author?: { name: string | null }
+}
+
+interface LeadSource {
+  name: string
+}
+
+interface PipelineStage {
+  id: string
+  name: string
+}
+
+interface Pipeline {
+  id: string
+  name: string
+  stages?: PipelineStage[]
+}
+
+interface Lead {
+  id: string
+  title?: string
+  name?: string
+  phone?: string
+  email?: string
+  status: string
+  leadSource?: LeadSource
+  notes?: LeadNote[]
+}
+
 export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalProps) => {
-  const [lead, setLead] = useState<any>(null)
+  const [lead, setLead] = useState<Lead | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isConverting, setIsConverting] = useState(false)
-  const [pipelines, setPipelines] = useState<any[]>([])
+  const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const [selectedStageId, setSelectedStageId] = useState('')
   const [newNote, setNewNote] = useState('')
@@ -73,7 +106,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     } catch (err) {}
   }
 
-  const handleUpdateLead = async (updates: any) => {
+  const handleUpdateLead = async (updates: Partial<Lead>) => {
     setIsSaving(true)
     try {
       const res = await fetch(`/api/leads/${leadId}`, {
@@ -258,7 +291,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {pipelines.find(p => p.id === selectedPipelineId)?.stages?.map((s: any) => (
+                    {pipelines.find(p => p.id === selectedPipelineId)?.stages?.map((s: PipelineStage) => (
                       <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -294,7 +327,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </Button>
               </div>
               <div className="space-y-3">
-                {lead.notes?.map((note: any) => (
+                {lead.notes?.map((note: LeadNote) => (
                   <div key={note.id} className="p-3 bg-muted/30 rounded-lg border border-border text-sm">
                     <p className="text-foreground whitespace-pre-wrap">{note.body}</p>
                     <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground italic">

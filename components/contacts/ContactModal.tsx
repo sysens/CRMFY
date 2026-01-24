@@ -16,6 +16,19 @@ interface ContactModalProps {
 
 type CustomFieldInputValue = string | number | boolean | string[] | { url: string; text: string } | null;
 
+interface WorkspaceMember {
+  user: {
+    id: string
+    name: string | null
+    email: string
+  }
+}
+
+interface LeadSource {
+  id: string
+  name: string
+}
+
 export function ContactModal({ contact, customFields, onClose, onSaved }: ContactModalProps) {
   const isEditing = !!contact;
   
@@ -24,8 +37,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [phone, setPhone] = useState(contact?.phone || '');
   const [ownerId, setOwnerId] = useState(contact?.ownerId || '');
   const [leadSourceId, setLeadSourceId] = useState(contact?.leadSource?.id || '');
-  const [members, setMembers] = useState<any[]>([]);
-  const [leadSources, setLeadSources] = useState<any[]>([]);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [leadSources, setLeadSources] = useState<LeadSource[]>([]);
   const [customValues, setCustomValues] = useState<Record<string, CustomFieldInputValue>>(() => {
     const values: Record<string, CustomFieldInputValue> = {};
     if (contact?.customFields) {

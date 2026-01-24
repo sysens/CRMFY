@@ -97,7 +97,15 @@ export const SimpleStatCard: React.FC<{ title: string; value: string; icon?: Luc
   );
 };
 
-export const RecentActivityCard: React.FC<{ activities: any[] }> = ({ activities = [] }) => {
+interface Activity {
+  id?: string;
+  user?: { name?: string };
+  action?: string;
+  entityType?: string;
+  createdAt?: string;
+}
+
+export const RecentActivityCard: React.FC<{ activities: Activity[] }> = ({ activities = [] }) => {
   return (
     <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">
@@ -226,7 +234,15 @@ export const UnsortedLeadsCard: React.FC<{ count: number; onClick?: () => void }
   );
 };
 
-export const TopDealsCard: React.FC<{ deals: any[]; onClickDeal?: (id: string) => void }> = ({ deals = [], onClickDeal }) => {
+interface TopDeal {
+  id?: string;
+  name?: string;
+  valueCents?: number;
+  contactName?: string;
+  stageName?: string;
+}
+
+export const TopDealsCard: React.FC<{ deals: TopDeal[]; onClickDeal?: (id: string) => void }> = ({ deals = [], onClickDeal }) => {
   return (
     <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">

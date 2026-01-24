@@ -14,11 +14,19 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+interface TimelinePayload {
+  body?: string
+  text?: string
+  toStageName?: string
+  fromStageName?: string
+  [key: string]: string | undefined
+}
+
 interface TimelineEvent {
   id: string;
   type: string;
   createdAt: string;
-  payloadJson: any;
+  payloadJson: TimelinePayload;
 }
 
 interface TimelineProps {

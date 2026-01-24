@@ -18,6 +18,10 @@ interface MemberPickerProps {
   className?: string
 }
 
+interface WorkspaceMemberResponse {
+  user: Member
+}
+
 export function MemberPicker({ value, onChange, placeholder = 'Select owner', className }: MemberPickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -31,7 +35,7 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
       const res = await fetch('/api/settings/workspace/members')
       if (res.ok) {
         const data = await res.json()
-        setMembers(data.members.map((m: any) => m.user) || [])
+        setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
       }
     } catch (err) {
       console.error(err)

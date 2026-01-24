@@ -12,6 +12,11 @@ interface CreateLeadModalProps {
   onCreated: () => void
 }
 
+interface LeadSource {
+  id: string
+  name: string
+}
+
 export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) => {
   const [formData, setFormData] = useState({
     title: '',
@@ -21,7 +26,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     leadSourceId: '',
   })
   const [isSaving, setIsSaving] = useState(false)
-  const [leadSources, setLeadSources] = useState<any[]>([])
+  const [leadSources, setLeadSources] = useState<LeadSource[]>([])
 
   useEffect(() => {
     fetch('/api/lead-sources')

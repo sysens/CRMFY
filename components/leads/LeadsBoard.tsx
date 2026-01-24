@@ -46,6 +46,17 @@ interface Lead {
   overdueTaskCount: number
 }
 
+interface LeadStatus {
+  id: string
+  name: string
+  color: string
+}
+
+interface KanbanResponse {
+  statuses: LeadStatus[]
+  leads: Lead[]
+}
+
 interface LeadColumn {
   id: string
   title: string
@@ -120,14 +131,14 @@ const LeadsBoardInner = () => {
     try {
       const res = await fetch('/api/leads/kanban')
       if (!res.ok) throw new Error('Failed to fetch leads')
-      const data = await res.json()
-      
-      const mappedColumns: LeadColumn[] = data.statuses.map((status: any) => ({
-        id: status.id,
-        title: status.name,
-        color: status.color,
-        leads: data.leads.filter((l: any) => l.status === status.id)
-      }))
+        const data: KanbanResponse = await res.json()
+        
+        const mappedColumns: LeadColumn[] = data.statuses.map((status: LeadStatus) => ({
+          id: status.id,
+          title: status.name,
+          color: status.color,
+          leads: data.leads.filter((l: Lead) => l.status === status.id)
+        }))
       
       setColumns(mappedColumns)
     } catch (err) {
@@ -313,7 +324,7 @@ const LeadsBoardInner = () => {
             </div>
           </div>
         </div>
-        <DragOverlay dropAnimation={defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as any}>
+        <DragOverlay dropAnimation={defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as DropAnimation}>
           {activeLead ? <LeadCard lead={activeLead} /> : null}
         </DragOverlay>
       </DndContext>

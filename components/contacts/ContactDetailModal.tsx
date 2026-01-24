@@ -75,8 +75,8 @@ export function ContactDetailModal({
       if (cf.valueBool !== null) return cf.valueBool ? 'Ha' : 'Yo\'q';
       if (cf.valueDate !== null) return new Date(cf.valueDate).toLocaleDateString();
       if (cf.valueJson !== null) {
-        if (typeof cf.valueJson === 'object' && !Array.isArray(cf.valueJson) && (cf.valueJson as any).url) {
-          return cf.valueJson;
+        if (typeof cf.valueJson === 'object' && cf.valueJson !== null && !Array.isArray(cf.valueJson) && 'url' in cf.valueJson) {
+          return cf.valueJson as { url: string };
         }
         return (cf.valueJson as string[]).join(', ');
       }
@@ -282,10 +282,10 @@ export function ContactDetailModal({
                               <p className="text-xs text-muted-foreground mb-1">{field.label}</p>
                               <div className="text-sm text-foreground">
                                 {value !== null ? (
-                                  (typeof value === 'object' && value !== null && (value as any).url) ? (
-                                    <a href={(value as any).url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-2">
+                                  (typeof value === 'object' && value !== null && 'url' in value) ? (
+                                    <a href={(value as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-2">
                                       <FileText size={14} />
-                                      {(value as any).url.split('/').pop()}
+                                      {(value as { url: string }).url.split('/').pop()}
                                     </a>
                                   ) : (
                                     String(value)

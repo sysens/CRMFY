@@ -24,10 +24,30 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
 import { useRealtime } from '@/components/realtime-provider';
 
+interface SearchContact {
+  id: string;
+  name: string;
+  email?: string;
+}
+
+interface SearchDeal {
+  id: string;
+  title: string;
+  valueCents: number;
+  currency: string;
+}
+
+interface SearchTask {
+  id: string;
+  title: string;
+  isDone: boolean;
+  dueAt?: string;
+}
+
 interface SearchResults {
-  contacts: any[];
-  deals: any[];
-  tasks: any[];
+  contacts: SearchContact[];
+  deals: SearchDeal[];
+  tasks: SearchTask[];
 }
 
 interface HeaderProps {

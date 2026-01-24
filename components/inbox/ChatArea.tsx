@@ -5,6 +5,13 @@ import { MessageCircle } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
 import type { Message, Conversation } from '@/lib/types/inbox'
 
+interface InboxTemplate {
+  id: string
+  name: string
+  body: string
+  shortcut?: string
+}
+
 export interface ChatAreaProps {
   conversation: Conversation | undefined
   messages: Message[]
@@ -12,8 +19,8 @@ export interface ChatAreaProps {
   replyText: string
   sending: boolean
   showInfo: boolean
-  templates: any[]
-  filteredTemplates: any[]
+  templates: InboxTemplate[]
+  filteredTemplates: InboxTemplate[]
   onReplyChange: (text: string) => void
   onSend: () => void
   onToggleInfo: () => void
