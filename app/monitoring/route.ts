@@ -9,25 +9,34 @@ export async function POST(request: NextRequest) {
     const pieces = envelope.split("\n")
     
     if (pieces.length === 0 || !pieces[0]) {
-      return NextResponse.json({}, { status: 200 })
+      console.warn("[Sentry Tunnel] Empty envelope received")
+      return NextResponse.json({ error: "Empty envelope" }, { status: 400 })
     }
 
     let header
     try {
       header = JSON.parse(pieces[0])
-    } catch {
-      return NextResponse.json({}, { status: 200 })
+    } catch (parseError) {
+      console.error("[Sentry Tunnel] Invalid JSON in envelope header:", pieces[0].substring(0, 200))
+      return NextResponse.json({ error: "Invalid JSON", received: pieces[0].substring(0, 100) }, { status: 400 })
     }
 
     if (!header?.dsn) {
-      return NextResponse.json({}, { status: 200 })
+      console.warn("[Sentry Tunnel] Missing DSN in header:", header)
+      return NextResponse.json({ error: "Missing DSN" }, { status: 400 })
     }
 
     const dsn = new URL(header.dsn)
     const projectId = dsn.pathname.replace("/", "")
 
-    if (dsn.hostname !== SENTRY_HOST || !SENTRY_PROJECT_IDS.includes(projectId)) {
-      return NextResponse.json({}, { status: 200 })
+    if (dsn.hostname !== SENTRY_HOST) {
+      console.warn("[Sentry Tunnel] Invalid host:", dsn.hostname)
+      return NextResponse.json({ error: "Invalid Sentry host", host: dsn.hostname }, { status: 400 })
+    }
+
+    if (!SENTRY_PROJECT_IDS.includes(projectId)) {
+      console.warn("[Sentry Tunnel] Invalid project ID:", projectId)
+      return NextResponse.json({ error: "Invalid project", projectId }, { status: 400 })
     }
 
     const sentryUrl = `https://${SENTRY_HOST}/api/${projectId}/envelope/`
@@ -41,7 +50,8 @@ export async function POST(request: NextRequest) {
     })
 
     return NextResponse.json({}, { status: response.status })
-  } catch {
-    return NextResponse.json({}, { status: 200 })
+  } catch (error) {
+    console.error("[Sentry Tunnel] Unexpected error:", error)
+    return NextResponse.json({ error: "Tunnel error", message: String(error) }, { status: 500 })
   }
 }

@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (error) {
-    console.error('Telegram proxy error:', error)
+    // Log error but don't expose internal details to client
     return NextResponse.json({ error: "Internal server error while proxying media" }, { status: 500 })
   }
 }

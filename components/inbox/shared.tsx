@@ -9,29 +9,39 @@ export const getMediaUrl = (url: string | undefined | null) => {
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return undefined;
   
+  // Handle pending media - return undefined to show loading state
+  if (trimmedUrl.startsWith('pending:')) {
+    return undefined;
+  }
+  
   try {
     const parsed = new URL(trimmedUrl, window.location.origin);
     const allowedProtocols = ['http:', 'https:'];
-    if (!allowedProtocols.includes(parsed.protocol)) return undefined;
+    if (!allowedProtocols.includes(parsed.protocol)) {
+      // Handle tg:// protocol separately
+      if (trimmedUrl.startsWith('tg://')) {
+        return `/api/media/telegram?url=${encodeURIComponent(trimmedUrl)}`;
+      }
+      return undefined;
+    }
     
     if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
       return trimmedUrl;
     }
   } catch {
+    // If URL parsing fails, check for tg:// protocol
+    if (trimmedUrl.startsWith('tg://')) {
+      return `/api/media/telegram?url=${encodeURIComponent(trimmedUrl)}`;
+    }
     return undefined;
   }
   
   const isTelegram = trimmedUrl.includes('cdn-telegram.org') ||
                      trimmedUrl.includes('telegram.org/file');
   const isR2 = trimmedUrl.includes('.r2.dev/');
-  const isTgProtocol = trimmedUrl.startsWith('tg://');
   
   if (isTelegram || isR2) {
     return `/api/media/proxy?url=${encodeURIComponent(trimmedUrl)}`;
-  }
-  
-  if (isTgProtocol) {
-    return `/api/media/telegram?url=${encodeURIComponent(trimmedUrl)}`;
   }
   
   return trimmedUrl;

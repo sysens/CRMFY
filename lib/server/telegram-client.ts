@@ -453,179 +453,199 @@ interface IncomingTelegramMessage {
 async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
   const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory, media, mediaInfo } = data
 
-  const account = await prisma.channelAccount.findUnique({
-    where: { id: channelAccountId },
-    select: { id: true, workspaceId: true, credentials: true }
-  })
-
-  if (!account) {
-    logger.warn({ channelAccountId }, "Channel account not found for telegram message")
-    return
-  }
-
-  interface TelegramCredentials {
-    id?: string
-    phone?: string
-    username?: string
-    firstName?: string
-    lastName?: string
-  }
-  
-  const credentials = account.credentials as TelegramCredentials | null
-  const myUserId = credentials?.id
-
-  if (fromId && myUserId && fromId === myUserId) {
-    logger.debug({ messageId }, "Ignoring outgoing message from self")
-    return
-  }
-
-  const existingMessage = await prisma.message.findFirst({
-    where: {
-      workspaceId,
-      externalMessageId: String(messageId),
+  // Use lock to prevent race conditions
+  const lockKey = `lock:telegram:message:${workspaceId}:${messageId}`
+  const pub = getPublisher()
+  if (pub) {
+    const lockAcquired = await pub.set(lockKey, "processing", "EX", 10, "NX")
+    if (!lockAcquired) {
+      logger.debug({ messageId }, "Message already being processed, skipping")
+      return
     }
-  })
-
-  if (existingMessage) {
-    logger.debug({ messageId }, "Message already exists, skipping")
-    return
   }
 
-  let contactId: string
-  const existingIdentity = await prisma.contactIdentity.findUnique({
-    where: {
-      workspaceId_provider_externalId: {
-        workspaceId,
-        provider: Provider.telegram,
-        externalId: chatId,
-      },
-    },
-  })
+  try {
+    const account = await prisma.channelAccount.findUnique({
+      where: { id: channelAccountId },
+      select: { id: true, workspaceId: true, credentials: true }
+    })
 
-  if (existingIdentity?.contactId) {
-    contactId = existingIdentity.contactId
-  } else {
-    const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
-    const contact = await prisma.contact.create({
-      data: {
+    if (!account) {
+      logger.warn({ channelAccountId }, "Channel account not found for telegram message")
+      return
+    }
+
+    interface TelegramCredentials {
+      id?: string
+      phone?: string
+      username?: string
+      firstName?: string
+      lastName?: string
+    }
+    
+    const credentials = account.credentials as TelegramCredentials | null
+    const myUserId = credentials?.id
+
+    if (fromId && myUserId && fromId === myUserId) {
+      logger.debug({ messageId }, "Ignoring outgoing message from self")
+      return
+    }
+
+    const existingMessage = await prisma.message.findFirst({
+      where: {
         workspaceId,
-        name: `Telegram ${chatId}`,
-        leadSourceId: leadSource.id,
-        utmSource: "telegram",
+        externalMessageId: String(messageId),
+      }
+    })
+
+    if (existingMessage) {
+      logger.debug({ messageId }, "Message already exists, skipping")
+      return
+    }
+
+    let contactId: string
+    const existingIdentity = await prisma.contactIdentity.findUnique({
+      where: {
+        workspaceId_provider_externalId: {
+          workspaceId,
+          provider: Provider.telegram,
+          externalId: chatId,
+        },
       },
     })
 
-    await prisma.contactIdentity.create({
-      data: {
-        workspaceId,
-        contactId: contact.id,
-        provider: Provider.telegram,
-        externalId: chatId,
-      },
-    })
-
-    contactId = contact.id
-
-    if (!isHistory) {
-      const lead = await prisma.lead.create({
+    if (existingIdentity?.contactId) {
+      contactId = existingIdentity.contactId
+    } else {
+      const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
+      const contact = await prisma.contact.create({
         data: {
           workspaceId,
-          contactId: contact.id,
-          title: `Telegram so'rovi`,
           name: `Telegram ${chatId}`,
           leadSourceId: leadSource.id,
           utmSource: "telegram",
-          status: "NEW",
+        },
+      })
+
+      await prisma.contactIdentity.create({
+        data: {
+          workspaceId,
+          contactId: contact.id,
+          provider: Provider.telegram,
+          externalId: chatId,
+        },
+      })
+
+      contactId = contact.id
+
+      if (!isHistory) {
+        const lead = await prisma.lead.create({
+          data: {
+            workspaceId,
+            contactId: contact.id,
+            title: `Telegram so'rovi`,
+            name: `Telegram ${chatId}`,
+            leadSourceId: leadSource.id,
+            utmSource: "telegram",
+            status: "NEW",
+          },
+        })
+
+        broadcastRealtime(workspaceId, {
+          type: "lead.created",
+          payload: { leadId: lead.id, source: "Telegram" },
+        })
+      }
+    }
+
+    const messageAt = new Date(timestamp)
+    const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
+
+    const conversation = await prisma.conversation.upsert({
+      where: {
+        workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+      },
+      update: {
+        lastMessageAt: messageAt,
+        unreadCount: { increment: 1 },
+        contactId,
+        channelAccountId,
+        archivedAt: null,
+        deletedAt: null,
+        slaBreachAt: isHistory ? undefined : slaBreachAt,
+        slaStatus: isHistory ? undefined : "ok",
+      },
+      create: {
+        workspaceId,
+        channelAccountId,
+        externalChatId: chatId,
+        contactId,
+        lastMessageAt: messageAt,
+        unreadCount: 1,
+        slaBreachAt,
+        slaStatus: "ok",
+      },
+    })
+
+    const savedMessage = await prisma.message.create({
+      data: {
+        workspaceId,
+        conversationId: conversation.id,
+        direction: Direction.in,
+        externalMessageId: String(messageId),
+        text: text || "",
+        mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+        mediaType: mediaInfo?.mimeType,
+        status: MessageStatus.sent,
+        createdAt: messageAt,
+      },
+    })
+
+    if (!isHistory) {
+      await recordTimelineEvent({
+        workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "message.received.telegram",
+        payload: {
+          messageId: savedMessage.id,
+          externalMessageId: savedMessage.externalMessageId,
+          text: savedMessage.text,
+          chatId,
+        },
+      })
+
+      await emitEvent({
+        name: "message.received",
+        workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          channel: Provider.telegram,
         },
       })
 
       broadcastRealtime(workspaceId, {
-        type: "lead.created",
-        payload: { leadId: lead.id, source: "Telegram" },
+        type: "message.received",
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          message: savedMessage,
+        },
+      })
+    }
+
+    logger.info({ messageId: savedMessage.id, chatId, isHistory }, "Telegram message saved from service")
+  } finally {
+    // Release lock
+    if (pub) {
+      await pub.del(lockKey).catch(() => {
+        // Ignore errors when releasing lock
       })
     }
   }
-
-  const messageAt = new Date(timestamp)
-  const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
-
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
-    },
-    update: {
-      lastMessageAt: messageAt,
-      unreadCount: { increment: 1 },
-      contactId,
-      channelAccountId,
-      archivedAt: null,
-      deletedAt: null,
-      slaBreachAt: isHistory ? undefined : slaBreachAt,
-      slaStatus: isHistory ? undefined : "ok",
-    },
-    create: {
-      workspaceId,
-      channelAccountId,
-      externalChatId: chatId,
-      contactId,
-      lastMessageAt: messageAt,
-      unreadCount: 1,
-      slaBreachAt,
-      slaStatus: "ok",
-    },
-  })
-
-  const savedMessage = await prisma.message.create({
-    data: {
-      workspaceId,
-      conversationId: conversation.id,
-      direction: Direction.in,
-      externalMessageId: String(messageId),
-      text: text || "",
-      mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-      mediaType: mediaInfo?.mimeType,
-      status: MessageStatus.sent,
-      createdAt: messageAt,
-    },
-  })
-
-  if (!isHistory) {
-    await recordTimelineEvent({
-      workspaceId,
-      entityType: TimelineEntityType.conversation,
-      entityId: conversation.id,
-      type: "message.received.telegram",
-      payload: {
-        messageId: savedMessage.id,
-        externalMessageId: savedMessage.externalMessageId,
-        text: savedMessage.text,
-        chatId,
-      },
-    })
-
-    await emitEvent({
-      name: "message.received",
-      workspaceId,
-      entityType: TimelineEntityType.conversation,
-      entityId: conversation.id,
-      payload: {
-        conversationId: conversation.id,
-        messageId: savedMessage.id,
-        channel: Provider.telegram,
-      },
-    })
-
-    broadcastRealtime(workspaceId, {
-      type: "message.received",
-      payload: {
-        conversationId: conversation.id,
-        messageId: savedMessage.id,
-        message: savedMessage,
-      },
-    })
-  }
-
-  logger.info({ messageId: savedMessage.id, chatId, isHistory }, "Telegram message saved from service")
 }
 
 export async function startMessageListener(channelAccountId: string) {
