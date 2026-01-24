@@ -492,6 +492,8 @@ async function initializeTelegramClients() {
 async function handleAuthRequest(data: AuthRequestData) {
   const { action, sessionId, phone, code, password } = data
 
+  logger.info(`Auth request: ${action} for session ${sessionId}`)
+
   try {
     if (action === 'create-client') {
       // Create new client for auth
@@ -503,6 +505,8 @@ async function handleAuthRequest(data: AuthRequestData) {
       await client.connect()
       tempClients.set(sessionId, client)
       
+      logger.info(`Client created and stored for session ${sessionId}, tempClients size: ${tempClients.size}`)
+      
       await safeRedisPublish('telegram:auth-response', JSON.stringify({
         sessionId,
         success: true,
@@ -510,21 +514,26 @@ async function handleAuthRequest(data: AuthRequestData) {
       }))
       
     } else if (action === 'send-code') {
+      logger.info(`Looking for client with sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`)
+      
       const client = tempClients.get(sessionId)
       if (!client) {
-        throw new Error('Client not found for session')
+        throw new Error(`Client not found for session: ${sessionId}`)
       }
       if (!phone) {
         throw new Error('Phone number is required')
       }
       
       try {
+        logger.info(`Sending code to phone: ${phone}`)
         const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
         const phoneCodeHash = result.phoneCodeHash
         
         if (!phoneCodeHash) {
           throw new Error('phoneCodeHash not received from Telegram')
         }
+        
+        logger.info(`Code sent successfully, phoneCodeHash received`)
         
         await safeRedisPublish('telegram:auth-response', JSON.stringify({
           sessionId,

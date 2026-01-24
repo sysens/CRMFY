@@ -156,6 +156,8 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
+  logger.info({ sessionId, phone: credentials.phone }, "Creating Telegram client")
+
   await pub.publish("telegram:auth", JSON.stringify({
     action: "create-client",
     sessionId,
@@ -164,7 +166,7 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
 
   const response = await waitForResponse(
     "telegram:auth-response", 
-    (data) => data.sessionId === sessionId,
+    (data) => data.sessionId === sessionId && data.action === 'client-created',
     AUTH_TIMEOUT_MS
   )
 
@@ -172,12 +174,16 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
     throw new Error(response.error || "Failed to create client")
   }
 
+  logger.info({ sessionId }, "Telegram client created successfully")
+
   return { sessionId, phone: credentials.phone }
 }
 
 export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
+
+  logger.info({ sessionId: client.sessionId, phone }, "Sending phone code")
 
   await pub.publish("telegram:auth", JSON.stringify({
     action: "send-code",
@@ -187,7 +193,7 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
 
   const response = await waitForResponse(
     "telegram:auth-response", 
-    (data) => data.sessionId === client.sessionId && data.action === 'code-sent',
+    (data) => data.sessionId === client.sessionId && (data.action === 'code-sent' || !!data.error),
     AUTH_TIMEOUT_MS
   )
 
@@ -198,6 +204,8 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   if (!response.phoneCodeHash) {
     throw new Error("phoneCodeHash not received from service")
   }
+
+  logger.info({ sessionId: client.sessionId }, "Phone code sent successfully")
 
   return { phoneCodeHash: response.phoneCodeHash }
 }
