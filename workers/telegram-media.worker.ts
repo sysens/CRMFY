@@ -38,7 +38,15 @@ export function getTelegramMediaWorker() {
           while (Date.now() - startTime < timeout) {
             const response = await redis.get(`telegram:media-response:${requestId}`)
             if (response && typeof response === "string") {
-              const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
+              interface MediaResponse {
+                success: boolean
+                buffer?: string
+                fileName?: string
+                mimeType?: string
+                error?: string
+              }
+              
+              const result = JSON.parse(response) as MediaResponse
               await redis.del(`telegram:media-response:${requestId}`)
               
               if (!result.success) {
@@ -47,7 +55,9 @@ export function getTelegramMediaWorker() {
               
               if (result.buffer) {
                 const buffer = Buffer.from(result.buffer, "base64")
-                const publicUrl = await uploadFile(buffer, data.fileName, data.mediaType)
+                const fileName = result.fileName || data.fileName
+                const mediaType = result.mimeType || data.mediaType
+                const publicUrl = await uploadFile(buffer, fileName, mediaType)
                 
                 await prisma.message.update({
                   where: { id: data.messageId },

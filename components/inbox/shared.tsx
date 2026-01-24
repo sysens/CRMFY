@@ -24,10 +24,16 @@ export const getMediaUrl = (url: string | undefined | null) => {
   const isTelegram = trimmedUrl.includes('cdn-telegram.org') ||
                      trimmedUrl.includes('telegram.org/file');
   const isR2 = trimmedUrl.includes('.r2.dev/');
+  const isTgProtocol = trimmedUrl.startsWith('tg://');
   
   if (isTelegram || isR2) {
     return `/api/media/proxy?url=${encodeURIComponent(trimmedUrl)}`;
   }
+  
+  if (isTgProtocol) {
+    return `/api/media/telegram?url=${encodeURIComponent(trimmedUrl)}`;
+  }
+  
   return trimmedUrl;
 };
 

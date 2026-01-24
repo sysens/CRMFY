@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   try {
     const response = await fetch(url)
     if (!response.ok) {
-      console.error(`Telegram fetch failed: ${response.status} ${response.statusText} for ${url}`)
+      // Log error but don't expose internal details to client
       return NextResponse.json({ error: "Failed to fetch media from Telegram" }, { status: 502 })
     }
 
