@@ -39,13 +39,24 @@ export async function getCached<T>(key: string): Promise<T | null> {
   try {
     const data = await redis.get(key)
     if (!data) return null
-    if (typeof data === "object") return data as T
+    
+    if (typeof data === "object" && data !== null) {
+      return data as T
+    }
+    
     if (typeof data === "string") {
-      if (data === "[object Object]") {
+      if (data === "[object Object]" || data.startsWith("[object ")) {
+        logger.warn({ key }, "Invalid cached value detected, removing")
         await redis.del(key)
         return null
       }
-      return JSON.parse(data) as T
+      try {
+        return JSON.parse(data) as T
+      } catch (parseErr) {
+        logger.warn({ key, data: data.substring(0, 100) }, "Failed to parse cached value, removing")
+        await redis.del(key)
+        return null
+      }
     }
     return data as T
   } catch (e) {
@@ -152,12 +163,19 @@ export async function withSWRCache<T>(
   const { freshTtl, staleTtl, tags } = options
   const cacheKey = `swr:${key}`
   
-  try {
-    const cached = await redis.get<string>(cacheKey)
-    
-    if (cached) {
-      const entry: SWRCacheEntry<T> = JSON.parse(cached)
-      const now = Date.now()
+    try {
+      const cached = await redis.get<string>(cacheKey)
+      
+      if (cached) {
+        let entry: SWRCacheEntry<T>
+        try {
+          entry = typeof cached === 'string' ? JSON.parse(cached) : cached as SWRCacheEntry<T>
+        } catch (parseErr) {
+          logger.warn({ key, err: parseErr }, "SWR cache parse error, invalidating")
+          await redis.del(cacheKey)
+          throw parseErr
+        }
+        const now = Date.now()
       
       if (now < entry.staleAt) {
         return entry.data
