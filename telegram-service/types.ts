@@ -1,0 +1,50 @@
+export interface TelegramError extends Error {
+  code?: number
+  message: string
+}
+
+export interface AuthRequestData {
+  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa'
+  sessionId: string
+  phone?: string
+  code?: string
+  password?: string
+  phoneCodeHash?: string
+  sessionString?: string
+}
+
+export interface SendMessageData {
+  channelAccountId: string
+  chatId: string
+  text: string
+  messageId: string
+  media?: { url: string }
+}
+
+export interface SyncHistoryData {
+  channelAccountId: string
+  workspaceId: string
+  chatId: string
+  limit?: number
+}
+
+export interface GetMeData {
+  channelAccountId: string
+  requestId: string
+}
+
+export interface DisconnectData {
+  channelAccountId: string
+}
+
+export interface DownloadMediaData {
+  channelAccountId: string
+  fileId: string
+  requestId: string
+}
+
+export interface MediaInfo {
+  fileId: string
+  mimeType?: string
+  fileName?: string
+}

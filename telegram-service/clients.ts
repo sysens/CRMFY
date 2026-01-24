@@ -1,0 +1,244 @@
+import { Api, TelegramClient } from 'telegram'
+import { StringSession } from 'telegram/sessions'
+import { NewMessage, NewMessageEvent } from 'telegram/events'
+import { API_HASH, API_ID, prisma } from './config'
+import { decryptSecret } from './crypto'
+import { logger } from './logger'
+import { safeRedisPublish } from './redis'
+import {
+  activeClients,
+  healthCheckIntervals,
+  tempClients,
+  tempClientTimestamps,
+  TEMP_CLIENT_TTL,
+} from './state'
+import { TelegramError } from './types'
+import { extractMediaInfo, extractSenderId } from './utils'
+import type { Redis } from 'ioredis'
+
+export function startTempClientCleanup() {
+  return setInterval(() => {
+    const now = Date.now()
+    for (const [sessionId, client] of tempClients.entries()) {
+      const createdAt = tempClientTimestamps.get(sessionId) || 0
+      const clientAge = now - createdAt
+      if (clientAge > TEMP_CLIENT_TTL) {
+        logger.warn(`Cleaning up stale temp client: ${sessionId}`)
+        client.disconnect().catch(() => {})
+        tempClients.delete(sessionId)
+        tempClientTimestamps.delete(sessionId)
+      }
+    }
+  }, 5 * 60 * 1000)
+}
+
+export async function initializeTelegramClients(publisher: Redis | null) {
+  const channels = await prisma.channelAccount.findMany({
+    where: {
+      provider: 'telegram',
+      status: { in: ['active', 'connected'] },
+    },
+    include: {
+      telegramSession: true,
+    },
+  })
+
+  logger.info(`Found ${channels.length} Telegram channels`)
+
+  for (const channel of channels) {
+    try {
+      if (!channel.telegramSession) {
+        logger.warn(`No telegramSession for ${channel.id}, skipping`)
+        continue
+      }
+
+      const encryptedSessionString = channel.telegramSession.sessionString
+      const sessionString = decryptSecret(encryptedSessionString)
+
+      if (!sessionString || sessionString.length === 0) {
+        logger.error(`Empty session string after decryption for ${channel.id}`)
+        continue
+      }
+
+      const session = new StringSession(sessionString)
+      const client = new TelegramClient(session, API_ID, API_HASH, {
+        connectionRetries: 5,
+      })
+
+      await client.connect()
+      logger.info(`Connected: ${channel.id}`)
+
+      const isAuthorized = await client.isUserAuthorized()
+      if (!isAuthorized) {
+        logger.warn(`Session invalid for ${channel.id}, marking as disconnected`)
+        await prisma.channelAccount
+          .update({
+            where: { id: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update account status:', err))
+        await prisma.telegramSession
+          .update({
+            where: { channelAccountId: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update session status:', err))
+        try {
+          await client.disconnect()
+        } catch {
+          // Ignore disconnect errors
+        }
+        continue
+      }
+
+      try {
+        const me = await client.getMe()
+        if (!me) {
+          throw new Error('Failed to get user info')
+        }
+        logger.info(`Session validated for ${channel.id}, user: ${me.firstName || 'Unknown'}`)
+      } catch (error) {
+        logger.error(`Session validation failed for ${channel.id}:`, error)
+        await prisma.channelAccount
+          .update({
+            where: { id: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update account status:', err))
+        await prisma.telegramSession
+          .update({
+            where: { channelAccountId: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update session status:', err))
+        continue
+      }
+
+      activeClients.set(channel.id, client)
+
+      const healthCheckInterval = setInterval(async () => {
+        try {
+          if (!activeClients.has(channel.id)) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+            return
+          }
+
+          const currentClient = activeClients.get(channel.id)
+          if (!currentClient) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+            return
+          }
+
+          if (!currentClient.connected) {
+            logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
+            try {
+              await currentClient.connect()
+            } catch (error) {
+              logger.error(`Failed to reconnect client ${channel.id}:`, error)
+            }
+          }
+
+          const stillAuthorized = await currentClient.isUserAuthorized()
+          if (!stillAuthorized) {
+            logger.warn(`Client ${channel.id} session invalid, marking as disconnected`)
+            await prisma.channelAccount
+              .update({
+                where: { id: channel.id },
+                data: { status: 'disconnected' },
+              })
+              .catch((err) => logger.error('Failed to update account status:', err))
+            await prisma.telegramSession
+              .update({
+                where: { channelAccountId: channel.id },
+                data: { status: 'disconnected' },
+              })
+              .catch((err) => logger.error('Failed to update session status:', err))
+            activeClients.delete(channel.id)
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+          }
+        } catch (error) {
+          logger.error(`Health check failed for ${channel.id}:`, error)
+          if (!activeClients.has(channel.id)) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+          }
+        }
+      }, 5 * 60 * 1000)
+
+      healthCheckIntervals.set(channel.id, healthCheckInterval)
+
+      client.addEventHandler(async (event: NewMessageEvent) => {
+        try {
+          logger.debug(`Event received for ${channel.id}`)
+          const message = event.message
+
+          const chat = await message.getChat().catch((error) => {
+            logger.error(`Failed to get chat for message ${message.id}:`, error)
+            return null
+          })
+          if (!chat) {
+            logger.warn(`Could not get chat for message ${message.id}`)
+            return
+          }
+
+          if (chat.className !== 'User') {
+            logger.debug(`Ignoring non-user chat: ${chat.className}`)
+            return
+          }
+
+          const senderId = extractSenderId(message as Api.Message)
+          const mediaInfo = extractMediaInfo(message as Api.Message)
+
+          await safeRedisPublish(
+            publisher,
+            'telegram:message',
+            JSON.stringify({
+              channelAccountId: channel.id,
+              workspaceId: channel.workspaceId,
+              chatId: message.chatId?.toString(),
+              messageId: message.id,
+              text: message.text || '',
+              fromId: senderId,
+              media: mediaInfo ? true : false,
+              mediaInfo,
+              timestamp: Date.now(),
+            })
+          )
+
+          logger.debug(
+            `Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`
+          )
+        } catch (error) {
+          logger.error(`Error processing message event for ${channel.id}:`, error)
+        }
+      }, new NewMessage({}))
+    } catch (error) {
+      const telegramError = error as TelegramError
+      logger.error(`Failed to connect ${channel.id}:`, error)
+
+      if (
+        telegramError?.message?.includes('AUTH_KEY') ||
+        telegramError?.message?.includes('SESSION_') ||
+        telegramError?.code === 401
+      ) {
+        logger.warn(`Auth error for ${channel.id}, marking as disconnected`)
+        await prisma.channelAccount
+          .update({
+            where: { id: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update account status:', err))
+
+        await prisma.telegramSession
+          .update({
+            where: { channelAccountId: channel.id },
+            data: { status: 'disconnected' },
+          })
+          .catch((err) => logger.error('Failed to update session status:', err))
+      }
+    }
+  }
+}

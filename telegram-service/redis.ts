@@ -1,0 +1,94 @@
+import { Redis } from 'ioredis'
+import { logger } from './logger'
+
+export interface RedisClients {
+  subscriber: Redis | null
+  publisher: Redis | null
+}
+
+export function createRedisConnection(isSubscriber: boolean): Redis {
+  const redisUrl = process.env.REDIS_URL
+  if (!redisUrl) {
+    throw new Error('REDIS_URL environment variable is not set')
+  }
+
+  const redis = new Redis(redisUrl, {
+    tls: redisUrl.includes('upstash.io')
+      ? { rejectUnauthorized: false }
+      : redisUrl.startsWith('rediss://')
+      ? { rejectUnauthorized: false }
+      : undefined,
+    maxRetriesPerRequest: 3,
+    retryStrategy(times) {
+      if (times > 10) {
+        logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} max retries reached`)
+        return null
+      }
+      const delay = Math.min(times * 100, 3000)
+      return delay
+    },
+    reconnectOnError: (err) => {
+      const targetError = 'READONLY'
+      if (err.message.includes(targetError)) {
+        return true
+      }
+      return false
+    },
+    enableReadyCheck: true,
+    lazyConnect: false,
+  })
+
+  redis.on('error', (err) => {
+    logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, err.message)
+  })
+
+  redis.on('connect', () => {
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
+  })
+
+  redis.on('ready', () => {
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} ready`)
+  })
+
+  redis.on('close', () => {
+    logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
+  })
+
+  redis.on('reconnecting', () => {
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} reconnecting...`)
+  })
+
+  return redis
+}
+
+export function initRedis(): RedisClients {
+  let subscriber: Redis | null = null
+  let publisher: Redis | null = null
+
+  try {
+    subscriber = createRedisConnection(true)
+    publisher = createRedisConnection(false)
+  } catch (error) {
+    logger.error('Failed to initialize Redis:', error)
+    subscriber = null
+    publisher = null
+  }
+
+  return { subscriber, publisher }
+}
+
+export async function safeRedisPublish(
+  publisher: Redis | null,
+  channel: string,
+  message: string
+) {
+  if (publisher) {
+    try {
+      await publisher.publish(channel, message)
+    } catch (error) {
+      logger.error(`Failed to publish to ${channel}:`, error)
+    }
+  } else {
+    logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
+  }
+}
