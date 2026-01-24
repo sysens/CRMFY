@@ -100,7 +100,7 @@ function decryptSecret(payload: string): string {
       const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
       return decrypted.toString("utf8")
     } catch (err) {
-      console.error('[telegram-service] Decryption failed:', err)
+      logger.error('Decryption failed:', err)
       return payload
     }
   }
@@ -119,7 +119,7 @@ function decryptSecret(payload: string): string {
       const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
       return decrypted.toString("utf8")
     } catch (err) {
-      console.error('[telegram-service] Decryption failed:', err)
+      logger.error('Decryption failed:', err)
       return payload
     }
   }
@@ -142,7 +142,7 @@ function createRedisConnection(isSubscriber: boolean): Redis {
     maxRetriesPerRequest: 3,
     retryStrategy(times) {
       if (times > 10) {
-        console.error(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} max retries reached`)
+        logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} max retries reached`)
         return null // Stop retrying
       }
       const delay = Math.min(times * 100, 3000)
@@ -160,23 +160,23 @@ function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('error', (err) => {
-    console.error(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, err.message)
+    logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, err.message)
   })
 
   redis.on('connect', () => {
-    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
   })
 
   redis.on('ready', () => {
-    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} ready`)
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} ready`)
   })
 
   redis.on('close', () => {
-    console.warn(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
+    logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
   })
 
   redis.on('reconnecting', () => {
-    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} reconnecting...`)
+    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} reconnecting...`)
   })
 
   return redis
@@ -189,7 +189,7 @@ try {
   // Publisher for sending messages
   publisher = createRedisConnection(false)
 } catch (error) {
-  console.error('[telegram-service] Failed to initialize Redis:', error)
+  logger.error('Failed to initialize Redis:', error)
   subscriber = null
   publisher = null
 }
@@ -224,10 +224,10 @@ async function safeRedisPublish(channel: string, message: string) {
     try {
       await publisher.publish(channel, message)
     } catch (error) {
-      console.error(`[telegram-service] Failed to publish to ${channel}:`, error)
+      logger.error(`Failed to publish to ${channel}:`, error)
     }
   } else {
-    console.warn(`[telegram-service] Cannot publish to ${channel}: Publisher not connected`)
+    logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
   }
 }
 
@@ -251,7 +251,7 @@ async function initializeTelegramClients() {
   for (const channel of channels) {
     try {
       if (!channel.telegramSession) {
-        console.log(`[telegram-service] No telegramSession for ${channel.id}, skipping`)
+        logger.warn(`No telegramSession for ${channel.id}, skipping`)
         continue
       }
 
@@ -259,7 +259,7 @@ async function initializeTelegramClients() {
         const sessionString = decryptSecret(encryptedSessionString)
       
       if (!sessionString || sessionString.length === 0) {
-        console.error(`[telegram-service] Empty session string after decryption for ${channel.id}`)
+        logger.error(`Empty session string after decryption for ${channel.id}`)
         continue
       }
       
@@ -269,20 +269,20 @@ async function initializeTelegramClients() {
       })
 
       await client.connect()
-      console.log(`[telegram-service] Connected: ${channel.id}`)
+      logger.info(`Connected: ${channel.id}`)
       
       // Check if session is still valid
       const isAuthorized = await client.isUserAuthorized()
       if (!isAuthorized) {
-        console.log(`[telegram-service] Session invalid for ${channel.id}, marking as disconnected`)
+        logger.warn(`Session invalid for ${channel.id}, marking as disconnected`)
         await prisma.channelAccount.update({
           where: { id: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update account status:', err))
+        }).catch(err => logger.error('Failed to update account status:', err))
         await prisma.telegramSession.update({
           where: { channelAccountId: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update session status:', err))
+        }).catch(err => logger.error('Failed to update session status:', err))
         continue
       }
       
@@ -292,41 +292,66 @@ async function initializeTelegramClients() {
         if (!me) {
           throw new Error('Failed to get user info')
         }
-        console.log(`[telegram-service] Session validated for ${channel.id}, user: ${me.firstName || 'Unknown'}`)
+        logger.info(`Session validated for ${channel.id}, user: ${me.firstName || 'Unknown'}`)
       } catch (error) {
-        console.error(`[telegram-service] Session validation failed for ${channel.id}:`, error)
+        logger.error(`Session validation failed for ${channel.id}:`, error)
         await prisma.channelAccount.update({
           where: { id: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update account status:', err))
+        }).catch(err => logger.error('Failed to update account status:', err))
         await prisma.telegramSession.update({
           where: { channelAccountId: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update session status:', err))
+        }).catch(err => logger.error('Failed to update session status:', err))
         continue
       }
       
       activeClients.set(channel.id, client)
+      
+      // Setup connection health check
+      setInterval(async () => {
+        try {
+          if (!client.connected) {
+            logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
+            await client.connect()
+          }
+          const isAuthorized = await client.isUserAuthorized()
+          if (!isAuthorized) {
+            logger.warn(`Client ${channel.id} session invalid, marking as disconnected`)
+            await prisma.channelAccount.update({
+              where: { id: channel.id },
+              data: { status: 'disconnected' }
+            }).catch(err => logger.error('Failed to update account status:', err))
+            await prisma.telegramSession.update({
+              where: { channelAccountId: channel.id },
+              data: { status: 'disconnected' }
+            }).catch(err => logger.error('Failed to update session status:', err))
+            activeClients.delete(channel.id)
+          }
+        } catch (error) {
+          logger.error(`Health check failed for ${channel.id}:`, error)
+        }
+      }, 5 * 60 * 1000) // Check every 5 minutes
 
       // Listen for new messages
       client.addEventHandler(async (event: NewMessageEvent) => {
         try {
-          console.log(`[telegram-service] Event received for ${channel.id}`)
+          logger.debug(`Event received for ${channel.id}`)
           const message = event.message
           
           // Get chat to check if it's a user chat
           const chat = await message.getChat().catch((error) => {
-            console.error(`[telegram-service] Failed to get chat for message ${message.id}:`, error)
+            logger.error(`Failed to get chat for message ${message.id}:`, error)
             return null
           })
           if (!chat) {
-            console.log(`[telegram-service] Could not get chat for message ${message.id}`)
+            logger.warn(`Could not get chat for message ${message.id}`)
             return
           }
           
           // Only process user chats (not groups or channels)
           if (chat.className !== 'User') {
-            console.log(`[telegram-service] Ignoring non-user chat: ${chat.className}`)
+            logger.debug(`Ignoring non-user chat: ${chat.className}`)
             return
           }
         
@@ -382,30 +407,30 @@ async function initializeTelegramClients() {
             timestamp: Date.now(),
           }))
         
-          console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
+          logger.debug(`Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
         } catch (error) {
-          console.error(`[telegram-service] Error processing message event for ${channel.id}:`, error)
+          logger.error(`Error processing message event for ${channel.id}:`, error)
         }
       }, new NewMessage({}))
 
     } catch (error) {
       const telegramError = error as TelegramError
-      console.error(`[telegram-service] Failed to connect ${channel.id}:`, error)
+      logger.error(`Failed to connect ${channel.id}:`, error)
       
       // Check if it's an auth error
       if (telegramError?.message?.includes('AUTH_KEY') || 
           telegramError?.message?.includes('SESSION_') || 
           telegramError?.code === 401) {
-        console.log(`[telegram-service] Auth error for ${channel.id}, marking as disconnected`)
+        logger.warn(`Auth error for ${channel.id}, marking as disconnected`)
         await prisma.channelAccount.update({
           where: { id: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update account status:', err))
+        }).catch(err => logger.error('Failed to update account status:', err))
         
         await prisma.telegramSession.update({
           where: { channelAccountId: channel.id },
           data: { status: 'disconnected' }
-        }).catch(err => console.error('Failed to update session status:', err))
+        }).catch(err => logger.error('Failed to update session status:', err))
       }
     }
   }
@@ -460,7 +485,7 @@ async function handleAuthRequest(data: AuthRequestData) {
         }))
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
-        console.error(`[telegram-service] Send code error for ${sessionId}:`, errorMessage)
+        logger.error(`Send code error for ${sessionId}:`, errorMessage)
         throw error
       }
       
@@ -511,7 +536,7 @@ async function handleAuthRequest(data: AuthRequestData) {
           return
         }
         
-        console.error(`[telegram-service] Sign in error for ${sessionId}:`, errorMessage)
+        logger.error(`Sign in error for ${sessionId}:`, errorMessage)
         throw error
       }
       
@@ -560,7 +585,7 @@ async function handleAuthRequest(data: AuthRequestData) {
     
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    console.error(`[telegram-service] Auth request error for ${sessionId} (${action}):`, errorMessage)
+    logger.error(`Auth request error for ${sessionId} (${action}):`, errorMessage)
     
     await safeRedisPublish('telegram:auth-response', JSON.stringify({
       sessionId,
@@ -603,26 +628,27 @@ async function handleSendMessage(data: SendMessageData) {
       timestamp: Date.now(),
     }))
     
-    console.log(`[telegram-service] Message sent: ${channelAccountId} -> ${chatId}`)
+    logger.info(`Message sent: ${channelAccountId} -> ${chatId} (externalId: ${result.id})`)
   } catch (error) {
     const telegramError = error as TelegramError
-    console.error('[telegram-service] Failed to send message:', error)
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+    logger.error(`Failed to send message ${channelAccountId} -> ${chatId}:`, errorMessage)
     
     // Check if it's an auth error
     if (telegramError?.message?.includes('AUTH_KEY') || 
         telegramError?.message?.includes('SESSION_') || 
         telegramError?.code === 401) {
-      console.log(`[telegram-service] Auth error for ${channelAccountId}, marking as disconnected`)
+      logger.warn(`Auth error for ${channelAccountId}, marking as disconnected`)
       
       await prisma.channelAccount.update({
         where: { id: channelAccountId },
         data: { status: 'disconnected' }
-      }).catch(err => console.error('Failed to update account status:', err))
+      }).catch(err => logger.error('Failed to update account status:', err))
       
       await prisma.telegramSession.update({
         where: { channelAccountId },
         data: { status: 'disconnected' }
-      }).catch(err => console.error('Failed to update session status:', err))
+      }).catch(err => logger.error('Failed to update session status:', err))
       
       // Remove from active clients
       activeClients.delete(channelAccountId)
@@ -726,9 +752,9 @@ async function handleSyncHistory(data: SyncHistoryData) {
       success: true,
     }))
     
-    console.log(`[telegram-service] History synced: ${messages.length} messages`)
+    logger.info(`History synced: ${messages.length} messages`)
   } catch (error) {
-    console.error('[telegram-service] Failed to sync history:', error)
+    logger.error('Failed to sync history:', error)
     
     await safeRedisPublish('telegram:sync-complete', JSON.stringify({
       channelAccountId,
@@ -787,7 +813,7 @@ async function handleDisconnect(data: DisconnectData) {
     if (client) {
       await client.disconnect()
       activeClients.delete(channelAccountId)
-      console.log(`[telegram-service] Disconnected: ${channelAccountId}`)
+      logger.info(`Disconnected: ${channelAccountId}`)
     }
     
     await safeRedisPublish('telegram:disconnect-response', JSON.stringify({
@@ -807,11 +833,21 @@ async function handleDisconnect(data: DisconnectData) {
 async function handleDownloadMedia(data: DownloadMediaData) {
   const { channelAccountId, fileId, requestId } = data
   
-  try {
-    const client = activeClients.get(channelAccountId)
-    if (!client) {
-      throw new Error(`Client not found: ${channelAccountId}`)
-    }
+  const MAX_RETRIES = 3
+  let lastError: Error | null = null
+  
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const client = activeClients.get(channelAccountId)
+      if (!client) {
+        throw new Error(`Client not found: ${channelAccountId}`)
+      }
+      
+      // Check if client is connected
+      if (!client.connected) {
+        logger.warn(`Client ${channelAccountId} not connected, attempting reconnect...`)
+        await client.connect()
+      }
 
     let buffer: Buffer
     let fileName: string
@@ -896,26 +932,45 @@ async function handleDownloadMedia(data: DownloadMediaData) {
       )
     }
     
-    logger.info(`Media downloaded: ${fileId} (${fileName}, ${buffer.length} bytes)`)
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    logger.error(`Failed to download media ${fileId}:`, errorMessage)
-    
-    // Check for file reference expiry
-    if (errorMessage.includes('FILE_REFERENCE') || errorMessage.includes('FILE_REFERENCE_EXPIRED')) {
-      logger.warn(`File reference expired for ${fileId}, client may need to refresh`)
+      logger.info(`Media downloaded: ${fileId} (${fileName}, ${buffer.length} bytes)`)
+      return // Success, exit retry loop
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error('Unknown error')
+      const errorMessage = lastError.message
+      
+      // Check for file reference expiry - don't retry
+      if (errorMessage.includes('FILE_REFERENCE') || errorMessage.includes('FILE_REFERENCE_EXPIRED')) {
+        logger.warn(`File reference expired for ${fileId}, cannot retry`)
+        break
+      }
+      
+      // Check for auth errors - don't retry
+      if (errorMessage.includes('AUTH_KEY') || errorMessage.includes('SESSION_') || errorMessage.includes('401')) {
+        logger.warn(`Auth error for ${fileId}, cannot retry`)
+        break
+      }
+      
+      if (attempt < MAX_RETRIES) {
+        const delay = attempt * 1000 // Exponential backoff: 1s, 2s, 3s
+        logger.warn(`Download attempt ${attempt} failed for ${fileId}, retrying in ${delay}ms...`)
+        await new Promise(resolve => setTimeout(resolve, delay))
+      } else {
+        logger.error(`Failed to download media ${fileId} after ${MAX_RETRIES} attempts:`, errorMessage)
+      }
     }
-    
-    if (publisher) {
-      await publisher.setex(
-        `telegram:media-response:${requestId}`,
-        120,
-        JSON.stringify({
-          success: false,
-          error: errorMessage,
-        })
-      )
-    }
+  }
+  
+  // If we get here, all retries failed
+  const errorMessage = lastError?.message || 'Unknown error'
+  if (publisher) {
+    await publisher.setex(
+      `telegram:media-response:${requestId}`,
+      120,
+      JSON.stringify({
+        success: false,
+        error: errorMessage,
+      })
+    )
   }
 }
 
@@ -952,8 +1007,8 @@ const server = http.createServer((req: http.IncomingMessage, res: http.ServerRes
 
 const PORT = process.env.PORT || 3002
 server.listen(PORT, () => {
-  console.log(`[telegram-service] HTTP server on port ${PORT}`)
-  console.log(`[telegram-service] Health check: http://localhost:${PORT}/health`)
+  logger.info(`HTTP server on port ${PORT}`)
+  logger.info(`Health check: http://localhost:${PORT}/health`)
 })
 
 // ============================================
@@ -970,9 +1025,9 @@ if (subscriber) {
     'telegram:download-media',
     (err) => {
       if (err) {
-        console.error('[telegram-service] Failed to subscribe:', err)
+        logger.error('Failed to subscribe:', err)
       } else {
-        console.log('[telegram-service] Subscribed to all channels')
+        logger.info('Subscribed to all channels')
       }
     }
   )
@@ -1002,11 +1057,11 @@ if (subscriber) {
           break
       }
     } catch (error) {
-      console.error(`[telegram-service] Error handling ${channel}:`, error)
+      logger.error(`Error handling ${channel}:`, error)
     }
   })
 } else {
-  console.warn('[telegram-service] Subscriber not available, running in health-check-only mode')
+  logger.warn('Subscriber not available, running in health-check-only mode')
 }
 
 // ============================================
@@ -1015,10 +1070,10 @@ if (subscriber) {
 
 if (subscriber && publisher) {
   initializeTelegramClients()
-    .then(() => console.log('[telegram-service] All clients initialized'))
-    .catch((err) => console.error('[telegram-service] Initialization failed:', err))
+    .then(() => logger.info('All clients initialized'))
+    .catch((err) => logger.error('Initialization failed:', err))
 } else {
-  console.warn('[telegram-service] Skipping Telegram client initialization (no Redis)')
+  logger.warn('Skipping Telegram client initialization (no Redis)')
 }
 
 // ============================================
@@ -1026,14 +1081,14 @@ if (subscriber && publisher) {
 // ============================================
 
 process.on('SIGTERM', async () => {
-  console.log('[telegram-service] Shutting down...')
+  logger.info('Shutting down...')
   
   for (const [id, client] of activeClients.entries()) {
     try {
       await client.disconnect()
-      console.log(`[telegram-service] Disconnected: ${id}`)
+      logger.info(`Disconnected: ${id}`)
     } catch (error) {
-      console.error(`[telegram-service] Failed to disconnect ${id}:`, error)
+      logger.error(`Failed to disconnect ${id}:`, error)
     }
   }
   
@@ -1041,7 +1096,7 @@ process.on('SIGTERM', async () => {
     try {
       await client.disconnect()
     } catch (error) {
-      console.error(`[telegram-service] Failed to disconnect temp ${id}:`, error)
+      logger.error(`Failed to disconnect temp ${id}:`, error)
     }
   }
   

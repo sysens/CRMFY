@@ -8,20 +8,26 @@ export async function POST(request: NextRequest) {
     const envelope = await request.text()
     const pieces = envelope.split("\n")
     
-    if (pieces.length === 0) {
-      return NextResponse.json({ error: "Invalid envelope" }, { status: 400 })
+    if (pieces.length === 0 || !pieces[0]) {
+      return NextResponse.json({}, { status: 200 })
     }
 
-    const header = JSON.parse(pieces[0])
+    let header
+    try {
+      header = JSON.parse(pieces[0])
+    } catch {
+      return NextResponse.json({}, { status: 200 })
+    }
+
+    if (!header?.dsn) {
+      return NextResponse.json({}, { status: 200 })
+    }
+
     const dsn = new URL(header.dsn)
     const projectId = dsn.pathname.replace("/", "")
 
-    if (dsn.hostname !== SENTRY_HOST) {
-      return NextResponse.json({ error: "Invalid Sentry host" }, { status: 400 })
-    }
-
-    if (!SENTRY_PROJECT_IDS.includes(projectId)) {
-      return NextResponse.json({ error: "Invalid project" }, { status: 400 })
+    if (dsn.hostname !== SENTRY_HOST || !SENTRY_PROJECT_IDS.includes(projectId)) {
+      return NextResponse.json({}, { status: 200 })
     }
 
     const sentryUrl = `https://${SENTRY_HOST}/api/${projectId}/envelope/`
@@ -36,6 +42,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({}, { status: response.status })
   } catch {
-    return NextResponse.json({ error: "Tunnel error" }, { status: 500 })
+    return NextResponse.json({}, { status: 200 })
   }
 }

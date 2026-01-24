@@ -66,14 +66,17 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         textToSend
       )
 
-      if (result) {
-        await prisma.message.update({
-          where: { id: message.id },
-          data: {
-            status: "sent",
-            externalMessageId: result.id?.toString(),
-          },
-        })
+      if (!result || !result.id) {
+        throw new Error("Failed to send telegram message: no result")
+      }
+
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          status: "sent",
+          externalMessageId: result.externalMessageId?.toString() || result.id,
+        },
+      })
 
         await prisma.conversation.update({
           where: { id: conversation.id },
@@ -88,7 +91,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
           payload: {
             provider: "telegram",
             messageId: message.id,
-            externalMessageId: result.id?.toString(),
+            externalMessageId: result.externalMessageId?.toString() || result.id,
             text: message.text,
           },
         })

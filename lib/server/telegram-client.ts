@@ -62,6 +62,8 @@ interface TelegramResponse {
   sessionString?: string
   phoneCodeHash?: string
   requestId?: string
+  messageId?: string
+  externalMessageId?: number | string
   user?: TelegramUserInfo
 }
 
@@ -291,7 +293,7 @@ export async function sendTelegramMessage(
   channelAccountId: string,
   chatId: string,
   text: string
-) {
+): Promise<{ id: string; externalMessageId?: string }> {
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
@@ -304,7 +306,27 @@ export async function sendTelegramMessage(
     messageId
   }))
 
-  return { id: messageId }
+  // Wait for response from telegram-service
+  try {
+    const response = await waitForResponse(
+      "telegram:sent",
+      (data) => data.messageId === messageId,
+      DEFAULT_TIMEOUT_MS
+    )
+
+    if (!response.success) {
+      throw new Error(response.error || "Failed to send message")
+    }
+
+    return {
+      id: messageId,
+      externalMessageId: response.externalMessageId?.toString(),
+    }
+  } catch (error) {
+    // If timeout or error, still return the messageId for tracking
+    logger.warn({ err: error, messageId }, "Failed to get send confirmation, but message may have been sent")
+    return { id: messageId }
+  }
 }
 
 // ==========================================
