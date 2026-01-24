@@ -31,6 +31,13 @@ interface ConnectedUser {
 
 type Step = "idle" | "enter_phone" | "enter_code" | "enter_2fa" | "connected"
 
+const formatDuration = (totalSeconds: number) => {
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  return `${hours} soat ${minutes} daqiqa ${seconds} soniya`
+}
+
 const TelegramSettings = () => {
   const [account, setAccount] = useState<TelegramAccount | null>(null)
   const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
@@ -120,10 +127,14 @@ const TelegramSettings = () => {
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
-        if (typeof body.waitSeconds === "number" && body.waitSeconds > 0) {
-          setWaitSeconds(body.waitSeconds)
+        const wait = typeof body.waitSeconds === "number" && body.waitSeconds > 0 ? body.waitSeconds : null
+        if (wait) {
+          setWaitSeconds(wait)
         }
-        throw new Error(body.error || "Kod yuborishda xatolik")
+        const message = wait
+          ? `Telegram limit. ${formatDuration(wait)} kuting.`
+          : body.error || "Kod yuborishda xatolik"
+        throw new Error(message)
       }
 
       setChannelAccountId(body.channelAccountId)
@@ -378,7 +389,9 @@ const TelegramSettings = () => {
                 ) : (
                   <Phone className="mr-2 h-4 w-4" />
                 )}
-                {waitSeconds !== null && waitSeconds > 0 ? `Qayta urinish ${waitSeconds}s` : "Ulash"}
+                {waitSeconds !== null && waitSeconds > 0
+                  ? `Qayta urinish ${formatDuration(waitSeconds)}`
+                  : "Ulash"}
               </Button>
             </div>
           )}
