@@ -10,7 +10,7 @@ export * from './trash'
 // export * from './tasks' // Covered by ./services
 // export * from './contacts' // Covered by ./services
 export * from './custom-fields'
-export * from './lead-sources'
+export { ensureLeadSource, getLeadSourceByIdOrSlug } from './lead-sources'
 export * from './events'
 export * from './scoring'
 export * from './assignment'

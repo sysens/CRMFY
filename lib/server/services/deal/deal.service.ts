@@ -246,7 +246,7 @@ export class DealService {
       ownerEmail: deal.owner?.email || null,
       leadSource: deal.leadSourceRef?.name || deal.leadSource || null,
       createdAt: deal.createdAt.toISOString(),
-      updatedAt: deal.updatedAt.toISOString(),
+      updatedAt: deal.createdAt.toISOString(),
     }))
   }
 }

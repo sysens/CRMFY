@@ -22,12 +22,14 @@ export async function findStageById(id: string, workspaceId: string) {
 }
 
 export async function createStage(data: StageCreateInput) {
+  const DEFAULT_COLOR = "#3B82F6"
+  
   return prisma.stage.create({
     data: {
       workspaceId: data.workspaceId,
       pipelineId: data.pipelineId,
       name: data.name,
-      color: data.color,
+      color: data.color || DEFAULT_COLOR,
       order: data.order,
       stageType: data.stageType,
       maxInactiveDays: data.maxInactiveDays ?? 0,

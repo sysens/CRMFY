@@ -138,8 +138,8 @@ export async function findUnsortedDeals(workspaceId: string) {
       workspaceId, 
       deletedAt: null,
       OR: [
-        { stageId: null },
-        { pipelineId: null },
+        { stageId: { equals: undefined as unknown as string } },
+        { pipelineId: { equals: undefined as unknown as string } },
       ],
     },
     include: DEAL_INCLUDE,
