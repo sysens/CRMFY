@@ -1,9 +1,9 @@
-import { prisma } from './config'
-import { logger } from './logger'
-import { safeRedisPublish } from './redis'
-import { activeClients, healthCheckIntervals } from './state'
-import { SendMessageData, TelegramError } from './types'
-import { normalizeChatId } from './utils'
+import { prisma } from '../config'
+import { logger } from '../utils/logger'
+import { safeRedisPublish } from '../utils/redis'
+import { activeClients, healthCheckIntervals } from '../state'
+import { SendMessageData, TelegramError } from '../utils/types'
+import { normalizeChatId } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 export async function handleSendMessage(publisher: Redis | null, data: SendMessageData) {

@@ -1,6 +1,6 @@
 import * as http from 'http'
 import type { Redis } from 'ioredis'
-import { logger } from './logger'
+import { logger } from './utils/logger'
 import { activeClients, tempClients } from './state'
 
 interface HttpServerContext {

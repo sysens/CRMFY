@@ -1,7 +1,7 @@
-import { logger } from './logger'
-import { safeRedisPublish } from './redis'
-import { activeClients, healthCheckIntervals } from './state'
-import { DisconnectData } from './types'
+import { logger } from '../utils/logger'
+import { safeRedisPublish } from '../utils/redis'
+import { activeClients, healthCheckIntervals } from '../state'
+import { DisconnectData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
 export async function handleDisconnect(publisher: Redis | null, data: DisconnectData) {

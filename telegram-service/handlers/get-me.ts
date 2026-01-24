@@ -1,8 +1,8 @@
 import { Api } from 'telegram'
-import { logger } from './logger'
-import { safeRedisPublish } from './redis'
-import { activeClients } from './state'
-import { GetMeData } from './types'
+import { logger } from '../utils/logger'
+import { safeRedisPublish } from '../utils/redis'
+import { activeClients } from '../state'
+import { GetMeData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
 export async function handleGetMe(publisher: Redis | null, data: GetMeData) {

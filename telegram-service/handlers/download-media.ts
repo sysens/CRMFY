@@ -1,8 +1,8 @@
 import bigInt from 'big-integer'
 import { Api } from 'telegram'
-import { logger } from './logger'
-import { activeClients } from './state'
-import { DownloadMediaData } from './types'
+import { logger } from '../utils/logger'
+import { activeClients } from '../state'
+import { DownloadMediaData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {

@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client'
-import { logger } from './logger'
+import { logger } from './utils/logger'
 
 export const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,

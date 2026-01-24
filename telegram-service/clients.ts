@@ -2,9 +2,9 @@ import { Api, TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
-import { decryptSecret } from './crypto'
-import { logger } from './logger'
-import { safeRedisPublish } from './redis'
+import { decryptSecret } from './utils/crypto'
+import { logger } from './utils/logger'
+import { safeRedisPublish } from './utils/redis'
 import {
   activeClients,
   healthCheckIntervals,
@@ -12,8 +12,8 @@ import {
   tempClientTimestamps,
   TEMP_CLIENT_TTL,
 } from './state'
-import { TelegramError } from './types'
-import { extractMediaInfo, extractSenderId } from './utils'
+import { TelegramError } from './utils/types'
+import { extractMediaInfo, extractSenderId } from './utils/utils'
 import type { Redis } from 'ioredis'
 
 export function startTempClientCleanup() {

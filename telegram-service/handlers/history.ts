@@ -1,9 +1,9 @@
 import { Api } from 'telegram'
-import { logger } from './logger'
-import { safeRedisPublish } from './redis'
-import { activeClients } from './state'
-import { SyncHistoryData } from './types'
-import { extractMediaInfo, extractSenderId, normalizeChatId } from './utils'
+import { logger } from '../utils/logger'
+import { safeRedisPublish } from '../utils/redis'
+import { activeClients } from '../state'
+import { SyncHistoryData } from '../utils/types'
+import { extractMediaInfo, extractSenderId, normalizeChatId } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 export async function handleSyncHistory(publisher: Redis | null, data: SyncHistoryData) {
