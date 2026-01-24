@@ -20,10 +20,9 @@ import {
   formatDate 
 } from './hooks/useContacts'
 
-// @ts-expect-error - react-window types
-import { FixedSizeList as List } from 'react-window'
-// @ts-expect-error - react-virtualized-auto-sizer types
-import AutoSizer from 'react-virtualized-auto-sizer'
+import type { RowComponentProps } from 'react-window'
+import { List } from 'react-window'
+import { AutoSizer } from 'react-virtualized-auto-sizer'
 
 export function ContactsList() {
   const contactsData = useContacts()
@@ -46,7 +45,7 @@ export function ContactsList() {
     setViewingContact(updated)
   }
 
-  const Row = ({ index, style }: { index: number; style: React.CSSProperties }) => {
+  const RowComponent = ({ index, style }: RowComponentProps) => {
     const contact = contactsData.contacts[index]
     if (!contact) return <div style={style} />
 
@@ -276,16 +275,21 @@ export function ContactsList() {
             </div>
 
               <div className="flex-1">
-                {AutoSizer && (
-                  <AutoSizer>
-                    {({ height, width }: { height: number; width: number }) => (
-                      <List height={height} itemCount={contactsData.contacts.length} itemSize={64} width={width} className="custom-scrollbar">
-                        {Row}
-                      </List>
-                    )}
-                  </AutoSizer>
-                )}
-              </div>
+                    <AutoSizer
+                      renderProp={({ height, width }) => (
+                        height && width ? (
+                          <List<Record<string, never>>
+                            rowCount={contactsData.contacts.length} 
+                            rowHeight={64} 
+                            style={{ height, width }} 
+                            className="custom-scrollbar"
+                            rowComponent={RowComponent}
+                            rowProps={{}}
+                          />
+                        ) : null
+                      )}
+                    />
+                  </div>
           </div>
         )}
       </div>

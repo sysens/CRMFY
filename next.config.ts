@@ -35,6 +35,7 @@ const nextConfig: NextConfig = {
     ],
   },
   allowedDevOrigins: ['*'],
+  transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
     root: path.join(__dirname)
   },
