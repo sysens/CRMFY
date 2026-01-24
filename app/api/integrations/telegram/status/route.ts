@@ -73,12 +73,40 @@ export async function GET(req: NextRequest) {
             phone: me.phone,
           }
         }
+        } catch (error) {
+          console.error("Error getting connected user info:", error)
+          const message = error instanceof Error ? error.message : ""
+          isOnline = false
+
+          if (message.includes("Client not found") || message.includes("AUTH_KEY_UNREGISTERED")) {
+            await prisma.channelAccount.update({
+              where: { id: account.id },
+              data: { status: "disconnected" },
+            })
+
+            if (account.telegramSession) {
+              await prisma.telegramSession.update({
+                where: { channelAccountId: account.id },
+                data: { status: "disconnected" },
+              })
+            }
+
+            await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
+            await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+
+            account = {
+              ...account,
+              status: "disconnected",
+              telegramSession: account.telegramSession
+                ? { ...account.telegramSession, status: "disconnected" }
+                : account.telegramSession,
+            }
+          }
+        }
       } catch (error) {
-        console.error("Error getting connected user info:", error)
+        console.error("Error getting connected user:", error)
       }
-    } catch (error) {
-      console.error("Error getting connected user:", error)
-    }
+
   }
 
   return NextResponse.json({

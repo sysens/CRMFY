@@ -70,6 +70,34 @@ const extractWaitSeconds = (message?: string) => {
   return waitMatch ? Number.parseInt(waitMatch[1], 10) : null
 }
 
+const resetTelegramAuthState = async (channelAccountId: string) => {
+  await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+  await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+  await prisma.channelAccount.update({
+    where: { id: channelAccountId },
+    data: {
+      status: "disconnected",
+      accessTokenEncrypted: "",
+      externalId: null,
+      credentials: null,
+    },
+  })
+
+  await prisma.telegramSession.updateMany({
+    where: { channelAccountId },
+    data: {
+      status: "disconnected",
+      sessionString: encryptSecret(""),
+      phoneCodeHash: null,
+      twoFactorPassword: null,
+      connectedUserId: null,
+      connectedUsername: null,
+      connectedFirstName: null,
+    },
+  })
+}
+
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -300,24 +328,36 @@ export async function POST(req: NextRequest) {
             })
           }
 
-          console.error("Telegram verify code error:", error)
+        console.error("Telegram verify code error:", error)
 
-          let errorMessage = errorObj?.message || "Kodni tekshirishda xatolik"
-          if (errorObj?.message?.includes("PHONE_CODE_EXPIRED")) {
-            errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
-          } else if (errorObj?.message?.includes("PHONE_CODE_INVALID")) {
-            errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
-          }
+        let errorMessage = errorObj?.message || "Kodni tekshirishda xatolik"
+        if (errorObj?.message?.includes("PHONE_CODE_EXPIRED")) {
+          errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
+        } else if (errorObj?.message?.includes("PHONE_CODE_INVALID")) {
+          errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
+        }
 
-            const waitSeconds = extractWaitSeconds(errorMessage)
-            const responseMessage = waitSeconds
-              ? `Telegram limit. ${waitSeconds} soniya kuting.`
-              : errorMessage
+        if (errorMessage.includes("AUTH_KEY_UNREGISTERED")) {
+          await resetTelegramAuthState(channelAccountId)
+          return NextResponse.json(
+            {
+              error: "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring.",
+              reset: true,
+            },
+            { status: 400 }
+          )
+        }
 
-            return NextResponse.json(
-              { error: responseMessage, waitSeconds },
-              { status: 400 }
-            )
+        const waitSeconds = extractWaitSeconds(errorMessage)
+        const responseMessage = waitSeconds
+          ? `Telegram limit. ${waitSeconds} soniya kuting.`
+          : errorMessage
+
+        return NextResponse.json(
+          { error: responseMessage, waitSeconds },
+          { status: 400 }
+        )
+
         }
     }
 
@@ -424,6 +464,11 @@ export async function POST(req: NextRequest) {
           errorMessage = "Noto'g'ri 2FA paroli kiritildi."
         } else if (errorObj?.message?.includes("AUTH_KEY_UNREGISTERED")) {
           errorMessage = "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring."
+          await resetTelegramAuthState(channelAccountId)
+          return NextResponse.json(
+            { error: errorMessage, reset: true },
+            { status: 400 }
+          )
         }
           const waitSeconds = extractWaitSeconds(errorMessage)
           const responseMessage = waitSeconds

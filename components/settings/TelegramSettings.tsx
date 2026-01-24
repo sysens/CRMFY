@@ -184,7 +184,15 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Kodni tekshirishda xatolik")
+      if (!res.ok) {
+        if (body.reset) {
+          setStep("idle")
+          setChannelAccountId(null)
+          setCode("")
+          setPassword("")
+        }
+        throw new Error(body.error || "Kodni tekshirishda xatolik")
+      }
 
       if (body.step === "need_2fa") {
         setStep("enter_2fa")
@@ -217,7 +225,15 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "2FA xatolik")
+      if (!res.ok) {
+        if (body.reset) {
+          setStep("idle")
+          setChannelAccountId(null)
+          setCode("")
+          setPassword("")
+        }
+        throw new Error(body.error || "2FA xatolik")
+      }
 
       if (body.step === "connected") {
         setStep("connected")
