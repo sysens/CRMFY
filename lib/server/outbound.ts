@@ -70,13 +70,13 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         throw new Error("Failed to send telegram message: no result")
       }
 
-      await prisma.message.update({
-        where: { id: message.id },
-        data: {
-          status: "sent",
-          externalMessageId: result.externalMessageId?.toString() || result.id,
-        },
-      })
+        await prisma.message.update({
+          where: { id: message.id },
+          data: {
+            status: "sent",
+            externalMessageId: result.externalMessageId?.toString() || result.id,
+          },
+        })
 
         await prisma.conversation.update({
           where: { id: conversation.id },
@@ -118,19 +118,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         })
 
         return
-      }
-
-      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
-      broadcastRealtime(job.workspaceId, {
-        type: "message.sent",
-        payload: {
-          conversationId: conversation.id,
-          messageId: message.id,
-          status: "failed",
-        },
-      })
-      throw new Error("telegram_send_failed")
-    } catch (err) {
+      } catch (err) {
       logger.error({ job, err }, "[outbound] send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
