@@ -35,11 +35,34 @@ export async function sendSleekFlowMessage(
   return response.json()
 }
 
+interface SleekFlowWebhookPayload {
+  event?: string
+  data?: {
+    senderId?: string
+    contactId?: string
+    from?: string
+    text?: string
+    message?: { text?: string }
+    content?: string
+    channel?: string
+    messageId?: string
+    id?: string
+  }
+  senderId?: string
+  contactId?: string
+  from?: string
+  text?: string
+  message?: { text?: string }
+  content?: string
+  channel?: string
+  messageId?: string
+  id?: string
+}
+
 export async function processSleekFlowWebhook(
   workspaceId: string,
   channelAccountId: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  payload: any
+  payload: SleekFlowWebhookPayload
 ): Promise<void> {
   logger.info({ payload }, "[sleekflow webhook processing]")
 

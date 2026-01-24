@@ -4,6 +4,7 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
+import { MetaMessageAttachment } from "./meta.types"
 
 interface MetaWebhookEntry {
   id: string
@@ -12,11 +13,11 @@ interface MetaWebhookEntry {
     sender: { id: string }
     recipient: { id: string }
     timestamp: number
-    message?: { mid: string; text?: string; attachments?: any[] }
+    message?: { mid: string; text?: string; attachments?: MetaMessageAttachment[] }
   }>
   changes?: Array<{
     field: string
-    value: any
+    value: Record<string, unknown>
   }>
 }
 

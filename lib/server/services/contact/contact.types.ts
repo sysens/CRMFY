@@ -78,3 +78,5 @@ export interface ContactWithDetails {
   }>
   customFields?: unknown[]
 }
+
+export type CachedContact = ContactWithDetails

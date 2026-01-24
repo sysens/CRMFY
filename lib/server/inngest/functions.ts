@@ -6,6 +6,8 @@ import { processTimeBasedAutomation } from "../automations"
 import { processInboundMessage, type InboundMessageJob } from "../inbound"
 import crypto from "crypto"
 
+import { Provider } from "@prisma/client"
+
 export const sendOutboundMessage = inngest.createFunction(
   { 
     id: "send-outbound-message", 
@@ -91,16 +93,16 @@ export const deliverWebhook = inngest.createFunction(
 
     await step.run("log-delivery", async () => {
       await withRetry(async () => {
-        await prisma.webhookLog.create({
-          data: {
-            workspaceId: webhookEvent.workspaceId,
-            provider: "webhook" as any,
-            externalEventId: `webhook-${subscriptionId}-${Date.now()}`,
-            status: `${result.status}`,
-            metadata: { eventName: webhookEvent.name, attempt, success: true },
-          },
+          await prisma.webhookLog.create({
+            data: {
+              workspaceId: webhookEvent.workspaceId,
+              provider: Provider.webhook,
+              externalEventId: `webhook-${subscriptionId}-${Date.now()}`,
+              status: `${result.status}`,
+              metadata: { eventName: webhookEvent.name, attempt, success: true },
+            },
+          })
         })
-      })
     })
 
     return { success: true, status: result.status }
@@ -237,47 +239,53 @@ export const processPdfJob = inngest.createFunction(
         })
       }
 
-    return { success: true, textLength: extractedText.length }
-  }
+      return { success: true, textLength: extractedText.length }
+    }
 )
 
+interface BulkContactInput {
+  name: string
+  email?: string
+  phone?: string
+}
+
 export const bulkContactImport = inngest.createFunction(
-  {
-    id: "bulk-contact-import",
-    retries: 2,
-    concurrency: {
-      limit: 2,
-      key: "event.data.workspaceId",
+    {
+      id: "bulk-contact-import",
+      retries: 2,
+      concurrency: {
+        limit: 2,
+        key: "event.data.workspaceId",
+      },
     },
-  },
-  { event: "crm/contacts.bulk-import" },
-  async ({ event, step }) => {
-    const { workspaceId, contacts, ownerId, leadSourceId } = event.data
+    { event: "crm/contacts.bulk-import" },
+    async ({ event, step }) => {
+      const { workspaceId, contacts, ownerId, leadSourceId } = event.data
 
-    const BATCH_SIZE = 100
-    let imported = 0
-    let failed = 0
+      const BATCH_SIZE = 100
+      let imported = 0
+      let failed = 0
 
-    for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
-      const batch = contacts.slice(i, i + BATCH_SIZE)
-      const batchNumber = Math.floor(i / BATCH_SIZE) + 1
+      for (let i = 0; i < contacts.length; i += BATCH_SIZE) {
+        const batch = contacts.slice(i, i + BATCH_SIZE)
+        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
 
-      const result = await step.run(`import-batch-${batchNumber}`, async () => {
-        return withRetry(async () => {
-          const created = await prisma.contact.createMany({
-            data: batch.map((c: any) => ({
-              workspaceId,
-              name: c.name,
-              email: c.email,
-              phone: c.phone,
-              ownerId,
-              leadSourceId,
-            })),
-            skipDuplicates: true,
+        const result = await step.run(`import-batch-${batchNumber}`, async () => {
+          return withRetry(async () => {
+            const created = await prisma.contact.createMany({
+              data: batch.map((c: BulkContactInput) => ({
+                workspaceId,
+                name: c.name,
+                email: c.email,
+                phone: c.phone,
+                ownerId,
+                leadSourceId,
+              })),
+              skipDuplicates: true,
+            })
+            return created.count
           })
-          return created.count
         })
-      })
 
       imported += result
       

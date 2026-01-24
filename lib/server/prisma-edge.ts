@@ -22,11 +22,13 @@ export function getEdgePrisma(): PrismaClient {
   }
 }
 
+type TransactionClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">
+
 export async function withEdgeTransaction<T>(
-  fn: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">) => Promise<T>
+  fn: (tx: TransactionClient) => Promise<T>
 ): Promise<T> {
   const prisma = getEdgePrisma()
-  return prisma.$transaction(fn as any, {
+  return prisma.$transaction(fn, {
     maxWait: 5000,
     timeout: 10000,
   }) as Promise<T>

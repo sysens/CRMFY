@@ -29,12 +29,33 @@ async function ensureSubscriber() {
   return subscriber
 }
 
+interface TelegramResponseFilter {
+  (data: TelegramResponse): boolean
+}
+
+interface TelegramResponse {
+  sessionId?: string
+  action?: string
+  success?: boolean
+  error?: string
+  sessionString?: string
+  requestId?: string
+  user?: TelegramUserInfo
+}
+
+interface TelegramUserInfo {
+  id: string
+  username: string
+  firstName: string
+  lastName: string
+  phone?: string
+}
+
 async function waitForResponse(
   channel: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  filter: (data: any) => boolean,
+  filter: TelegramResponseFilter,
   timeoutMs = 30000
-): Promise<any> {
+): Promise<TelegramResponse> {
   const sub = await ensureSubscriber()
   if (!sub) throw new Error("Redis not configured")
 
@@ -138,11 +159,11 @@ export async function signInWithCode(
   const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || data.error))
 
   if (!response.success) {
-    if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
-      const err = new Error("SESSION_PASSWORD_NEEDED")
-        ; (err as any).errorMessage = "SESSION_PASSWORD_NEEDED"
-      throw err
-    }
+      if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
+        const err = new Error("SESSION_PASSWORD_NEEDED") as Error & { errorMessage: string }
+        err.errorMessage = "SESSION_PASSWORD_NEEDED"
+        throw err
+      }
     throw new Error(response.error || "Failed to sign in")
   }
 
@@ -229,7 +250,7 @@ export async function getConnectedClient(channelAccountId: string) {
 
 // This now fetches from service via Redis, expects channelAccountId as arg
 // Overloaded to support old usage (client object) but will fail or return dummy
-export async function getMe(arg: string | any) {
+export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo> {
   if (typeof arg === 'string') {
     // arg is channelAccountId - fetch real info
     const channelAccountId = arg

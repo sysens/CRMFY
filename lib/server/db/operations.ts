@@ -2,6 +2,10 @@ import { PrismaClient } from "@prisma/client"
 import { logger } from "../logger"
 import { prisma } from "./client"
 
+interface PrismaError extends Error {
+  code?: string
+}
+
 export async function withRetry<T>(
   operation: () => Promise<T>,
   options: { maxRetries?: number; baseDelayMs?: number; maxDelayMs?: number } = {}
@@ -14,6 +18,7 @@ export async function withRetry<T>(
       return await operation()
     } catch (error) {
       lastError = error as Error
+      const prismaError = lastError as PrismaError
 
       const isRetryable =
         lastError.message?.includes("connection") ||
@@ -22,8 +27,8 @@ export async function withRetry<T>(
         lastError.message?.includes("Too many connections") ||
         lastError.message?.includes("Connection pool timeout") ||
         lastError.message?.includes("prepared statement") ||
-        (lastError as any).code === "P2024" || // eslint-disable-line @typescript-eslint/no-explicit-any
-        (lastError as any).code === "P2010" // eslint-disable-line @typescript-eslint/no-explicit-any
+        prismaError.code === "P2024" ||
+        prismaError.code === "P2010"
 
       if (!isRetryable || attempt === maxRetries) {
         throw lastError
@@ -91,6 +96,10 @@ export async function batchOperation<T, R>(
   return results
 }
 
+interface PrismaModelUpsert {
+  upsert: (args: { where: Record<string, unknown>; update: Record<string, unknown>; create: unknown }) => Promise<unknown>
+}
+
 export async function bulkUpsert<T extends { id?: string }>(
   model: keyof PrismaClient,
   items: T[],
@@ -117,8 +126,8 @@ export async function bulkUpsert<T extends { id?: string }>(
         }
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (prisma as any)[model].upsert({
+      const prismaModel = (prisma as Record<string, PrismaModelUpsert>)[model as string]
+      return prismaModel.upsert({
         where,
         update,
         create: item,
@@ -137,6 +146,10 @@ export async function optimizedFindMany<T>(
   _options: { chunkSize?: number; useReadReplica?: boolean } = {}
 ): Promise<T[]> {
   return queryFn()
+}
+
+interface PrismaModelCount {
+  count: (args: { where: Record<string, unknown> }) => Promise<number>
 }
 
 export async function countWithEstimate(
@@ -159,6 +172,7 @@ export async function countWithEstimate(
     logger.debug({ err: error }, "Failed to get table estimate, falling back to exact count")
   }
 
-  const exactCount = await (prisma as any)[model].count({ where })
+  const prismaModel = (prisma as Record<string, PrismaModelCount>)[model]
+  const exactCount = await prismaModel.count({ where })
   return { count: exactCount, isEstimate: false }
 }

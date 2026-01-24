@@ -269,9 +269,15 @@ if (!IS_PRODUCTION) {
   }
 }
 
+interface PrismaQueryEvent {
+  query: string
+  duration: number
+  params: string
+}
+
 if (!IS_PRODUCTION) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ; (prisma as any).$on?.("query", (e: any) => {
+  const prismaExtended = prisma as PrismaClient & { $on?: (event: string, callback: (e: PrismaQueryEvent) => void) => void }
+  prismaExtended.$on?.("query", (e: PrismaQueryEvent) => {
     if (e.duration > 500) {
       logger.warn(
         {

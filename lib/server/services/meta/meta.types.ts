@@ -36,3 +36,18 @@ export interface MetaUserInfo {
   id: string
   name: string
 }
+
+export interface MetaErrorResponse {
+  error_message?: string
+  error?: {
+    message?: string
+    code?: number
+  }
+}
+
+export interface MetaMessageAttachment {
+  type: string
+  payload: {
+    url?: string
+  }
+}

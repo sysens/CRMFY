@@ -17,7 +17,7 @@ export function validateJsonSize(data: unknown, maxBytes: number): boolean {
 }
 
 export const jsonWithSizeLimit = (maxBytes: number = MAX_JSON_SIZE_BYTES) =>
-  z.any().refine(
+  z.unknown().refine(
     (data) => validateJsonSize(data, maxBytes),
     { message: `JSON data exceeds maximum size of ${maxBytes} bytes` }
   )

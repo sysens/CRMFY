@@ -164,11 +164,31 @@ export async function sendTikTokMessage(
   return data.data
 }
 
+interface TikTokWebhookEvent {
+  event_type?: string
+  event?: string
+  data?: {
+    sender_open_id?: string
+    user_openid?: string
+    open_id?: string
+    message_content?: { text?: string }
+    content?: string
+    message_id?: string
+    create_time?: number
+  }
+  sender_open_id?: string
+  user_openid?: string
+  open_id?: string
+  message_content?: { text?: string }
+  content?: string
+  message_id?: string
+  create_time?: number
+}
+
 export async function processTikTokWebhook(
   workspaceId: string,
   channelAccountId: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  event: any
+  event: TikTokWebhookEvent
 ): Promise<void> {
   // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin
   // Odatda: event.event_type === "message" yoki event.event === "message"

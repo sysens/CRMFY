@@ -9,6 +9,17 @@ import { logger } from "./logger"
  * Email xabarlarini IMAP orqali sinxronizatsiya qilish.
  * UID tracking va attachment'larni qo'llab-quvvatlaydi.
  */
+interface EmailCredentials {
+  user: string
+  password: string
+  imap?: {
+    host: string
+    port: number
+    tls: boolean
+  }
+  lastUid?: number
+}
+
 export async function syncEmail(channelAccountId: string) {
   const account = await prisma.channelAccount.findUnique({
     where: { id: channelAccountId },
@@ -17,7 +28,7 @@ export async function syncEmail(channelAccountId: string) {
 
   if (!account || account.provider !== Provider.email) return
 
-  const creds = account.credentials as any
+  const creds = account.credentials as EmailCredentials | null
   if (!creds || !creds.imap) return
 
   const imap = new Imap({

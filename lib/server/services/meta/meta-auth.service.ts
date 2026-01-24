@@ -4,7 +4,8 @@ import {
   MetaLongLivedTokenResponse,
   InstagramAccount,
   FacebookPage,
-  MetaUserInfo
+  MetaUserInfo,
+  MetaErrorResponse
 } from "./meta.types"
 
 export async function exchangeCodeForToken(
@@ -33,9 +34,8 @@ export async function exchangeCodeForToken(
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error_message || (error as any).error?.message || "Token olishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error_message || error.error?.message || "Token olishda xatolik")
   }
 
   return response.json()
@@ -59,9 +59,8 @@ export async function exchangeForLongLivedToken(
   const response = await fetch(url.toString())
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "Long-lived token olishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "Long-lived token olishda xatolik")
   }
 
   return response.json()
@@ -77,9 +76,8 @@ export async function getInstagramBusinessAccounts(
   const response = await fetch(pagesUrl.toString())
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "Pages olishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "Pages olishda xatolik")
   }
 
   const data = await response.json() as { data: FacebookPage[] }
@@ -106,9 +104,8 @@ export async function getFacebookPages(accessToken: string): Promise<FacebookPag
   const response = await fetch(url.toString())
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "Pages olishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "Pages olishda xatolik")
   }
 
   const data = await response.json() as { data: FacebookPage[] }
@@ -123,9 +120,8 @@ export async function getMetaUserInfo(accessToken: string): Promise<MetaUserInfo
   const response = await fetch(url.toString())
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "User info olishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "User info olishda xatolik")
   }
 
   return response.json()

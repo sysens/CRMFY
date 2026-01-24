@@ -10,6 +10,8 @@ import { prisma } from "./db"
 import { encryptSecret, decryptSecret } from "./crypto"
 import { logger } from "./logger"
 
+type SignalKeyStore = Record<string, Record<string, unknown>>
+
 export async function usePrismaAuthState(channelAccountId: string): Promise<{
   state: AuthenticationState
   saveCreds: () => Promise<void>
@@ -23,8 +25,7 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
   }
 
   let creds: AuthenticationCreds
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let keys: any = {}
+  let keys: SignalKeyStore = {}
 
   if (session.authState && session.authState !== "{}" && session.authState !== "") {
     try {
@@ -57,35 +58,34 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
     state: {
       creds,
       keys: {
-        get: (type, ids) => {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const data: any = {}
-          for (const id of ids) {
-            let value = keys[type]?.[id]
-            if (value) {
-              if (type === "app-state-sync-key" && value) {
-                value = proto.Message.AppStateSyncKeyData.fromObject(value)
-              }
-              data[id] = value
-            }
-          }
-          return data
-        },
-        set: (data: Record<string, Record<string, any>>) => {
-          for (const category in data) {
-            for (const id in data[category]) {
-              const value = data[category][id]
-              if (!keys[category]) keys[category] = {}
+          get: (type, ids) => {
+            const data: Record<string, unknown> = {}
+            for (const id of ids) {
+              let value = keys[type]?.[id]
               if (value) {
-                keys[category][id] = value
-              } else {
-                delete keys[category][id]
+                if (type === "app-state-sync-key" && value) {
+                  value = proto.Message.AppStateSyncKeyData.fromObject(value as Record<string, unknown>)
+                }
+                data[id] = value
               }
             }
-          }
-          saveState()
+            return data
+          },
+          set: (data: Record<string, Record<string, unknown>>) => {
+            for (const category in data) {
+              for (const id in data[category]) {
+                const value = data[category][id]
+                if (!keys[category]) keys[category] = {}
+                if (value) {
+                  keys[category][id] = value
+                } else {
+                  delete keys[category][id]
+                }
+              }
+            }
+            saveState()
+          },
         },
-      },
     },
     saveCreds: saveState,
   }

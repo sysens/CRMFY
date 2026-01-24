@@ -1,5 +1,5 @@
 import { Prisma, Contact, Provider, CustomFieldEntityType } from "@prisma/client"
-import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput } from "./contact.types"
+import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput, CachedContact } from "./contact.types"
 import * as repo from "./contact.repository"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
@@ -93,7 +93,7 @@ export class ContactService {
 
   async findById(id: string, workspaceId: string) {
     const cacheKey = `contact:${id}`
-    const cached = await cache.get<any>(cacheKey) // Using simple any to avoid complex type reconstruction for now
+    const cached = await cache.get<CachedContact>(cacheKey)
     if (cached) return cached
 
     const contact = await repo.findContactById(id, workspaceId)

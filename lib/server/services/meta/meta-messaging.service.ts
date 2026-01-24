@@ -1,4 +1,4 @@
-import { META_GRAPH_API } from "./meta.types"
+import { META_GRAPH_API, MetaErrorResponse } from "./meta.types"
 
 export async function sendInstagramMessage(
   igUserId: string,
@@ -21,9 +21,8 @@ export async function sendInstagramMessage(
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "Xabar yuborishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "Xabar yuborishda xatolik")
   }
 
   return response.json()
@@ -51,9 +50,8 @@ export async function sendFacebookMessage(
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    throw new Error((error as any).error?.message || "Xabar yuborishda xatolik")
+    const error = await response.json().catch(() => ({})) as MetaErrorResponse
+    throw new Error(error.error?.message || "Xabar yuborishda xatolik")
   }
 
   return response.json()

@@ -81,7 +81,17 @@ async function checkTelegramSessions() {
   }
 }
 
-async function waitForResponse(requestId: string, timeout: number): Promise<any> {
+interface TelegramHealthResponse {
+  requestId: string
+  success: boolean
+  error?: string
+  user?: {
+    firstName: string
+    username: string
+  }
+}
+
+async function waitForResponse(requestId: string, timeout: number): Promise<TelegramHealthResponse | null> {
   return new Promise((resolve) => {
     const timeoutId = setTimeout(() => {
       subscriber.unsubscribe("telegram:user-info")

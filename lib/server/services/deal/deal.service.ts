@@ -1,6 +1,6 @@
 import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
 import * as repo from "./deal.repository"
-import { DealFilters, DealCreateInput } from "./deal.types"
+import { DealFilters, DealCreateInput, CachedDeal, CachedKanbanBoard } from "./deal.types"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
@@ -40,7 +40,7 @@ export class DealService {
 
   async findById(id: string, workspaceId: string) {
     const cacheKey = `deal:${id}`
-    const cached = await cache.get<any>(cacheKey)
+    const cached = await cache.get<CachedDeal>(cacheKey)
     if (cached) return cached
 
     const deal = await repo.findDealById(id, workspaceId)
@@ -66,15 +66,15 @@ export class DealService {
       workspaceId,
     })
 
-    if (customFields?.length) {
-      await repo.createCustomFieldValues(customFields.map(cf => ({
-        workspaceId,
-        entityType: CustomFieldEntityType.deal,
-        entityId: deal.id,
-        fieldId: cf.fieldId,
-        valueJson: cf.value as any,
-      })))
-    }
+      if (customFields?.length) {
+        await repo.createCustomFieldValues(customFields.map(cf => ({
+          workspaceId,
+          entityType: CustomFieldEntityType.deal,
+          entityId: deal.id,
+          fieldId: cf.fieldId,
+          valueJson: cf.value as Prisma.InputJsonValue,
+        })))
+      }
 
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
@@ -158,7 +158,7 @@ export class DealService {
 
   async getKanbanBoard(workspaceId: string, pipelineId: string) {
     const cacheKey = `kanban:${workspaceId}:${pipelineId}`
-    const cached = await cache.get<any>(cacheKey)
+    const cached = await cache.get<CachedKanbanBoard>(cacheKey)
     if (cached) return cached
 
     const [stages, deals] = await Promise.all([

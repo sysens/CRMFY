@@ -205,6 +205,15 @@ export function paginatedResponse<T>(
 
 type CrudModel = "contact" | "deal" | "lead" | "task"
 
+interface PrismaModelDelegate {
+  findMany: (args: Record<string, unknown>) => Promise<unknown[]>
+  findFirst: (args: Record<string, unknown>) => Promise<unknown | null>
+  count: (args: Record<string, unknown>) => Promise<number>
+  create: (args: Record<string, unknown>) => Promise<unknown>
+  update: (args: Record<string, unknown>) => Promise<unknown>
+  delete: (args: Record<string, unknown>) => Promise<unknown>
+}
+
 interface CrudOptions<T> {
   model: CrudModel
   workspaceIdField?: string
@@ -238,7 +247,7 @@ export function createCrudHandlers<T extends Record<string, unknown>>(
     afterDelete,
   } = options
 
-  const prismaModel = prisma[model] as any
+  const prismaModel = prisma[model] as PrismaModelDelegate
 
   const list = createHandler(async (req, ctx) => {
     const { searchParams } = new URL(req.url)

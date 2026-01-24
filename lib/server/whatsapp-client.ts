@@ -3,6 +3,7 @@ import {
   WASocket,
   proto,
   downloadMediaMessage,
+  WAMessage,
 } from "@whiskeysockets/baileys"
 import makeWASocket from "@whiskeysockets/baileys"
 import { Boom } from "@hapi/boom"
@@ -13,6 +14,12 @@ import { ensureLeadSource } from "./lead-sources"
 import { broadcastToWorkspace } from "./realtime"
 import { usePrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
+
+interface WhatsAppSendResult {
+  key: {
+    id: string
+  }
+}
 
 const activeClients = new Map<string, WASocket>()
 const pendingClients = new Map<string, WASocket>()
@@ -153,17 +160,33 @@ async function reconnectWhatsApp(channelAccountId: string, workspaceId: string):
   }
 }
 
+interface ButtonsResponseMessage {
+  buttonsResponseMessage?: {
+    selectedButtonId?: string
+  }
+  listResponseMessage?: {
+    singleSelectReply?: {
+      selectedRowId?: string
+    }
+  }
+}
+
 function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessage | null {
   if (!message) return null
 
-  // Baileys often wraps messages (ephemeral/view once/etc.)
-  const anyMsg = message as any
+  const innerMessage = message as proto.IMessage & {
+    ephemeralMessage?: { message?: proto.IMessage }
+    viewOnceMessage?: { message?: proto.IMessage }
+    viewOnceMessageV2?: { message?: proto.IMessage }
+    viewOnceMessageV2Extension?: { message?: proto.IMessage }
+    documentWithCaptionMessage?: { message?: proto.IMessage }
+  }
   const inner: proto.IMessage | undefined =
-    anyMsg.ephemeralMessage?.message ||
-    anyMsg.viewOnceMessage?.message ||
-    anyMsg.viewOnceMessageV2?.message ||
-    anyMsg.viewOnceMessageV2Extension?.message ||
-    anyMsg.documentWithCaptionMessage?.message
+    innerMessage.ephemeralMessage?.message ||
+    innerMessage.viewOnceMessage?.message ||
+    innerMessage.viewOnceMessageV2?.message ||
+    innerMessage.viewOnceMessageV2Extension?.message ||
+    innerMessage.documentWithCaptionMessage?.message
 
   if (inner) return unwrapMessage(inner)
   return message
@@ -220,12 +243,15 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
         } else if (normalized.audioMessage) {
           text = "[Audio]"
         } else if (normalized.documentMessage) {
-          text = normalized.documentMessage.fileName || "[Document]"
-        } else if ((normalized as any).buttonsResponseMessage?.selectedButtonId) {
-          text = (normalized as any).buttonsResponseMessage.selectedButtonId
-        } else if ((normalized as any).listResponseMessage?.singleSelectReply?.selectedRowId) {
-          text = (normalized as any).listResponseMessage.singleSelectReply.selectedRowId
-        }
+            text = normalized.documentMessage.fileName || "[Document]"
+          } else {
+            const buttonsMsg = normalized as ButtonsResponseMessage
+            if (buttonsMsg.buttonsResponseMessage?.selectedButtonId) {
+              text = buttonsMsg.buttonsResponseMessage.selectedButtonId
+            } else if (buttonsMsg.listResponseMessage?.singleSelectReply?.selectedRowId) {
+              text = buttonsMsg.listResponseMessage.singleSelectReply.selectedRowId
+            }
+          }
 
         if (!text.trim() && !mediaUrl) continue
 
@@ -387,7 +413,7 @@ export async function sendWhatsAppMessage(
   channelAccountId: string,
   chatId: string,
   text: string
-): Promise<any | null> {
+): Promise<WhatsAppSendResult | null> {
   const client = await getConnectedClient(channelAccountId)
   if (!client) {
     throw new Error("WhatsApp client not connected")
