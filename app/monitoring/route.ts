@@ -41,15 +41,23 @@ export async function POST(request: NextRequest) {
 
     const sentryUrl = `https://${SENTRY_HOST}/api/${projectId}/envelope/`
 
-    const response = await fetch(sentryUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-sentry-envelope",
-      },
-      body: envelope,
-    })
-
-    return NextResponse.json({}, { status: response.status })
+    try {
+      const response = await fetch(sentryUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-sentry-envelope",
+        },
+        body: envelope,
+      })
+      return NextResponse.json({}, { status: response.status })
+    } catch (fetchError: unknown) {
+      const err = fetchError as { cause?: { code?: string } }
+      if (err?.cause?.code === "ENOTFOUND") {
+        console.warn("[Sentry Tunnel] Network error - DNS lookup failed (no internet or Sentry unreachable)")
+        return NextResponse.json({}, { status: 200 })
+      }
+      throw fetchError
+    }
   } catch (error) {
     console.error("[Sentry Tunnel] Unexpected error:", error)
     return NextResponse.json({ error: "Tunnel error", message: String(error) }, { status: 500 })
