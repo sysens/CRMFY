@@ -40,6 +40,7 @@ async function getCached<T>(key: string): Promise<T | null> {
   try {
     const data = await redis.get(`${CACHE_PREFIX}${key}`)
     if (!data) return null
+    if (typeof data !== "string") return data as T
     return JSON.parse(data as string) as T
   } catch (error) {
     logger.warn({ err: error, key }, "Redis get failed, falling back to database")

@@ -32,10 +32,12 @@ async function isRedisAvailable(): Promise<boolean> {
   }
 }
 
-async function safeRedisGet(key: string): Promise<string | null> {
+async function safeRedisGet<T = string>(key: string): Promise<T | null> {
   if (!await isRedisAvailable()) return null
   try {
-    return await redis.get(key) as string | null
+    const data = await redis.get(key)
+    if (!data) return null
+    return data as T
   } catch (error) {
     logger.debug({ err: error, key }, "Redis GET failed")
     redisAvailable = false
@@ -93,10 +95,11 @@ export interface UserSettings {
 export async function getCachedUserSettings(userId: string): Promise<UserSettings | null> {
   try {
     const cacheKey = `${USER_SETTINGS_PREFIX}${userId}`
-    const cached = await safeRedisGet(cacheKey)
+    const cached = await safeRedisGet<UserSettings | string>(cacheKey)
     
     if (cached) {
-      return JSON.parse(cached) as UserSettings
+      if (typeof cached !== "string") return cached as UserSettings
+      return JSON.parse(cached as string) as UserSettings
     }
     
     const user = await prisma.user.findUnique({
@@ -159,10 +162,11 @@ export async function invalidateUserSettings(userId: string): Promise<void> {
 export async function getCachedUserPreferences(userId: string): Promise<UserPreferences | null> {
   try {
     const cacheKey = `${USER_PREFS_PREFIX}${userId}`
-    const cached = await safeRedisGet(cacheKey)
+    const cached = await safeRedisGet<UserPreferences | string>(cacheKey)
     
     if (cached) {
-      return JSON.parse(cached) as UserPreferences
+      if (typeof cached !== "string") return cached as UserPreferences
+      return JSON.parse(cached as string) as UserPreferences
     }
     
     const user = await prisma.user.findUnique({
@@ -208,12 +212,12 @@ export async function setCachedUserPreferences(
     
     await safeRedisSet(cacheKey, JSON.stringify(merged), DEFAULT_PREFS_TTL)
     
-    if (prefs.kanbanSettings !== undefined || prefs.dashboardConfig !== undefined) {
+    if (merged.kanbanSettings !== undefined || merged.dashboardConfig !== undefined) {
       await prisma.user.update({
         where: { id: userId },
         data: {
-          ...(prefs.kanbanSettings !== undefined && { kanbanSettings: prefs.kanbanSettings as Prisma.InputJsonValue }),
-          ...(prefs.dashboardConfig !== undefined && { dashboardConfig: prefs.dashboardConfig as Prisma.InputJsonValue }),
+          ...(merged.kanbanSettings !== undefined && { kanbanSettings: merged.kanbanSettings as Prisma.InputJsonValue }),
+          ...(merged.dashboardConfig !== undefined && { dashboardConfig: merged.dashboardConfig as Prisma.InputJsonValue }),
         }
       })
     }
