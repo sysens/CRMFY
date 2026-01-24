@@ -6,6 +6,7 @@ import { Redis } from 'ioredis'
 import { PrismaClient } from '@prisma/client'
 import * as http from 'http'
 import * as crypto from 'crypto'
+import bigInt from 'big-integer'
 
 interface TelegramError extends Error {
   code?: number
@@ -620,8 +621,8 @@ async function handleDownloadMedia(data: DownloadMediaData) {
 
     const buffer = await client.downloadFile(
       new Api.InputDocumentFileLocation({
-        id: BigInt(fileId.split('_')[0] || '0'),
-        accessHash: BigInt(fileId.split('_')[1] || '0'),
+        id: bigInt(fileId.split('_')[0] || '0'),
+        accessHash: bigInt(fileId.split('_')[1] || '0'),
         fileReference: Buffer.from(fileId.split('_')[2] || '', 'base64'),
         thumbSize: '',
       }),

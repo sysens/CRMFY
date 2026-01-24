@@ -74,8 +74,8 @@ async function processTelegramMedia(data: {
   
   while (Date.now() - startTime < timeout) {
     const response = await redis.get(`telegram:media-response:${requestId}`)
-    if (response) {
-      const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
+      if (response && typeof response === "string") {
+        const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
       await redis.del(`telegram:media-response:${requestId}`)
       
       if (!result.success) {
