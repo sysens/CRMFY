@@ -265,17 +265,37 @@ async function initializeTelegramClients() {
           }
         }
         
-        // Send to main app via Redis
-        await safeRedisPublish('telegram:message', JSON.stringify({
-          channelAccountId: channel.id,
-          workspaceId: channel.workspaceId,
-          chatId: message.chatId?.toString(),
-          messageId: message.id,
-          text: message.text || '',
-          fromId: senderId,
-          media: message.media ? true : false,
-          timestamp: Date.now(),
-        }))
+          // Extract media info for later download
+          let mediaInfo: { fileId: string; mimeType?: string; fileName?: string } | undefined
+          if (message.media) {
+            const media = message.media as { document?: { id: bigInt.BigInteger; accessHash: bigInt.BigInteger; fileReference: Buffer; mimeType?: string }; photo?: { id: bigInt.BigInteger; accessHash: bigInt.BigInteger; fileReference: Buffer } }
+            if (media.document) {
+              const doc = media.document
+              mediaInfo = {
+                fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
+                mimeType: doc.mimeType,
+              }
+            } else if (media.photo) {
+              const photo = media.photo
+              mediaInfo = {
+                fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
+                mimeType: 'image/jpeg',
+              }
+            }
+          }
+
+          // Send to main app via Redis
+          await safeRedisPublish('telegram:message', JSON.stringify({
+            channelAccountId: channel.id,
+            workspaceId: channel.workspaceId,
+            chatId: message.chatId?.toString(),
+            messageId: message.id,
+            text: message.text || '',
+            fromId: senderId,
+            media: mediaInfo ? true : false,
+            mediaInfo,
+            timestamp: Date.now(),
+          }))
         
         console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
       }, new NewMessage({}))
@@ -619,15 +639,38 @@ async function handleDownloadMedia(data: DownloadMediaData) {
       throw new Error(`Client not found: ${channelAccountId}`)
     }
 
-    const buffer = await client.downloadFile(
-      new Api.InputDocumentFileLocation({
-        id: bigInt(fileId.split('_')[0] || '0'),
-        accessHash: bigInt(fileId.split('_')[1] || '0'),
-        fileReference: Buffer.from(fileId.split('_')[2] || '', 'base64'),
-        thumbSize: '',
-      }),
-      { dcId: undefined }
-    )
+    let buffer: Buffer
+    const isPhoto = fileId.startsWith('photo_')
+    const cleanFileId = isPhoto ? fileId.replace('photo_', '') : fileId
+    const parts = cleanFileId.split('_')
+    
+    if (parts.length < 3) {
+      throw new Error(`Invalid fileId format: ${fileId}`)
+    }
+
+    const [idStr, accessHashStr, fileRefBase64] = parts
+
+    if (isPhoto) {
+      buffer = await client.downloadFile(
+        new Api.InputPhotoFileLocation({
+          id: bigInt(idStr),
+          accessHash: bigInt(accessHashStr),
+          fileReference: Buffer.from(fileRefBase64, 'base64'),
+          thumbSize: 'y',
+        }),
+        { dcId: undefined }
+      ) as Buffer
+    } else {
+      buffer = await client.downloadFile(
+        new Api.InputDocumentFileLocation({
+          id: bigInt(idStr),
+          accessHash: bigInt(accessHashStr),
+          fileReference: Buffer.from(fileRefBase64, 'base64'),
+          thumbSize: '',
+        }),
+        { dcId: undefined }
+      ) as Buffer
+    }
 
     if (publisher) {
       await publisher.setex(
@@ -635,7 +678,7 @@ async function handleDownloadMedia(data: DownloadMediaData) {
         120,
         JSON.stringify({
           success: true,
-          buffer: Buffer.from(buffer as Buffer).toString('base64'),
+          buffer: Buffer.from(buffer).toString('base64'),
         })
       )
     }
