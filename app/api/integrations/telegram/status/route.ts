@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
-import { getConnectedClient, getMe } from "@/lib/server/telegram-client"
+import { getMe } from "@/lib/server/telegram-client"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)

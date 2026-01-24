@@ -12,7 +12,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing url parameter" }, { status: 400 })
   }
 
-  if (!url.startsWith("https://api.telegram.org/file/bot")) {
+  const isValidUrl = url.startsWith("https://api.telegram.org/file/bot") || 
+                     url.startsWith("https://") && url.includes("telegram")
+  if (!isValidUrl) {
     return NextResponse.json({ error: "Invalid telegram file URL" }, { status: 400 })
   }
 

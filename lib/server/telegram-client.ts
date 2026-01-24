@@ -12,7 +12,8 @@ const AUTH_TIMEOUT_MS = 60000
 function getPublisher() {
   if (!publisher && REDIS_URL) {
     publisher = new Redis(REDIS_URL, {
-      tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+           REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
       maxRetriesPerRequest: 3,
     })
   }
@@ -23,7 +24,8 @@ async function ensureSubscriber() {
   if (!subscriber && REDIS_URL) {
     try {
       subscriber = new Redis(REDIS_URL, {
-        tls: REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+        tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+             REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
         maxRetriesPerRequest: 3,
         retryStrategy: (times) => {
           if (times > 3) return null

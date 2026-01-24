@@ -100,8 +100,10 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
     }, timeout)
     
     // Create a new Redis subscriber instance
-    const subscriber = new Redis(process.env.REDIS_URL!, {
-      tls: process.env.REDIS_URL!.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    const redisUrl = process.env.REDIS_URL!
+    const subscriber = new Redis(redisUrl, {
+      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } : 
+           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
     })
     
     subscriber.subscribe("telegram:user-info", (err) => {
