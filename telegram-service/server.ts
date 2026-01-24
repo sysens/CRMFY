@@ -629,6 +629,25 @@ async function handleAuthRequest(data: AuthRequestData) {
           await client.connect()
         }
 
+        const alreadyAuthorized = await client.isUserAuthorized().catch(() => false)
+        if (alreadyAuthorized) {
+          const sessionString = (client.session as StringSession).save()
+          if (!sessionString) {
+            throw new Error('Failed to save session string')
+          }
+
+          await safeRedisPublish('telegram:auth-response', JSON.stringify({
+            sessionId,
+            success: true,
+            action: 'signed-in',
+            sessionString,
+          }))
+
+          tempClients.delete(sessionId)
+          tempClientTimestamps.delete(sessionId)
+          return
+        }
+
         const attemptSignIn = async (clientToUse: TelegramClient) => {
           await clientToUse.signInWithPassword(
             { apiId: API_ID, apiHash: API_HASH },
