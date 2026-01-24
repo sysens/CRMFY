@@ -45,9 +45,43 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   const update = parsed.data
   const message = update.message!
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { provider: Provider.telegram, status: "connected" },
+  const rawChatId = message.chat.id
+  if (typeof rawChatId !== 'number' || !Number.isFinite(rawChatId)) {
+    return NextResponse.json({ ok: true })
+  }
+  const chatId = String(rawChatId)
+
+  const existingIdentity = await prisma.contactIdentity.findFirst({
+    where: {
+      provider: Provider.telegram,
+      externalId: chatId,
+    },
+    select: {
+      workspaceId: true,
+      contact: {
+        select: {
+          workspace: {
+            select: {
+              channelAccounts: {
+                where: { provider: Provider.telegram, status: "connected" },
+                take: 1,
+              }
+            }
+          }
+        }
+      }
+    }
   })
+
+  let account
+  if (existingIdentity?.contact?.workspace?.channelAccounts?.[0]) {
+    account = existingIdentity.contact.workspace.channelAccounts[0]
+  } else {
+    account = await prisma.channelAccount.findFirst({
+      where: { provider: Provider.telegram, status: "connected" },
+    })
+  }
+
   if (!account) {
     return NextResponse.json({ ok: true })
   }
@@ -89,13 +123,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     return NextResponse.json({ ok: true, deduped: true })
   }
 
-  const rawChatId = message.chat.id
-  if (typeof rawChatId !== 'number' || !Number.isFinite(rawChatId)) {
-    logger.warn({ workspaceId, rawChatId }, "Invalid chat ID received")
-    return NextResponse.json({ ok: true })
-  }
-  const chatId = String(rawChatId)
-  
   const contactName =
     message.chat.username ||
     [message.chat.first_name, message.chat.last_name].filter(Boolean).join(" ") ||

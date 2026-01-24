@@ -4,6 +4,40 @@ import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
 import type { TelegramMessage } from "./types"
 
+const MAX_RETRIES = 3
+const RETRY_DELAYS = [1000, 3000, 5000]
+
+async function fetchWithRetry(
+  url: string,
+  context: { fileId: string; workspaceId: string },
+  retryCount = 0
+): Promise<Response> {
+  try {
+    const response = await fetch(url)
+    if (!response.ok) {
+      if (response.status === 429 || response.status >= 500) {
+        if (retryCount < MAX_RETRIES) {
+          const delay = RETRY_DELAYS[retryCount] || 5000
+          logger.warn({ ...context, status: response.status, retryCount }, `Telegram API error, retrying in ${delay}ms`)
+          await new Promise(resolve => setTimeout(resolve, delay))
+          return fetchWithRetry(url, context, retryCount + 1)
+        }
+      }
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+    }
+    return response
+  } catch (error) {
+    if (retryCount < MAX_RETRIES && error instanceof Error && 
+        (error.message.includes('ECONNRESET') || error.message.includes('ETIMEDOUT') || error.message.includes('fetch failed'))) {
+      const delay = RETRY_DELAYS[retryCount] || 5000
+      logger.warn({ ...context, error: error.message, retryCount }, `Network error, retrying in ${delay}ms`)
+      await new Promise(resolve => setTimeout(resolve, delay))
+      return fetchWithRetry(url, context, retryCount + 1)
+    }
+    throw error
+  }
+}
+
 export function getBotToken(encryptedToken: string): string {
   if (!encryptedToken || encryptedToken === "") {
     throw new Error("Bot token not configured")
@@ -52,13 +86,13 @@ export async function processMediaWorker(data: {
   botToken: string
 }) {
   const { workspaceId, messageId, fileId, fileName, mediaType, botToken } = data
+  const context = { fileId, workspaceId }
 
   try {
-    const getFileRes = await fetch(`https://api.telegram.org/bot${botToken}/getFile?file_id=${fileId}`)
-    if (!getFileRes.ok) {
-      logger.error({ fileId, workspaceId }, "Failed to get telegram file info")
-      return
-    }
+    const getFileRes = await fetchWithRetry(
+      `https://api.telegram.org/bot${botToken}/getFile?file_id=${fileId}`,
+      context
+    )
 
     const getFileData = await getFileRes.json()
     if (!getFileData.ok || !getFileData.result?.file_path) {
@@ -69,11 +103,7 @@ export async function processMediaWorker(data: {
     const filePath = getFileData.result.file_path
     const telegramFileUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`
 
-    const fileRes = await fetch(telegramFileUrl)
-    if (!fileRes.ok) {
-      logger.error({ fileId, workspaceId }, "Failed to download telegram file")
-      return
-    }
+    const fileRes = await fetchWithRetry(telegramFileUrl, context)
 
     const buffer = await fileRes.arrayBuffer()
     const permanentUrl = await uploadFile(Buffer.from(buffer), fileName, mediaType)
@@ -85,7 +115,7 @@ export async function processMediaWorker(data: {
 
     logger.info({ messageId, fileId, workspaceId }, "Telegram media processed successfully")
   } catch (error) {
-    logger.error({ err: error, fileId, workspaceId, messageId }, "Error processing telegram media")
+    logger.error({ err: error, fileId, workspaceId, messageId }, "Error processing telegram media after retries")
     throw error
   }
 }

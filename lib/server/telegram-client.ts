@@ -1,11 +1,11 @@
 import { Redis } from "ioredis"
 import { logger } from "./logger"
 
-// Shared Redis instances
 let publisher: Redis | null = null
 let subscriber: Redis | null = null
 
 const REDIS_URL = process.env.REDIS_URL
+const USER_INFO_CACHE_TTL = 300
 
 function getPublisher() {
   if (!publisher && REDIS_URL) {
@@ -252,12 +252,21 @@ export async function getConnectedClient(channelAccountId: string) {
 // Overloaded to support old usage (client object) but will fail or return dummy
 export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo | null> {
   if (typeof arg === 'string') {
-    // arg is channelAccountId - fetch real info
     const channelAccountId = arg
-    const requestId = `req-${Date.now()}`
+    const cacheKey = `telegram:user-info:${channelAccountId}`
     const pub = getPublisher()
     if (!pub) throw new Error("Redis not configured")
 
+    const cached = await pub.get(cacheKey)
+    if (cached) {
+      try {
+        return JSON.parse(cached) as TelegramUserInfo
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    const requestId = `req-${Date.now()}`
     await pub.publish("telegram:get-me", JSON.stringify({
       channelAccountId,
       requestId
@@ -265,9 +274,13 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
 
     const response = await waitForResponse("telegram:user-info", (data) => data.requestId === requestId)
     if (!response.success) throw new Error(response.error)
+    
+    if (response.user) {
+      await pub.setex(cacheKey, USER_INFO_CACHE_TTL, JSON.stringify(response.user))
+    }
+    
     return response.user ?? null
   } else {
-    // arg is client object - return dummy info (used in auth flow)
     return {
       id: "unknown",
       username: "",
