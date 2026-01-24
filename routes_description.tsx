@@ -490,7 +490,7 @@ export const API_ROUTES: RouteInfo[] = [
   {
     path: "/api/integrations/telegram/connect",
     methods: ["POST"],
-    description: "Connect Telegram bot",
+    description: "Connect Telegram account via MTProto",
     category: "integrations",
     auth: "authenticated",
     status: "active"
