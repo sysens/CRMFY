@@ -3,15 +3,19 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
 import { getMe } from "@/lib/server/telegram-client"
+
+const REDIS_KEY_PREFIX = "tg_client:"
+const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   requireRole(auth, Role.admin)
 
-  const account = await prisma.channelAccount.findFirst({
+  let account = await prisma.channelAccount.findFirst({
     where: {
       workspaceId: auth.workspace.id,
       provider: Provider.telegram,
@@ -23,6 +27,33 @@ export async function GET(req: NextRequest) {
 
   if (!account) {
     return NextResponse.json({ account: null }, { status: 404 })
+  }
+
+  if (account.status === "pending_code" || account.status === "pending_2fa") {
+    const redisSession = await redis.get(`${REDIS_KEY_PREFIX}${account.id}`)
+    const redisSessionId = await redis.get(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+
+    if (!redisSession && !redisSessionId) {
+      await prisma.channelAccount.update({
+        where: { id: account.id },
+        data: { status: "disconnected" },
+      })
+
+      if (account.telegramSession) {
+        await prisma.telegramSession.update({
+          where: { channelAccountId: account.id },
+          data: { status: "disconnected" },
+        })
+      }
+
+      account = {
+        ...account,
+        status: "disconnected",
+        telegramSession: account.telegramSession
+          ? { ...account.telegramSession, status: "disconnected" }
+          : account.telegramSession,
+      }
+    }
   }
 
   let connectedUser = null
