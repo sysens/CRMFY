@@ -56,6 +56,5 @@ export * from "./meta/meta-messaging.service"
 export * from "./meta/meta-webhook.service"
 
 // Other Services
-export * from "./telegram.service"
 export * from "./search.service"
 export * from "./dashboard"

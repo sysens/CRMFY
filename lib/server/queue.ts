@@ -277,17 +277,6 @@ export async function processQueueOnce<T extends JobData>(
 
 export const createBullWorker = createWorker
 
-export const telegramMediaQueue = createQueue<{
-  channelAccountId: string
-  workspaceId: string
-  conversationId: string
-  messageId: string
-  fileId: string
-  fileName: string
-  mediaType: string
-  botToken: string
-}>("telegram-media")
-
 export const emailQueue = createQueue<{
   to: string
   subject: string

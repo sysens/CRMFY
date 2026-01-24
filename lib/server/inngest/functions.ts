@@ -157,45 +157,6 @@ export const sendEmailJob = inngest.createFunction(
   }
 )
 
-export const processMediaJob = inngest.createFunction(
-  { 
-    id: "process-media", 
-    retries: 3,
-    concurrency: {
-      limit: 5,
-      key: "event.data.workspaceId",
-    },
-  },
-  { event: "crm/media.process" },
-  async ({ event, step }) => {
-    const { messageId, fileId, botToken, mediaType } = event.data
-
-    const url = await step.run("download-media", async () => {
-      const fileResponse = await fetch(
-        `https://api.telegram.org/bot${botToken}/getFile?file_id=${fileId}`
-      )
-      const fileData = await fileResponse.json()
-      
-      if (!fileData.ok) {
-        throw new Error("Failed to get file info from Telegram")
-      }
-
-      return `https://api.telegram.org/file/bot${botToken}/${fileData.result.file_path}`
-    })
-
-    await step.run("update-message", async () => {
-      await withRetry(async () => {
-        await prisma.message.update({
-          where: { id: messageId },
-          data: { mediaUrl: url, mediaType },
-        })
-      })
-    })
-
-    return { success: true, url }
-  }
-)
-
 export const processPdfJob = inngest.createFunction(
   { 
     id: "process-pdf", 
@@ -515,7 +476,6 @@ export const allFunctions = [
   deliverWebhook,
   processTimeBasedAutomationJob,
   sendEmailJob,
-  processMediaJob,
   processPdfJob,
   bulkContactImport,
   bulkMessageSend,

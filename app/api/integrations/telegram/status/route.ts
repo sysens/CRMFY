@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   let connectedUser = null
   let isOnline = false
 
-  if (account.status === "connected" && account.telegramSession) {
+  if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
       try {
         isOnline = true // Assume online if session exists, service manages real status

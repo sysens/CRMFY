@@ -73,18 +73,6 @@ type Events = {
       workspaceId?: string
     }
   }
-  "crm/media.process": {
-    data: {
-      channelAccountId: string
-      workspaceId: string
-      conversationId: string
-      messageId: string
-      fileId: string
-      fileName: string
-      mediaType: string
-      botToken: string
-    }
-  }
   "crm/contact.enrich": {
     data: {
       workspaceId: string

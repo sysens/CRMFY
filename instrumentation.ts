@@ -27,13 +27,6 @@ export async function register() {
     } catch (error) {
       logger.warn({ err: error }, '[whatsapp] Client initialization skipped')
     }
-
-    try {
-      const { startTelegramMediaWorker } = await import('./workers/telegram-media.worker')
-      startTelegramMediaWorker()
-    } catch (error) {
-      logger.warn({ err: error }, '[telegram] Media worker initialization skipped')
-    }
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {
