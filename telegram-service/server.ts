@@ -196,9 +196,9 @@ try {
 
 // Validate environment variables
 const API_ID_STR = process.env.TELEGRAM_API_ID
-const API_HASH = process.env.TELEGRAM_API_HASH
+const API_HASH_ENV = process.env.TELEGRAM_API_HASH
 
-if (!API_ID_STR || !API_HASH) {
+if (!API_ID_STR || !API_HASH_ENV) {
   logger.error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
   process.exit(1)
 }
@@ -208,6 +208,8 @@ if (isNaN(API_ID)) {
   logger.error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
   process.exit(1)
 }
+
+const API_HASH: string = API_HASH_ENV
 
 const activeClients = new Map<string, TelegramClient>()
 const tempClients = new Map<string, TelegramClient>() // For auth flow
