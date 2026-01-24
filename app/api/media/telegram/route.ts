@@ -13,7 +13,8 @@ export async function GET(req: NextRequest) {
   }
 
   const isValidUrl = url.startsWith("https://api.telegram.org/file/bot") || 
-                     url.startsWith("https://") && url.includes("telegram")
+                     url.includes("cdn-telegram.org") ||
+                     url.includes("telegram.org")
   if (!isValidUrl) {
     return NextResponse.json({ error: "Invalid telegram file URL" }, { status: 400 })
   }

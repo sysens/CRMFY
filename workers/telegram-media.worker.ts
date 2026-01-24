@@ -17,9 +17,9 @@ export function getTelegramMediaWorker() {
   if (!workerInstance) {
     workerInstance = createWorker<TelegramMediaJobData>(
       "telegram-media",
-      async (data) => {
-        logger.info({ data }, "Processing telegram media (bot token removed)")
-      },
+        async (data) => {
+          logger.info({ data }, "Processing telegram media via MTProto")
+        },
       { pollInterval: 2000, batchSize: 3 }
     )
   }

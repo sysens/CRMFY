@@ -26,11 +26,15 @@ const PRIVATE_IP_RANGES = [
 
 const ALLOWED_HOSTS = [
   'api.telegram.org',
+  'cdn1.cdn-telegram.org',
+  'cdn4.cdn-telegram.org', 
+  'cdn5.cdn-telegram.org',
 ]
 
 const ALLOWED_HOST_PATTERNS = [
   /^[a-z0-9-]+\.r2\.dev$/,
   /^pub-[a-z0-9]+\.r2\.dev$/,
+  /^cdn\d*\.cdn-telegram\.org$/,
 ]
 
 const ALLOWED_CONTENT_TYPES = [
@@ -94,6 +98,10 @@ async function isAllowedUrl(url: string): Promise<{ allowed: boolean; reason?: s
       if (!parsed.pathname.startsWith('/file/bot')) {
         return { allowed: false, reason: 'invalid_telegram_path' }
       }
+    }
+    
+    if (parsed.hostname.includes('cdn-telegram.org')) {
+      // MTProto CDN URLs are allowed
     }
     
     const dnsCheck = await checkDNSRebinding(parsed.hostname)

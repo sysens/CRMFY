@@ -21,7 +21,9 @@ export const getMediaUrl = (url: string | undefined | null) => {
     return undefined;
   }
   
-  const isTelegram = trimmedUrl.startsWith('https://api.telegram.org/file/bot');
+  const isTelegram = trimmedUrl.startsWith('https://api.telegram.org/file/bot') ||
+                     trimmedUrl.includes('cdn-telegram.org') ||
+                     trimmedUrl.includes('telegram.org/file');
   const isR2 = trimmedUrl.includes('.r2.dev/');
   
   if (isTelegram || isR2) {
