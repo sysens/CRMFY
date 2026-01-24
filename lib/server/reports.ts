@@ -1,6 +1,17 @@
 import { jsPDF } from "jspdf";
 import { prisma } from "./db";
 import { sendEmail } from "./email";
+import { logger } from "./logger";
+
+export interface WeeklySummaryData {
+  workspaceId: string
+  workspaceName: string
+  newDeals: number
+  wonDeals: number
+  newMessages: number
+  startDate: Date
+  endDate: Date
+}
 
 export async function generateWeeklySummary(workspaceId: string) {
   const workspace = await prisma.workspace.findUnique({
@@ -45,21 +56,45 @@ export async function generateWeeklySummary(workspaceId: string) {
   doc.text(`Won Deals: ${wonDeals}`, 20, 60);
   doc.text(`Messages Processed: ${newMessages}`, 20, 70);
 
-  const pdfOutput = doc.output("arraybuffer");
-
   const workspaceUsers = await prisma.workspaceMember.findMany({
     where: { workspaceId },
-    include: { user: true },
+    include: { user: { select: { email: true, name: true } } },
   });
 
-  for (const workspaceUser of workspaceUsers) {
-    const user = workspaceUser.user;
-    if (user?.email) {
-      await sendEmail({
-        to: user.email,
-        subject: `Weekly Summary for ${workspace.name}`,
-        text: `Hello ${user.name},\n\nPlease find attached the weekly summary for ${workspace.name}.`,
-      });
-    }
+  const emailRecipients = workspaceUsers
+    .filter(wu => wu.user?.email)
+    .map(wu => ({
+      email: wu.user!.email!,
+      name: wu.user!.name,
+    }));
+
+  if (emailRecipients.length > 0) {
+    await Promise.allSettled(
+      emailRecipients.map(recipient =>
+        sendEmail({
+          to: recipient.email,
+          subject: `Weekly Summary for ${workspace.name}`,
+          text: `Hello ${recipient.name || 'there'},\n\nPlease find attached the weekly summary for ${workspace.name}.`,
+        })
+      )
+    );
+  }
+
+  logger.info({
+    type: "business_event",
+    event: "weekly_report_generated",
+    workspaceId,
+    recipientCount: emailRecipients.length,
+  });
+}
+
+export async function generateBatchWeeklySummaries(workspaceIds: string[]) {
+  const BATCH_SIZE = 5;
+  
+  for (let i = 0; i < workspaceIds.length; i += BATCH_SIZE) {
+    const batch = workspaceIds.slice(i, i + BATCH_SIZE);
+    await Promise.allSettled(
+      batch.map(workspaceId => generateWeeklySummary(workspaceId))
+    );
   }
 }

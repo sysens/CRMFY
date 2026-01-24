@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
-import { generateWeeklySummary } from "@/lib/server/reports"
+import { generateBatchWeeklySummaries } from "@/lib/server/reports"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { logger } from "@/lib/server/logger"
 
@@ -9,11 +9,13 @@ export async function GET(req: NextRequest) {
   if (authError) return authError
 
   try {
-    const workspaces = await prisma.workspace.findMany()
+    const workspaces = await prisma.workspace.findMany({
+      select: { id: true },
+    })
 
-    for (const workspace of workspaces) {
-      await generateWeeklySummary(workspace.id)
-    }
+    const workspaceIds = workspaces.map(w => w.id)
+    
+    await generateBatchWeeklySummaries(workspaceIds)
 
     return NextResponse.json({ success: true, workspacesProcessed: workspaces.length })
   } catch (error) {

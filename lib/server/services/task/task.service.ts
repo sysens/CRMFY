@@ -3,6 +3,7 @@ import * as repo from "./task.repository"
 import { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task.types"
 import { logger } from "@/lib/server/logger"
 import { DateRangeStrategyFactory } from "./date-range-strategy"
+import { prisma } from "@/lib/server/db"
 
 // --- Helper Functions ---
 
@@ -163,10 +164,61 @@ export class TaskService {
 
 export const taskService = new TaskService()
 
-export async function processTaskReminders() {
-  // Logic to find and process tasks with due reminders
-  // For now, valid stub to fix build
-  logger.info("Processing task reminders...")
-  // Implementation would go here: find tasks where reminderAt <= now && !reminderSent && !isDone
-  return 0
+export async function processTaskReminders(): Promise<number> {
+  const now = new Date()
+  
+  const tasksToRemind = await prisma.task.findMany({
+    where: {
+      reminderAt: { lte: now },
+      reminderSent: false,
+      isDone: false,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      title: true,
+      dueAt: true,
+      workspaceId: true,
+      ownerId: true,
+      owner: { select: { id: true, name: true } },
+    },
+    take: 100,
+  })
+
+  if (tasksToRemind.length === 0) {
+    return 0
+  }
+
+  const taskIds = tasksToRemind.map(t => t.id)
+  
+  const notifications = tasksToRemind
+    .filter(task => task.ownerId)
+    .map(task => ({
+      workspaceId: task.workspaceId,
+      userId: task.ownerId!,
+      type: "task_reminder",
+      title: "Vazifa eslatmasi",
+      body: `"${task.title}" vazifasi uchun eslatma`,
+      link: `/tasks?id=${task.id}`,
+    }))
+
+  if (notifications.length > 0) {
+    await prisma.notification.createMany({
+      data: notifications,
+      skipDuplicates: true,
+    })
+  }
+
+  await prisma.task.updateMany({
+    where: { id: { in: taskIds } },
+    data: { reminderSent: true },
+  })
+
+  logger.info({
+    type: "business_event",
+    event: "task_reminders_processed",
+    count: tasksToRemind.length,
+  })
+
+  return tasksToRemind.length
 }
