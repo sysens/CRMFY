@@ -294,6 +294,17 @@ export async function sendTelegramMessage(
   chatId: string,
   text: string
 ): Promise<{ id: string; externalMessageId?: string }> {
+  // Validate inputs
+  if (!channelAccountId || typeof channelAccountId !== 'string') {
+    throw new Error('Invalid channelAccountId')
+  }
+  if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
+    throw new Error('Invalid chatId')
+  }
+  if (!text || typeof text !== 'string') {
+    throw new Error('Invalid text')
+  }
+  
   const pub = getPublisher()
   if (!pub) throw new Error("Redis not configured")
 
@@ -301,7 +312,7 @@ export async function sendTelegramMessage(
 
   await pub.publish("telegram:send", JSON.stringify({
     channelAccountId,
-    chatId,
+    chatId: String(chatId), // Normalize to string
     text,
     messageId
   }))

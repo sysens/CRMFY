@@ -194,11 +194,24 @@ try {
   publisher = null
 }
 
-const API_ID = parseInt(process.env.TELEGRAM_API_ID!)
-const API_HASH = process.env.TELEGRAM_API_HASH!
+// Validate environment variables
+const API_ID_STR = process.env.TELEGRAM_API_ID
+const API_HASH = process.env.TELEGRAM_API_HASH
+
+if (!API_ID_STR || !API_HASH) {
+  logger.error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
+  process.exit(1)
+}
+
+const API_ID = parseInt(API_ID_STR, 10)
+if (isNaN(API_ID)) {
+  logger.error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
+  process.exit(1)
+}
 
 const activeClients = new Map<string, TelegramClient>()
 const tempClients = new Map<string, TelegramClient>() // For auth flow
+const healthCheckIntervals = new Map<string, NodeJS.Timeout>() // Track health check intervals
 const TEMP_CLIENT_TTL = 10 * 60 * 1000 // 10 minutes
 
 // Cleanup temp clients periodically
@@ -283,6 +296,12 @@ async function initializeTelegramClients() {
           where: { channelAccountId: channel.id },
           data: { status: 'disconnected' }
         }).catch(err => logger.error('Failed to update session status:', err))
+        // Clean up client connection
+        try {
+          await client.disconnect()
+        } catch {
+          // Ignore disconnect errors
+        }
         continue
       }
       
@@ -308,14 +327,33 @@ async function initializeTelegramClients() {
       
       activeClients.set(channel.id, client)
       
-      // Setup connection health check
-      setInterval(async () => {
+      // Setup connection health check with cleanup tracking
+      const healthCheckInterval = setInterval(async () => {
         try {
-          if (!client.connected) {
-            logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
-            await client.connect()
+          // Check if client still exists in activeClients
+          if (!activeClients.has(channel.id)) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+            return
           }
-          const isAuthorized = await client.isUserAuthorized()
+          
+          const currentClient = activeClients.get(channel.id)
+          if (!currentClient) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+            return
+          }
+          
+          if (!currentClient.connected) {
+            logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
+            try {
+              await currentClient.connect()
+            } catch (error) {
+              logger.error(`Failed to reconnect client ${channel.id}:`, error)
+            }
+          }
+          
+          const isAuthorized = await currentClient.isUserAuthorized()
           if (!isAuthorized) {
             logger.warn(`Client ${channel.id} session invalid, marking as disconnected`)
             await prisma.channelAccount.update({
@@ -327,11 +365,20 @@ async function initializeTelegramClients() {
               data: { status: 'disconnected' }
             }).catch(err => logger.error('Failed to update session status:', err))
             activeClients.delete(channel.id)
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
           }
         } catch (error) {
           logger.error(`Health check failed for ${channel.id}:`, error)
+          // If client is no longer valid, clean up
+          if (!activeClients.has(channel.id)) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channel.id)
+          }
         }
       }, 5 * 60 * 1000) // Check every 5 minutes
+      
+      healthCheckIntervals.set(channel.id, healthCheckInterval)
 
       // Listen for new messages
       client.addEventHandler(async (event: NewMessageEvent) => {
@@ -576,7 +623,7 @@ async function handleAuthRequest(data: AuthRequestData) {
         tempClients.delete(sessionId)
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
-        console.error(`[telegram-service] 2FA sign in error for ${sessionId}:`, errorMessage)
+        logger.error(`2FA sign in error for ${sessionId}:`, errorMessage)
         throw new Error(errorMessage)
       }
     } else {
@@ -604,21 +651,61 @@ async function handleSendMessage(data: SendMessageData) {
   const { channelAccountId, chatId, text, messageId, media } = data
   
   try {
+    // Validate chatId
+    if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
+      throw new Error(`Invalid chatId: ${chatId}`)
+    }
+    
+    // Validate text (required for text messages, optional for media with caption)
+    if (!media && (!text || typeof text !== 'string' || text.trim().length === 0)) {
+      throw new Error('Message text is required for text messages')
+    }
+    
+    // Validate text length (Telegram limit is 4096 characters)
+    const MAX_TELEGRAM_MESSAGE_LENGTH = 4096
+    if (text && text.length > MAX_TELEGRAM_MESSAGE_LENGTH) {
+      throw new Error(`Message text too long: ${text.length} characters (max ${MAX_TELEGRAM_MESSAGE_LENGTH})`)
+    }
+    
     const client = activeClients.get(channelAccountId)
     if (!client) {
       throw new Error(`Client not found: ${channelAccountId}`)
+    }
+    
+    // Check if client is connected
+    if (!client.connected) {
+      logger.warn(`Client ${channelAccountId} not connected, attempting reconnect...`)
+      try {
+        await client.connect()
+      } catch (error) {
+        throw new Error(`Failed to connect client: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      }
+    }
+
+    // Convert chatId to proper format (Telegram API expects string or number, not BigInt)
+    // Telegram chatId can be positive (user) or negative (group/channel)
+    let normalizedChatId: string | number
+    if (typeof chatId === 'string') {
+      const parsed = parseInt(chatId, 10)
+      if (!isNaN(parsed)) {
+        normalizedChatId = parsed
+      } else {
+        normalizedChatId = chatId
+      }
+    } else {
+      normalizedChatId = chatId
     }
 
     let result
     if (media) {
       // Send media message
-      result = await client.sendFile(chatId, {
+      result = await client.sendFile(normalizedChatId, {
         file: media.url,
         caption: text,
       })
     } else {
       // Send text message
-      result = await client.sendMessage(chatId, { message: text })
+      result = await client.sendMessage(normalizedChatId, { message: text })
     }
     
     await safeRedisPublish('telegram:sent', JSON.stringify({
@@ -650,8 +737,15 @@ async function handleSendMessage(data: SendMessageData) {
         data: { status: 'disconnected' }
       }).catch(err => logger.error('Failed to update session status:', err))
       
-      // Remove from active clients
+      // Remove from active clients and cleanup
       activeClients.delete(channelAccountId)
+      
+      // Clear health check interval
+      const interval = healthCheckIntervals.get(channelAccountId)
+      if (interval) {
+        clearInterval(interval)
+        healthCheckIntervals.delete(channelAccountId)
+      }
     }
     
     await safeRedisPublish('telegram:sent', JSON.stringify({
@@ -671,12 +765,40 @@ async function handleSyncHistory(data: SyncHistoryData) {
   const { channelAccountId, workspaceId, chatId, limit = 100 } = data
   
   try {
+    // Validate inputs
+    if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
+      throw new Error(`Invalid chatId: ${chatId}`)
+    }
+    
     const client = activeClients.get(channelAccountId)
     if (!client) {
       throw new Error(`Client not found: ${channelAccountId}`)
     }
+    
+    // Check if client is connected
+    if (!client.connected) {
+      logger.warn(`Client ${channelAccountId} not connected for history sync, attempting reconnect...`)
+      try {
+        await client.connect()
+      } catch (error) {
+        throw new Error(`Failed to connect client: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      }
+    }
 
-    const messages = await client.getMessages(chatId, { limit })
+    // Normalize chatId (Telegram API expects string or number)
+    let normalizedChatId: string | number
+    if (typeof chatId === 'string') {
+      const parsed = parseInt(chatId, 10)
+      if (!isNaN(parsed)) {
+        normalizedChatId = parsed
+      } else {
+        normalizedChatId = chatId
+      }
+    } else {
+      normalizedChatId = chatId
+    }
+    
+    const messages = await client.getMessages(normalizedChatId, { limit })
     
     // Send messages in batches with delay to avoid concurrent processing
     const batchSize = 10
@@ -811,8 +933,23 @@ async function handleDisconnect(data: DisconnectData) {
   try {
     const client = activeClients.get(channelAccountId)
     if (client) {
-      await client.disconnect()
+      // Remove event handlers before disconnecting
+      try {
+        // TelegramClient doesn't have removeAllHandlers, but disconnect should clean up
+        await client.disconnect()
+      } catch (error) {
+        logger.warn(`Error during client disconnect for ${channelAccountId}:`, error)
+      }
+      
       activeClients.delete(channelAccountId)
+      
+      // Clear health check interval
+      const interval = healthCheckIntervals.get(channelAccountId)
+      if (interval) {
+        clearInterval(interval)
+        healthCheckIntervals.delete(channelAccountId)
+      }
+      
       logger.info(`Disconnected: ${channelAccountId}`)
     }
     
@@ -1015,6 +1152,9 @@ server.listen(PORT, () => {
 // REDIS SUBSCRIPTIONS
 // ============================================
 
+// Store message handler reference for cleanup
+let messageHandler: ((channel: string, message: string) => Promise<void>) | null = null
+
 if (subscriber) {
   subscriber.subscribe(
     'telegram:send',
@@ -1032,7 +1172,7 @@ if (subscriber) {
     }
   )
 
-  subscriber.on('message', async (channel, message) => {
+  messageHandler = async (channel: string, message: string) => {
     try {
       const data = JSON.parse(message)
       
@@ -1059,7 +1199,9 @@ if (subscriber) {
     } catch (error) {
       logger.error(`Error handling ${channel}:`, error)
     }
-  })
+  }
+  
+  subscriber.on('message', messageHandler)
 } else {
   logger.warn('Subscriber not available, running in health-check-only mode')
 }
@@ -1083,6 +1225,22 @@ if (subscriber && publisher) {
 process.on('SIGTERM', async () => {
   logger.info('Shutting down...')
   
+  // Clear all health check intervals
+  for (const [id, interval] of healthCheckIntervals.entries()) {
+    clearInterval(interval)
+  }
+  healthCheckIntervals.clear()
+  
+  // Remove Redis message handler
+  if (subscriber && messageHandler) {
+    try {
+      subscriber.removeListener('message', messageHandler)
+    } catch (error) {
+      logger.warn('Failed to remove message handler:', error)
+    }
+  }
+  
+  // Disconnect all active clients
   for (const [id, client] of activeClients.entries()) {
     try {
       await client.disconnect()
@@ -1091,6 +1249,7 @@ process.on('SIGTERM', async () => {
       logger.error(`Failed to disconnect ${id}:`, error)
     }
   }
+  activeClients.clear()
   
   for (const [id, client] of tempClients.entries()) {
     try {
@@ -1099,6 +1258,7 @@ process.on('SIGTERM', async () => {
       logger.error(`Failed to disconnect temp ${id}:`, error)
     }
   }
+  tempClients.clear()
   
   await prisma.$disconnect()
   if (subscriber) {
@@ -1108,4 +1268,15 @@ process.on('SIGTERM', async () => {
     await publisher.quit()
   }
   process.exit(0)
+})
+
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  logger.error('Unhandled Rejection at:', promise, 'reason:', reason)
+})
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (error) => {
+  logger.error('Uncaught Exception:', error)
+  process.exit(1)
 })
