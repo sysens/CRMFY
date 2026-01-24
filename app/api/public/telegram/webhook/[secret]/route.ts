@@ -5,11 +5,9 @@ import crypto from "crypto"
 import { prisma } from "@/lib/server/db"
 import { captureError } from "@/lib/server/monitoring"
 import { rateLimit } from "@/lib/server/rate-limit"
-import { logger } from "@/lib/server/logger"
 import {
   telegramUpdateSchema,
   isDuplicateError,
-  getBotToken,
   recordWebhookLog,
   findOrCreateContact,
   saveIncomingMessage,
@@ -90,13 +88,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   }
 
   const workspaceId = account.workspaceId
-  let botToken: string
-  try {
-    botToken = getBotToken(account.accessTokenEncrypted)
-  } catch {
-    logger.error({ workspaceId }, "Failed to get bot token")
-    return NextResponse.json({ ok: true })
-  }
 
   let idempotent: { id: string } | null = null
   try {
@@ -135,13 +126,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     const contactId = await findOrCreateContact(workspaceId, chatId, contactName, message.chat.username)
 
     const { conversationId, messageId } = await saveIncomingMessage({
-      workspaceId,
-      accountId: account.id,
-      chatId,
-      contactId,
-      message,
-      botToken,
-    })
+        workspaceId,
+        accountId: account.id,
+        chatId,
+        contactId,
+        message,
+      })
 
     const mediaInfo = getMediaInfo(message)
     await recordWebhookLog({

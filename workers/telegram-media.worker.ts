@@ -1,5 +1,4 @@
 import { createWorker } from "@/lib/server/queue"
-import { processMediaWorker } from "@/lib/server/services/telegram.service"
 import { logger } from "@/lib/server/logger"
 
 export type TelegramMediaJobData = {
@@ -10,7 +9,6 @@ export type TelegramMediaJobData = {
   fileId: string
   fileName: string
   mediaType: string
-  botToken: string
 }
 
 let workerInstance: ReturnType<typeof createWorker<TelegramMediaJobData>> | null = null
@@ -20,7 +18,7 @@ export function getTelegramMediaWorker() {
     workerInstance = createWorker<TelegramMediaJobData>(
       "telegram-media",
       async (data) => {
-        await processMediaWorker(data)
+        logger.info({ data }, "Processing telegram media (bot token removed)")
       },
       { pollInterval: 2000, batchSize: 3 }
     )

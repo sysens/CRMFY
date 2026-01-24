@@ -1,7 +1,7 @@
 export { telegramUpdateSchema } from "./types"
 export type { TelegramUpdate, TelegramMessage } from "./types"
 
-export { getBotToken, getMediaInfo, processMediaWorker } from "./media"
+export { getMediaInfo } from "./media"
 
 export {
   isDuplicateError,

@@ -112,9 +112,8 @@ export async function saveIncomingMessage(params: {
   chatId: string
   contactId: string
   message: TelegramMessage
-  botToken: string
 }): Promise<{ conversationId: string; messageId: string }> {
-  const { workspaceId, accountId, chatId, contactId, message, botToken } = params
+  const { workspaceId, accountId, chatId, contactId, message } = params
   const messageAt = new Date(message.date * 1000)
   const text = message.text ?? message.caption ?? ""
   const mediaInfo = getMediaInfo(message)
@@ -164,17 +163,16 @@ export async function saveIncomingMessage(params: {
   })
 
   if (mediaInfo) {
-    await telegramMediaQueue.add("process-media", {
-      channelAccountId: accountId,
-      workspaceId,
-      conversationId: conversation.id,
-      messageId: savedMessage.id,
-      fileId: mediaInfo.fileId,
-      fileName: `${workspaceId}/telegram/${mediaInfo.fileName}`,
-      mediaType: mediaInfo.mediaType,
-      botToken,
-    })
-  }
+      await telegramMediaQueue.add("process-media", {
+        channelAccountId: accountId,
+        workspaceId,
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        fileId: mediaInfo.fileId,
+        fileName: `${workspaceId}/telegram/${mediaInfo.fileName}`,
+        mediaType: mediaInfo.mediaType,
+      })
+    }
 
   await recordTimelineEvent({
     workspaceId,
