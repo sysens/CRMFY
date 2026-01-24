@@ -2,6 +2,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { fetchBranchStats } from "@/lib/server/services/dashboard/branch-stats"
 import { prisma } from "@/lib/server/db"
 import type { DashboardFilters } from "@/lib/server/services/dashboard/types"
+import type { Branch } from "@prisma/client"
+
+interface MockBranch {
+  id: string
+  name: string
+}
+
+interface MockDealGroupByResult {
+  branchId: string
+  _count: { id: number }
+  _sum: { valueCents: number | null }
+}
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
@@ -32,25 +44,25 @@ describe("Dashboard Branch Stats Service", () => {
     ...overrides,
   })
 
-  describe("fetchBranchStats", () => {
-    it("should fetch branch statistics with correct groupBy queries", async () => {
-      const mockBranches = [
-        { id: "branch-1", name: "Branch A" },
-        { id: "branch-2", name: "Branch B" },
-      ]
+    describe("fetchBranchStats", () => {
+      it("should fetch branch statistics with correct groupBy queries", async () => {
+        const mockBranches: MockBranch[] = [
+          { id: "branch-1", name: "Branch A" },
+          { id: "branch-2", name: "Branch B" },
+        ]
 
-      const mockOpenStats = [
-        { branchId: "branch-1", _count: { id: 5 }, _sum: { valueCents: 500000 } },
-        { branchId: "branch-2", _count: { id: 3 }, _sum: { valueCents: 300000 } },
-      ]
+        const mockOpenStats: MockDealGroupByResult[] = [
+          { branchId: "branch-1", _count: { id: 5 }, _sum: { valueCents: 500000 } },
+          { branchId: "branch-2", _count: { id: 3 }, _sum: { valueCents: 300000 } },
+        ]
 
-      const mockWonStats = [
-        { branchId: "branch-1", _sum: { valueCents: 200000 } },
-      ]
+        const mockWonStats: MockDealGroupByResult[] = [
+          { branchId: "branch-1", _sum: { valueCents: 200000 }, _count: { id: 2 } },
+        ]
 
-      mockPrismaBranchFindMany.mockResolvedValue(mockBranches as any)
-      mockPrismaDealGroupBy.mockResolvedValueOnce(mockOpenStats as any)
-      mockPrismaDealGroupBy.mockResolvedValueOnce(mockWonStats as any)
+        mockPrismaBranchFindMany.mockResolvedValue(mockBranches as Branch[])
+        mockPrismaDealGroupBy.mockResolvedValueOnce(mockOpenStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
+        mockPrismaDealGroupBy.mockResolvedValueOnce(mockWonStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchBranchStats(filters)
@@ -85,12 +97,12 @@ describe("Dashboard Branch Stats Service", () => {
     })
 
     it("should handle branches with no deals", async () => {
-      const mockBranches = [
+      const mockBranches: MockBranch[] = [
         { id: "branch-1", name: "Empty Branch" },
       ]
 
-      mockPrismaBranchFindMany.mockResolvedValue(mockBranches as any)
-      mockPrismaDealGroupBy.mockResolvedValue([])
+      mockPrismaBranchFindMany.mockResolvedValue(mockBranches as Branch[])
+      mockPrismaDealGroupBy.mockResolvedValue([] as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchBranchStats(filters)
@@ -130,17 +142,17 @@ describe("Dashboard Branch Stats Service", () => {
     })
 
     it("should handle null values in groupBy results", async () => {
-      const mockBranches = [
+      const mockBranches: MockBranch[] = [
         { id: "branch-1", name: "Branch A" },
       ]
 
-      const mockOpenStats = [
+      const mockOpenStats: MockDealGroupByResult[] = [
         { branchId: "branch-1", _count: { id: 2 }, _sum: { valueCents: null } },
       ]
 
-      mockPrismaBranchFindMany.mockResolvedValue(mockBranches as any)
-      mockPrismaDealGroupBy.mockResolvedValueOnce(mockOpenStats as any)
-      mockPrismaDealGroupBy.mockResolvedValueOnce([])
+      mockPrismaBranchFindMany.mockResolvedValue(mockBranches as Branch[])
+      mockPrismaDealGroupBy.mockResolvedValueOnce(mockOpenStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
+      mockPrismaDealGroupBy.mockResolvedValueOnce([] as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchBranchStats(filters)

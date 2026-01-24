@@ -1,5 +1,58 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import type { User, Session, Workspace, WorkspaceMember } from '@prisma/client'
+
+interface MockUser extends Partial<User> {
+  id: string
+  email: string
+  passwordHash?: string | null
+  name?: string | null
+  isAdmin?: boolean
+}
+
+interface MockSession {
+  id: string
+  userId: string
+  workspaceId?: string | null
+  expiresAt: Date
+}
+
+interface MockWorkspace extends Partial<Workspace> {
+  id: string
+  name: string
+}
+
+interface MockMembership extends Partial<WorkspaceMember> {
+  role: string
+  workspaceId?: string
+  userId?: string
+}
+
+interface MockAuth {
+  user: MockUser
+  session: MockSession
+  workspace?: MockWorkspace
+  membership?: MockMembership
+}
+
+interface MockTransactionClient {
+  user: {
+    create: ReturnType<typeof vi.fn>
+  }
+  workspace: {
+    create: ReturnType<typeof vi.fn>
+  }
+  workspaceMember: {
+    create: ReturnType<typeof vi.fn>
+  }
+}
+
+interface SessionResult {
+  session: MockSession
+  user: MockUser
+  workspace: MockWorkspace
+  membership: MockMembership
+}
 
 vi.mock('@/lib/server/auth', () => ({
   getAuth: vi.fn(),
@@ -116,15 +169,16 @@ describe('Auth API', () => {
       const { verifyPassword } = await import('@/lib/server/auth')
 
       // Mock user exists but password verification fails
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
-        id: 'user-1',
-        email: 'test@example.com',
-        passwordHash: 'hashed-password',
-        name: 'Test User',
-        isAdmin: false,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      } as any)
+        const mockUser: MockUser = {
+          id: 'user-1',
+          email: 'test@example.com',
+          passwordHash: 'hashed-password',
+          name: 'Test User',
+          isAdmin: false,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }
+        vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as User)
 
       // Mock password verification to return false
       vi.mocked(verifyPassword).mockResolvedValue(false)
@@ -153,52 +207,54 @@ describe('Auth API', () => {
       const { createSession } = await import('@/lib/server/auth')
 
       vi.mocked(prisma.user.findUnique).mockResolvedValue(null)
-      vi.mocked(prisma.$transaction).mockImplementation(async (callback) => {
-        return callback({
+        vi.mocked(prisma.$transaction).mockImplementation(async (callback) => {
+          const txClient: MockTransactionClient = {
+            user: {
+              create: vi.fn().mockResolvedValue({
+                id: 'new-user',
+                email: 'new@test.com',
+                name: 'New User',
+              })
+            },
+            workspace: {
+              create: vi.fn().mockResolvedValue({
+                id: 'new-workspace',
+                name: 'My Workspace',
+              })
+            },
+            workspaceMember: {
+              create: vi.fn().mockResolvedValue({
+                id: 'new-membership',
+                workspaceId: 'new-workspace',
+                userId: 'new-user',
+                role: 'admin',
+              })
+            }
+          }
+          return (callback as (tx: MockTransactionClient) => Promise<unknown>)(txClient)
+        })
+
+        const sessionResult: SessionResult = {
+          session: {
+            id: 'session-123',
+            userId: 'new-user',
+            workspaceId: 'new-workspace',
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
           user: {
-            create: vi.fn().mockResolvedValue({
-              id: 'new-user',
-              email: 'new@test.com',
-              name: 'New User',
-            })
+            id: 'new-user',
+            email: 'new@test.com',
+            name: 'New User',
           },
           workspace: {
-            create: vi.fn().mockResolvedValue({
-              id: 'new-workspace',
-              name: 'My Workspace',
-            })
+            id: 'new-workspace',
+            name: 'My Workspace',
           },
-          workspaceMember: {
-            create: vi.fn().mockResolvedValue({
-              id: 'new-membership',
-              workspaceId: 'new-workspace',
-              userId: 'new-user',
-              role: 'admin',
-            })
-          }
-        } as any)
-      })
-
-      vi.mocked(createSession).mockResolvedValue({
-        session: {
-          id: 'session-123',
-          userId: 'new-user',
-          workspaceId: 'new-workspace',
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-        },
-        user: {
-          id: 'new-user',
-          email: 'new@test.com',
-          name: 'New User',
-        },
-        workspace: {
-          id: 'new-workspace',
-          name: 'My Workspace',
-        },
-        membership: {
-          role: 'admin',
-        },
-      } as any)
+          membership: {
+            role: 'admin',
+          },
+        }
+        vi.mocked(createSession).mockResolvedValue(sessionResult as ReturnType<typeof createSession> extends Promise<infer T> ? T : never)
 
       const req = new NextRequest('http://localhost:3000/api/auth/register', {
         method: 'POST',
@@ -219,10 +275,11 @@ describe('Auth API', () => {
     it('should reject duplicate email', async () => {
       const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
-        id: 'existing',
-        email: 'existing@test.com',
-      } as any)
+        const existingUser: MockUser = {
+          id: 'existing',
+          email: 'existing@test.com',
+        }
+        vi.mocked(prisma.user.findUnique).mockResolvedValue(existingUser as User)
 
       const req = new NextRequest('http://localhost:3000/api/auth/register', {
         method: 'POST',
@@ -245,10 +302,11 @@ describe('Auth API', () => {
     it('should clear session', async () => {
       const { getAuth } = await import('@/lib/server/auth')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuth = {
+          user: { id: 'user-1', email: 'test@test.com' },
+          session: { id: 'sess-1', userId: 'user-1', expiresAt: new Date() },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
       const req = new NextRequest('http://localhost:3000/api/auth/logout', {
         method: 'POST',

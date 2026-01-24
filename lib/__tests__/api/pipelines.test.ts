@@ -1,6 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
-import type { Role, Prisma } from '@prisma/client'
+import type { Role, Prisma, Stage } from '@prisma/client'
+
+interface MockAuthContext {
+  user: { id: string; name: string }
+  workspace: { id: string; name: string }
+  membership: { role: Role }
+  session: { id: string }
+}
+
+interface MockStage {
+  id: string
+  name: string
+  workspaceId: string
+  deletedAt: Date | null
+  order?: number
+  color?: string
+  pipelineId?: string
+}
 
 // Mock auth first
 const mockAuth = {
@@ -183,29 +200,34 @@ describe('Stages API', () => {
     vi.clearAllMocks()
   })
 
-  describe('PATCH /api/stages/[id]', () => {
-    it('should update stage name', async () => {
-      const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+    describe('PATCH /api/stages/[id]', () => {
+      it('should update stage name', async () => {
+        const { getAuth } = await import('@/lib/server/auth')
+        const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1', name: 'Test User' },
-        workspace: { id: 'ws-1', name: 'Test Workspace' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuthContext = {
+          user: { id: 'user-1', name: 'Test User' },
+          workspace: { id: 'ws-1', name: 'Test Workspace' },
+          membership: { role: 'admin' },
+          session: { id: 'sess-1' },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
-      vi.mocked(prisma.stage.findFirst).mockResolvedValue({
-        id: 's1',
-        name: 'Original Stage',
-        workspaceId: 'ws-1',
-        deletedAt: null,
-      } as any)
+        const originalStage: MockStage = {
+          id: 's1',
+          name: 'Original Stage',
+          workspaceId: 'ws-1',
+          deletedAt: null,
+        }
+        vi.mocked(prisma.stage.findFirst).mockResolvedValue(originalStage as Stage)
 
-      vi.mocked(prisma.stage.update).mockResolvedValue({
-        id: 's1',
-        name: 'Updated Stage',
-      } as any)
+        const updatedStage: MockStage = {
+          id: 's1',
+          name: 'Updated Stage',
+          workspaceId: 'ws-1',
+          deletedAt: null,
+        }
+        vi.mocked(prisma.stage.update).mockResolvedValue(updatedStage as Stage)
 
       const req = new NextRequest('http://localhost:3000/api/stages/s1', {
         method: 'PATCH',

@@ -13,24 +13,38 @@ import {
 } from '../server/auth/cookies'
 import { RequestCookie } from 'next/dist/compiled/@edge-runtime/cookies'
 
+interface MockResponseCookies {
+  set: Mock<(options: Record<string, unknown>) => void>
+}
+
+interface MockRequestCookies {
+  get: Mock<(name: string) => RequestCookie | undefined>
+}
+
+interface MockNextResponse {
+  cookies: MockResponseCookies
+}
+
+interface MockNextRequest {
+  cookies: MockRequestCookies
+}
+
 describe('Auth Cookies', () => {
-  let mockResponse: NextResponse
-  let mockRequest: NextRequest
+  let mockResponse: MockNextResponse
+  let mockRequest: MockNextRequest
 
   beforeEach(() => {
-    // Mock NextResponse
     mockResponse = {
       cookies: {
         set: vi.fn(),
       },
-    } as any as NextResponse
+    }
 
-    // Mock NextRequest
     mockRequest = {
       cookies: {
         get: vi.fn(),
       },
-    } as any as NextRequest
+    }
 
     vi.clearAllMocks()
   })
@@ -47,13 +61,13 @@ describe('Auth Cookies', () => {
       const sessionId = 'session-123'
       const expiresAt = new Date('2024-12-31')
 
-      setSessionCookie(mockResponse, sessionId, expiresAt)
+      setSessionCookie(mockResponse as unknown as NextResponse, sessionId, expiresAt)
 
       expect(mockResponse.cookies.set).toHaveBeenCalledWith({
         name: SESSION_COOKIE_NAME,
         value: sessionId,
         httpOnly: true,
-        secure: false, // NODE_ENV is test
+        secure: false,
         sameSite: 'strict',
         path: '/',
         expires: expiresAt,
@@ -61,26 +75,20 @@ describe('Auth Cookies', () => {
     })
 
     it('should set secure cookie in production', () => {
-      // Test that production environment affects cookie security
-      // Since NODE_ENV is evaluated at module load time, we'll test the behavior
-      // by checking what secure value is actually used in the current environment
-
       const sessionId = 'session-123'
       const expiresAt = new Date('2024-12-31')
 
-      setSessionCookie(mockResponse, sessionId, expiresAt)
+      setSessionCookie(mockResponse as unknown as NextResponse, sessionId, expiresAt)
 
-      // In test environment, secure should be false (NODE_ENV !== 'production')
       expect(mockResponse.cookies.set).toHaveBeenCalledWith(
         expect.objectContaining({
-          secure: false, // Test environment
+          secure: false,
           name: SESSION_COOKIE_NAME,
           value: sessionId,
         })
       )
 
-      // Verify all other cookie properties are correct
-      const callArgs = (mockResponse.cookies.set as any as Mock<(...args: any[]) => void>).mock.calls[0][0]
+      const callArgs = mockResponse.cookies.set.mock.calls[0][0] as Record<string, unknown>
       expect(callArgs.httpOnly).toBe(true)
       expect(callArgs.sameSite).toBe('strict')
       expect(callArgs.path).toBe('/')
@@ -93,13 +101,13 @@ describe('Auth Cookies', () => {
       const token = 'refresh-token-123'
       const expiresAt = new Date('2025-12-31')
 
-      setRefreshCookie(mockResponse, token, expiresAt)
+      setRefreshCookie(mockResponse as unknown as NextResponse, token, expiresAt)
 
       expect(mockResponse.cookies.set).toHaveBeenCalledWith({
         name: REFRESH_COOKIE_NAME,
         value: token,
         httpOnly: true,
-        secure: false, // NODE_ENV is test
+        secure: false,
         sameSite: 'strict',
         path: '/',
         expires: expiresAt,
@@ -109,7 +117,7 @@ describe('Auth Cookies', () => {
 
   describe('clearSessionCookie', () => {
     it('should clear session cookie', () => {
-      clearSessionCookie(mockResponse)
+      clearSessionCookie(mockResponse as unknown as NextResponse)
 
       expect(mockResponse.cookies.set).toHaveBeenCalledWith({
         name: SESSION_COOKIE_NAME,
@@ -125,7 +133,7 @@ describe('Auth Cookies', () => {
 
   describe('clearRefreshCookie', () => {
     it('should clear refresh cookie', () => {
-      clearRefreshCookie(mockResponse)
+      clearRefreshCookie(mockResponse as unknown as NextResponse)
 
       expect(mockResponse.cookies.set).toHaveBeenCalledWith({
         name: REFRESH_COOKIE_NAME,
@@ -141,11 +149,10 @@ describe('Auth Cookies', () => {
 
   describe('clearAllAuthCookies', () => {
     it('should clear both session and refresh cookies', () => {
-      clearAllAuthCookies(mockResponse)
+      clearAllAuthCookies(mockResponse as unknown as NextResponse)
 
       expect(mockResponse.cookies.set).toHaveBeenCalledTimes(2)
 
-      // Check session cookie cleared
       expect(mockResponse.cookies.set).toHaveBeenCalledWith(
         expect.objectContaining({
           name: SESSION_COOKIE_NAME,
@@ -153,7 +160,6 @@ describe('Auth Cookies', () => {
         })
       )
 
-      // Check refresh cookie cleared
       expect(mockResponse.cookies.set).toHaveBeenCalledWith(
         expect.objectContaining({
           name: REFRESH_COOKIE_NAME,
@@ -165,19 +171,19 @@ describe('Auth Cookies', () => {
 
   describe('getSessionId', () => {
     it('should return session ID from cookies', () => {
-      const mockCookie = { value: 'session-123' } as any as RequestCookie
-      (mockRequest.cookies.get as any as Mock<() => RequestCookie>).mockReturnValue(mockCookie)
+      const mockCookie: RequestCookie = { name: SESSION_COOKIE_NAME, value: 'session-123' }
+      mockRequest.cookies.get.mockReturnValue(mockCookie)
 
-      const result = getSessionId(mockRequest)
+      const result = getSessionId(mockRequest as unknown as NextRequest)
 
       expect(mockRequest.cookies.get).toHaveBeenCalledWith(SESSION_COOKIE_NAME)
       expect(result).toBe('session-123')
     })
 
     it('should return undefined when session cookie not found', () => {
-      (mockRequest.cookies.get as any as Mock<() => RequestCookie>).mockReturnValue(undefined as any)
+      mockRequest.cookies.get.mockReturnValue(undefined)
 
-      const result = getSessionId(mockRequest)
+      const result = getSessionId(mockRequest as unknown as NextRequest)
 
       expect(result).toBeUndefined()
     })
@@ -185,19 +191,19 @@ describe('Auth Cookies', () => {
 
   describe('getRefreshToken', () => {
     it('should return refresh token from cookies', () => {
-      const mockCookie = { value: 'refresh-token-123' } as any as RequestCookie
-      (mockRequest.cookies.get as any as Mock<() => RequestCookie>).mockReturnValue(mockCookie)
+      const mockCookie: RequestCookie = { name: REFRESH_COOKIE_NAME, value: 'refresh-token-123' }
+      mockRequest.cookies.get.mockReturnValue(mockCookie)
 
-      const result = getRefreshToken(mockRequest)
+      const result = getRefreshToken(mockRequest as unknown as NextRequest)
 
       expect(mockRequest.cookies.get).toHaveBeenCalledWith(REFRESH_COOKIE_NAME)
       expect(result).toBe('refresh-token-123')
     })
 
     it('should return undefined when refresh cookie not found', () => {
-      (mockRequest.cookies.get as any as Mock<() => RequestCookie>).mockReturnValue(undefined as any)
+      mockRequest.cookies.get.mockReturnValue(undefined)
 
-      const result = getRefreshToken(mockRequest)
+      const result = getRefreshToken(mockRequest as unknown as NextRequest)
 
       expect(result).toBeUndefined()
     })

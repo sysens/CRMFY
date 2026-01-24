@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { validateActionConfig, runAction } from '../server/automations/actions'
-import type { AutomationAction } from '@prisma/client'
+import type { AutomationAction, AutomationActionType, AutomationEntityType } from '@prisma/client'
 import type { AutomationContext } from '../server/automations/types'
 
-// Type definitions for mocks
 type MockFunction<T = unknown> = {
   (...args: unknown[]): T
   mockResolvedValue: (value: T) => MockFunction<T>
@@ -132,21 +131,21 @@ describe('Automations Actions', () => {
       expect(result.error).toEqual(validationError)
     })
 
-    it('should handle unknown action type', async () => {
-      const actionType = 'unknown_action' as any
-      const config = {}
+      it('should handle unknown action type', async () => {
+        const actionType = 'unknown_action' as AutomationActionType
+        const config = {}
 
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-      schemasModule.actionConfigSchemas.unknown_action = { safeParse: vi.fn() as MockFunction }
-      schemasModule.actionConfigSchemas.unknown_action.safeParse.mockReturnValue({
-        success: true,
-        data: {},
+        const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
+        schemasModule.actionConfigSchemas.unknown_action = { safeParse: vi.fn() as MockFunction }
+        schemasModule.actionConfigSchemas.unknown_action.safeParse.mockReturnValue({
+          success: true,
+          data: {},
+        })
+
+        const result = validateActionConfig(actionType, config)
+
+        expect(schemasModule.actionConfigSchemas.unknown_action.safeParse).toHaveBeenCalledWith(config)
       })
-
-      const result = validateActionConfig(actionType, config)
-
-      expect((schemasModule.actionConfigSchemas as any).unknown_action.safeParse).toHaveBeenCalledWith(config)
-    })
   })
 
   describe('runAction', () => {
@@ -168,7 +167,7 @@ describe('Automations Actions', () => {
         event: {
           name: 'deal.stage_changed',
           workspaceId: 'ws-123',
-          entityType: 'deal' as any,
+          entityType: 'deal' as AutomationEntityType,
           entityId: 'deal-123',
           payload: {
             dealId: 'deal-123',
@@ -238,7 +237,7 @@ describe('Automations Actions', () => {
       const loggerModule = vi.mocked(await import('../server/logger'))
       const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
 
-      const unknownAction = { ...mockAction, type: 'unknown_type' as any }
+      const unknownAction: AutomationAction = { ...mockAction, type: 'unknown_type' as AutomationActionType }
       schemasModule.actionConfigSchemas.unknown_type = { safeParse: vi.fn() as MockFunction }
       schemasModule.actionConfigSchemas.unknown_type.safeParse.mockReturnValue({
         success: true,

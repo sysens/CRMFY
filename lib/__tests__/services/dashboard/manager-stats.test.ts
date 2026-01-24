@@ -2,6 +2,25 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { fetchManagerStats, fetchLeadSourceStats } from "@/lib/server/services/dashboard/manager-stats"
 import { prisma } from "@/lib/server/db"
 import type { DashboardFilters } from "@/lib/server/services/dashboard/types"
+import type { WorkspaceMember, LeadSource } from "@prisma/client"
+
+interface MockMember {
+  userId: string
+  user: { id: string; name: string }
+  role: string
+}
+
+interface MockLeadSource {
+  id: string
+  name: string
+}
+
+interface MockDealGroupByResult {
+  ownerId?: string
+  leadSourceId?: string
+  _count: { id: number }
+  _sum: { valueCents: number | null }
+}
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
@@ -36,20 +55,20 @@ describe("Dashboard Manager Stats Service", () => {
     ...overrides,
   })
 
-  describe("fetchManagerStats", () => {
-    it("should fetch manager statistics with optimized groupBy queries", async () => {
-      const mockMembers = [
-        { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
-        { userId: "user-2", user: { id: "user-2", name: "Manager B" }, role: "MANAGER" },
-      ]
+    describe("fetchManagerStats", () => {
+      it("should fetch manager statistics with optimized groupBy queries", async () => {
+        const mockMembers: MockMember[] = [
+          { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
+          { userId: "user-2", user: { id: "user-2", name: "Manager B" }, role: "MANAGER" },
+        ]
 
-      const mockDealStats = [
-        { ownerId: "user-1", _count: { id: 10 }, _sum: { valueCents: 1000000 } },
-        { ownerId: "user-2", _count: { id: 5 }, _sum: { valueCents: 500000 } },
-      ]
+        const mockDealStats: MockDealGroupByResult[] = [
+          { ownerId: "user-1", _count: { id: 10 }, _sum: { valueCents: 1000000 } },
+          { ownerId: "user-2", _count: { id: 5 }, _sum: { valueCents: 500000 } },
+        ]
 
-      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as any)
-      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as any)
+        mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
+        mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchManagerStats(filters)
@@ -69,12 +88,12 @@ describe("Dashboard Manager Stats Service", () => {
     })
 
     it("should handle managers with no deals", async () => {
-      const mockMembers = [
+      const mockMembers: MockMember[] = [
         { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
       ]
 
-      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as any)
-      mockPrismaDealGroupBy.mockResolvedValue([])
+      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
+      mockPrismaDealGroupBy.mockResolvedValue([] as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchManagerStats(filters)
@@ -115,16 +134,16 @@ describe("Dashboard Manager Stats Service", () => {
     })
 
     it("should handle null values in groupBy results", async () => {
-      const mockMembers = [
-        { userId: "user-1", user: { name: "Manager A" }, role: "MANAGER" },
+      const mockMembers: MockMember[] = [
+        { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
       ]
 
-      const mockDealStats = [
+      const mockDealStats: MockDealGroupByResult[] = [
         { ownerId: "user-1", _count: { id: 3 }, _sum: { valueCents: null } },
       ]
 
-      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as any)
-      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as any)
+      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
+      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchManagerStats(filters)
@@ -144,20 +163,20 @@ describe("Dashboard Manager Stats Service", () => {
     })
   })
 
-  describe("fetchLeadSourceStats", () => {
-    it("should fetch lead source statistics with optimized groupBy queries", async () => {
-      const mockLeadSources = [
-        { id: "ls-1", name: "Website" },
-        { id: "ls-2", name: "Referral" },
-      ]
+    describe("fetchLeadSourceStats", () => {
+      it("should fetch lead source statistics with optimized groupBy queries", async () => {
+        const mockLeadSources: MockLeadSource[] = [
+          { id: "ls-1", name: "Website" },
+          { id: "ls-2", name: "Referral" },
+        ]
 
-      const mockDealStats = [
-        { leadSourceId: "ls-1", _count: { id: 15 }, _sum: { valueCents: 1500000 } },
-        { leadSourceId: "ls-2", _count: { id: 8 }, _sum: { valueCents: 800000 } },
-      ]
+        const mockDealStats: MockDealGroupByResult[] = [
+          { leadSourceId: "ls-1", _count: { id: 15 }, _sum: { valueCents: 1500000 } },
+          { leadSourceId: "ls-2", _count: { id: 8 }, _sum: { valueCents: 800000 } },
+        ]
 
-      mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as any)
-      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as any)
+        mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as LeadSource[])
+        mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchLeadSourceStats(filters)
@@ -172,12 +191,12 @@ describe("Dashboard Manager Stats Service", () => {
     })
 
     it("should handle lead sources with no deals", async () => {
-      const mockLeadSources = [
+      const mockLeadSources: MockLeadSource[] = [
         { id: "ls-1", name: "Empty Source" },
       ]
 
-      mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as any)
-      mockPrismaDealGroupBy.mockResolvedValue([])
+      mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as LeadSource[])
+      mockPrismaDealGroupBy.mockResolvedValue([] as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchLeadSourceStats(filters)
@@ -215,16 +234,16 @@ describe("Dashboard Manager Stats Service", () => {
     })
 
     it("should handle null values in groupBy results", async () => {
-      const mockLeadSources = [
+      const mockLeadSources: MockLeadSource[] = [
         { id: "ls-1", name: "Source A" },
       ]
 
-      const mockDealStats = [
+      const mockDealStats: MockDealGroupByResult[] = [
         { leadSourceId: "ls-1", _count: { id: 2 }, _sum: { valueCents: null } },
       ]
 
-      mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as any)
-      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as any)
+      mockPrismaLeadSourceFindMany.mockResolvedValue(mockLeadSources as LeadSource[])
+      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchLeadSourceStats(filters)

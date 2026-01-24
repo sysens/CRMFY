@@ -1,10 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
-import type { Prisma } from '@prisma/client'
+import type { Prisma, Role, Task } from '@prisma/client'
 
-// Get the exact return types from the repository
 type TaskFromRepository = Awaited<ReturnType<typeof import('@/lib/server/services/task/task.repository').findTasks>>[0]
 type WorkspaceMember = Prisma.WorkspaceMemberGetPayload<{}>
+
+interface MockAuthContext {
+  user: { id: string }
+  workspace: { id: string }
+  membership: { role: Role | string }
+  session: { id: string }
+}
+
+interface MockTask {
+  id: string
+  type: 'call' | 'meeting' | 'task' | 'deadline' | 'email' | 'follow_up'
+  title: string
+  dueAt: Date
+  isDone: boolean
+  doneAt: Date | null
+  contactId: string | null
+  dealId: string | null
+  ownerId: string
+  createdAt: Date
+  description: string | null
+  reminderAt: Date | null
+  reminderSent: boolean
+  contact: { id: string; name: string } | null
+  deal: { id: string; title: string } | null
+  owner: { id: string; name: string; email?: string; avatarUrl: string | null }
+  assignees?: unknown[]
+}
 
 vi.mock('@/lib/server/db', () => ({
   prisma: {
@@ -33,7 +59,7 @@ vi.mock('@/lib/server/api-handler', () => ({
     const { getAuth } = await import('@/lib/server/auth')
     const auth = await getAuth(req)
     const params = {}
-    return handler(req, auth as any, params)
+    return handler(req, auth as MockAuthContext, params)
   }),
 }))
 
@@ -53,17 +79,18 @@ describe('Tasks API', () => {
     vi.clearAllMocks()
   })
 
-  describe('GET /api/tasks', () => {
-    it('should return tasks for workspace', async () => {
-      const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+    describe('GET /api/tasks', () => {
+      it('should return tasks for workspace', async () => {
+        const { getAuth } = await import('@/lib/server/auth')
+        const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuthContext = {
+          user: { id: 'user-1' },
+          workspace: { id: 'ws-1' },
+          membership: { role: 'admin' },
+          session: { id: 'sess-1' },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
       const { taskService } = await import('@/lib/server/services/task/task.service')
 
@@ -81,16 +108,17 @@ describe('Tasks API', () => {
       expect(response.status).toBe(200)
     })
 
-    it('should filter tasks by assignee', async () => {
-      const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+      it('should filter tasks by assignee', async () => {
+        const { getAuth } = await import('@/lib/server/auth')
+        const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'MANAGER' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuthContext = {
+          user: { id: 'user-1' },
+          workspace: { id: 'ws-1' },
+          membership: { role: 'MANAGER' },
+          session: { id: 'sess-1' },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
       const { taskService } = await import('@/lib/server/services/task/task.service')
 
@@ -106,17 +134,18 @@ describe('Tasks API', () => {
     })
   })
 
-  describe('POST /api/tasks', () => {
-    it('should create task with valid data', async () => {
-      const { getAuth } = await import('@/lib/server/auth')
-      const { taskService } = await import('@/lib/server/services/task/task.service')
+    describe('POST /api/tasks', () => {
+      it('should create task with valid data', async () => {
+        const { getAuth } = await import('@/lib/server/auth')
+        const { taskService } = await import('@/lib/server/services/task/task.service')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuthContext = {
+          user: { id: 'user-1' },
+          workspace: { id: 'ws-1' },
+          membership: { role: 'admin' },
+          session: { id: 'sess-1' },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
       vi.mocked(taskService.validateOwner).mockResolvedValue({
         id: 'member-1',
@@ -130,25 +159,26 @@ describe('Tasks API', () => {
         createdAt: new Date(),
       } satisfies WorkspaceMember)
 
-      vi.mocked(taskService.create).mockResolvedValue({
-        id: 'new-task',
-        type: 'call' as const,
-        title: 'New Task',
-        dueAt: new Date(),
-        isDone: false,
-        doneAt: null,
-        contactId: null,
-        dealId: null,
-        ownerId: 'user-1',
-        createdAt: new Date(),
-        description: null,
-        reminderAt: null,
-        reminderSent: false,
-        contact: null,
-        deal: null,
-        owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-        assignees: [],
-      } as any)
+        const newTask: MockTask = {
+          id: 'new-task',
+          type: 'call',
+          title: 'New Task',
+          dueAt: new Date(),
+          isDone: false,
+          doneAt: null,
+          contactId: null,
+          dealId: null,
+          ownerId: 'user-1',
+          createdAt: new Date(),
+          description: null,
+          reminderAt: null,
+          reminderSent: false,
+          contact: null,
+          deal: null,
+          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
+          assignees: [],
+        }
+        vi.mocked(taskService.create).mockResolvedValue(newTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
 
       const req = new NextRequest('http://localhost:3000/api/tasks', {
         method: 'POST',
@@ -167,80 +197,64 @@ describe('Tasks API', () => {
     })
   })
 
-  describe('POST /api/tasks/[id]/complete', () => {
-    it('should mark task as complete', async () => {
-      // ... existing setup ...
-      const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+    describe('POST /api/tasks/[id]/complete', () => {
+      it('should mark task as complete', async () => {
+        const { getAuth } = await import('@/lib/server/auth')
+        const { prisma } = await import('@/lib/server/db')
 
-      vi.mocked(getAuth).mockResolvedValue({
-        user: { id: 'user-1' },
-        workspace: { id: 'ws-1' },
-        membership: { role: 'admin' },
-        session: { id: 'sess-1' },
-      } as any)
+        const mockAuth: MockAuthContext = {
+          user: { id: 'user-1' },
+          workspace: { id: 'ws-1' },
+          membership: { role: 'admin' },
+          session: { id: 'sess-1' },
+        }
+        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
 
-      const { taskService } = await import('@/lib/server/services/task/task.service')
+        const { taskService } = await import('@/lib/server/services/task/task.service')
 
-      vi.mocked(taskService.findById).mockResolvedValue({
-        id: 't1',
-        type: 'call' as const,
-        title: 'Test Task',
-        dueAt: new Date(),
-        isDone: false,
-        doneAt: null,
-        contactId: null,
-        dealId: null,
-        ownerId: 'user-1',
-        createdAt: new Date(),
-        description: null,
-        reminderAt: null,
-        reminderSent: false,
-        contact: null,
-        deal: null,
-        owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-        assignees: [],
-      } as any)
+        const foundTask: MockTask = {
+          id: 't1',
+          type: 'call',
+          title: 'Test Task',
+          dueAt: new Date(),
+          isDone: false,
+          doneAt: null,
+          contactId: null,
+          dealId: null,
+          ownerId: 'user-1',
+          createdAt: new Date(),
+          description: null,
+          reminderAt: null,
+          reminderSent: false,
+          contact: null,
+          deal: null,
+          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
+          assignees: [],
+        }
+        vi.mocked(taskService.findById).mockResolvedValue(foundTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
 
-      vi.mocked(taskService.complete).mockResolvedValue({
-        id: 't1',
-        type: 'call' as const,
-        title: 'Test Task',
-        dueAt: new Date(),
-        isDone: true,
-        doneAt: new Date(),
-        contactId: null,
-        dealId: null,
-        ownerId: 'user-1',
-        createdAt: new Date(),
-        description: null,
-        reminderAt: null,
-        reminderSent: false,
-        contact: null,
-        deal: null,
-        owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-        assignees: [],
-      } as any)
+        const completedTask: MockTask = {
+          id: 't1',
+          type: 'call',
+          title: 'Test Task',
+          dueAt: new Date(),
+          isDone: true,
+          doneAt: new Date(),
+          contactId: null,
+          dealId: null,
+          ownerId: 'user-1',
+          createdAt: new Date(),
+          description: null,
+          reminderAt: null,
+          reminderSent: false,
+          contact: null,
+          deal: null,
+          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
+          assignees: [],
+        }
+        vi.mocked(taskService.complete).mockResolvedValue(completedTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
 
-      vi.mocked(prisma.task.update).mockResolvedValue({
-        id: 't1',
-        type: 'call' as const,
-        title: 'Test Task',
-        dueAt: new Date(),
-        isDone: true,
-        doneAt: new Date(),
-        contactId: null,
-        dealId: null,
-        ownerId: 'user-1',
-        createdAt: new Date(),
-        description: null,
-        reminderAt: null,
-        reminderSent: false,
-        contact: null,
-        deal: null,
-        owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-        assignees: [],
-      } as any)
+        vi.mocked(prisma.task.update).mockResolvedValue(completedTask as Task)
 
       const req = new NextRequest('http://localhost:3000/api/tasks/t1/complete', {
         method: 'POST',

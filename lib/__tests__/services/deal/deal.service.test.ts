@@ -1,5 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { prisma } from "@/lib/server/db"
+import type { Deal, Stage, Pipeline } from "@prisma/client"
+
+interface MockDeal {
+  id: string
+  title: string
+  valueCents?: number
+  status?: string
+  workspaceId?: string
+  pipelineId?: string
+  stageId?: string
+  createdAt?: Date
+  closedAt?: Date | null
+  contact?: { id: string; name: string } | null
+  stage?: { id: string; name: string } | null
+  pipeline?: { id: string; name: string } | null
+}
+
+interface MockStage {
+  id: string
+  name: string
+  pipelineId?: string
+  workspaceId?: string
+}
+
+interface MockDealGroupByResult {
+  stageId: string
+  _count: { id: number }
+  _sum: { valueCents: number | null }
+}
+
+interface MockAggregateResult {
+  _sum: { valueCents: number | null }
+  _count: { id: number }
+}
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
@@ -43,30 +77,30 @@ describe("Deal Service", () => {
     vi.clearAllMocks()
   })
 
-  describe("Deal CRUD Operations", () => {
-    it("should find deals with pagination", async () => {
-      const mockDeals = [
-        {
-          id: "deal-1",
-          title: "Deal 1",
-          valueCents: 100000,
-          status: "open",
-          workspaceId: "ws-1",
-          pipelineId: "pipe-1",
-          stageId: "stage-1",
-        },
-        {
-          id: "deal-2",
-          title: "Deal 2",
-          valueCents: 200000,
-          status: "open",
-          workspaceId: "ws-1",
-          pipelineId: "pipe-1",
-          stageId: "stage-1",
-        },
-      ]
+    describe("Deal CRUD Operations", () => {
+      it("should find deals with pagination", async () => {
+        const mockDeals: MockDeal[] = [
+          {
+            id: "deal-1",
+            title: "Deal 1",
+            valueCents: 100000,
+            status: "open",
+            workspaceId: "ws-1",
+            pipelineId: "pipe-1",
+            stageId: "stage-1",
+          },
+          {
+            id: "deal-2",
+            title: "Deal 2",
+            valueCents: 200000,
+            status: "open",
+            workspaceId: "ws-1",
+            pipelineId: "pipe-1",
+            stageId: "stage-1",
+          },
+        ]
 
-      mockPrismaDealFindMany.mockResolvedValue(mockDeals as any)
+        mockPrismaDealFindMany.mockResolvedValue(mockDeals as Deal[])
       mockPrismaDealCount.mockResolvedValue(2)
 
       const result = await prisma.deal.findMany({
@@ -80,7 +114,7 @@ describe("Deal Service", () => {
     })
 
     it("should create a new deal", async () => {
-      const newDeal = {
+      const newDeal: MockDeal = {
         id: "deal-new",
         title: "New Deal",
         valueCents: 500000,
@@ -91,13 +125,14 @@ describe("Deal Service", () => {
         createdAt: new Date(),
       }
 
-      mockPrismaDealCreate.mockResolvedValue(newDeal as any)
-      mockPrismaStageFindFirst.mockResolvedValue({
+      mockPrismaDealCreate.mockResolvedValue(newDeal as Deal)
+      const mockStage: MockStage = {
         id: "stage-1",
         name: "New",
         pipelineId: "pipe-1",
         workspaceId: "ws-1",
-      } as any)
+      }
+      mockPrismaStageFindFirst.mockResolvedValue(mockStage as Stage)
 
       const result = await prisma.deal.create({
         data: {
@@ -114,14 +149,14 @@ describe("Deal Service", () => {
     })
 
     it("should update deal status", async () => {
-      const updatedDeal = {
+      const updatedDeal: MockDeal = {
         id: "deal-1",
         title: "Deal 1",
         status: "won",
         closedAt: new Date(),
       }
 
-      mockPrismaDealUpdate.mockResolvedValue(updatedDeal as any)
+      mockPrismaDealUpdate.mockResolvedValue(updatedDeal as Deal)
 
       const result = await prisma.deal.update({
         where: { id: "deal-1" },
@@ -133,7 +168,7 @@ describe("Deal Service", () => {
     })
 
     it("should find deal by ID", async () => {
-      const mockDeal = {
+      const mockDeal: MockDeal = {
         id: "deal-1",
         title: "Deal 1",
         valueCents: 100000,
@@ -142,7 +177,7 @@ describe("Deal Service", () => {
         pipeline: { id: "pipe-1", name: "Sales" },
       }
 
-      mockPrismaDealFindFirst.mockResolvedValue(mockDeal as any)
+      mockPrismaDealFindFirst.mockResolvedValue(mockDeal as Deal)
 
       const result = await prisma.deal.findFirst({
         where: { id: "deal-1", workspaceId: "ws-1" },
@@ -154,14 +189,14 @@ describe("Deal Service", () => {
     })
   })
 
-  describe("Deal Filtering", () => {
-    it("should filter deals by status", async () => {
-      const openDeals = [
-        { id: "deal-1", status: "open" },
-        { id: "deal-2", status: "open" },
-      ]
+    describe("Deal Filtering", () => {
+      it("should filter deals by status", async () => {
+        const openDeals: MockDeal[] = [
+          { id: "deal-1", title: "Deal 1", status: "open" },
+          { id: "deal-2", title: "Deal 2", status: "open" },
+        ]
 
-      mockPrismaDealFindMany.mockResolvedValue(openDeals as any)
+        mockPrismaDealFindMany.mockResolvedValue(openDeals as Deal[])
 
       const result = await prisma.deal.findMany({
         where: { status: "open", workspaceId: "ws-1" },
@@ -217,14 +252,14 @@ describe("Deal Service", () => {
     })
   })
 
-  describe("Deal Aggregations", () => {
-    it("should group deals by stage", async () => {
-      const groupedDeals = [
-        { stageId: "stage-1", _count: { id: 5 }, _sum: { valueCents: 500000 } },
-        { stageId: "stage-2", _count: { id: 3 }, _sum: { valueCents: 300000 } },
-      ]
+    describe("Deal Aggregations", () => {
+      it("should group deals by stage", async () => {
+        const groupedDeals: MockDealGroupByResult[] = [
+          { stageId: "stage-1", _count: { id: 5 }, _sum: { valueCents: 500000 } },
+          { stageId: "stage-2", _count: { id: 3 }, _sum: { valueCents: 300000 } },
+        ]
 
-      mockPrismaDealGroupBy.mockResolvedValue(groupedDeals as any)
+        mockPrismaDealGroupBy.mockResolvedValue(groupedDeals as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const result = await prisma.deal.groupBy({
         by: ["stageId"],
@@ -248,20 +283,21 @@ describe("Deal Service", () => {
     })
   })
 
-  describe("Deal Stage Movement", () => {
-    it("should move deal to new stage", async () => {
-      const movedDeal = {
-        id: "deal-1",
-        stageId: "stage-2",
-        stageChangedAt: new Date(),
-      }
+    describe("Deal Stage Movement", () => {
+      it("should move deal to new stage", async () => {
+        const movedDeal: MockDeal = {
+          id: "deal-1",
+          title: "Deal 1",
+          stageId: "stage-2",
+        }
 
-      mockPrismaDealUpdate.mockResolvedValue(movedDeal as any)
-      mockPrismaStageFindFirst.mockResolvedValue({
-        id: "stage-2",
-        name: "Negotiation",
-        pipelineId: "pipe-1",
-      } as any)
+        mockPrismaDealUpdate.mockResolvedValue(movedDeal as Deal)
+        const mockStage: MockStage = {
+          id: "stage-2",
+          name: "Negotiation",
+          pipelineId: "pipe-1",
+        }
+        mockPrismaStageFindFirst.mockResolvedValue(mockStage as Stage)
 
       const result = await prisma.deal.update({
         where: { id: "deal-1" },
@@ -282,14 +318,14 @@ describe("Deal Service", () => {
     })
   })
 
-  describe("Deal Value Calculations", () => {
-    it("should calculate total value of open deals", async () => {
-      const aggregateResult = {
-        _sum: { valueCents: 1500000 },
-        _count: { id: 10 },
-      }
+    describe("Deal Value Calculations", () => {
+      it("should calculate total value of open deals", async () => {
+        const aggregateResult: MockAggregateResult = {
+          _sum: { valueCents: 1500000 },
+          _count: { id: 10 },
+        }
 
-      vi.mocked(prisma.deal.aggregate).mockResolvedValue(aggregateResult as any)
+        vi.mocked(prisma.deal.aggregate).mockResolvedValue(aggregateResult as Awaited<ReturnType<typeof prisma.deal.aggregate>>)
 
       const result = await prisma.deal.aggregate({
         where: { workspaceId: "ws-1", status: "open" },
@@ -302,12 +338,12 @@ describe("Deal Service", () => {
     })
 
     it("should handle null values in aggregation", async () => {
-      const aggregateResult = {
+      const aggregateResult: MockAggregateResult = {
         _sum: { valueCents: null },
         _count: { id: 0 },
       }
 
-      vi.mocked(prisma.deal.aggregate).mockResolvedValue(aggregateResult as any)
+      vi.mocked(prisma.deal.aggregate).mockResolvedValue(aggregateResult as Awaited<ReturnType<typeof prisma.deal.aggregate>>)
 
       const result = await prisma.deal.aggregate({
         where: { workspaceId: "ws-1", status: "open" },
