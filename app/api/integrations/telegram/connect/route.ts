@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
       }
   }
 
-  if (parsed.data.step === "verify_code") {
+    if (parsed.data.step === "verify_code") {
     const { channelAccountId, code } = parsed.data
 
     const telegramSession = await prisma.telegramSession.findUnique({
@@ -174,6 +174,7 @@ export async function POST(req: NextRequest) {
     }
 
       let client: TelegramClientStub | undefined
+      let storedSessionId: string | null = null
       try {
         let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
         if (!sessionString) {
@@ -181,7 +182,7 @@ export async function POST(req: NextRequest) {
         }
 
         // Get stored sessionId from send_code step
-        const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+        storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
 
         const apiIdStr = decryptSecret(telegramSession.apiId)
         const apiHash = decryptSecret(telegramSession.apiHash)
@@ -201,6 +202,7 @@ export async function POST(req: NextRequest) {
             phone: telegramSession.phone,
           })
         }
+
 
       const user = await signInWithCode(
         client,
@@ -275,9 +277,12 @@ export async function POST(req: NextRequest) {
               data: { status: "pending_2fa" },
             })
 
-            await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+          await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+          if (storedSessionId) {
+            await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, storedSessionId, 600)
+          }
 
-            return NextResponse.json({
+          return NextResponse.json({
               success: true,
               step: "need_2fa",
               channelAccountId,
@@ -312,36 +317,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
     }
 
-    try {
-      let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
-      if (!sessionString) {
-        sessionString = decryptSecret(telegramSession.sessionString)
-      }
-
-      // Get stored sessionId from send_code step
-      const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
-
-      const apiIdStr = decryptSecret(telegramSession.apiId)
-      const apiHash = decryptSecret(telegramSession.apiHash)
-
-      let client: TelegramClientStub
-      // Use stored sessionId instead of creating new client
-      if (storedSessionId) {
-        client = { 
-          sessionId: storedSessionId, 
-          phone: telegramSession.phone,
-          sessionString 
+      try {
+        let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+        if (!sessionString) {
+          sessionString = decryptSecret(telegramSession.sessionString)
         }
-      } else {
-        // Fallback: create new client if sessionId not found (shouldn't happen normally)
-        client = await createTelegramClient({
-          apiId: parseInt(apiIdStr),
-          apiHash: apiHash,
-          phone: telegramSession.phone,
-        })
-      }
 
-      const user = await signInWith2FA(client, password)
+        if (!sessionString || sessionString.trim().length === 0) {
+          return NextResponse.json(
+            { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring." },
+            { status: 400 }
+          )
+        }
+
+        // Get stored sessionId from send_code step
+        const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+        let client: TelegramClientStub
+        // Use stored sessionId instead of creating new client
+        if (storedSessionId) {
+          client = { 
+            sessionId: storedSessionId, 
+            phone: telegramSession.phone,
+            sessionString 
+          }
+        } else {
+          const fallbackSessionId = `auth-${telegramSession.phone}-${Date.now()}`
+          await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, fallbackSessionId, 600)
+          client = {
+            sessionId: fallbackSessionId,
+            phone: telegramSession.phone,
+            sessionString,
+          }
+        }
+
+        const user = await signInWith2FA(client, password)
+
       const finalSessionString = getSessionString(client)
 
       await prisma.telegramSession.update({
