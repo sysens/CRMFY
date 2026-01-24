@@ -290,6 +290,12 @@ const TelegramSettings = () => {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  void handleVerify2FA()
+                }
+              }}
               placeholder="2FA parolingiz"
               className="bg-background"
             />
@@ -312,6 +318,12 @@ const TelegramSettings = () => {
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  void handleVerifyCode()
+                }
+              }}
               placeholder="SMS kod"
               maxLength={10}
               className="bg-background"
@@ -331,6 +343,12 @@ const TelegramSettings = () => {
             <Input
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  void handleSendCode()
+                }
+              }}
               placeholder="+998901234567"
               className="bg-background"
             />
