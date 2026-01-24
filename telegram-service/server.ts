@@ -32,6 +32,7 @@ interface AuthRequestData {
   code?: string
   password?: string
   phoneCodeHash?: string
+  sessionString?: string
 }
 
 interface SendMessageData {
@@ -588,60 +589,103 @@ async function handleAuthRequest(data: AuthRequestData) {
         
         // Check for specific Telegram errors
         if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
+          const sessionString = (client.session as StringSession).save()
           await safeRedisPublish('telegram:auth-response', JSON.stringify({
             sessionId,
             success: false,
             action: 'sign-in',
             error: 'SESSION_PASSWORD_NEEDED',
+            sessionString,
           }))
           return
         }
+
         
         logger.error(`Sign in error for ${sessionId}:`, errorMessage)
         throw error
       }
       
-    } else if (action === 'sign-in-2fa') {
-      const client = tempClients.get(sessionId)
-      if (!client) {
-        throw new Error('Client not found for session')
-      }
-      if (!password) {
-        throw new Error('Password is required')
-      }
-      
-      try {
-        await client.signInWithPassword(
-          { apiId: API_ID, apiHash: API_HASH },
-          {
-            password: async () => password,
-            onError: (err: Error) => {
-              throw err
-            },
-          }
-        )
-        
-        const sessionString = (client.session as StringSession).save()
-        
-        if (!sessionString) {
-          throw new Error('Failed to save session string')
+      } else if (action === 'sign-in-2fa') {
+        let client = tempClients.get(sessionId)
+        if (!password) {
+          throw new Error('Password is required')
         }
-        
-        await safeRedisPublish('telegram:auth-response', JSON.stringify({
-          sessionId,
-          success: true,
-          action: 'signed-in',
-          sessionString,
-        }))
-        
-        tempClients.delete(sessionId)
-        tempClientTimestamps.delete(sessionId)
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
-        logger.error(`2FA sign in error for ${sessionId}:`, errorMessage)
-        throw new Error(errorMessage)
-      }
-    } else {
+
+        if (!client && data.sessionString) {
+          const session = new StringSession(data.sessionString)
+          client = new TelegramClient(session, API_ID, API_HASH, {
+            connectionRetries: 5,
+          })
+          await client.connect()
+          tempClients.set(sessionId, client)
+          tempClientTimestamps.set(sessionId, Date.now())
+        }
+
+        if (!client) {
+          throw new Error('Client not found for session')
+        }
+
+        const attemptSignIn = async (clientToUse: TelegramClient) => {
+          await clientToUse.signInWithPassword(
+            { apiId: API_ID, apiHash: API_HASH },
+            {
+              password: async () => password,
+              onError: (err: Error) => {
+                throw err
+              },
+            }
+          )
+
+          const sessionString = (clientToUse.session as StringSession).save()
+          if (!sessionString) {
+            throw new Error('Failed to save session string')
+          }
+
+          return sessionString
+        }
+
+        try {
+          const sessionString = await attemptSignIn(client)
+
+          await safeRedisPublish('telegram:auth-response', JSON.stringify({
+            sessionId,
+            success: true,
+            action: 'signed-in',
+            sessionString,
+          }))
+
+          tempClients.delete(sessionId)
+          tempClientTimestamps.delete(sessionId)
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
+          if (errorMessage.includes('AUTH_KEY_UNREGISTERED') && data.sessionString) {
+            const session = new StringSession(data.sessionString)
+            const retryClient = new TelegramClient(session, API_ID, API_HASH, {
+              connectionRetries: 5,
+            })
+            await retryClient.connect()
+            tempClients.set(sessionId, retryClient)
+            tempClientTimestamps.set(sessionId, Date.now())
+
+            const sessionString = await attemptSignIn(retryClient)
+
+            await safeRedisPublish('telegram:auth-response', JSON.stringify({
+              sessionId,
+              success: true,
+              action: 'signed-in',
+              sessionString,
+            }))
+
+            tempClients.delete(sessionId)
+            tempClientTimestamps.delete(sessionId)
+            return
+          }
+
+          logger.error(`2FA sign in error for ${sessionId}:`, errorMessage)
+          throw new Error(errorMessage)
+        }
+      } else {
+
       throw new Error(`Unknown action: ${action}`)
     }
     

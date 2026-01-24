@@ -308,11 +308,14 @@ export async function signInWithCode(
   const response = await responsePromise
 
   if (!response.success) {
-      if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
-        const err = new Error("SESSION_PASSWORD_NEEDED") as Error & { errorMessage: string }
-        err.errorMessage = "SESSION_PASSWORD_NEEDED"
-        throw err
-      }
+    if (response.sessionString) {
+      client.sessionString = response.sessionString
+    }
+    if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
+      const err = new Error("SESSION_PASSWORD_NEEDED") as Error & { errorMessage: string }
+      err.errorMessage = "SESSION_PASSWORD_NEEDED"
+      throw err
+    }
     throw new Error(response.error || "Failed to sign in")
   }
 
@@ -351,7 +354,8 @@ export async function signInWith2FA(
   await pub.publish("telegram:auth", JSON.stringify({
     action: "sign-in-2fa",
     sessionId: client.sessionId,
-    password
+    password,
+    sessionString: client.sessionString
   }))
 
   const response = await responsePromise
