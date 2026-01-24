@@ -301,3 +301,111 @@ export async function upsertIdentity(
     },
   })
 }
+
+export async function bulkUpdateContacts(
+  workspaceId: string,
+  contactIds: string[],
+  data: Prisma.ContactUncheckedUpdateManyInput
+) {
+  return prisma.contact.updateMany({
+    where: {
+      id: { in: contactIds },
+      workspaceId,
+      deletedAt: null,
+    },
+    data,
+  })
+}
+
+export async function searchContacts(workspaceId: string, query: string, limit = 20) {
+  return prisma.contact.findMany({
+    where: {
+      workspaceId,
+      deletedAt: null,
+      OR: [
+        { name: { contains: query, mode: "insensitive" } },
+        { email: { contains: query, mode: "insensitive" } },
+        { phone: { contains: query } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      owner: { select: { id: true, name: true } },
+    },
+    orderBy: { name: "asc" },
+    take: limit,
+  })
+}
+
+export async function findContactsForExport(workspaceId: string, filters: {
+  ownerId?: string
+  leadSourceId?: string
+  includeArchived?: boolean
+}) {
+  const where: Prisma.ContactWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(filters.ownerId && { ownerId: filters.ownerId }),
+    ...(filters.leadSourceId && { leadSourceId: filters.leadSourceId }),
+    ...(!filters.includeArchived && { archivedAt: null }),
+  }
+
+  return prisma.contact.findMany({
+    where,
+    include: {
+      owner: { select: { id: true, name: true, email: true } },
+      leadSource: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 10000,
+  })
+}
+
+export async function findContactsWithMetadata(workspaceId: string, filters: ContactFilters) {
+  const { q, ownerId, leadSourceId, includeArchived, page = 1, limit = 50 } = filters
+
+  const where: Prisma.ContactWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(q && {
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q } },
+      ],
+    }),
+    ...(ownerId && { ownerId }),
+    ...(leadSourceId && { leadSourceId }),
+    ...(!includeArchived && { archivedAt: null }),
+  }
+
+  const [contacts, total] = await Promise.all([
+    prisma.contact.findMany({
+      where,
+      include: {
+        owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
+        leadSource: { select: { id: true, name: true, slug: true } },
+        identities: true,
+        _count: {
+          select: {
+            deals: true,
+            conversations: true,
+          },
+        },
+        deals: {
+          where: { deletedAt: null },
+          select: { valueCents: true },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.contact.count({ where }),
+  ])
+
+  return { contacts, total }
+}

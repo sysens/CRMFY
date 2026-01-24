@@ -116,3 +116,64 @@ export async function updateDeal(id: string, workspaceId: string, data: Prisma.D
 export async function deleteDeal(id: string, workspaceId: string) {
   return prisma.deal.delete({ where: { id, workspaceId } })
 }
+
+export async function bulkUpdateDeals(
+  workspaceId: string, 
+  dealIds: string[], 
+  data: Prisma.DealUncheckedUpdateManyInput
+) {
+  return prisma.deal.updateMany({
+    where: { 
+      id: { in: dealIds }, 
+      workspaceId,
+      deletedAt: null,
+    },
+    data,
+  })
+}
+
+export async function findUnsortedDeals(workspaceId: string) {
+  return prisma.deal.findMany({
+    where: { 
+      workspaceId, 
+      deletedAt: null,
+      OR: [
+        { stageId: null },
+        { pipelineId: null },
+      ],
+    },
+    include: DEAL_INCLUDE,
+    orderBy: { createdAt: "desc" },
+  })
+}
+
+export async function findDealsForExport(workspaceId: string, filters: {
+  pipelineId?: string
+  stageId?: string
+  status?: string
+  ownerId?: string
+  leadSourceId?: string
+}) {
+  const where: Prisma.DealWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(filters.pipelineId && { pipelineId: filters.pipelineId }),
+    ...(filters.stageId && { stageId: filters.stageId }),
+    ...(filters.status && { status: filters.status }),
+    ...(filters.ownerId && { ownerId: filters.ownerId }),
+    ...(filters.leadSourceId && { leadSourceId: filters.leadSourceId }),
+  }
+
+  return prisma.deal.findMany({
+    where,
+    include: {
+      contact: { select: { id: true, name: true, email: true, phone: true } },
+      owner: { select: { id: true, name: true, email: true } },
+      stage: { select: { id: true, name: true } },
+      pipeline: { select: { id: true, name: true } },
+      leadSourceRef: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 10000,
+  })
+}

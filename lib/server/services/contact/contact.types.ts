@@ -80,3 +80,31 @@ export interface ContactWithDetails {
 }
 
 export type CachedContact = ContactWithDetails
+
+export interface ContactBulkUpdateInput {
+  ownerId?: string | null
+  leadSourceId?: string | null
+}
+
+export interface ContactExportFilters extends ContactFilters {
+  includeCustomFields?: boolean
+}
+
+export interface ExportedContact {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  ownerName: string | null
+  ownerEmail: string | null
+  leadSource: string | null
+  createdAt: string
+  archivedAt: string | null
+}
+
+export interface ContactWithMetadata extends ContactWithDetails {
+  dealCount: number
+  totalDealValue: number
+  lastActivityAt: Date | null
+  conversationCount: number
+}

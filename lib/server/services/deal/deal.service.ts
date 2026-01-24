@@ -1,6 +1,6 @@
 import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
 import * as repo from "./deal.repository"
-import { DealFilters, DealCreateInput, CachedDeal, CachedKanbanBoard } from "./deal.types"
+import { DealFilters, DealCreateInput, CachedDeal, CachedKanbanBoard, DealBulkUpdateInput, DealExportFilters, ExportedDeal } from "./deal.types"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
@@ -184,6 +184,70 @@ export class DealService {
     await cache.set(cacheKey, result, 60)
 
     return result
+  }
+
+  async bulkUpdate(workspaceId: string, dealIds: string[], data: DealBulkUpdateInput) {
+    if (dealIds.length === 0) {
+      return { count: 0 }
+    }
+
+    const updateData: Prisma.DealUncheckedUpdateManyInput = {}
+    if (data.stageId !== undefined) {
+      updateData.stageId = data.stageId
+      updateData.stageChangedAt = new Date()
+    }
+    if (data.ownerId !== undefined) updateData.ownerId = data.ownerId
+    if (data.status !== undefined) updateData.status = data.status
+
+    const result = await repo.bulkUpdateDeals(workspaceId, dealIds, updateData)
+
+    await invalidateEntityCache("deals", workspaceId)
+    
+    for (const dealId of dealIds) {
+      await cache.del(`deal:${dealId}`)
+    }
+
+    logger.info({
+      type: "business_event",
+      event: "deals_bulk_updated",
+      workspaceId,
+      dealCount: result.count,
+      changes: data,
+    })
+
+    return result
+  }
+
+  async getUnsorted(workspaceId: string) {
+    return repo.findUnsortedDeals(workspaceId)
+  }
+
+  async export(workspaceId: string, filters: DealExportFilters): Promise<ExportedDeal[]> {
+    const deals = await repo.findDealsForExport(workspaceId, {
+      pipelineId: filters.pipelineId,
+      stageId: filters.stageId,
+      status: filters.status,
+      ownerId: filters.ownerId,
+      leadSourceId: filters.leadSourceId,
+    })
+
+    return deals.map(deal => ({
+      id: deal.id,
+      title: deal.title,
+      value: deal.valueCents / 100,
+      currency: deal.currency,
+      status: deal.status,
+      stageName: deal.stage?.name || "",
+      pipelineName: deal.pipeline?.name || "",
+      contactName: deal.contact?.name || null,
+      contactEmail: deal.contact?.email || null,
+      contactPhone: deal.contact?.phone || null,
+      ownerName: deal.owner?.name || null,
+      ownerEmail: deal.owner?.email || null,
+      leadSource: deal.leadSourceRef?.name || deal.leadSource || null,
+      createdAt: deal.createdAt.toISOString(),
+      updatedAt: deal.updatedAt.toISOString(),
+    }))
   }
 }
 

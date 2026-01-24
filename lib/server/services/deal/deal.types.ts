@@ -53,3 +53,31 @@ export interface KanbanStage {
 }
 
 export type CachedKanbanBoard = KanbanStage[]
+
+export interface DealBulkUpdateInput {
+  stageId?: string
+  ownerId?: string | null
+  status?: string
+}
+
+export interface DealExportFilters extends DealFilters {
+  includeCustomFields?: boolean
+}
+
+export interface ExportedDeal {
+  id: string
+  title: string
+  value: number
+  currency: string
+  status: string
+  stageName: string
+  pipelineName: string
+  contactName: string | null
+  contactEmail: string | null
+  contactPhone: string | null
+  ownerName: string | null
+  ownerEmail: string | null
+  leadSource: string | null
+  createdAt: string
+  updatedAt: string
+}

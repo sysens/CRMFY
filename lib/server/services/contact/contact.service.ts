@@ -1,5 +1,5 @@
 import { Prisma, Contact, Provider, CustomFieldEntityType } from "@prisma/client"
-import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput, CachedContact } from "./contact.types"
+import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput, CachedContact, ContactBulkUpdateInput, ContactExportFilters, ExportedContact, ContactWithMetadata } from "./contact.types"
 import * as repo from "./contact.repository"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
@@ -191,6 +191,104 @@ export class ContactService {
       contactId: id,
       workspaceId,
     })
+  }
+
+  async bulkUpdate(workspaceId: string, contactIds: string[], data: ContactBulkUpdateInput) {
+    if (contactIds.length === 0) {
+      return { count: 0 }
+    }
+
+    const updateData: Prisma.ContactUncheckedUpdateManyInput = {}
+    if (data.ownerId !== undefined) updateData.ownerId = data.ownerId
+    if (data.leadSourceId !== undefined) updateData.leadSourceId = data.leadSourceId
+
+    const result = await repo.bulkUpdateContacts(workspaceId, contactIds, updateData)
+
+    await invalidateEntityCache("contacts", workspaceId)
+
+    for (const contactId of contactIds) {
+      await cache.del(`contact:${contactId}`)
+    }
+
+    logger.info({
+      type: "business_event",
+      event: "contacts_bulk_updated",
+      workspaceId,
+      contactCount: result.count,
+      changes: data,
+    })
+
+    return result
+  }
+
+  async search(workspaceId: string, query: string, limit = 20) {
+    if (!query || query.trim().length < 2) {
+      return []
+    }
+
+    return repo.searchContacts(workspaceId, query.trim(), limit)
+  }
+
+  async export(workspaceId: string, filters: ContactExportFilters): Promise<ExportedContact[]> {
+    const contacts = await repo.findContactsForExport(workspaceId, {
+      ownerId: filters.ownerId,
+      leadSourceId: filters.leadSourceId,
+      includeArchived: filters.includeArchived,
+    })
+
+    return contacts.map(contact => ({
+      id: contact.id,
+      name: contact.name,
+      email: contact.email,
+      phone: contact.phone,
+      ownerName: contact.owner?.name || null,
+      ownerEmail: contact.owner?.email || null,
+      leadSource: contact.leadSource?.name || null,
+      createdAt: contact.createdAt.toISOString(),
+      archivedAt: contact.archivedAt?.toISOString() || null,
+    }))
+  }
+
+  async listWithMetadata(filters: ContactFilters) {
+    const { contacts, total } = await repo.findContactsWithMetadata(filters.workspaceId, filters)
+    const { page = 1, limit = 50 } = filters
+
+    const contactsWithMeta: ContactWithMetadata[] = contacts.map(contact => ({
+      id: contact.id,
+      name: contact.name,
+      email: contact.email,
+      phone: contact.phone,
+      archivedAt: contact.archivedAt,
+      createdAt: contact.createdAt,
+      ownerId: contact.ownerId,
+      leadSourceId: contact.leadSourceId,
+      workspaceId: contact.workspaceId,
+      owner: contact.owner,
+      leadSource: contact.leadSource,
+      identities: contact.identities.map(i => ({
+        id: i.id,
+        provider: i.provider,
+        externalId: i.externalId,
+        username: i.username,
+        phone: i.phone,
+      })),
+      dealCount: contact._count.deals,
+      conversationCount: contact._count.conversations,
+      totalDealValue: contact.deals.reduce((sum, d) => sum + d.valueCents, 0) / 100,
+      lastActivityAt: null,
+    }))
+
+    return {
+      data: contactsWithMeta,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        nextCursor: null,
+        hasMore: page * limit < total,
+      },
+    }
   }
 }
 
