@@ -1,5 +1,6 @@
 import { Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
+import crypto from "crypto"
 
 import { prisma } from "@/lib/server/db"
 import { captureError } from "@/lib/server/monitoring"
@@ -15,10 +16,19 @@ import {
   getMediaInfo,
 } from "@/lib/server/services/telegram.service"
 
+function secureCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  } catch {
+    return false
+  }
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ secret: string }> }) {
   const { secret } = await params
   const secretEnv = process.env.TELEGRAM_WEBHOOK_SECRET
-  if (!secretEnv || secret !== secretEnv) {
+  if (!secretEnv || !secureCompare(secret, secretEnv)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
@@ -79,7 +89,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     return NextResponse.json({ ok: true, deduped: true })
   }
 
-  const chatId = String(message.chat.id)
+  const rawChatId = message.chat.id
+  if (typeof rawChatId !== 'number' || !Number.isFinite(rawChatId)) {
+    logger.warn({ workspaceId, rawChatId }, "Invalid chat ID received")
+    return NextResponse.json({ ok: true })
+  }
+  const chatId = String(rawChatId)
+  
   const contactName =
     message.chat.username ||
     [message.chat.first_name, message.chat.last_name].filter(Boolean).join(" ") ||

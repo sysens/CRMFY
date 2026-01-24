@@ -195,12 +195,8 @@ async function initializeTelegramClients() {
         continue
       }
 
-      const encryptedSessionString = channel.telegramSession.sessionString
-      console.log(`[telegram-service] Encrypted session format for ${channel.id}:`, encryptedSessionString.substring(0, 50))
-      
-      const sessionString = decryptSecret(encryptedSessionString)
-      console.log(`[telegram-service] Decrypted session length for ${channel.id}:`, sessionString.length)
-      console.log(`[telegram-service] Decrypted session starts with:`, sessionString.substring(0, 10))
+        const encryptedSessionString = channel.telegramSession.sessionString
+        const sessionString = decryptSecret(encryptedSessionString)
       
       if (!sessionString || sessionString.length === 0) {
         console.error(`[telegram-service] Empty session string after decryption for ${channel.id}`)

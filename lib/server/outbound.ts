@@ -55,13 +55,15 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
 
   if (provider === Provider.telegram) {
     try {
-      // client check removed - bridge handles connection status internally
-
+      const MAX_TELEGRAM_MESSAGE_LENGTH = 4096
+      const textToSend = message.text.length > MAX_TELEGRAM_MESSAGE_LENGTH 
+        ? message.text.slice(0, MAX_TELEGRAM_MESSAGE_LENGTH - 3) + '...'
+        : message.text
 
       const result = await sendTelegramMessage(
         conversation.channelAccount.id,
         conversation.externalChatId,
-        message.text
+        textToSend
       )
 
       if (result) {
