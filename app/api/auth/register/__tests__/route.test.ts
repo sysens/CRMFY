@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, Mock } from 'vitest'
 import { POST } from '../route'
 import { NextRequest } from 'next/server'
+import { Role } from '@prisma/client'
 
-// Mock dependencies
 vi.mock('@/lib/server/db', () => ({
   prisma: {
     user: {
@@ -50,56 +50,43 @@ import { hashPassword, setSessionCookie, createSession } from '@/lib/server/auth
 import { isAllowedEmailDomain } from '@/lib/email-validation'
 import { validatePassword } from '@/lib/server/password-policy'
 import { rateLimit, getIP } from '@/lib/server/rate-limit'
-import { createAuditLog, AuditAction } from '@/lib/server/audit-logger'
+import { createAuditLog } from '@/lib/server/audit-logger'
 
-// Type definitions for mocks
-type MockFunction<T = unknown> = {
-  (...args: unknown[]): T
-  mockResolvedValue: (value: T) => MockFunction<T>
-  mockRejectedValue: (value: unknown) => MockFunction<T>
-  mockReturnValue: (value: T) => MockFunction<T>
-  mockImplementation: (impl: (...args: unknown[]) => T) => MockFunction<T>
-  mockResolvedValueOnce: (value: T) => MockFunction<T>
-  mockRejectedValueOnce: (value: unknown) => MockFunction<T>
-}
-
-// Properly typed mocks
-const mockPrisma = prisma as unknown as {
+const mockPrisma = {
   user: {
-    findUnique: MockFunction
-    create: MockFunction
-  }
+    findUnique: prisma.user.findUnique as Mock,
+    create: prisma.user.create as Mock,
+  },
   workspace: {
-    create: MockFunction
-  }
+    create: (prisma.workspace as unknown as { create: Mock }).create,
+  },
   workspaceMember: {
-    create: MockFunction
-  }
-  $transaction: MockFunction
+    create: prisma.workspaceMember.create as Mock,
+  },
+  $transaction: prisma.$transaction as Mock,
 }
 
-const mockHashPassword = hashPassword as unknown as MockFunction<string>
-const mockSetSessionCookie = setSessionCookie as unknown as MockFunction
-const mockCreateSession = createSession as unknown as MockFunction
-const mockIsAllowedEmailDomain = isAllowedEmailDomain as unknown as MockFunction<boolean>
-const mockValidatePassword = validatePassword as unknown as MockFunction<{ valid: boolean; error?: string }>
-const mockRateLimit = rateLimit as unknown as MockFunction
-const mockGetIP = getIP as unknown as MockFunction<string>
-const mockCreateAuditLog = createAuditLog as unknown as MockFunction
+const mockHashPassword = hashPassword as Mock
+const mockSetSessionCookie = setSessionCookie as Mock
+const mockCreateSession = createSession as Mock
+const mockIsAllowedEmailDomain = isAllowedEmailDomain as Mock
+const mockValidatePassword = validatePassword as Mock
+const mockRateLimit = rateLimit as Mock
+const mockGetIP = getIP as Mock
+const mockCreateAuditLog = createAuditLog as Mock
+
+function createMockRequest(body: Record<string, unknown>): NextRequest {
+  const req = new NextRequest('http://localhost/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Test Browser' },
+  })
+  return req
+}
 
 describe('Register API', () => {
-  let mockRequest: NextRequest
-
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Create mock request with json method and headers
-    mockRequest = {
-      json: vi.fn(),
-      headers: {
-        get: vi.fn(),
-      },
-    } as any as NextRequest
   })
 
   describe('Rate Limiting', () => {
@@ -110,6 +97,12 @@ describe('Register API', () => {
         remaining: 0,
         reset: 1800,
         retryAfter: 1800,
+      })
+
+      const mockRequest = createMockRequest({
+        email: 'test@example.com',
+        password: 'password123',
+        name: 'Test User',
       })
 
       const result = await POST(mockRequest)
@@ -132,7 +125,7 @@ describe('Register API', () => {
         success: true,
       })
 
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
         password: 'password123',
         name: 'Test User',
@@ -165,7 +158,7 @@ describe('Register API', () => {
     })
 
     it('should return 400 for invalid email format', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'invalid-email',
         password: 'password123',
         name: 'Test User',
@@ -180,7 +173,7 @@ describe('Register API', () => {
     })
 
     it('should return 400 for missing required fields', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
       })
 
@@ -193,7 +186,11 @@ describe('Register API', () => {
     })
 
     it('should return 400 when request body is invalid JSON', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Invalid JSON'))
+      const mockRequest = new NextRequest('http://localhost/api/auth/register', {
+        method: 'POST',
+        body: 'invalid json',
+        headers: { 'Content-Type': 'application/json' },
+      })
 
       const result = await POST(mockRequest)
 
@@ -204,8 +201,8 @@ describe('Register API', () => {
     })
 
     it('should return 400 for name too long', async () => {
-      const longName: string = 'a'.repeat(121) // Over 120 chars
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const longName: string = 'a'.repeat(121)
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
         password: 'password123',
         name: longName,
@@ -231,11 +228,10 @@ describe('Register API', () => {
         success: true,
       })
       mockValidatePassword.mockReturnValue({ valid: true })
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should return 400 when email domain is not allowed', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@blocked.com',
         password: 'password123',
         name: 'Test User',
@@ -252,7 +248,7 @@ describe('Register API', () => {
     })
 
     it('should allow gmail.com domain', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@gmail.com',
         password: 'password123',
         name: 'Test User',
@@ -260,9 +256,9 @@ describe('Register API', () => {
       })
 
       mockIsAllowedEmailDomain.mockReturnValue(true)
-      mockPrisma.user.findUnique.mockResolvedValue(null) // User doesn't exist
+      mockPrisma.user.findUnique.mockResolvedValue(null)
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'test@gmail.com', name: 'Test User' }
         const mockWorkspace = { id: 'workspace-123', name: 'Test Workspace' }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -304,11 +300,10 @@ describe('Register API', () => {
         success: true,
       })
       mockIsAllowedEmailDomain.mockReturnValue(true)
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should return 400 for invalid password', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
         password: 'weakpass',
         name: 'Test User',
@@ -328,7 +323,7 @@ describe('Register API', () => {
     })
 
     it('should accept valid password', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
         password: 'StrongPassword123!',
         name: 'Test User',
@@ -336,9 +331,9 @@ describe('Register API', () => {
       })
 
       mockValidatePassword.mockReturnValue({ valid: true })
-      mockPrisma.user.findUnique.mockResolvedValue(null) // User doesn't exist
+      mockPrisma.user.findUnique.mockResolvedValue(null)
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'test@example.com', name: 'Test User' }
         const mockWorkspace = { id: 'workspace-123', name: 'Test Workspace' }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -377,11 +372,10 @@ describe('Register API', () => {
       })
       mockValidatePassword.mockReturnValue({ valid: true })
       mockIsAllowedEmailDomain.mockReturnValue(true)
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should return 400 when user already exists', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'existing@example.com',
         password: 'password123',
         name: 'Test User',
@@ -398,16 +392,16 @@ describe('Register API', () => {
     })
 
     it('should successfully register new user and create workspace', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'newuser@example.com',
         password: 'StrongPassword123!',
         name: 'New User',
         workspaceName: 'New Workspace',
       })
 
-      mockPrisma.user.findUnique.mockResolvedValue(null) // User doesn't exist
+      mockPrisma.user.findUnique.mockResolvedValue(null)
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'newuser@example.com', name: 'New User' }
         const mockWorkspace = { id: 'workspace-123', name: 'New Workspace' }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -438,7 +432,7 @@ describe('Register API', () => {
     })
 
     it('should trim whitespace from name and workspace name', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'trim@example.com',
         password: 'password123',
         name: '  Test User  ',
@@ -447,7 +441,7 @@ describe('Register API', () => {
 
       mockPrisma.user.findUnique.mockResolvedValue(null)
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'trim@example.com', name: 'Test User' }
         const mockWorkspace = { id: 'workspace-123', name: 'Test Workspace' }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -477,7 +471,7 @@ describe('Register API', () => {
     })
 
     it('should handle transaction failures gracefully', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'fail@example.com',
         password: 'password123',
         name: 'Fail User',
@@ -507,11 +501,10 @@ describe('Register API', () => {
       })
       mockValidatePassword.mockReturnValue({ valid: true })
       mockIsAllowedEmailDomain.mockReturnValue(true)
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should normalize email to lowercase and trim whitespace', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: '  User@Gmail.COM  ',
         password: 'password123',
         name: 'Test User',
@@ -523,7 +516,7 @@ describe('Register API', () => {
 
       mockPrisma.user.findUnique.mockResolvedValue(null)
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'user@gmail.com', name: 'Test User', isAdmin: false, avatarUrl: null, createdAt: new Date() }
         const mockWorkspace = { id: 'workspace-123', name: 'Test Workspace' }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -571,18 +564,17 @@ describe('Register API', () => {
         ipAddress: '127.0.0.1',
       })
       mockCreateAuditLog.mockResolvedValue(undefined)
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should set trial period to 14 days', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'trial@gmail.com',
         password: 'password123',
         name: 'Trial User',
         workspaceName: 'Trial Workspace',
       })
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = { id: 'user-123', email: 'trial@gmail.com', name: 'Trial User', isAdmin: false, avatarUrl: null, createdAt: new Date() }
         const mockWorkspace = { id: 'workspace-123', name: 'Trial Workspace', trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) }
         const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
@@ -606,9 +598,8 @@ describe('Register API', () => {
       const expectedTrialEnd = new Date()
       expectedTrialEnd.setDate(expectedTrialEnd.getDate() + 14)
 
-      // Check if the trial end date is approximately 14 days from now
       const diffDays = Math.abs((trialEnd.getTime() - expectedTrialEnd.getTime()) / (1000 * 60 * 60 * 24))
-      expect(diffDays).toBeLessThan(0.1) // Allow 2.4 hours difference
+      expect(diffDays).toBeLessThan(0.1)
     })
   })
 
@@ -631,18 +622,17 @@ describe('Register API', () => {
         ipAddress: '127.0.0.1',
       })
       mockCreateAuditLog.mockResolvedValue(undefined)
-      ;(mockRequest.headers.get as any).mockReturnValue('Test Browser')
     })
 
     it('should return user, workspace, and membership data', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'response@example.com',
         password: 'password123',
         name: 'Response User',
         workspaceName: 'Response Workspace',
       })
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = {
           id: 'user-123',
           email: 'response@example.com',
@@ -658,7 +648,7 @@ describe('Register API', () => {
           autoAssignLeads: false,
           createdAt: new Date()
         }
-        const mockMembership = { workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' as any, branchId: null }
+        const mockMembership = { workspaceId: 'workspace-123', userId: 'user-123', role: Role.admin, branchId: null }
 
         const result = await callback({
           user: { create: vi.fn().mockResolvedValue(mockUser) },
@@ -687,14 +677,14 @@ describe('Register API', () => {
     })
 
     it('should not include sensitive data in response', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'secure@example.com',
         password: 'password123',
         name: 'Secure User',
         workspaceName: 'Secure Workspace',
       })
 
-      ;(mockPrisma.$transaction as any).mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
         const mockUser = {
           id: 'user-123',
           email: 'secure@example.com',
@@ -711,7 +701,7 @@ describe('Register API', () => {
           autoAssignLeads: false,
           createdAt: new Date()
         }
-        const mockMembership = { workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' as any, branchId: null }
+        const mockMembership = { workspaceId: 'workspace-123', userId: 'user-123', role: Role.admin, branchId: null }
 
         const result = await callback({
           user: { create: vi.fn().mockResolvedValue(mockUser) },

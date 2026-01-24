@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { GET } from '../route'
 import { NextRequest } from 'next/server'
 
-// Mock dependencies
 vi.mock('@/lib/server/csrf', () => ({
   generateCsrfToken: vi.fn(),
   setCsrfCookie: vi.fn(),
@@ -16,7 +15,6 @@ vi.mock('@/lib/server/rate-limit', () => ({
 import { generateCsrfToken, setCsrfCookie } from '@/lib/server/csrf'
 import { checkRateLimit, getIP } from '@/lib/server/rate-limit'
 
-// Properly typed mocks
 const mockGenerateCsrfToken = vi.mocked(generateCsrfToken)
 const mockSetCsrfCookie = vi.mocked(setCsrfCookie)
 const mockCheckRateLimit = vi.mocked(checkRateLimit)
@@ -27,9 +25,7 @@ describe('CSRF API', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Create mock request
-    mockRequest = {} as any as NextRequest
+    mockRequest = new NextRequest('http://localhost/api/auth/csrf')
   })
 
   describe('Rate Limiting', () => {

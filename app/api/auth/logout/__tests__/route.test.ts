@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { POST } from '../route'
 import { NextRequest } from 'next/server'
+import { Role } from '@prisma/client'
 
-// Mock dependencies
 vi.mock('@/lib/server/auth', () => ({
   clearSessionCookie: vi.fn(),
   clearRefreshCookie: vi.fn(),
@@ -32,7 +32,6 @@ import {
 import { createAuditLog, AuditAction } from '@/lib/server/audit-logger'
 import { clearCsrfToken } from '@/lib/server/csrf'
 
-// Properly typed mocks
 const mockGetAuth = vi.mocked(getAuth)
 const mockGetSessionId = vi.mocked(getSessionId)
 const mockDeleteSession = vi.mocked(deleteSession)
@@ -46,9 +45,7 @@ describe('Logout API', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Create mock request
-    mockRequest = {} as any as NextRequest
+    mockRequest = new NextRequest('http://localhost/api/auth/logout', { method: 'POST' })
   })
 
   describe('Session Handling', () => {
@@ -101,7 +98,7 @@ describe('Logout API', () => {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
         workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
-        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
       mockGetAuth.mockResolvedValue(mockAuth)
       mockCreateAuditLog.mockResolvedValue(undefined)
@@ -137,7 +134,7 @@ describe('Logout API', () => {
         entityType: 'auth',
         entityId: 'user-789',
         userId: 'user-789',
-        workspaceId: '', // Empty string when workspace is null
+        workspaceId: '',
       })
     })
 
@@ -214,14 +211,13 @@ describe('Logout API', () => {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
         workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
-        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
       mockGetAuth.mockResolvedValue(mockAuth)
       mockGetSessionId.mockReturnValue(undefined)
       mockCreateAuditLog.mockRejectedValue(new Error('Audit log failed'))
       mockClearCsrfToken.mockResolvedValue(undefined)
 
-      // Should not throw despite audit log error
       const result = await POST(mockRequest)
 
       expect(result.status).toBe(200)
@@ -235,7 +231,6 @@ describe('Logout API', () => {
       mockDeleteSession.mockRejectedValue(new Error('Session deletion failed'))
       mockClearCsrfToken.mockResolvedValue(undefined)
 
-      // Should not throw despite session deletion error
       const result = await POST(mockRequest)
 
       expect(result.status).toBe(200)
@@ -248,7 +243,6 @@ describe('Logout API', () => {
       mockGetSessionId.mockReturnValue(undefined)
       mockClearCsrfToken.mockRejectedValue(new Error('CSRF clear failed'))
 
-      // Should not throw despite CSRF error
       const result = await POST(mockRequest)
 
       expect(result.status).toBe(200)
@@ -263,7 +257,7 @@ describe('Logout API', () => {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
         workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
-        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: 'admin' as any, branchId: null },
+        membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
 
       mockGetAuth.mockResolvedValue(mockAuth)
@@ -278,7 +272,6 @@ describe('Logout API', () => {
       const data = await result.json()
       expect(data).toEqual({ ok: true })
 
-      // Verify all operations were called
       expect(mockDeleteSession).toHaveBeenCalledWith('session-123')
       expect(mockCreateAuditLog).toHaveBeenCalledWith({
         action: AuditAction.LOGOUT,
@@ -303,7 +296,6 @@ describe('Logout API', () => {
       const data = await result.json()
       expect(data).toEqual({ ok: true })
 
-      // Verify minimal operations
       expect(mockDeleteSession).not.toHaveBeenCalled()
       expect(mockCreateAuditLog).not.toHaveBeenCalled()
       expect(mockClearCsrfToken).toHaveBeenCalled()

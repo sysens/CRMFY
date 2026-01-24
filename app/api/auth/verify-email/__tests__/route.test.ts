@@ -1,8 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, Mock } from 'vitest'
 import { GET } from '../route'
 import { NextRequest } from 'next/server'
 
-// Mock dependencies
 vi.mock('@/lib/server/db', () => ({
   prisma: {
     user: {
@@ -19,50 +18,28 @@ vi.mock('@/lib/server/auth', () => ({
 import { prisma } from '@/lib/server/db'
 import { hashToken } from '@/lib/server/auth'
 
-// Type definitions for mocks
-type MockFunction<T = unknown> = {
-  (...args: unknown[]): T
-  mockResolvedValue: (value: T) => MockFunction<T>
-  mockRejectedValue: (value: unknown) => MockFunction<T>
-  mockReturnValue: (value: T) => MockFunction<T>
-  mockImplementation: (impl: (...args: unknown[]) => T) => MockFunction<T>
-  mockResolvedValueOnce: (value: T) => MockFunction<T>
-  mockRejectedValueOnce: (value: unknown) => MockFunction<T>
-  mock: {
-    calls: unknown[][]
-  }
-}
-
-// Properly typed mocks
-const mockPrisma = prisma as unknown as {
+const mockPrisma = {
   user: {
-    findFirst: MockFunction
-    update: MockFunction
-  }
+    findFirst: prisma.user.findFirst as Mock,
+    update: prisma.user.update as Mock,
+  },
 }
 
-const mockHashToken = hashToken as unknown as MockFunction<string>
+const mockHashToken = hashToken as Mock
 
 describe('Verify Email API', () => {
-  let mockRequest: NextRequest
-
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Create mock request with URL property
-    mockRequest = {
-      url: 'https://example.com/api/auth/verify-email',
-    } as any as NextRequest
   })
 
-  // Helper function to create mock request with specific URL
-  const createMockRequest = (url: string): NextRequest => ({
-    url,
-  } as any as NextRequest)
+  function createMockRequest(url: string): NextRequest {
+    return new NextRequest(url)
+  }
 
   describe('Token Validation', () => {
     it('should redirect to login with error when token is missing', async () => {
-      // Request without token parameter
+      const mockRequest = createMockRequest('https://example.com/api/auth/verify-email')
+
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
@@ -70,12 +47,9 @@ describe('Verify Email API', () => {
     })
 
     it('should redirect to login with error when token is empty string', async () => {
-      // Mock URL with empty token
-      const requestWithEmptyToken = {
-        url: 'https://example.com/api/auth/verify-email?token=',
-      } as any as NextRequest
+      const mockRequest = createMockRequest('https://example.com/api/auth/verify-email?token=')
 
-      const result = await GET(requestWithEmptyToken)
+      const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
       expect(result.headers.get('location')).toBe('https://example.com/login?error=Invalid%20token')
@@ -109,7 +83,7 @@ describe('Verify Email API', () => {
       const mockRequest = createMockRequest('https://example.com/api/auth/verify-email?token=valid-token')
       const mockUser = {
         id: 'user-123',
-        pendingEmail: null, // No pending email
+        pendingEmail: null,
       }
       mockPrisma.user.findFirst.mockResolvedValue(mockUser)
 
@@ -123,7 +97,7 @@ describe('Verify Email API', () => {
       const mockRequest = createMockRequest('https://example.com/api/auth/verify-email?token=valid-token')
       const mockUser = {
         id: 'user-123',
-        pendingEmail: '', // Empty pending email
+        pendingEmail: '',
       }
       mockPrisma.user.findFirst.mockResolvedValue(mockUser)
 
@@ -222,7 +196,6 @@ describe('Verify Email API', () => {
       const dbError = new Error('Database connection failed')
       mockPrisma.user.update.mockRejectedValue(dbError)
 
-      // Mock console.error to avoid test output pollution
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
       const result = await GET(mockRequest)
@@ -296,11 +269,10 @@ describe('Verify Email API', () => {
         },
       })
 
-      const callArgs = (mockPrisma.user.findFirst as any).mock.calls[0][0]
+      const callArgs = mockPrisma.user.findFirst.mock.calls[0][0]
       const currentTime = new Date()
       const gtCondition = callArgs.where.emailVerificationExpires.gt
 
-      // The gt condition should be close to current time
       expect(gtCondition.getTime()).toBeLessThanOrEqual(currentTime.getTime() + 1000)
       expect(gtCondition.getTime()).toBeGreaterThanOrEqual(currentTime.getTime() - 1000)
     })

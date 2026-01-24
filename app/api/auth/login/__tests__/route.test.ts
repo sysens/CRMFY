@@ -1,42 +1,41 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, Mock } from 'vitest'
 import { POST } from '../route'
 import { NextRequest } from 'next/server'
 
-// Mock dependencies with proper typing
 vi.mock('@/lib/server/db', () => ({
   prisma: {
     user: {
-      findUnique: vi.fn() as any,
+      findUnique: vi.fn(),
     },
     workspaceMember: {
-      findMany: vi.fn() as any,
+      findMany: vi.fn(),
     },
   },
 }))
 
 vi.mock('@/lib/server/auth', () => ({
-  createSession: vi.fn() as any,
-  setSessionCookie: vi.fn() as any,
-  verifyPassword: vi.fn() as any,
-  createRefreshToken: vi.fn() as any,
-  setRefreshCookie: vi.fn() as any,
+  createSession: vi.fn(),
+  setSessionCookie: vi.fn(),
+  verifyPassword: vi.fn(),
+  createRefreshToken: vi.fn(),
+  setRefreshCookie: vi.fn(),
 }))
 
 vi.mock('@/lib/server/rate-limit', () => ({
-  rateLimit: vi.fn() as any,
-  getIP: vi.fn() as any,
+  rateLimit: vi.fn(),
+  getIP: vi.fn(),
 }))
 
 vi.mock('@/lib/server/logger', () => ({
   logger: {
-    info: vi.fn() as any,
-    error: vi.fn() as any,
+    info: vi.fn(),
+    error: vi.fn(),
   },
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  generateCsrfToken: vi.fn() as any,
-  setCsrfCookieOnResponse: vi.fn() as any,
+  generateCsrfToken: vi.fn(),
+  setCsrfCookieOnResponse: vi.fn(),
 }))
 
 import { prisma } from '@/lib/server/db'
@@ -51,65 +50,37 @@ import { rateLimit, getIP } from '@/lib/server/rate-limit'
 import { logger } from '@/lib/server/logger'
 import { generateCsrfToken, setCsrfCookieOnResponse } from '@/lib/server/csrf'
 
-// Type definitions for mocks using ReturnType
-type MockedPrisma = {
+const mockPrisma = {
   user: {
-    findUnique: ReturnType<typeof vi.fn>
-  }
+    findUnique: prisma.user.findUnique as Mock,
+  },
   workspaceMember: {
-    findMany: ReturnType<typeof vi.fn>
-  }
-  $transaction: ReturnType<typeof vi.fn>
+    findMany: prisma.workspaceMember.findMany as Mock,
+  },
 }
 
-type MockedAuth = {
-  createSession: ReturnType<typeof vi.fn>
-  setSessionCookie: ReturnType<typeof vi.fn>
-  verifyPassword: ReturnType<typeof vi.fn>
-  createRefreshToken: ReturnType<typeof vi.fn>
-  setRefreshCookie: ReturnType<typeof vi.fn>
-}
+const mockCreateSession = createSession as Mock
+const mockSetSessionCookie = setSessionCookie as Mock
+const mockVerifyPassword = verifyPassword as Mock
+const mockCreateRefreshToken = createRefreshToken as Mock
+const mockSetRefreshCookie = setRefreshCookie as Mock
+const mockRateLimit = rateLimit as Mock
+const mockGetIP = getIP as Mock
+const mockLogger = logger as unknown as { info: Mock; error: Mock }
+const mockGenerateCsrfToken = generateCsrfToken as Mock
+const mockSetCsrfCookieOnResponse = setCsrfCookieOnResponse as Mock
 
-type MockedRateLimit = {
-  rateLimit: ReturnType<typeof vi.fn>
-  getIP: ReturnType<typeof vi.fn>
+function createMockRequest(body: Record<string, unknown>): NextRequest {
+  return new NextRequest('http://localhost/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json' },
+  })
 }
-
-type MockedLogger = {
-  logger: {
-    info: ReturnType<typeof vi.fn>
-    error: ReturnType<typeof vi.fn>
-  }
-}
-
-type MockedCsrf = {
-  generateCsrfToken: ReturnType<typeof vi.fn>
-  setCsrfCookieOnResponse: ReturnType<typeof vi.fn>
-}
-
-// Properly typed mocks
-const mockPrisma = prisma as unknown as MockedPrisma
-const mockCreateSession = createSession as unknown as ReturnType<typeof vi.fn>
-const mockSetSessionCookie = setSessionCookie as unknown as ReturnType<typeof vi.fn>
-const mockVerifyPassword = verifyPassword as unknown as ReturnType<typeof vi.fn>
-const mockCreateRefreshToken = createRefreshToken as unknown as ReturnType<typeof vi.fn>
-const mockSetRefreshCookie = setRefreshCookie as unknown as ReturnType<typeof vi.fn>
-const mockRateLimit = rateLimit as unknown as ReturnType<typeof vi.fn>
-const mockGetIP = getIP as unknown as ReturnType<typeof vi.fn>
-const mockLogger = logger as unknown as MockedLogger['logger']
-const mockGenerateCsrfToken = generateCsrfToken as unknown as ReturnType<typeof vi.fn>
-const mockSetCsrfCookieOnResponse = setCsrfCookieOnResponse as unknown as ReturnType<typeof vi.fn>
 
 describe('Login API', () => {
-  let mockRequest: NextRequest
-
   beforeEach(() => {
     vi.clearAllMocks()
-
-    // Create mock request
-    mockRequest = {
-      json: vi.fn(),
-    } as any as NextRequest
   })
 
   describe('Rate Limiting', () => {
@@ -120,6 +91,11 @@ describe('Login API', () => {
         remaining: 0,
         retryAfter: 300,
         reset: 300,
+      })
+
+      const mockRequest = createMockRequest({
+        email: 'test@example.com',
+        password: 'password123',
       })
 
       const result = await POST(mockRequest)
@@ -139,12 +115,12 @@ describe('Login API', () => {
         reset: 300,
       })
 
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
         password: 'password123',
       })
 
-      mockPrisma.user.findUnique.mockResolvedValue(null) // User not found
+      mockPrisma.user.findUnique.mockResolvedValue(null)
 
       const result = await POST(mockRequest)
 
@@ -164,7 +140,7 @@ describe('Login API', () => {
     })
 
     it('should return 400 for invalid email format', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'invalid-email',
         password: 'password123',
       })
@@ -178,7 +154,7 @@ describe('Login API', () => {
     })
 
     it('should return 400 for missing password', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'test@example.com',
       })
 
@@ -191,7 +167,11 @@ describe('Login API', () => {
     })
 
     it('should return 400 when request body is invalid JSON', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Invalid JSON'))
+      const mockRequest = new NextRequest('http://localhost/api/auth/login', {
+        method: 'POST',
+        body: 'invalid json',
+        headers: { 'Content-Type': 'application/json' },
+      })
 
       const result = await POST(mockRequest)
 
@@ -210,7 +190,7 @@ describe('Login API', () => {
     })
 
     it('should return 401 for non-existent user', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'nonexistent@example.com',
         password: 'password123',
       })
@@ -226,7 +206,7 @@ describe('Login API', () => {
     })
 
     it('should return 401 for wrong password', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'wrongpassword',
       })
@@ -250,7 +230,7 @@ describe('Login API', () => {
     })
 
     it('should return 400 when user has no workspaces', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
       })
@@ -275,7 +255,7 @@ describe('Login API', () => {
     })
 
     it('should return 403 when specified workspace not found', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
         workspaceId: 'nonexistent-workspace',
@@ -310,7 +290,7 @@ describe('Login API', () => {
     })
 
     it('should login successfully with default workspace', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
       })
@@ -356,7 +336,7 @@ describe('Login API', () => {
     })
 
     it('should login successfully with specified workspace', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
         workspaceId: 'workspace-2',
@@ -404,7 +384,7 @@ describe('Login API', () => {
     })
 
     it('should set refresh token when rememberMe is true', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
         rememberMe: true,
@@ -451,7 +431,7 @@ describe('Login API', () => {
     })
 
     it('should handle database connection errors', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
       })
@@ -464,11 +444,10 @@ describe('Login API', () => {
       expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.error).toContain('Database connection failed')
-      // Note: P1001 errors don't call logger.error, they return early
     })
 
     it('should handle generic database errors', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
       })
@@ -496,7 +475,7 @@ describe('Login API', () => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockRateLimit.mockResolvedValue({ isAllowed: true })
 
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: '  User@Example.COM  ',
         password: 'password123',
       })
@@ -544,7 +523,7 @@ describe('Login API', () => {
     })
 
     it('should include all required fields in successful response', async () => {
-      ;(mockRequest.json as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      const mockRequest = createMockRequest({
         email: 'user@example.com',
         password: 'password123',
       })

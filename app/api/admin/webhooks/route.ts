@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 
@@ -16,8 +17,8 @@ export async function GET(req: NextRequest) {
   const provider = url.searchParams.get("provider")
   const status = url.searchParams.get("status")
 
-  const where: any = { workspaceId }
-  if (provider) where.provider = provider
+  const where: Prisma.WebhookLogWhereInput = { workspaceId }
+  if (provider) where.provider = provider as Prisma.EnumProviderFilter
   if (status) where.status = status
 
   const [total, logs] = await prisma.$transaction([
