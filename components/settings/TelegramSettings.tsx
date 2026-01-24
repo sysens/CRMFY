@@ -39,6 +39,25 @@ const formatDuration = (totalSeconds: number) => {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
 }
 
+const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit, timeoutMs = 15000) => {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(input, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+const resolveErrorMessage = (err: unknown, fallback: string) => {
+  const maybeError = err as { name?: string; message?: string }
+  if (maybeError?.name === "AbortError") {
+    return "So'rov vaqti tugadi. Qayta urinib ko'ring."
+  }
+  if (err instanceof Error) return err.message
+  return fallback
+}
+
 const TelegramSettings = () => {
   const [account, setAccount] = useState<TelegramAccount | null>(null)
   const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
@@ -117,7 +136,7 @@ const TelegramSettings = () => {
     setError(null)
     setWaitSeconds(null)
     try {
-      const res = await fetch("/api/integrations/telegram/connect", {
+      const res = await fetchWithTimeout("/api/integrations/telegram/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -141,7 +160,7 @@ const TelegramSettings = () => {
       setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kod yuborishda xatolik")
+      setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
     } finally {
       setConnecting(false)
     }
@@ -155,7 +174,7 @@ const TelegramSettings = () => {
     setConnecting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/telegram/connect", {
+      const res = await fetchWithTimeout("/api/integrations/telegram/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -174,7 +193,7 @@ const TelegramSettings = () => {
         await loadStatus()
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kodni tekshirishda xatolik")
+      setError(resolveErrorMessage(err, "Kodni tekshirishda xatolik"))
     } finally {
       setConnecting(false)
     }
@@ -188,7 +207,7 @@ const TelegramSettings = () => {
     setConnecting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/telegram/connect", {
+      const res = await fetchWithTimeout("/api/integrations/telegram/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -205,7 +224,7 @@ const TelegramSettings = () => {
         await loadStatus()
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "2FA xatolik")
+      setError(resolveErrorMessage(err, "2FA xatolik"))
     } finally {
       setConnecting(false)
     }
