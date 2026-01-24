@@ -1,12 +1,11 @@
-import { Prisma, Role } from "@prisma/client"
+import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
-
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { pipelineService } from "@/lib/server/services"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -27,15 +26,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const pipeline = await prisma.pipeline.findFirst({
-    where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
-  })
-  if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const existing = await pipelineService.getById(id, auth.workspace.id)
+  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const data: Prisma.PipelineUpdateInput = {}
-  if (parsed.data.name !== undefined) data.name = parsed.data.name
-
-  const updated = await prisma.pipeline.update({ where: { id: pipeline.id }, data })
+  const updated = await pipelineService.update(id, auth.workspace.id, parsed.data)
 
   await createAuditLog({
     action: AuditAction.UPDATE,
@@ -43,7 +37,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     entityId: updated.id,
     userId: auth.user.id,
     workspaceId: auth.workspace.id,
-    payload: { old: { name: pipeline.name }, new: { name: updated.name } }
+    payload: { old: { name: existing.name }, new: { name: updated.name } }
   })
 
   return NextResponse.json({ pipeline: updated })
@@ -54,10 +48,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const pipeline = await prisma.pipeline.findFirst({
-    where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
-    include: { stages: { where: { deletedAt: null }, orderBy: { order: "asc" } } },
-  })
+  const pipeline = await pipelineService.getById(id, auth.workspace.id)
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   return NextResponse.json({ pipeline })
@@ -73,15 +64,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const pipeline = await prisma.pipeline.findFirst({
-    where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
-  })
+  const pipeline = await pipelineService.getById(id, auth.workspace.id)
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  await prisma.pipeline.update({
-    where: { id: pipeline.id },
-    data: { deletedAt: new Date() }
-  })
+  await pipelineService.delete(id, auth.workspace.id)
 
   await createAuditLog({
     action: AuditAction.DELETE,

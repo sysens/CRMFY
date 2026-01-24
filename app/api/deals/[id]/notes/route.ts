@@ -1,10 +1,9 @@
-import { TimelineEntityType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { recordTimelineEvent } from "@/lib/server/events"
+import { noteService } from "@/lib/server/services"
 
 const createSchema = z.object({
   body: z.string().trim().min(1),
@@ -20,10 +19,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const notes = await prisma.note.findMany({
-    where: { dealId: deal.id, workspaceId: auth.workspace.id },
-    include: { author: true },
-    orderBy: { createdAt: "desc" },
+  const notes = await noteService.list({
+    workspaceId: auth.workspace.id,
+    dealId: deal.id,
   })
 
   return NextResponse.json({ notes })
@@ -44,23 +42,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const note = await prisma.note.create({
-    data: {
-      workspaceId: auth.workspace.id,
-      dealId: deal.id,
-      contactId: deal.contactId ?? undefined,
-      authorId: auth.user.id,
-      body: parsed.data.body,
-    },
-    include: { author: true },
-  })
-
-  await recordTimelineEvent({
+  const note = await noteService.create({
     workspaceId: auth.workspace.id,
-    entityType: TimelineEntityType.deal,
-    entityId: deal.id,
-    type: "deal.note_created",
-    payload: { noteId: note.id, body: note.body },
+    dealId: deal.id,
+    contactId: deal.contactId ?? undefined,
+    authorId: auth.user.id,
+    body: parsed.data.body,
   })
 
   return NextResponse.json({ note })

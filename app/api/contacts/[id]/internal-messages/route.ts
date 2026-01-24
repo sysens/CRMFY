@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
+import { internalMessageService } from "@/lib/server/services"
 
 const internalMessageSchema = z.object({
   body: z.string().min(1, "Message body is required").max(10000),
@@ -13,21 +13,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { id } = await params
-  const messages = await prisma.internalMessage.findMany({
-    where: {
-      contactId: id,
-      workspaceId: auth.workspace.id,
-    },
-    include: {
-      author: {
-        select: {
-          id: true,
-          name: true,
-          avatarUrl: true,
-        },
-      },
-    },
-    orderBy: { createdAt: "asc" },
+  const messages = await internalMessageService.list({
+    workspaceId: auth.workspace.id,
+    contactId: id,
   })
 
   return NextResponse.json({ messages })
@@ -47,55 +35,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { body, mentions } = parsed.data
 
-  const message = await prisma.internalMessage.create({
-    data: {
-      body,
-      mentions: mentions || [],
-      contactId: id,
-      authorId: auth.user.id,
-      workspaceId: auth.workspace.id,
-    },
-    include: {
-      author: {
-        select: {
-          id: true,
-          name: true,
-          avatarUrl: true,
-        },
-      },
-      contact: {
-        select: { name: true }
-      }
-    },
-  })
-
-  if (mentions && mentions.length > 0) {
-    const mentionedUsers = await prisma.user.findMany({
-      where: {
-        id: { in: mentions },
-        memberships: { some: { workspaceId: auth.workspace.id } }
-      },
-      select: { id: true }
-    })
-
-    const notifications = mentionedUsers
-      .filter(user => user.id !== auth.user.id)
-      .map(user => ({
-        workspaceId: auth.workspace!.id,
-        userId: user.id,
-        type: "mention",
-        title: "Sizni belgilashdi",
-        body: `${auth.user.name || auth.user.email} sizni "${message.contact?.name || 'kontakt'}" kontakti izohida belgiladi`,
-        link: `/contacts?id=${id}`
-      }))
-
-    if (notifications.length > 0) {
-      await prisma.notification.createMany({
-        data: notifications,
-        skipDuplicates: true,
-      })
-    }
-  }
+  const message = await internalMessageService.create({
+    workspaceId: auth.workspace.id,
+    contactId: id,
+    authorId: auth.user.id,
+    body,
+    mentions,
+  }, auth.user.name || auth.user.email)
 
   return NextResponse.json({ message })
 }

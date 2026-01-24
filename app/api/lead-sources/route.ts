@@ -3,9 +3,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
-import { ensureLeadSource, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { requireRole } from "@/lib/server/tenant"
+import { leadSourceService, slugifyLeadSource } from "@/lib/server/services"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -22,10 +21,10 @@ export async function GET(req: NextRequest) {
   const activeParam = url.searchParams.get("active")
   const activeFilter = activeParam === null ? undefined : activeParam === "true"
 
-  const sources = await prisma.leadSource.findMany({
-    where: { workspaceId: auth.workspace.id, ...(activeFilter === undefined ? {} : { active: activeFilter }) },
-    orderBy: { name: "asc" },
-    ...(includeCounts ? { include: { _count: { select: { contacts: true, deals: true } } } } : {}),
+  const sources = await leadSourceService.list({
+    workspaceId: auth.workspace.id,
+    active: activeFilter,
+    includeCounts,
   })
 
   return NextResponse.json({ sources })
@@ -48,9 +47,10 @@ export async function POST(req: NextRequest) {
   const { name, slug, active = true } = parsed.data
   const normalizedSlug = slugifyLeadSource(slug ?? name)
 
-  const source = await ensureLeadSource(auth.workspace.id, normalizedSlug, name)
+  const source = await leadSourceService.ensureLeadSource(auth.workspace.id, normalizedSlug, name)
+  
   if (source.active !== active) {
-    const updated = await prisma.leadSource.update({ where: { id: source.id }, data: { active } })
+    const updated = await leadSourceService.update(source.id, auth.workspace.id, { active })
     return NextResponse.json({ source: updated }, { status: 201 })
   }
 
