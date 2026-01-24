@@ -1,11 +1,48 @@
 import 'dotenv/config'
 import { TelegramClient, Api } from 'telegram'
 import { StringSession } from 'telegram/sessions'
-import { NewMessage } from 'telegram/events'
+import { NewMessage, NewMessageEvent } from 'telegram/events'
 import { Redis } from 'ioredis'
 import { PrismaClient } from '@prisma/client'
 import * as http from 'http'
 import * as crypto from 'crypto'
+
+interface TelegramError extends Error {
+  code?: number
+}
+
+interface AuthRequestData {
+  action: string
+  sessionId: string
+  phone?: string
+  code?: string
+  password?: string
+  phoneCodeHash?: string
+}
+
+interface SendMessageData {
+  channelAccountId: string
+  chatId: string
+  text: string
+  messageId: string
+  media?: { url: string }
+}
+
+interface SyncHistoryData {
+  channelAccountId: string
+  workspaceId: string
+  chatId: string
+  limit?: number
+}
+
+interface GetMeData {
+  channelAccountId: string
+  requestId: string
+}
+
+interface DisconnectData {
+  channelAccountId: string
+}
 
 const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
@@ -196,7 +233,7 @@ async function initializeTelegramClients() {
       activeClients.set(channel.id, client)
 
       // Listen for new messages
-      client.addEventHandler(async (event: any) => {
+      client.addEventHandler(async (event: NewMessageEvent) => {
         console.log(`[telegram-service] Event received for ${channel.id}`)
         const message = event.message
         
@@ -240,13 +277,14 @@ async function initializeTelegramClients() {
         console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
       }, new NewMessage({}))
 
-    } catch (error: any) {
+    } catch (error) {
+      const telegramError = error as TelegramError
       console.error(`[telegram-service] Failed to connect ${channel.id}:`, error)
       
       // Check if it's an auth error
-      if (error?.message?.includes('AUTH_KEY') || 
-          error?.message?.includes('SESSION_') || 
-          error?.code === 401) {
+      if (telegramError?.message?.includes('AUTH_KEY') || 
+          telegramError?.message?.includes('SESSION_') || 
+          telegramError?.code === 401) {
         console.log(`[telegram-service] Auth error for ${channel.id}, marking as disconnected`)
         await prisma.channelAccount.update({
           where: { id: channel.id },
@@ -266,7 +304,7 @@ async function initializeTelegramClients() {
 // AUTHENTICATION FUNCTIONS
 // ============================================
 
-async function handleAuthRequest(data: any) {
+async function handleAuthRequest(data: AuthRequestData) {
   const { action, sessionId, phone, code, password } = data
 
   try {
@@ -286,11 +324,12 @@ async function handleAuthRequest(data: any) {
         action: 'client-created',
       }))
       
-    } else if (action === 'send-code') {
-      const client = tempClients.get(sessionId)
-      if (!client) throw new Error('Client not found')
-      
-      await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
+      } else if (action === 'send-code') {
+        const client = tempClients.get(sessionId)
+        if (!client) throw new Error('Client not found')
+        if (!phone) throw new Error('Phone number is required')
+        
+        await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
       
       await safeRedisPublish('telegram:auth-response', JSON.stringify({
         sessionId,
@@ -325,17 +364,18 @@ async function handleAuthRequest(data: any) {
       const client = tempClients.get(sessionId)
       if (!client) throw new Error('Client not found')
       
-      // Sign in with 2FA password
-      try {
-        await client.signInWithPassword(
-          { apiId: API_ID, apiHash: API_HASH },
-          {
-            password,
-            onError: (err: Error) => {
-              throw err
-            },
-          }
-        )
+        // Sign in with 2FA password
+        try {
+          if (!password) throw new Error('Password is required')
+          await client.signInWithPassword(
+            { apiId: API_ID, apiHash: API_HASH },
+            {
+              password: async () => password,
+              onError: (err: Error) => {
+                throw err
+              },
+            }
+          )
         
         const sessionString = (client.session as StringSession).save()
         
@@ -366,7 +406,7 @@ async function handleAuthRequest(data: any) {
 // MESSAGE SENDING
 // ============================================
 
-async function handleSendMessage(data: any) {
+async function handleSendMessage(data: SendMessageData) {
   const { channelAccountId, chatId, text, messageId, media } = data
   
   try {
@@ -395,13 +435,14 @@ async function handleSendMessage(data: any) {
     }))
     
     console.log(`[telegram-service] Message sent: ${channelAccountId} -> ${chatId}`)
-  } catch (error: any) {
+  } catch (error) {
+    const telegramError = error as TelegramError
     console.error('[telegram-service] Failed to send message:', error)
     
     // Check if it's an auth error
-    if (error?.message?.includes('AUTH_KEY') || 
-        error?.message?.includes('SESSION_') || 
-        error?.code === 401) {
+    if (telegramError?.message?.includes('AUTH_KEY') || 
+        telegramError?.message?.includes('SESSION_') || 
+        telegramError?.code === 401) {
       console.log(`[telegram-service] Auth error for ${channelAccountId}, marking as disconnected`)
       
       await prisma.channelAccount.update({
@@ -431,7 +472,7 @@ async function handleSendMessage(data: any) {
 // HISTORY SYNC
 // ============================================
 
-async function handleSyncHistory(data: any) {
+async function handleSyncHistory(data: SyncHistoryData) {
   const { channelAccountId, workspaceId, chatId, limit = 100 } = data
   
   try {
@@ -505,7 +546,7 @@ async function handleSyncHistory(data: any) {
 // GET USER INFO
 // ============================================
 
-async function handleGetMe(data: any) {
+async function handleGetMe(data: GetMeData) {
   const { channelAccountId, requestId } = data
   
   try {
@@ -541,7 +582,7 @@ async function handleGetMe(data: any) {
 // DISCONNECT CLIENT
 // ============================================
 
-async function handleDisconnect(data: any) {
+async function handleDisconnect(data: DisconnectData) {
   const { channelAccountId } = data
   
   try {

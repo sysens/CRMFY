@@ -30,8 +30,12 @@ async function main() {
     console.log('3. Scan QR code or enter phone code')
     console.log('4. Complete authentication')
   } else {
+    interface TelegramCredentials {
+      phone?: string
+      username?: string
+    }
     accounts.forEach((acc, idx) => {
-      const creds = acc.credentials as any
+        const creds = acc.credentials as TelegramCredentials | null
       console.log(`${idx + 1}. Account:`)
       console.log(`   ID: ${acc.id}`)
       console.log(`   Name: ${acc.name}`)

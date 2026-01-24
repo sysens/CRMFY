@@ -25,9 +25,17 @@ async function main() {
     console.log('============================================================')
     console.log(JSON.stringify(data, null, 2))
 
+    interface KanbanColumn {
+      id: string
+      name: string
+      color: string
+      stageType: string
+      deals?: { id: string }[]
+    }
+
     if (data.columns) {
       console.log(`\n✓ Found ${data.columns.length} columns`)
-      data.columns.forEach((col: any, idx: number) => {
+      data.columns.forEach((col: KanbanColumn, idx: number) => {
         console.log(`\n${idx + 1}. ${col.name}`)
         console.log(`   ID: ${col.id}`)
         console.log(`   Color: ${col.color}`)

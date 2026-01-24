@@ -69,10 +69,15 @@ async function main() {
       requestId
     }))
 
-    try {
-      const response = await responsePromise as any
+      interface ValidityResponse {
+        success: boolean
+        user?: { firstName: string; username: string }
+        error?: string
+      }
+      try {
+        const response = await responsePromise as ValidityResponse
       
-      if (response.success) {
+      if (response.success && response.user) {
         console.log(`   ✅ Session is valid`)
         console.log(`   User: ${response.user.firstName} (@${response.user.username})`)
       } else {
@@ -91,8 +96,9 @@ async function main() {
         
         console.log(`   ✅ Marked as disconnected`)
       }
-    } catch (error: any) {
-      console.log(`   ❌ Failed to check: ${error.message}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      console.log(`   ❌ Failed to check: ${message}`)
       console.log(`   ⚠️  This might mean telegram-service is not running or session is invalid`)
       console.log(`   🔄 Marking as disconnected...`)
       
