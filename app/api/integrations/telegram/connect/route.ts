@@ -211,7 +211,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
     }
 
-      let client: TelegramClientStub | undefined
+    if (telegramSession.status !== "pending_code" || !telegramSession.phoneCodeHash) {
+      await resetTelegramAuthState(channelAccountId)
+      return NextResponse.json(
+        {
+          error: "Sessiya eskirgan. Iltimos, kodni qaytadan yuboring.",
+          reset: true,
+        },
+        { status: 400 }
+      )
+    }
+
+        let client: TelegramClientStub | undefined
+
       let storedSessionId: string | null = null
       try {
         let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
@@ -372,18 +384,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Session topilmadi" }, { status: 404 })
     }
 
-      try {
-        let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
-        if (!sessionString) {
-          sessionString = decryptSecret(telegramSession.sessionString)
-        }
+    if (telegramSession.status !== "pending_2fa") {
+      await resetTelegramAuthState(channelAccountId)
+      return NextResponse.json(
+        {
+          error: "Sessiya eskirgan. Iltimos, kodni qaytadan yuboring.",
+          reset: true,
+        },
+        { status: 400 }
+      )
+    }
 
-        if (!sessionString || sessionString.trim().length === 0) {
-          return NextResponse.json(
-            { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring." },
-            { status: 400 }
-          )
-        }
+        try {
+          let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+          if (!sessionString) {
+            sessionString = decryptSecret(telegramSession.sessionString)
+          }
+
+          if (!sessionString || sessionString.trim().length === 0) {
+            await resetTelegramAuthState(channelAccountId)
+            return NextResponse.json(
+              { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring.", reset: true },
+              { status: 400 }
+            )
+          }
+
 
         // Get stored sessionId from send_code step
         const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
