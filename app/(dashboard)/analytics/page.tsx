@@ -254,7 +254,7 @@ export default function AnalyticsPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={roiData as any[]}
+                    data={roiData}
                     dataKey="dealCount"
                     nameKey="source"
                     cx="50%"

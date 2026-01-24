@@ -36,8 +36,8 @@ export default function WorkspaceForm() {
       if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi')
 
       router.push('/dashboard')
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
       setLoading(false)
     }

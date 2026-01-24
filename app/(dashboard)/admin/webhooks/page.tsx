@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { format } from 'date-fns';
 
+import { Prisma } from '@prisma/client';
+
 interface WebhookLog {
   id: string;
   provider: string;
@@ -17,7 +19,7 @@ interface WebhookLog {
   status: string;
   deduped: boolean;
   message: string | null;
-  metadata: any;
+  metadata: Prisma.JsonValue;
   createdAt: string;
 }
 

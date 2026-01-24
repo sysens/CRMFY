@@ -1,11 +1,42 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, Mock } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom'
 import LoginPage from '../page'
 import { loginAction } from '@/lib/actions/auth'
+import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 
-// Mock dependencies
+interface MockButtonProps {
+  children: React.ReactNode
+  type?: 'button' | 'submit' | 'reset'
+  disabled?: boolean
+  [key: string]: unknown
+}
+
+interface MockInputProps {
+  type?: string
+  value?: string
+  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void
+  [key: string]: unknown
+}
+
+interface MockCheckboxProps {
+  checked?: boolean
+  onCheckedChange?: (checked: boolean) => void
+  [key: string]: unknown
+}
+
+interface MockLabelProps {
+  children: React.ReactNode
+  htmlFor?: string
+  [key: string]: unknown
+}
+
+interface MockCardProps {
+  children: React.ReactNode
+  [key: string]: unknown
+}
+
 vi.mock('next/navigation', () => ({
   useRouter: vi.fn(),
 }))
@@ -15,11 +46,11 @@ vi.mock('@/lib/actions/auth', () => ({
 }))
 
 vi.mock('@/lib/utils', () => ({
-  cn: vi.fn((...classes) => classes.filter(Boolean).join(' ')),
+  cn: vi.fn((...classes: unknown[]) => classes.filter(Boolean).join(' ')),
 }))
 
 vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, type, disabled, ...props }: any) => (
+  Button: ({ children, type, disabled, ...props }: MockButtonProps) => (
     <button type={type} disabled={disabled} {...props}>
       {children}
     </button>
@@ -27,7 +58,7 @@ vi.mock('@/components/ui/button', () => ({
 }))
 
 vi.mock('@/components/ui/input', () => ({
-  Input: ({ type, value, onChange, ...props }: any) => (
+  Input: ({ type, value, onChange, ...props }: MockInputProps) => (
     <input
       type={type || 'text'}
       value={value}
@@ -38,7 +69,7 @@ vi.mock('@/components/ui/input', () => ({
 }))
 
 vi.mock('@/components/ui/checkbox', () => ({
-  Checkbox: ({ checked, onCheckedChange, ...props }: any) => (
+  Checkbox: ({ checked, onCheckedChange, ...props }: MockCheckboxProps) => (
     <input
       type="checkbox"
       checked={checked}
@@ -49,7 +80,7 @@ vi.mock('@/components/ui/checkbox', () => ({
 }))
 
 vi.mock('@/components/ui/label', () => ({
-  Label: ({ children, htmlFor, ...props }: any) => (
+  Label: ({ children, htmlFor, ...props }: MockLabelProps) => (
     <label htmlFor={htmlFor} {...props}>
       {children}
     </label>
@@ -65,18 +96,18 @@ vi.mock('lucide-react', () => ({
 }))
 
 vi.mock('@/components/ui/card', () => ({
-  Card: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-  CardContent: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-  CardDescription: ({ children, ...props }: any) => <span {...props}>{children}</span>,
-  CardFooter: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-  CardHeader: ({ children, ...props }: any) => <div {...props}>{children}</div>,
-  CardTitle: ({ children, ...props }: any) => <h1 {...props}>{children}</h1>,
+  Card: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
+  CardContent: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
+  CardDescription: ({ children, ...props }: MockCardProps) => <span {...props}>{children}</span>,
+  CardFooter: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
+  CardHeader: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
+  CardTitle: ({ children, ...props }: MockCardProps) => <h1 {...props}>{children}</h1>,
 }))
 
 import { useRouter } from 'next/navigation'
 
 describe('LoginPage', () => {
-  let mockRouter: any
+  let mockRouter: { push: Mock; refresh: Mock }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -84,7 +115,7 @@ describe('LoginPage', () => {
       push: vi.fn(),
       refresh: vi.fn(),
     }
-    ;(useRouter as any).mockReturnValue(mockRouter)
+    vi.mocked(useRouter).mockReturnValue(mockRouter as unknown as AppRouterInstance)
   })
 
   describe('Form Validation', () => {
@@ -138,7 +169,7 @@ describe('LoginPage', () => {
   describe('Form Submission', () => {
     it('should show loading state during submission', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)))
+      vi.mocked(loginAction).mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)))
 
       render(<LoginPage />)
 
@@ -156,7 +187,7 @@ describe('LoginPage', () => {
 
     it('should show error message when login fails', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({ error: 'Invalid credentials' })
+      vi.mocked(loginAction).mockResolvedValue({ error: 'Invalid credentials' })
 
       render(<LoginPage />)
 
@@ -176,7 +207,7 @@ describe('LoginPage', () => {
 
     it('should redirect admin user to administrator page', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({
+      vi.mocked(loginAction).mockResolvedValue({
         success: true,
         isAdmin: true
       })
@@ -199,7 +230,7 @@ describe('LoginPage', () => {
 
     it('should redirect regular user to dashboard', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({
+      vi.mocked(loginAction).mockResolvedValue({
         success: true,
         isAdmin: false
       })
@@ -222,7 +253,7 @@ describe('LoginPage', () => {
 
     it('should handle unexpected errors gracefully', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockRejectedValue(new Error('Network error'))
+      vi.mocked(loginAction).mockRejectedValue(new Error('Network error'))
 
       render(<LoginPage />)
 
@@ -249,15 +280,12 @@ describe('LoginPage', () => {
       const passwordInput = screen.getByLabelText(/parol/i)
       const toggleButton = screen.getByRole('button', { name: /toggle password visibility/i })
 
-      // Initially password should be hidden
       expect(passwordInput).toHaveAttribute('type', 'password')
 
-      // Click to show password
       await user.click(toggleButton)
       expect(passwordInput).toHaveAttribute('type', 'text')
       expect(screen.getByTestId('eye-icon')).toBeInTheDocument()
 
-      // Click again to hide password
       await user.click(toggleButton)
       expect(passwordInput).toHaveAttribute('type', 'password')
       expect(screen.getByTestId('eye-off-icon')).toBeInTheDocument()
@@ -267,7 +295,7 @@ describe('LoginPage', () => {
   describe('Remember Me Checkbox', () => {
     it('should include rememberMe in form data', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
 
       render(<LoginPage />)
 
@@ -292,7 +320,7 @@ describe('LoginPage', () => {
 
     it('should default rememberMe to false', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
 
       render(<LoginPage />)
 
@@ -330,7 +358,7 @@ describe('LoginPage', () => {
 
     it('should render error message styling correctly', async () => {
       const user = userEvent.setup()
-      ;(loginAction as any).mockResolvedValue({ error: 'Login failed' })
+      vi.mocked(loginAction).mockResolvedValue({ error: 'Login failed' })
 
       render(<LoginPage />)
 
@@ -353,8 +381,7 @@ describe('LoginPage', () => {
     it('should clear previous errors on new submission', async () => {
       const user = userEvent.setup()
 
-      // First submission with error
-      ;(loginAction as any).mockResolvedValueOnce({ error: 'First error' })
+      vi.mocked(loginAction).mockResolvedValueOnce({ error: 'First error' })
       render(<LoginPage />)
 
       const emailInput = screen.getByLabelText(/email/i)
@@ -369,8 +396,7 @@ describe('LoginPage', () => {
         expect(screen.getByText('First error')).toBeInTheDocument()
       })
 
-      // Second submission should clear first error
-      ;(loginAction as any).mockResolvedValueOnce({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValueOnce({ success: true, isAdmin: false })
       await user.clear(emailInput)
       await user.clear(passwordInput)
       await user.type(emailInput, 'user@example.com')
@@ -391,17 +417,15 @@ describe('LoginPage', () => {
       const passwordInput = screen.getByLabelText(/parol/i)
       const submitButton = screen.getByRole('button', { name: /kirish/i })
 
-      // First submit with invalid data
       await user.click(submitButton)
       await waitFor(() => {
         expect(screen.getByText("Email noto'g'ri kiritildi")).toBeInTheDocument()
         expect(screen.getByText('Parol kiritilishi shart')).toBeInTheDocument()
       })
 
-      // Then fill valid data
       await user.type(emailInput, 'test@example.com')
       await user.type(passwordInput, 'password123')
-      ;(loginAction as any).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
 
       await user.click(submitButton)
 

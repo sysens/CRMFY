@@ -50,8 +50,8 @@ function SetupPasswordForm() {
       } else {
         router.push('/onboarding/workspace')
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
       setLoading(false)
     }
