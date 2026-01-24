@@ -90,14 +90,10 @@ async function isAllowedUrl(url: string): Promise<{ allowed: boolean; reason?: s
     }
     
     if (!isAllowedHost(parsed.hostname)) {
-      return { allowed: false, reason: 'host_not_allowed' }
-    }
-    
-    if (parsed.hostname.includes('cdn-telegram.org')) {
-      // MTProto CDN URLs are allowed
-    }
-    
-    const dnsCheck = await checkDNSRebinding(parsed.hostname)
+        return { allowed: false, reason: 'host_not_allowed' }
+      }
+      
+      const dnsCheck = await checkDNSRebinding(parsed.hostname)
     if (!dnsCheck.safe) {
       return { allowed: false, reason: 'dns_rebinding' }
     }
