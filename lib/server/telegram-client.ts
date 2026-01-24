@@ -479,11 +479,13 @@ interface IncomingTelegramMessage {
 async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
   const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory, media, mediaInfo } = data
 
-  // Use lock to prevent race conditions
   const lockKey = `lock:telegram:message:${workspaceId}:${messageId}`
   const pub = getPublisher()
+  let lockAcquired = false
+  
   if (pub) {
-    const lockAcquired = await pub.set(lockKey, "processing", "EX", 10, "NX")
+    const result = await pub.set(lockKey, "processing", "EX", 10, "NX")
+    lockAcquired = !!result
     if (!lockAcquired) {
       logger.debug({ messageId }, "Message already being processed, skipping")
       return
@@ -665,11 +667,8 @@ async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
 
     logger.info({ messageId: savedMessage.id, chatId, isHistory }, "Telegram message saved from service")
   } finally {
-    // Release lock
-    if (pub) {
-      await pub.del(lockKey).catch(() => {
-        // Ignore errors when releasing lock
-      })
+    if (pub && lockAcquired) {
+      await pub.del(lockKey).catch(() => {})
     }
   }
 }

@@ -163,6 +163,7 @@ export async function saveIncomingMessage(params: {
   })
 
   if (mediaInfo) {
+    try {
       await telegramMediaQueue.add("process-media", {
         channelAccountId: accountId,
         workspaceId,
@@ -172,7 +173,10 @@ export async function saveIncomingMessage(params: {
         fileName: `${workspaceId}/telegram/${mediaInfo.fileName}`,
         mediaType: mediaInfo.mediaType,
       })
+    } catch (error) {
+      console.error("Failed to add media to queue:", error)
     }
+  }
 
   await recordTimelineEvent({
     workspaceId,

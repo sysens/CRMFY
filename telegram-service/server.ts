@@ -216,20 +216,21 @@ const tempClients = new Map<string, TelegramClient>() // For auth flow
 const healthCheckIntervals = new Map<string, NodeJS.Timeout>() // Track health check intervals
 const TEMP_CLIENT_TTL = 10 * 60 * 1000 // 10 minutes
 
-// Cleanup temp clients periodically
+const tempClientTimestamps = new Map<string, number>()
+
 setInterval(() => {
   const now = Date.now()
   for (const [sessionId, client] of tempClients.entries()) {
-    // Temp clients should be cleaned up after auth, but if they're stuck, remove them
-    // This is a safety measure - normal cleanup happens in handleAuthRequest
-    const clientAge = now - parseInt(sessionId.split('-').pop() || '0', 10)
+    const createdAt = tempClientTimestamps.get(sessionId) || 0
+    const clientAge = now - createdAt
     if (clientAge > TEMP_CLIENT_TTL) {
       logger.warn(`Cleaning up stale temp client: ${sessionId}`)
       client.disconnect().catch(() => {})
       tempClients.delete(sessionId)
+      tempClientTimestamps.delete(sessionId)
     }
   }
-}, 5 * 60 * 1000) // Check every 5 minutes
+}, 5 * 60 * 1000)
 
 logger.info('Starting telegram-service...')
 
@@ -503,7 +504,8 @@ async function handleAuthRequest(data: AuthRequestData) {
       })
       
       await client.connect()
-      tempClients.set(sessionId, client)
+        tempClients.set(sessionId, client)
+        tempClientTimestamps.set(sessionId, Date.now())
       
       logger.info(`Client created and stored for session ${sessionId}, tempClients size: ${tempClients.size}`)
       
@@ -579,6 +581,7 @@ async function handleAuthRequest(data: AuthRequestData) {
         }))
         
         tempClients.delete(sessionId)
+        tempClientTimestamps.delete(sessionId)
       } catch (error) {
         const telegramError = error as TelegramError
         const errorMessage = error instanceof Error ? error.message : 'Failed to sign in'
@@ -632,6 +635,7 @@ async function handleAuthRequest(data: AuthRequestData) {
         }))
         
         tempClients.delete(sessionId)
+        tempClientTimestamps.delete(sessionId)
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
         logger.error(`2FA sign in error for ${sessionId}:`, errorMessage)
