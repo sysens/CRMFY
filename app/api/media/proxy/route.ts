@@ -25,7 +25,6 @@ const PRIVATE_IP_RANGES = [
 ]
 
 const ALLOWED_HOSTS = [
-  'api.telegram.org',
   'cdn1.cdn-telegram.org',
   'cdn4.cdn-telegram.org', 
   'cdn5.cdn-telegram.org',
@@ -92,12 +91,6 @@ async function isAllowedUrl(url: string): Promise<{ allowed: boolean; reason?: s
     
     if (!isAllowedHost(parsed.hostname)) {
       return { allowed: false, reason: 'host_not_allowed' }
-    }
-    
-    if (parsed.hostname === 'api.telegram.org') {
-      if (!parsed.pathname.startsWith('/file/bot')) {
-        return { allowed: false, reason: 'invalid_telegram_path' }
-      }
     }
     
     if (parsed.hostname.includes('cdn-telegram.org')) {

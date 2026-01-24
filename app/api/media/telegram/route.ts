@@ -12,9 +12,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing url parameter" }, { status: 400 })
   }
 
-  const isValidUrl = url.startsWith("https://api.telegram.org/file/bot") || 
-                     url.includes("cdn-telegram.org") ||
-                     url.includes("telegram.org")
+  const isValidUrl = url.includes("cdn-telegram.org") ||
+                     url.includes("telegram.org/file")
   if (!isValidUrl) {
     return NextResponse.json({ error: "Invalid telegram file URL" }, { status: 400 })
   }
