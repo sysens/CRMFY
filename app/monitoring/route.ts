@@ -50,14 +50,10 @@ export async function POST(request: NextRequest) {
         body: envelope,
       })
       return NextResponse.json({}, { status: response.status })
-    } catch (fetchError: unknown) {
-      const err = fetchError as { cause?: { code?: string } }
-      if (err?.cause?.code === "ENOTFOUND") {
-        console.warn("[Sentry Tunnel] Network error - DNS lookup failed (no internet or Sentry unreachable)")
+      } catch (fetchError: unknown) {
+        console.warn("[Sentry Tunnel] Network error (expected in local dev):", (fetchError as Error)?.message)
         return NextResponse.json({}, { status: 200 })
       }
-      throw fetchError
-    }
   } catch (error) {
     console.error("[Sentry Tunnel] Unexpected error:", error)
     return NextResponse.json({ error: "Tunnel error", message: String(error) }, { status: 500 })
