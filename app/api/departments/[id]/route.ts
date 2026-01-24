@@ -37,8 +37,9 @@ export async function PATCH(
     })
 
     return NextResponse.json({ department: updated })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to update department"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
@@ -72,7 +73,8 @@ export async function DELETE(
     })
 
     return NextResponse.json({ success: true })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to delete department"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

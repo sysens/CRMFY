@@ -4,6 +4,8 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 
+import { Prisma } from "@prisma/client"
+
 const upsertSchema = z.object({
   fieldId: z.string().cuid(),
   entityType: z.enum(["deal", "contact"]),
@@ -12,7 +14,7 @@ const upsertSchema = z.object({
   valueNumber: z.number().nullable().optional(),
   valueBool: z.boolean().nullable().optional(),
   valueDate: z.string().nullable().optional(),
-  valueJson: z.any().nullable().optional(),
+  valueJson: z.unknown().nullable().optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -52,7 +54,7 @@ export async function POST(req: NextRequest) {
     valueNumber: valueNumber ?? null,
     valueBool: valueBool ?? null,
     valueDate: valueDate ? new Date(valueDate) : null,
-    valueJson: valueJson ?? null,
+    valueJson: (valueJson as Prisma.InputJsonValue) ?? null,
   }
 
   let cfValue

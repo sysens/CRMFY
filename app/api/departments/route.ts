@@ -67,7 +67,8 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({ department })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create department"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

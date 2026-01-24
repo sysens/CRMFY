@@ -51,6 +51,7 @@ enum Provider {
   amocrm
   sleekflow
   email
+  webhook
 }
 
 enum CustomFieldEntityType {

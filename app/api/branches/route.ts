@@ -54,7 +54,8 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({ branch })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create branch"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

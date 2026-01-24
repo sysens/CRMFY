@@ -5,6 +5,7 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
+import { Role } from "@prisma/client"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -81,11 +82,11 @@ export async function GET(req: NextRequest) {
     })
 
     await emitEvent({
-      name: "admin.alert",
-      workspaceId,
-      entityType: "contact" as any,
-      entityId: "export",
-      payload: {
+        name: "admin.alert",
+        workspaceId,
+        entityType: "contact",
+        entityId: "export",
+        payload: {
         type: "large_export",
         severity: "warning",
         title: "Large Data Export Detected",
@@ -100,14 +101,14 @@ export async function GET(req: NextRequest) {
       },
     })
 
-    const admins = await prisma.workspaceMember.findMany({
-      where: {
-        workspaceId,
-        role: { in: ["admin", "manager"] as any },
-        userId: { not: userId },
-      },
-      include: { user: { select: { id: true, email: true } } },
-    })
+      const admins = await prisma.workspaceMember.findMany({
+        where: {
+          workspaceId,
+          role: { in: [Role.admin, Role.manager] },
+          userId: { not: userId },
+        },
+        include: { user: { select: { id: true, email: true } } },
+      })
 
     if (admins.length > 0) {
       await prisma.notification.createMany({

@@ -420,7 +420,8 @@ export async function sendWhatsAppMessage(
   }
 
   const result = await client.sendMessage(chatId, { text })
-  return result ?? null
+  if (!result?.key?.id) return null
+  return { key: { id: result.key.id } }
 }
 
 export async function disconnectClient(channelAccountId: string): Promise<void> {

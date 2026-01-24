@@ -97,7 +97,7 @@ export async function batchOperation<T, R>(
 }
 
 interface PrismaModelUpsert {
-  upsert: (args: { where: Record<string, unknown>; update: Record<string, unknown>; create: unknown }) => Promise<unknown>
+  upsert: (args: { where: Record<string, unknown>; update: Record<string, unknown>; create: unknown }) => ReturnType<typeof prisma.contact.upsert>
 }
 
 export async function bulkUpsert<T extends { id?: string }>(
@@ -126,7 +126,7 @@ export async function bulkUpsert<T extends { id?: string }>(
         }
       }
 
-      const prismaModel = (prisma as Record<string, PrismaModelUpsert>)[model as string]
+      const prismaModel = (prisma as unknown as Record<string, PrismaModelUpsert>)[model as string]
       return prismaModel.upsert({
         where,
         update,
@@ -172,7 +172,7 @@ export async function countWithEstimate(
     logger.debug({ err: error }, "Failed to get table estimate, falling back to exact count")
   }
 
-  const prismaModel = (prisma as Record<string, PrismaModelCount>)[model]
+  const prismaModel = (prisma as unknown as Record<string, PrismaModelCount>)[model]
   const exactCount = await prismaModel.count({ where })
   return { count: exactCount, isEstimate: false }
 }

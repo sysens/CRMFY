@@ -6,6 +6,10 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 
+interface PrismaError extends Error {
+  code?: string
+}
+
 const createSchema = z.object({
   entityType: z.nativeEnum(CustomFieldEntityType),
   key: z.string().regex(/^[a-zA-Z0-9_-]+$/).min(1),
@@ -76,8 +80,9 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({ definition })
-  } catch (err: any) {
-    if (err?.code === "P2002") {
+  } catch (err) {
+    const prismaError = err as PrismaError
+    if (prismaError?.code === "P2002") {
       return NextResponse.json({ error: "Field key already exists" }, { status: 409 })
     }
     return NextResponse.json({ error: "Failed to create definition" }, { status: 500 })

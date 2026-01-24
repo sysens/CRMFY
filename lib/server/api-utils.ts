@@ -247,7 +247,7 @@ export function createCrudHandlers<T extends Record<string, unknown>>(
     afterDelete,
   } = options
 
-  const prismaModel = prisma[model] as PrismaModelDelegate
+  const prismaModel = (prisma as unknown as Record<string, PrismaModelDelegate>)[model]
 
   const list = createHandler(async (req, ctx) => {
     const { searchParams } = new URL(req.url)

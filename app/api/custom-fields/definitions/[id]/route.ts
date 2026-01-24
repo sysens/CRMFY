@@ -6,6 +6,13 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 
+interface CustomFieldUpdateData {
+  label?: string
+  required?: boolean
+  order?: number
+  optionsJson?: string[]
+}
+
 const updateSchema = z.object({
   label: z.string().min(1).optional(),
   required: z.boolean().optional(),
@@ -41,7 +48,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Options only valid for select fields" }, { status: 400 })
   }
 
-  const updateData: any = {
+  const updateData: CustomFieldUpdateData = {
     label: parsed.data.label ?? undefined,
     required: parsed.data.required ?? undefined,
     order: parsed.data.order ?? undefined,

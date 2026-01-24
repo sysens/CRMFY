@@ -156,7 +156,7 @@ export async function signInWithCode(
     code
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || data.error))
+  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error))
 
   if (!response.success) {
       if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
@@ -193,7 +193,7 @@ export async function signInWith2FA(
     password
   }))
 
-  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || data.error))
+  const response = await waitForResponse("telegram:auth-response", (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error))
 
   if (!response.success) {
     throw new Error(response.error || "Failed to sign in with 2FA")
@@ -250,7 +250,7 @@ export async function getConnectedClient(channelAccountId: string) {
 
 // This now fetches from service via Redis, expects channelAccountId as arg
 // Overloaded to support old usage (client object) but will fail or return dummy
-export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo> {
+export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo | null> {
   if (typeof arg === 'string') {
     // arg is channelAccountId - fetch real info
     const channelAccountId = arg
@@ -265,7 +265,7 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
 
     const response = await waitForResponse("telegram:user-info", (data) => data.requestId === requestId)
     if (!response.success) throw new Error(response.error)
-    return response.user
+    return response.user ?? null
   } else {
     // arg is client object - return dummy info (used in auth flow)
     return {

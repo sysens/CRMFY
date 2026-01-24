@@ -1,8 +1,25 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { GET } from '../route'
-import { NextRequest } from 'next/server'
+import Pusher from 'pusher'
 
-// Mock dependencies
+interface CircuitBreakerStatus {
+  canRetry: boolean
+  state: string
+  failures: number
+}
+
+interface MemoryUsage {
+  heapUsed: number
+  heapTotal: number
+  rss: number
+  external: number
+  arrayBuffers: number
+}
+
+interface MockPusher {
+  get: ReturnType<typeof vi.fn>
+}
+
 vi.mock('@/lib/server/db/client', () => ({
   prisma: {
     $queryRaw: vi.fn(),
@@ -31,24 +48,20 @@ import { prisma } from '@/lib/server/db/client'
 import { redis } from '@/lib/server/redis'
 import { logger } from '@/lib/server/logger'
 import { getPusherInstance } from '@/lib/server/pusher'
-import Pusher from 'pusher'
 
-// Get mocked versions
 const mockPrisma = vi.mocked(prisma)
 const mockRedis = vi.mocked(redis)
 const mockLogger = vi.mocked(logger)
 const mockGetPusherInstance = vi.mocked(getPusherInstance)
 
 describe('Health Check API', () => {
-  let getCircuitBreakerStatus: any
+  let getCircuitBreakerStatus: ReturnType<typeof vi.fn>
 
   beforeEach(async () => {
     vi.clearAllMocks()
-    // Reset process.env
     delete process.env.npm_package_version
     vi.stubEnv('NODE_ENV', 'test')
 
-    // Get the mocked function
     const mockClient = vi.mocked(await import('@/lib/server/db/client'))
     getCircuitBreakerStatus = mockClient.getCircuitBreakerStatus
   })
@@ -59,7 +72,7 @@ describe('Health Check API', () => {
 
   describe('Database Check', () => {
     it('should return healthy when database is responsive and fast', async () => {
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
 
       const result = await GET()
@@ -72,13 +85,12 @@ describe('Health Check API', () => {
     })
 
     it('should return degraded when database is slow', async () => {
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
 
-      // Mock with delay using setTimeout but cast to PrismaPromise
       mockPrisma.$queryRaw.mockImplementation(() =>
         new Promise(resolve =>
           setTimeout(() => resolve([{ '1': 1 }]), 400)
-        ) as any // Cast to satisfy PrismaPromise typing
+        ) as ReturnType<typeof mockPrisma.$queryRaw>
       )
 
       const result = await GET()
@@ -90,15 +102,13 @@ describe('Health Check API', () => {
     })
 
     it('should return unhealthy when database is very slow', async () => {
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
 
-      // Mock a very slow database response
       const slowQuery = new Promise(resolve =>
         setTimeout(() => resolve([{ '1': 1 }]), 1100)
-      ) as any // Cast to satisfy PrismaPromise typing
+      ) as ReturnType<typeof mockPrisma.$queryRaw>
       mockPrisma.$queryRaw.mockReturnValue(slowQuery)
 
-      // Mock other dependencies to be healthy
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -106,14 +116,15 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Unhealthy status means overall service is unhealthy
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
       expect(data.checks.database.status).toBe('unhealthy')
@@ -121,9 +132,8 @@ describe('Health Check API', () => {
     })
 
     it('should return unhealthy when circuit breaker is open', async () => {
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: false, state: 'open', failures: 5 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: false, state: 'open', failures: 5 } as CircuitBreakerStatus)
 
-      // Mock other dependencies to be healthy
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -131,14 +141,15 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Unhealthy status means overall service is unhealthy
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
       expect(data.checks.database.status).toBe('unhealthy')
@@ -146,11 +157,10 @@ describe('Health Check API', () => {
     })
 
     it('should return unhealthy when database throws error', async () => {
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       const dbError = new Error('Connection failed')
       mockPrisma.$queryRaw.mockRejectedValue(dbError)
 
-      // Mock other dependencies to be healthy
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -158,14 +168,15 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Unhealthy status means overall service is unhealthy
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
       expect(data.checks.database.status).toBe('unhealthy')
@@ -181,8 +192,7 @@ describe('Health Check API', () => {
     it('should return healthy when Redis is responsive and fast', async () => {
       mockRedis.ping.mockResolvedValue('PONG')
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -190,10 +200,11 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -209,8 +220,7 @@ describe('Health Check API', () => {
         setTimeout(() => resolve('PONG'), 200)
       ))
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -218,10 +228,11 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -235,8 +246,7 @@ describe('Health Check API', () => {
       const redisError = new Error('Redis connection failed')
       mockRedis.ping.mockRejectedValue(redisError)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -244,10 +254,11 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -264,23 +275,22 @@ describe('Health Check API', () => {
 
   describe('Memory Check', () => {
     it('should return healthy when memory usage is normal', async () => {
-      // Mock normal memory usage
-      const mockMemoryUsage = {
-        heapUsed: 100 * 1024 * 1024, // 100MB
-        heapTotal: 200 * 1024 * 1024, // 200MB
-        rss: 150 * 1024 * 1024, // 150MB
+      const mockMemoryUsage: MemoryUsage = {
+        heapUsed: 100 * 1024 * 1024,
+        heapTotal: 200 * 1024 * 1024,
+        rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
       }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
-      mockGetPusherInstance.mockReturnValue({
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -292,22 +302,22 @@ describe('Health Check API', () => {
     })
 
     it('should return degraded when RSS memory is high', async () => {
-      const mockMemoryUsage = {
+      const mockMemoryUsage: MemoryUsage = {
         heapUsed: 100 * 1024 * 1024,
         heapTotal: 200 * 1024 * 1024,
-        rss: 1200 * 1024 * 1024, // 1.2GB - above 1GB threshold
+        rss: 1200 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
       }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
-      mockGetPusherInstance.mockReturnValue({
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -317,48 +327,48 @@ describe('Health Check API', () => {
     })
 
     it('should return unhealthy when RSS memory is very high', async () => {
-      const mockMemoryUsage = {
+      const mockMemoryUsage: MemoryUsage = {
         heapUsed: 100 * 1024 * 1024,
         heapTotal: 200 * 1024 * 1024,
-        rss: 2200 * 1024 * 1024, // 2.2GB - above 2GB threshold
+        rss: 2200 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
       }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
-      mockGetPusherInstance.mockReturnValue({
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Unhealthy status means overall service is unhealthy
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
       expect(data.checks.memory.status).toBe('unhealthy')
     })
 
     it('should return degraded when heap usage percentage is high', async () => {
-      const mockMemoryUsage = {
-        heapUsed: 197 * 1024 * 1024, // 197MB used
-        heapTotal: 200 * 1024 * 1024, // 200MB total (98.5% usage)
+      const mockMemoryUsage: MemoryUsage = {
+        heapUsed: 197 * 1024 * 1024,
+        heapTotal: 200 * 1024 * 1024,
         rss: 500 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
       }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
-      mockGetPusherInstance.mockReturnValue({
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -370,10 +380,9 @@ describe('Health Check API', () => {
 
   describe('Pusher Check', () => {
     it('should return degraded when Pusher is not configured', async () => {
-      mockGetPusherInstance.mockReturnValue(null as any as Pusher)
+      mockGetPusherInstance.mockReturnValue(null as unknown as Pusher)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
@@ -382,7 +391,7 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      })
+      } as MemoryUsage)
 
       const result = await GET()
 
@@ -393,13 +402,12 @@ describe('Health Check API', () => {
     })
 
     it('should return healthy when Pusher is responsive and fast', async () => {
-      const mockPusher = {
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any as Pusher
-      mockGetPusherInstance.mockReturnValue(mockPusher)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
@@ -408,7 +416,7 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any)
+      } as MemoryUsage)
 
       const result = await GET()
 
@@ -417,19 +425,18 @@ describe('Health Check API', () => {
       expect(data.checks.pusher.status).toBe('healthy')
       expect(data.checks.pusher.latencyMs).toBeDefined()
       expect(data.checks.pusher.latencyMs).toBeLessThan(500)
-      expect(mockPusher.get).toHaveBeenCalledWith({ path: '/channels' })
+      expect(mockPusherInstance.get).toHaveBeenCalledWith({ path: '/channels' })
     })
 
     it('should return degraded when Pusher is slow', async () => {
-      const mockPusher = {
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockImplementation(() => new Promise(resolve =>
           setTimeout(() => resolve({}), 600)
         )),
-      } as any as Pusher
-      mockGetPusherInstance.mockReturnValue(mockPusher)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
@@ -438,7 +445,7 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any)
+      } as MemoryUsage)
 
       const result = await GET()
 
@@ -449,13 +456,12 @@ describe('Health Check API', () => {
     })
 
     it('should return degraded when Pusher throws error', async () => {
-      const mockPusher = {
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockRejectedValue(new Error('Pusher API error')),
-      } as any as Pusher
-      mockGetPusherInstance.mockReturnValue(mockPusher)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      // Mock other dependencies to be healthy
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
@@ -464,7 +470,7 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any)
+      } as MemoryUsage)
 
       const result = await GET()
 
@@ -481,22 +487,21 @@ describe('Health Check API', () => {
 
   describe('Overall Status', () => {
     it('should return healthy status when all checks pass', async () => {
-      // Setup all healthy responses
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockResolvedValue('PONG')
 
-      const mockMemoryUsage = {
+      const mockMemoryUsage: MemoryUsage = {
         heapUsed: 100 * 1024 * 1024,
         heapTotal: 200 * 1024 * 1024,
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any
+      }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      const mockPusher = { get: vi.fn().mockResolvedValue({}) } as any as Pusher
-      mockGetPusherInstance.mockReturnValue(mockPusher)
+      const mockPusherInstance: MockPusher = { get: vi.fn().mockResolvedValue({}) }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -512,22 +517,21 @@ describe('Health Check API', () => {
     })
 
     it('should return degraded status when some checks fail', async () => {
-      // Setup mixed responses - database healthy, Redis fails
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
       mockRedis.ping.mockRejectedValue(new Error('Redis down'))
 
-      const mockMemoryUsage = {
+      const mockMemoryUsage: MemoryUsage = {
         heapUsed: 100 * 1024 * 1024,
         heapTotal: 200 * 1024 * 1024,
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any
+      }
       vi.spyOn(process, 'memoryUsage').mockReturnValue(mockMemoryUsage)
 
-      const mockPusher = { get: vi.fn().mockResolvedValue({}) } as any as Pusher
-      mockGetPusherInstance.mockReturnValue(mockPusher)
+      const mockPusherInstance: MockPusher = { get: vi.fn().mockResolvedValue({}) }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
@@ -537,24 +541,21 @@ describe('Health Check API', () => {
     })
 
     it('should return unhealthy status when critical checks fail', async () => {
-      // Setup database failure (critical)
-      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 })
+      getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockRejectedValue(new Error('Database down'))
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Service Unavailable
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
     })
 
     it('should handle Promise.allSettled rejections', async () => {
-      // Mock one dependency to completely fail
       getCircuitBreakerStatus.mockImplementation(() => {
         throw new Error('Circuit breaker error')
       })
 
-      // Mock other dependencies to avoid their errors
       mockRedis.ping.mockResolvedValue('PONG')
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
         heapUsed: 100 * 1024 * 1024,
@@ -562,14 +563,15 @@ describe('Health Check API', () => {
         rss: 150 * 1024 * 1024,
         external: 0,
         arrayBuffers: 0
-      } as any)
-      mockGetPusherInstance.mockReturnValue({
+      } as MemoryUsage)
+      const mockPusherInstance: MockPusher = {
         get: vi.fn().mockResolvedValue({}),
-      } as any)
+      }
+      mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
       const result = await GET()
 
-      expect(result.status).toBe(503) // Unhealthy status means overall service is unhealthy
+      expect(result.status).toBe(503)
       const data = await result.json()
       expect(data.status).toBe('unhealthy')
       expect(data.checks.unknown).toBeDefined()

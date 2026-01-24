@@ -58,15 +58,15 @@ export async function usePrismaAuthState(channelAccountId: string): Promise<{
     state: {
       creds,
       keys: {
-          get: (type, ids) => {
-            const data: Record<string, unknown> = {}
+          get: <T extends keyof SignalDataTypeMap>(type: T, ids: string[]) => {
+            const data: { [id: string]: SignalDataTypeMap[T] } = {}
             for (const id of ids) {
               let value = keys[type]?.[id]
               if (value) {
                 if (type === "app-state-sync-key" && value) {
                   value = proto.Message.AppStateSyncKeyData.fromObject(value as Record<string, unknown>)
                 }
-                data[id] = value
+                data[id] = value as SignalDataTypeMap[T]
               }
             }
             return data
