@@ -48,10 +48,19 @@ const TelegramSettings = () => {
   const [password, setPassword] = useState("")
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
 
   useEffect(() => {
     void loadStatus()
   }, [])
+
+  useEffect(() => {
+    if (!waitSeconds || waitSeconds <= 0) return
+    const interval = setInterval(() => {
+      setWaitSeconds((current) => (current && current > 1 ? current - 1 : null))
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [waitSeconds])
 
   const loadStatus = async () => {
     setError(null)
@@ -98,6 +107,7 @@ const TelegramSettings = () => {
     }
     setConnecting(true)
     setError(null)
+    setWaitSeconds(null)
     try {
       const res = await fetch("/api/integrations/telegram/connect", {
         method: "POST",
@@ -109,7 +119,12 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Kod yuborishda xatolik")
+      if (!res.ok) {
+        if (typeof body.waitSeconds === "number" && body.waitSeconds > 0) {
+          setWaitSeconds(body.waitSeconds)
+        }
+        throw new Error(body.error || "Kod yuborishda xatolik")
+      }
 
       setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
@@ -203,6 +218,7 @@ const TelegramSettings = () => {
       setCode("")
       setPassword("")
       setChannelAccountId(null)
+      setWaitSeconds(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Uzishda xatolik")
     } finally {
@@ -338,30 +354,34 @@ const TelegramSettings = () => {
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="space-y-4">
-            <Input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  void handleSendCode()
-                }
-              }}
-              placeholder="+998901234567"
-              className="bg-background"
-            />
-            <Button 
-              onClick={() => void handleSendCode()} 
-              disabled={connecting}
-              className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
-            >
-              {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Phone className="mr-2 h-4 w-4" />}
-              Ulash
-            </Button>
-          </div>
-        )}
+          ) : (
+            <div className="space-y-4">
+              <Input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    void handleSendCode()
+                  }
+                }}
+                placeholder="+998901234567"
+                className="bg-background"
+              />
+              <Button 
+                onClick={() => void handleSendCode()} 
+                disabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
+                className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+              >
+                {connecting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Phone className="mr-2 h-4 w-4" />
+                )}
+                {waitSeconds !== null && waitSeconds > 0 ? `Qayta urinish ${waitSeconds}s` : "Ulash"}
+              </Button>
+            </div>
+          )}
       </div>
     </div>
   )

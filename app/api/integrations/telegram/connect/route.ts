@@ -64,6 +64,12 @@ const connectSchema = z.union([sendCodeSchema, verifyCodeSchema, verify2FASchema
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
 
+const extractWaitSeconds = (message?: string) => {
+  if (!message) return null
+  const waitMatch = message.match(/wait of (\d+) seconds/i) || message.match(/FLOOD_WAIT_?(\d+)/i)
+  return waitMatch ? Number.parseInt(waitMatch[1], 10) : null
+}
+
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -152,14 +158,18 @@ export async function POST(req: NextRequest) {
         channelAccountId: account.id,
         message: "SMS kod yuborildi",
       })
-      } catch (error) {
-        console.error("Telegram send code error:", error)
-        const message = error instanceof Error ? error.message : "Kod yuborishda xatolik"
-        return NextResponse.json(
-          { error: message },
-          { status: 400 }
-        )
-      }
+        } catch (error) {
+          console.error("Telegram send code error:", error)
+          const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
+          const waitSeconds = extractWaitSeconds(rawMessage)
+          const message = waitSeconds
+            ? `Telegram limit. ${waitSeconds} soniya kuting.`
+            : rawMessage
+          return NextResponse.json(
+            { error: message, waitSeconds },
+            { status: 400 }
+          )
+        }
   }
 
     if (parsed.data.step === "verify_code") {
@@ -299,10 +309,15 @@ export async function POST(req: NextRequest) {
             errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
           }
 
-          return NextResponse.json(
-            { error: errorMessage },
-            { status: 400 }
-          )
+            const waitSeconds = extractWaitSeconds(errorMessage)
+            const responseMessage = waitSeconds
+              ? `Telegram limit. ${waitSeconds} soniya kuting.`
+              : errorMessage
+
+            return NextResponse.json(
+              { error: responseMessage, waitSeconds },
+              { status: 400 }
+            )
         }
     }
 
@@ -410,10 +425,15 @@ export async function POST(req: NextRequest) {
         } else if (errorObj?.message?.includes("AUTH_KEY_UNREGISTERED")) {
           errorMessage = "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring."
         }
-        return NextResponse.json(
-          { error: errorMessage },
-          { status: 400 }
-        )
+          const waitSeconds = extractWaitSeconds(errorMessage)
+          const responseMessage = waitSeconds
+            ? `Telegram limit. ${waitSeconds} soniya kuting.`
+            : errorMessage
+
+          return NextResponse.json(
+            { error: responseMessage, waitSeconds },
+            { status: 400 }
+          )
       }
   }
 
