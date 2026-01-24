@@ -1,4 +1,4 @@
-import { TimelineEntityType } from "@prisma/client"
+import { TaskType, TimelineEntityType } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -117,7 +117,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const task = await taskService.create({
     workspaceId,
-    type: body.type as any,
+    type: body.type as TaskType,
     title: body.title,
     description: body.description?.trim(),
     dueAt,

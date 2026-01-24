@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useRef, useEffect, useState } from 'react'
+import type { DashboardStatsResponse } from '@/components/dashboard/types'
 
 interface DashboardFilters {
   pipelineId: string
@@ -11,7 +12,7 @@ interface DashboardFilters {
 }
 
 export function useDashboardData(filters: DashboardFilters) {
-  const [stats, setStats] = useState<any>(null)
+  const [stats, setStats] = useState<DashboardStatsResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const requestIdRef = useRef(0)
 

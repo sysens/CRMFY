@@ -1,5 +1,16 @@
-import { useEffect, useRef } from 'react';
 import { usePusher } from '@/lib/client/use-pusher';
+
+interface RealtimeEventData {
+  type?: string;
+  payload?: {
+    messageId?: string;
+    status?: 'sent' | 'failed';
+    conversationId?: string;
+  };
+  messageId?: string;
+  status?: 'sent' | 'failed';
+  conversationId?: string;
+}
 
 interface UseRealtimeEventsOptions {
   onMessageReceived: (conversationId: string) => void;
@@ -14,7 +25,7 @@ export function useRealtimeEvents({
   selectedIdRef,
   workspaceId,
 }: UseRealtimeEventsOptions) {
-  const handleMessage = (data: any) => {
+  const handleMessage = (data: RealtimeEventData) => {
     const type = data?.type;
     const payload = data?.payload || data;
 

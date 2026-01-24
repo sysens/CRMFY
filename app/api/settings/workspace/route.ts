@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 import { z } from "zod"
 
 import { getAuth, sanitizeAuth } from "@/lib/server/auth"
@@ -50,8 +51,8 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { name, autoAssignLeads } = parsed.data
-        
-      const updateData: any = {}
+    
+      const updateData: Prisma.WorkspaceUpdateInput = {}
       if (name !== undefined) updateData.name = name
       if (autoAssignLeads !== undefined) updateData.autoAssignLeads = autoAssignLeads
 
@@ -73,7 +74,8 @@ export async function PATCH(req: NextRequest) {
       await invalidateCache(`workspace:${auth.workspace!.id}`)
 
     return NextResponse.json({ workspace: updated })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

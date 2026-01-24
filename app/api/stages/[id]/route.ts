@@ -1,4 +1,4 @@
-import { Role, StageType } from "@prisma/client"
+import { Prisma, Role, StageType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -36,7 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   })
   if (!stage) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const data: any = {}
+  const data: Prisma.StageUpdateInput = {}
   if (parsed.data.name !== undefined) data.name = parsed.data.name
   if (parsed.data.color !== undefined) data.color = parsed.data.color
   if (parsed.data.order !== undefined) data.order = parsed.data.order

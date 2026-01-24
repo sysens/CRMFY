@@ -1,9 +1,34 @@
 'use client'
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
-import { useSearchParams, useRouter } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
 import type { Deal, DealColumn } from '../types'
+import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core'
+
+interface Pipeline {
+  id: string
+  name: string
+  stages: { id: string; name: string; color: string; order: number; stageType: string }[]
+}
+
+interface KanbanColumn {
+  id: string
+  name: string
+  color: string
+  stageType: string
+  deals: KanbanDeal[]
+}
+
+interface KanbanDeal {
+  id: string
+  title: string
+  valueCents: number
+  currency: string
+  createdAt: string
+  tags?: string[]
+  _count?: { tasks: number }
+}
 
 interface UseDealsKanbanOptions {
   onBoardUpdate?: () => void
@@ -12,7 +37,7 @@ interface UseDealsKanbanOptions {
 interface UseDealsKanbanReturn {
   columns: DealColumn[]
   setColumns: React.Dispatch<React.SetStateAction<DealColumn[]>>
-  pipelines: any[]
+  pipelines: Pipeline[]
   activePipelineId: string | null
   setActivePipelineId: (id: string) => void
   isLoading: boolean
@@ -32,7 +57,7 @@ const calcColumnTotal = (col: DealColumn) => col.deals.reduce((sum, d) => sum + 
 
 export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKanbanReturn {
   const [columns, setColumns] = useState<DealColumn[]>([])
-  const [pipelines, setPipelines] = useState<any[]>([])
+  const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [activePipelineId, setActivePipelineId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [showClosedDeals, setShowClosedDeals] = useState(false)
@@ -101,13 +126,13 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
       const data = await res.json()
       
       if (data.columns) {
-        const mappedColumns: DealColumn[] = data.columns.map((col: any) => ({
+        const mappedColumns: DealColumn[] = data.columns.map((col: KanbanColumn) => ({
           id: col.id,
           title: col.name,
           color: col.color,
           stageType: col.stageType,
           borderClass: 'border-t-border',
-          deals: (col.deals || []).map((d: any) => ({
+          deals: (col.deals || []).map((d: KanbanDeal) => ({
             id: d.id,
             dealId: d.title,
             title: d.title,
@@ -387,9 +412,9 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
 interface UseDealDragDropReturn {
   activeDeal: Deal | null
   dragSourceColumnId: string | null
-  handleDragStart: (event: any) => void
-  handleDragOver: (event: any) => void
-  handleDragEnd: (event: any) => Promise<void>
+  handleDragStart: (event: DragStartEvent) => void
+  handleDragOver: (event: DragOverEvent) => void
+  handleDragEnd: (event: DragEndEvent) => Promise<void>
 }
 
 export function useDealDragDrop(
@@ -408,7 +433,7 @@ export function useDealDragDrop(
     )
   }, [columns])
 
-  const handleDragStart = useCallback((event: any) => {
+  const handleDragStart = useCallback((event: DragStartEvent) => {
     const deal = dealsById.get(String(event.active.id))
     if (deal) {
       setActiveDeal(deal)
@@ -417,7 +442,7 @@ export function useDealDragDrop(
     }
   }, [dealsById, findColumnId])
 
-  const handleDragOver = useCallback((event: any) => {
+  const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event
     if (!over) return
 
@@ -466,7 +491,7 @@ export function useDealDragDrop(
     })
   }, [findColumnId, setColumns])
 
-  const handleDragEnd = useCallback(async (event: any) => {
+  const handleDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event
     const activeId = String(active.id)
     const overId = over ? String(over.id) : null

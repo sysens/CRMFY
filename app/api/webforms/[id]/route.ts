@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client"
+import { Prisma, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -42,8 +42,9 @@ export async function GET(
   try {
     embedSnippet = generateEmbedSnippet(webform.id)
     iframeSnippet = generateIframeSnippet(webform.id)
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || "APP_URL must be set for embeds" }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "APP_URL must be set for embeds"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 
   return NextResponse.json({ webform, embedSnippet, iframeSnippet })
@@ -98,7 +99,7 @@ export async function PUT(
   
     const webform = await prisma.webform.update({
       where: { id },
-      data: { ...rest as any, pipelineId, stageId },
+      data: { ...rest, pipelineId, stageId } as Prisma.WebformUpdateInput,
       include: { pipeline: true, stage: true },
     })
   

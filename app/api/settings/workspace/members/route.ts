@@ -163,8 +163,9 @@ export async function POST(req: NextRequest) {
     })
 
     return NextResponse.json({ member, setupLink })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
@@ -201,8 +202,9 @@ export async function PATCH(req: NextRequest) {
 
 
     return NextResponse.json({ member })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
@@ -242,7 +244,8 @@ export async function DELETE(req: NextRequest) {
     })
 
     return NextResponse.json({ success: true })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
