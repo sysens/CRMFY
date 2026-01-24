@@ -202,18 +202,58 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   logger.info({ sessionId: client.sessionId, phone }, "Sending phone code")
 
   // Set up response listener BEFORE publishing
-  const responsePromise = waitForResponse(
-    "telegram:auth-response", 
-    (data) => {
-      if (data.sessionId !== client.sessionId) return false
-      // Only accept code-sent action for success
-      if (data.action === 'code-sent' && data.success !== false) return true
-      // Accept error responses with send-code action
-      if (data.action === 'send-code' && data.success === false) return true
-      return false
-    },
-    AUTH_TIMEOUT_MS
-  )
+  const sub = await ensureSubscriber()
+  if (!sub) throw new Error("Redis not configured")
+
+  const responsePromise = new Promise<TelegramResponse>((resolve, reject) => {
+    let isResolved = false
+    let lastError: TelegramResponse | null = null
+
+    const timeout = setTimeout(() => {
+      if (!isResolved) {
+        isResolved = true
+        cleanup()
+        if (lastError?.error) {
+          reject(new Error(lastError.error))
+        } else {
+          reject(new TelegramTimeoutError("send-code", AUTH_TIMEOUT_MS))
+        }
+      }
+    }, AUTH_TIMEOUT_MS)
+
+    const handler = (ch: string, message: string) => {
+      if (isResolved || ch !== "telegram:auth-response") return
+
+      try {
+        const data = JSON.parse(message) as TelegramResponse
+        if (data.sessionId !== client.sessionId) return
+
+        if (data.action === "code-sent" && data.success !== false) {
+          isResolved = true
+          cleanup()
+          resolve(data)
+          return
+        }
+
+        if (data.action === "send-code" && data.success === false) {
+          lastError = data
+        }
+      } catch (error) {
+        logger.warn({ err: error }, "Failed to parse Telegram response")
+      }
+    }
+
+    const cleanup = () => {
+      clearTimeout(timeout)
+      try {
+        sub.off("message", handler)
+      } catch (error) {
+        logger.warn({ err: error }, "Failed to remove listener")
+      }
+    }
+
+    sub.on("message", handler)
+  })
 
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
@@ -225,10 +265,6 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   }))
 
   const response = await responsePromise
-
-  if (!response.success || response.error || response.action !== 'code-sent') {
-    throw new Error(response.error || "Failed to send code")
-  }
 
   if (!response.phoneCodeHash) {
     throw new Error("phoneCodeHash not received from service")
