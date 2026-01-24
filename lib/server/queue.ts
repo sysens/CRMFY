@@ -298,3 +298,13 @@ export const automationQueue = createQueue<{
   trigger: string
   payload: Record<string, unknown>
 }>("automation")
+
+export const telegramMediaQueue = createQueue<{
+  channelAccountId: string
+  workspaceId: string
+  conversationId: string
+  messageId: string
+  fileId: string
+  fileName: string
+  mediaType: string
+}>("telegram-media")

@@ -3,6 +3,9 @@ import { processQueueOnce } from "@/lib/server/queue"
 import { logger } from "@/lib/server/logger"
 import { sendEmail } from "@/lib/server/email"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
+import { prisma } from "@/lib/server/db"
+import { uploadFile } from "@/lib/server/storage"
+import { redis } from "@/lib/server/redis"
 
 export const runtime = "nodejs"
 export const maxDuration = 60
@@ -49,6 +52,56 @@ async function processAutomation(data: {
   logger.info({ ruleId: data.ruleId, entityId: data.entityId }, "Processing automation job")
 }
 
+async function processTelegramMedia(data: {
+  channelAccountId: string
+  workspaceId: string
+  conversationId: string
+  messageId: string
+  fileId: string
+  fileName: string
+  mediaType: string
+}) {
+  const requestId = `media-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  
+  await redis.publish("telegram:download-media", JSON.stringify({
+    channelAccountId: data.channelAccountId,
+    fileId: data.fileId,
+    requestId,
+  }))
+
+  const timeout = 30000
+  const startTime = Date.now()
+  
+  while (Date.now() - startTime < timeout) {
+    const response = await redis.get(`telegram:media-response:${requestId}`)
+    if (response) {
+      const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
+      await redis.del(`telegram:media-response:${requestId}`)
+      
+      if (!result.success) {
+        throw new Error(result.error || "Failed to download media")
+      }
+      
+      if (result.buffer) {
+        const buffer = Buffer.from(result.buffer, "base64")
+        const publicUrl = await uploadFile(buffer, data.fileName, data.mediaType)
+        
+        await prisma.message.update({
+          where: { id: data.messageId },
+          data: { mediaUrl: publicUrl },
+        })
+        
+        logger.info({ messageId: data.messageId, fileName: data.fileName }, "Telegram media processed")
+        return
+      }
+    }
+    
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  
+  throw new Error("Telegram media download timeout")
+}
+
 export async function GET(req: NextRequest) {
   const authError = verifyCronAuth(req)
   if (authError) return authError
@@ -57,6 +110,7 @@ export async function GET(req: NextRequest) {
     email: 0,
     webhook: 0,
     automation: 0,
+    telegramMedia: 0,
     errors: [] as string[],
   }
 
@@ -84,7 +138,15 @@ export async function GET(req: NextRequest) {
     logger.error({ err }, "Failed to process automation queue")
   }
 
-  const totalProcessed = results.email + results.webhook + results.automation
+  try {
+    results.telegramMedia = await processQueueOnce("telegram-media", processTelegramMedia, 5)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`telegram-media: ${msg}`)
+    logger.error({ err }, "Failed to process telegram media queue")
+  }
+
+  const totalProcessed = results.email + results.webhook + results.automation + results.telegramMedia
   
   logger.info({ results }, "Queue processing completed")
 

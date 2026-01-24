@@ -44,6 +44,12 @@ interface DisconnectData {
   channelAccountId: string
 }
 
+interface DownloadMediaData {
+  channelAccountId: string
+  fileId: string
+  requestId: string
+}
+
 const prisma = new PrismaClient({
   datasourceUrl: process.env.DATABASE_URL,
 })
@@ -603,6 +609,53 @@ async function handleDisconnect(data: DisconnectData) {
   }
 }
 
+async function handleDownloadMedia(data: DownloadMediaData) {
+  const { channelAccountId, fileId, requestId } = data
+  
+  try {
+    const client = activeClients.get(channelAccountId)
+    if (!client) {
+      throw new Error(`Client not found: ${channelAccountId}`)
+    }
+
+    const buffer = await client.downloadFile(
+      new Api.InputDocumentFileLocation({
+        id: BigInt(fileId.split('_')[0] || '0'),
+        accessHash: BigInt(fileId.split('_')[1] || '0'),
+        fileReference: Buffer.from(fileId.split('_')[2] || '', 'base64'),
+        thumbSize: '',
+      }),
+      { dcId: undefined }
+    )
+
+    if (publisher) {
+      await publisher.setex(
+        `telegram:media-response:${requestId}`,
+        120,
+        JSON.stringify({
+          success: true,
+          buffer: Buffer.from(buffer as Buffer).toString('base64'),
+        })
+      )
+    }
+    
+    console.log(`[telegram-service] Media downloaded: ${fileId}`)
+  } catch (error) {
+    console.error('[telegram-service] Failed to download media:', error)
+    
+    if (publisher) {
+      await publisher.setex(
+        `telegram:media-response:${requestId}`,
+        120,
+        JSON.stringify({
+          success: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        })
+      )
+    }
+  }
+}
+
 // ============================================
 // REDIS SUBSCRIPTIONS
 // ============================================
@@ -651,6 +704,7 @@ if (subscriber) {
     'telegram:sync-history',
     'telegram:get-me',
     'telegram:disconnect',
+    'telegram:download-media',
     (err) => {
       if (err) {
         console.error('[telegram-service] Failed to subscribe:', err)
@@ -679,6 +733,9 @@ if (subscriber) {
           break
         case 'telegram:disconnect':
           await handleDisconnect(data)
+          break
+        case 'telegram:download-media':
+          await handleDownloadMedia(data)
           break
       }
     } catch (error) {
