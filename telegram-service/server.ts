@@ -625,6 +625,10 @@ async function handleAuthRequest(data: AuthRequestData) {
           throw new Error('Client not found for session')
         }
 
+        if (!client.connected) {
+          await client.connect()
+        }
+
         const attemptSignIn = async (clientToUse: TelegramClient) => {
           await clientToUse.signInWithPassword(
             { apiId: API_ID, apiHash: API_HASH },
@@ -666,6 +670,21 @@ async function handleAuthRequest(data: AuthRequestData) {
             await retryClient.connect()
             tempClients.set(sessionId, retryClient)
             tempClientTimestamps.set(sessionId, Date.now())
+
+            const isAuthorized = await retryClient.isUserAuthorized().catch(() => false)
+            if (isAuthorized) {
+              const sessionString = (retryClient.session as StringSession).save()
+              await safeRedisPublish('telegram:auth-response', JSON.stringify({
+                sessionId,
+                success: true,
+                action: 'signed-in',
+                sessionString,
+              }))
+
+              tempClients.delete(sessionId)
+              tempClientTimestamps.delete(sessionId)
+              return
+            }
 
             const sessionString = await attemptSignIn(retryClient)
 

@@ -396,6 +396,8 @@ export async function POST(req: NextRequest) {
         let errorMessage = errorObj?.message || "2FA parolida xatolik"
         if (errorObj?.message?.includes("PASSWORD_HASH_INVALID")) {
           errorMessage = "Noto'g'ri 2FA paroli kiritildi."
+        } else if (errorObj?.message?.includes("AUTH_KEY_UNREGISTERED")) {
+          errorMessage = "Sessiya eskirdi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring."
         }
         return NextResponse.json(
           { error: errorMessage },
