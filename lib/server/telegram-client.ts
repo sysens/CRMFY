@@ -362,25 +362,26 @@ async function startMessageSubscriber() {
     await messageSubscriber.connect()
     await messageSubscriber.subscribe("telegram:message")
 
-    messageSubscriber.on("message", async (_channel, message) => {
-      try {
-        const data = JSON.parse(message) as {
-          channelAccountId: string
-          workspaceId: string
-          chatId: string
-          messageId: number
-          text: string
-          fromId?: string
-          media?: boolean
-          timestamp: number
-          isHistory?: boolean
-        }
+      messageSubscriber.on("message", async (_channel, message) => {
+        try {
+          const data = JSON.parse(message) as {
+            channelAccountId: string
+            workspaceId: string
+            chatId: string
+            messageId: number
+            text: string
+            fromId?: string
+            media?: boolean
+            mediaInfo?: { fileId: string; mimeType?: string; fileName?: string }
+            timestamp: number
+            isHistory?: boolean
+          }
 
-        await handleIncomingTelegramMessage(data)
-      } catch (error) {
-        logger.error({ err: error }, "Failed to process telegram:message")
-      }
-    })
+          await handleIncomingTelegramMessage(data)
+        } catch (error) {
+          logger.error({ err: error }, "Failed to process telegram:message")
+        }
+      })
 
     logger.info("Telegram message subscriber started")
   } catch (error) {
@@ -397,10 +398,11 @@ async function handleIncomingTelegramMessage(data: {
   text: string
   fromId?: string
   media?: boolean
+  mediaInfo?: { fileId: string; mimeType?: string; fileName?: string }
   timestamp: number
   isHistory?: boolean
 }) {
-  const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory } = data
+  const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory, media, mediaInfo } = data
 
   const account = await prisma.channelAccount.findUnique({
     where: { id: channelAccountId },
@@ -523,6 +525,8 @@ async function handleIncomingTelegramMessage(data: {
       direction: Direction.in,
       externalMessageId: String(messageId),
       text: text || "",
+      mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+      mediaType: mediaInfo?.mimeType,
       status: MessageStatus.sent,
       createdAt: messageAt,
     },
