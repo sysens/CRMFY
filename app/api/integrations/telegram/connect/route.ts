@@ -243,7 +243,11 @@ export async function POST(req: NextRequest) {
       })
       } catch (error) {
         const currentSessionString = client ? getSessionString(client) : ""
-        const errorObj = error as { message?: string; errorMessage?: string }
+        interface TelegramError {
+          message?: string
+          errorMessage?: string
+        }
+        const errorObj = error as TelegramError
         if (errorObj?.message?.includes("SESSION_PASSWORD_NEEDED") || errorObj?.errorMessage === "SESSION_PASSWORD_NEEDED") {
           await prisma.telegramSession.update({
             where: { channelAccountId },
@@ -361,7 +365,10 @@ export async function POST(req: NextRequest) {
       })
       } catch (error) {
         console.error("Telegram 2FA error:", error)
-        const errorObj = error as { message?: string }
+        interface TelegramError {
+          message?: string
+        }
+        const errorObj = error as TelegramError
         let errorMessage = errorObj?.message || "2FA parolida xatolik"
         if (errorObj?.message?.includes("PASSWORD_HASH_INVALID")) {
           errorMessage = "Noto'g'ri 2FA paroli kiritildi."

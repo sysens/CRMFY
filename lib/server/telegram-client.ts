@@ -60,11 +60,12 @@ interface TelegramResponse {
   success?: boolean
   error?: string
   sessionString?: string
+  phoneCodeHash?: string
   requestId?: string
   user?: TelegramUserInfo
 }
 
-interface TelegramUserInfo {
+export interface TelegramUserInfo {
   id: string
   username: string
   firstName: string
@@ -85,34 +86,54 @@ async function waitForResponse(
   timeoutMs = DEFAULT_TIMEOUT_MS
 ): Promise<TelegramResponse> {
   const sub = await ensureSubscriber()
-  if (!sub) throw new Error("Redis not configured")
+  if (!sub) {
+    throw new Error("Redis not configured")
+  }
 
   return new Promise((resolve, reject) => {
+    let isResolved = false
+    
     const timeout = setTimeout(() => {
-      cleanup()
-      reject(new TelegramTimeoutError(channel, timeoutMs))
+      if (!isResolved) {
+        isResolved = true
+        cleanup()
+        reject(new TelegramTimeoutError(channel, timeoutMs))
+      }
     }, timeoutMs)
 
     const handler = (ch: string, message: string) => {
+      if (isResolved) return
+      
       if (ch === channel) {
         try {
-          const data = JSON.parse(message)
+          const data = JSON.parse(message) as TelegramResponse
           if (filter(data)) {
+            isResolved = true
             cleanup()
             resolve(data)
           }
-        } catch {
-          // ignore parse errors
+        } catch (error) {
+          logger.warn({ err: error, channel }, "Failed to parse Telegram response")
+          // ignore parse errors, continue waiting
         }
       }
     }
 
     const cleanup = () => {
       clearTimeout(timeout)
-      sub.removeListener("message", handler)
+      try {
+        sub.removeListener("message", handler)
+      } catch (error) {
+        logger.warn({ err: error }, "Failed to remove listener")
+      }
     }
 
-    sub.on("message", handler)
+    try {
+      sub.on("message", handler)
+    } catch (error) {
+      cleanup()
+      reject(new Error(`Failed to set up message listener: ${error instanceof Error ? error.message : 'Unknown error'}`))
+    }
   })
 }
 
@@ -172,7 +193,11 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
     throw new Error(response.error || "Failed to send code")
   }
 
-  return { phoneCodeHash: "hash-handled-by-service" }
+  if (!response.phoneCodeHash) {
+    throw new Error("phoneCodeHash not received from service")
+  }
+
+  return { phoneCodeHash: response.phoneCodeHash }
 }
 
 export async function signInWithCode(
@@ -390,7 +415,7 @@ async function startMessageSubscriber() {
   }
 }
 
-async function handleIncomingTelegramMessage(data: {
+interface IncomingTelegramMessage {
   channelAccountId: string
   workspaceId: string
   chatId: string
@@ -401,7 +426,9 @@ async function handleIncomingTelegramMessage(data: {
   mediaInfo?: { fileId: string; mimeType?: string; fileName?: string }
   timestamp: number
   isHistory?: boolean
-}) {
+}
+
+async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
   const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory, media, mediaInfo } = data
 
   const account = await prisma.channelAccount.findUnique({
@@ -414,7 +441,15 @@ async function handleIncomingTelegramMessage(data: {
     return
   }
 
-  const credentials = account.credentials as { id?: string } | null
+  interface TelegramCredentials {
+    id?: string
+    phone?: string
+    username?: string
+    firstName?: string
+    lastName?: string
+  }
+  
+  const credentials = account.credentials as TelegramCredentials | null
   const myUserId = credentials?.id
 
   if (fromId && myUserId && fromId === myUserId) {

@@ -120,7 +120,15 @@ async function handleMTProtoMedia(url: string) {
   while (elapsed < maxWait) {
     const response = await redis.get(`telegram:media-response:${requestId}`)
     if (response && typeof response === "string") {
-      const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
+      interface MediaResponse {
+        success: boolean
+        buffer?: string
+        fileName?: string
+        mimeType?: string
+        error?: string
+      }
+      
+      const result = JSON.parse(response) as MediaResponse
       
       await redis.del(`telegram:media-response:${requestId}`)
       
@@ -134,9 +142,45 @@ async function handleMTProtoMedia(url: string) {
 
       const buffer = Buffer.from(result.buffer, "base64")
       
-      let contentType = "application/octet-stream"
-      if (fileId.startsWith("photo_")) {
-        contentType = "image/jpeg"
+      // Determine content type from mimeType, fileId, or fileName
+      let contentType = result.mimeType || "application/octet-stream"
+      
+      if (!result.mimeType) {
+        // Try to detect from fileId prefix
+        if (fileId.startsWith("photo_")) {
+          contentType = "image/jpeg"
+        } else if (fileId.includes("video") || fileId.includes("videonote")) {
+          contentType = "video/mp4"
+        } else if (fileId.includes("voice")) {
+          contentType = "audio/ogg"
+        } else if (fileId.includes("audio")) {
+          contentType = "audio/mpeg"
+        } else if (fileId.includes("sticker")) {
+          contentType = "image/webp"
+        } else if (fileId.includes("animation")) {
+          contentType = "video/mp4"
+        } else if (fileId.includes("document")) {
+          // Try to detect from fileName extension
+          if (result.fileName) {
+            const ext = result.fileName.split('.').pop()?.toLowerCase()
+            const mimeTypes: Record<string, string> = {
+              'jpg': 'image/jpeg',
+              'jpeg': 'image/jpeg',
+              'png': 'image/png',
+              'gif': 'image/gif',
+              'webp': 'image/webp',
+              'pdf': 'application/pdf',
+              'doc': 'application/msword',
+              'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'xls': 'application/vnd.ms-excel',
+              'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'txt': 'text/plain',
+            }
+            if (ext && mimeTypes[ext]) {
+              contentType = mimeTypes[ext]
+            }
+          }
+        }
       }
 
       return new NextResponse(buffer, {
@@ -144,6 +188,7 @@ async function handleMTProtoMedia(url: string) {
           "Content-Type": contentType,
           "Cache-Control": "public, max-age=31536000, immutable",
           "Content-Length": buffer.byteLength.toString(),
+          "X-Content-Type-Options": "nosniff",
         },
       })
     }

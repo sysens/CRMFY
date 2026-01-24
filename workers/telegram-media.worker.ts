@@ -1,5 +1,8 @@
 import { createWorker } from "@/lib/server/queue"
 import { logger } from "@/lib/server/logger"
+import { redis } from "@/lib/server/redis"
+import { prisma } from "@/lib/server/db"
+import { uploadFile } from "@/lib/server/storage"
 
 export type TelegramMediaJobData = {
   channelAccountId: string
@@ -17,9 +20,54 @@ export function getTelegramMediaWorker() {
   if (!workerInstance) {
     workerInstance = createWorker<TelegramMediaJobData>(
       "telegram-media",
-        async (data) => {
+      async (data) => {
+        try {
           logger.info({ data }, "Processing telegram media via MTProto")
-        },
+          
+          const requestId = `media-${Date.now()}-${Math.random().toString(36).slice(2)}`
+          
+          await redis.publish("telegram:download-media", JSON.stringify({
+            channelAccountId: data.channelAccountId,
+            fileId: data.fileId,
+            requestId,
+          }))
+
+          const timeout = 30000
+          const startTime = Date.now()
+          
+          while (Date.now() - startTime < timeout) {
+            const response = await redis.get(`telegram:media-response:${requestId}`)
+            if (response && typeof response === "string") {
+              const result = JSON.parse(response) as { success: boolean; buffer?: string; error?: string }
+              await redis.del(`telegram:media-response:${requestId}`)
+              
+              if (!result.success) {
+                throw new Error(result.error || "Failed to download media")
+              }
+              
+              if (result.buffer) {
+                const buffer = Buffer.from(result.buffer, "base64")
+                const publicUrl = await uploadFile(buffer, data.fileName, data.mediaType)
+                
+                await prisma.message.update({
+                  where: { id: data.messageId },
+                  data: { mediaUrl: publicUrl },
+                })
+                
+                logger.info({ messageId: data.messageId, fileName: data.fileName }, "Telegram media processed successfully")
+                return
+              }
+            }
+            
+            await new Promise(resolve => setTimeout(resolve, 500))
+          }
+          
+          throw new Error("Telegram media download timeout")
+        } catch (error) {
+          logger.error({ err: error, data }, "Failed to process telegram media")
+          throw error
+        }
+      },
       { pollInterval: 2000, batchSize: 3 }
     )
   }

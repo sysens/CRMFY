@@ -8,12 +8,25 @@ import * as http from 'http'
 import * as crypto from 'crypto'
 import bigInt from 'big-integer'
 
+// Simple logger for telegram-service
+const logger = {
+  info: (message: string, ...args: unknown[]) => console.log(`[INFO] ${message}`, ...args),
+  warn: (message: string, ...args: unknown[]) => console.warn(`[WARN] ${message}`, ...args),
+  error: (message: string, ...args: unknown[]) => console.error(`[ERROR] ${message}`, ...args),
+  debug: (message: string, ...args: unknown[]) => {
+    if (process.env.DEBUG === 'true') {
+      console.log(`[DEBUG] ${message}`, ...args)
+    }
+  },
+}
+
 interface TelegramError extends Error {
   code?: number
+  message: string
 }
 
 interface AuthRequestData {
-  action: string
+  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa'
   sessionId: string
   phone?: string
   code?: string
@@ -49,6 +62,12 @@ interface DownloadMediaData {
   channelAccountId: string
   fileId: string
   requestId: string
+}
+
+interface MediaInfo {
+  fileId: string
+  mimeType?: string
+  fileName?: string
 }
 
 const prisma = new PrismaClient({
@@ -111,46 +130,64 @@ function decryptSecret(payload: string): string {
 let subscriber: Redis | null = null
 let publisher: Redis | null = null
 
+function createRedisConnection(isSubscriber: boolean): Redis {
+  const redisUrl = process.env.REDIS_URL
+  if (!redisUrl) {
+    throw new Error('REDIS_URL environment variable is not set')
+  }
+
+  const redis = new Redis(redisUrl, {
+    tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } : 
+         redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    maxRetriesPerRequest: 3,
+    retryStrategy(times) {
+      if (times > 10) {
+        console.error(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} max retries reached`)
+        return null // Stop retrying
+      }
+      const delay = Math.min(times * 100, 3000)
+      return delay
+    },
+    reconnectOnError: (err) => {
+      const targetError = 'READONLY'
+      if (err.message.includes(targetError)) {
+        return true // Reconnect on READONLY error
+      }
+      return false
+    },
+    enableReadyCheck: true,
+    lazyConnect: false,
+  })
+
+  redis.on('error', (err) => {
+    console.error(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, err.message)
+  })
+
+  redis.on('connect', () => {
+    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
+  })
+
+  redis.on('ready', () => {
+    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} ready`)
+  })
+
+  redis.on('close', () => {
+    console.warn(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
+  })
+
+  redis.on('reconnecting', () => {
+    console.log(`[telegram-service] Redis ${isSubscriber ? 'subscriber' : 'publisher'} reconnecting...`)
+  })
+
+  return redis
+}
+
 try {
   // Subscriber for receiving messages
-  subscriber = new Redis(process.env.REDIS_URL!, {
-    tls: {
-      rejectUnauthorized: false
-    },
-    maxRetriesPerRequest: 3,
-    retryStrategy(times) {
-      const delay = Math.min(times * 50, 2000)
-      return delay
-    }
-  })
+  subscriber = createRedisConnection(true)
   
   // Publisher for sending messages
-  publisher = new Redis(process.env.REDIS_URL!, {
-    tls: {
-      rejectUnauthorized: false
-    },
-    maxRetriesPerRequest: 3,
-    retryStrategy(times) {
-      const delay = Math.min(times * 50, 2000)
-      return delay
-    }
-  })
-  
-  subscriber.on('error', (err) => {
-    console.error('[telegram-service] Subscriber error:', err.message)
-  })
-  
-  subscriber.on('connect', () => {
-    console.log('[telegram-service] Redis subscriber connected')
-  })
-  
-  publisher.on('error', (err) => {
-    console.error('[telegram-service] Publisher error:', err.message)
-  })
-  
-  publisher.on('connect', () => {
-    console.log('[telegram-service] Redis publisher connected')
-  })
+  publisher = createRedisConnection(false)
 } catch (error) {
   console.error('[telegram-service] Failed to initialize Redis:', error)
   subscriber = null
@@ -162,8 +199,24 @@ const API_HASH = process.env.TELEGRAM_API_HASH!
 
 const activeClients = new Map<string, TelegramClient>()
 const tempClients = new Map<string, TelegramClient>() // For auth flow
+const TEMP_CLIENT_TTL = 10 * 60 * 1000 // 10 minutes
 
-console.log('[telegram-service] Starting...')
+// Cleanup temp clients periodically
+setInterval(() => {
+  const now = Date.now()
+  for (const [sessionId, client] of tempClients.entries()) {
+    // Temp clients should be cleaned up after auth, but if they're stuck, remove them
+    // This is a safety measure - normal cleanup happens in handleAuthRequest
+    const clientAge = now - parseInt(sessionId.split('-').pop() || '0', 10)
+    if (clientAge > TEMP_CLIENT_TTL) {
+      logger.warn(`Cleaning up stale temp client: ${sessionId}`)
+      client.disconnect().catch(() => {})
+      tempClients.delete(sessionId)
+    }
+  }
+}, 5 * 60 * 1000) // Check every 5 minutes
+
+logger.info('Starting telegram-service...')
 
 // Helper function for safe Redis publish
 async function safeRedisPublish(channel: string, message: string) {
@@ -193,7 +246,7 @@ async function initializeTelegramClients() {
     }
   })
 
-  console.log(`[telegram-service] Found ${channels.length} Telegram channels`)
+  logger.info(`Found ${channels.length} Telegram channels`)
 
   for (const channel of channels) {
     try {
@@ -225,11 +278,31 @@ async function initializeTelegramClients() {
         await prisma.channelAccount.update({
           where: { id: channel.id },
           data: { status: 'disconnected' }
-        })
+        }).catch(err => console.error('Failed to update account status:', err))
         await prisma.telegramSession.update({
           where: { channelAccountId: channel.id },
           data: { status: 'disconnected' }
-        })
+        }).catch(err => console.error('Failed to update session status:', err))
+        continue
+      }
+      
+      // Verify session by getting user info
+      try {
+        const me = await client.getMe()
+        if (!me) {
+          throw new Error('Failed to get user info')
+        }
+        console.log(`[telegram-service] Session validated for ${channel.id}, user: ${me.firstName || 'Unknown'}`)
+      } catch (error) {
+        console.error(`[telegram-service] Session validation failed for ${channel.id}:`, error)
+        await prisma.channelAccount.update({
+          where: { id: channel.id },
+          data: { status: 'disconnected' }
+        }).catch(err => console.error('Failed to update account status:', err))
+        await prisma.telegramSession.update({
+          where: { channelAccountId: channel.id },
+          data: { status: 'disconnected' }
+        }).catch(err => console.error('Failed to update session status:', err))
         continue
       }
       
@@ -237,21 +310,25 @@ async function initializeTelegramClients() {
 
       // Listen for new messages
       client.addEventHandler(async (event: NewMessageEvent) => {
-        console.log(`[telegram-service] Event received for ${channel.id}`)
-        const message = event.message
-        
-        // Get chat to check if it's a user chat
-        const chat = await message.getChat().catch(() => null)
-        if (!chat) {
-          console.log(`[telegram-service] Could not get chat for message ${message.id}`)
-          return
-        }
-        
-        // Only process user chats (not groups or channels)
-        if (chat.className !== 'User') {
-          console.log(`[telegram-service] Ignoring non-user chat: ${chat.className}`)
-          return
-        }
+        try {
+          console.log(`[telegram-service] Event received for ${channel.id}`)
+          const message = event.message
+          
+          // Get chat to check if it's a user chat
+          const chat = await message.getChat().catch((error) => {
+            console.error(`[telegram-service] Failed to get chat for message ${message.id}:`, error)
+            return null
+          })
+          if (!chat) {
+            console.log(`[telegram-service] Could not get chat for message ${message.id}`)
+            return
+          }
+          
+          // Only process user chats (not groups or channels)
+          if (chat.className !== 'User') {
+            console.log(`[telegram-service] Ignoring non-user chat: ${chat.className}`)
+            return
+          }
         
         // Extract sender ID safely
         let senderId: string | undefined
@@ -266,20 +343,28 @@ async function initializeTelegramClients() {
         }
         
           // Extract media info for later download
-          let mediaInfo: { fileId: string; mimeType?: string; fileName?: string } | undefined
+          let mediaInfo: MediaInfo | undefined
           if (message.media) {
-            const media = message.media as { document?: { id: bigInt.BigInteger; accessHash: bigInt.BigInteger; fileReference: Buffer; mimeType?: string }; photo?: { id: bigInt.BigInteger; accessHash: bigInt.BigInteger; fileReference: Buffer } }
-            if (media.document) {
-              const doc = media.document
-              mediaInfo = {
-                fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
-                mimeType: doc.mimeType,
+            if (message.media instanceof Api.MessageMediaDocument) {
+              const doc = message.media.document
+              if (doc instanceof Api.Document) {
+                const fileName = doc.attributes?.find((attr): attr is Api.DocumentAttributeFilename => 
+                  attr instanceof Api.DocumentAttributeFilename
+                )?.fileName
+                mediaInfo = {
+                  fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
+                  mimeType: doc.mimeType,
+                  fileName: fileName || `document_${doc.id.toString()}`,
+                }
               }
-            } else if (media.photo) {
-              const photo = media.photo
-              mediaInfo = {
-                fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
-                mimeType: 'image/jpeg',
+            } else if (message.media instanceof Api.MessageMediaPhoto) {
+              const photo = message.media.photo
+              if (photo instanceof Api.Photo) {
+                mediaInfo = {
+                  fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
+                  mimeType: 'image/jpeg',
+                  fileName: `photo_${photo.id.toString()}.jpg`,
+                }
               }
             }
           }
@@ -297,7 +382,10 @@ async function initializeTelegramClients() {
             timestamp: Date.now(),
           }))
         
-        console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
+          console.log(`[telegram-service] Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`)
+        } catch (error) {
+          console.error(`[telegram-service] Error processing message event for ${channel.id}:`, error)
+        }
       }, new NewMessage({}))
 
     } catch (error) {
@@ -347,60 +435,58 @@ async function handleAuthRequest(data: AuthRequestData) {
         action: 'client-created',
       }))
       
-      } else if (action === 'send-code') {
-        const client = tempClients.get(sessionId)
-        if (!client) throw new Error('Client not found')
-        if (!phone) throw new Error('Phone number is required')
-        
-        await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
+    } else if (action === 'send-code') {
+      const client = tempClients.get(sessionId)
+      if (!client) {
+        throw new Error('Client not found for session')
+      }
+      if (!phone) {
+        throw new Error('Phone number is required')
+      }
       
-      await safeRedisPublish('telegram:auth-response', JSON.stringify({
-        sessionId,
-        success: true,
-        action: 'code-sent',
-      }))
+      try {
+        const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
+        const phoneCodeHash = result.phoneCodeHash
+        
+        if (!phoneCodeHash) {
+          throw new Error('phoneCodeHash not received from Telegram')
+        }
+        
+        await safeRedisPublish('telegram:auth-response', JSON.stringify({
+          sessionId,
+          success: true,
+          action: 'code-sent',
+          phoneCodeHash,
+        }))
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
+        console.error(`[telegram-service] Send code error for ${sessionId}:`, errorMessage)
+        throw error
+      }
       
     } else if (action === 'sign-in') {
       const client = tempClients.get(sessionId)
-      if (!client) throw new Error('Client not found')
+      if (!client) {
+        throw new Error('Client not found for session')
+      }
+      if (!phone || !code || !data.phoneCodeHash) {
+        throw new Error('Phone, code, and phoneCodeHash are required')
+      }
       
-      await client.invoke(
-        new Api.auth.SignIn({
-          phoneNumber: phone,
-          phoneCodeHash: data.phoneCodeHash,
-          phoneCode: code,
-        })
-      )
-      
-      const sessionString = (client.session as StringSession).save()
-      
-      await safeRedisPublish('telegram:auth-response', JSON.stringify({
-        sessionId,
-        success: true,
-        action: 'signed-in',
-        sessionString,
-      }))
-      
-      tempClients.delete(sessionId)
-      
-    } else if (action === 'sign-in-2fa') {
-      const client = tempClients.get(sessionId)
-      if (!client) throw new Error('Client not found')
-      
-        // Sign in with 2FA password
-        try {
-          if (!password) throw new Error('Password is required')
-          await client.signInWithPassword(
-            { apiId: API_ID, apiHash: API_HASH },
-            {
-              password: async () => password,
-              onError: (err: Error) => {
-                throw err
-              },
-            }
-          )
+      try {
+        await client.invoke(
+          new Api.auth.SignIn({
+            phoneNumber: phone,
+            phoneCodeHash: data.phoneCodeHash,
+            phoneCode: code,
+          })
+        )
         
         const sessionString = (client.session as StringSession).save()
+        
+        if (!sessionString) {
+          throw new Error('Failed to save session string')
+        }
         
         await safeRedisPublish('telegram:auth-response', JSON.stringify({
           sessionId,
@@ -411,16 +497,76 @@ async function handleAuthRequest(data: AuthRequestData) {
         
         tempClients.delete(sessionId)
       } catch (error) {
-        throw new Error('Invalid 2FA password')
+        const telegramError = error as TelegramError
+        const errorMessage = error instanceof Error ? error.message : 'Failed to sign in'
+        
+        // Check for specific Telegram errors
+        if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
+          await safeRedisPublish('telegram:auth-response', JSON.stringify({
+            sessionId,
+            success: false,
+            action: 'sign-in',
+            error: 'SESSION_PASSWORD_NEEDED',
+          }))
+          return
+        }
+        
+        console.error(`[telegram-service] Sign in error for ${sessionId}:`, errorMessage)
+        throw error
       }
+      
+    } else if (action === 'sign-in-2fa') {
+      const client = tempClients.get(sessionId)
+      if (!client) {
+        throw new Error('Client not found for session')
+      }
+      if (!password) {
+        throw new Error('Password is required')
+      }
+      
+      try {
+        await client.signInWithPassword(
+          { apiId: API_ID, apiHash: API_HASH },
+          {
+            password: async () => password,
+            onError: (err: Error) => {
+              throw err
+            },
+          }
+        )
+        
+        const sessionString = (client.session as StringSession).save()
+        
+        if (!sessionString) {
+          throw new Error('Failed to save session string')
+        }
+        
+        await safeRedisPublish('telegram:auth-response', JSON.stringify({
+          sessionId,
+          success: true,
+          action: 'signed-in',
+          sessionString,
+        }))
+        
+        tempClients.delete(sessionId)
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
+        console.error(`[telegram-service] 2FA sign in error for ${sessionId}:`, errorMessage)
+        throw new Error(errorMessage)
+      }
+    } else {
+      throw new Error(`Unknown action: ${action}`)
     }
     
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+    console.error(`[telegram-service] Auth request error for ${sessionId} (${action}):`, errorMessage)
+    
     await safeRedisPublish('telegram:auth-response', JSON.stringify({
       sessionId,
       success: false,
       action,
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: errorMessage,
     }))
   }
 }
@@ -525,6 +671,33 @@ async function handleSyncHistory(data: SyncHistoryData) {
             }
           }
           
+          // Extract media info for history sync
+          let mediaInfo: MediaInfo | undefined
+          if (message.media) {
+            if (message.media instanceof Api.MessageMediaDocument) {
+              const doc = message.media.document
+              if (doc instanceof Api.Document) {
+                const fileName = doc.attributes?.find((attr): attr is Api.DocumentAttributeFilename => 
+                  attr instanceof Api.DocumentAttributeFilename
+                )?.fileName
+                mediaInfo = {
+                  fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
+                  mimeType: doc.mimeType,
+                  fileName: fileName || `document_${doc.id.toString()}`,
+                }
+              }
+            } else if (message.media instanceof Api.MessageMediaPhoto) {
+              const photo = message.media.photo
+              if (photo instanceof Api.Photo) {
+                mediaInfo = {
+                  fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
+                  mimeType: 'image/jpeg',
+                  fileName: `photo_${photo.id.toString()}.jpg`,
+                }
+              }
+            }
+          }
+          
           await safeRedisPublish('telegram:message', JSON.stringify({
             channelAccountId,
             workspaceId,
@@ -533,6 +706,7 @@ async function handleSyncHistory(data: SyncHistoryData) {
             text: message.message || '',
             fromId: senderId,
             media: message.media ? true : false,
+            mediaInfo,
             timestamp: message.date * 1000,
             isHistory: true,
           }))
@@ -640,6 +814,9 @@ async function handleDownloadMedia(data: DownloadMediaData) {
     }
 
     let buffer: Buffer
+    let fileName: string
+    let mimeType: string
+    
     const isPhoto = fileId.startsWith('photo_')
     const cleanFileId = isPhoto ? fileId.replace('photo_', '') : fileId
     const parts = cleanFileId.split('_')
@@ -650,26 +827,60 @@ async function handleDownloadMedia(data: DownloadMediaData) {
 
     const [idStr, accessHashStr, fileRefBase64] = parts
 
+    // Validate and convert BigInt values
+    let id: bigInt.BigInteger
+    let accessHash: bigInt.BigInteger
+    let fileReference: Buffer
+    
+    try {
+      id = bigInt(idStr)
+      accessHash = bigInt(accessHashStr)
+      fileReference = Buffer.from(fileRefBase64, 'base64')
+      
+      if (!id || !accessHash || fileReference.length === 0) {
+        throw new Error('Invalid BigInt conversion or empty file reference')
+      }
+    } catch (error) {
+      throw new Error(`Invalid fileId format: ${fileId} - ${error instanceof Error ? error.message : 'Unknown error'}`)
+    }
+
+    const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB limit
+
     if (isPhoto) {
       buffer = await client.downloadFile(
         new Api.InputPhotoFileLocation({
-          id: bigInt(idStr),
-          accessHash: bigInt(accessHashStr),
-          fileReference: Buffer.from(fileRefBase64, 'base64'),
+          id,
+          accessHash,
+          fileReference,
           thumbSize: 'y',
         }),
         { dcId: undefined }
       ) as Buffer
+      
+      if (buffer.length > MAX_FILE_SIZE) {
+        throw new Error(`Photo file too large: ${buffer.length} bytes`)
+      }
+      
+      fileName = `photo_${idStr}.jpg`
+      mimeType = 'image/jpeg'
     } else {
       buffer = await client.downloadFile(
         new Api.InputDocumentFileLocation({
-          id: bigInt(idStr),
-          accessHash: bigInt(accessHashStr),
-          fileReference: Buffer.from(fileRefBase64, 'base64'),
+          id,
+          accessHash,
+          fileReference,
           thumbSize: '',
         }),
         { dcId: undefined }
       ) as Buffer
+      
+      if (buffer.length > MAX_FILE_SIZE) {
+        throw new Error(`Document file too large: ${buffer.length} bytes`)
+      }
+      
+      // Default filename for documents
+      fileName = `document_${idStr}`
+      mimeType = 'application/octet-stream'
     }
 
     if (publisher) {
@@ -679,13 +890,21 @@ async function handleDownloadMedia(data: DownloadMediaData) {
         JSON.stringify({
           success: true,
           buffer: Buffer.from(buffer).toString('base64'),
+          fileName,
+          mimeType,
         })
       )
     }
     
-    console.log(`[telegram-service] Media downloaded: ${fileId}`)
+    logger.info(`Media downloaded: ${fileId} (${fileName}, ${buffer.length} bytes)`)
   } catch (error) {
-    console.error('[telegram-service] Failed to download media:', error)
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+    logger.error(`Failed to download media ${fileId}:`, errorMessage)
+    
+    // Check for file reference expiry
+    if (errorMessage.includes('FILE_REFERENCE') || errorMessage.includes('FILE_REFERENCE_EXPIRED')) {
+      logger.warn(`File reference expired for ${fileId}, client may need to refresh`)
+    }
     
     if (publisher) {
       await publisher.setex(
@@ -693,7 +912,7 @@ async function handleDownloadMedia(data: DownloadMediaData) {
         120,
         JSON.stringify({
           success: false,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: errorMessage,
         })
       )
     }
