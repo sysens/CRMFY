@@ -139,3 +139,53 @@ export function handleError(error: unknown): { statusCode: number; body: object 
     body: internalError.toJSON(),
   }
 }
+
+import { NextResponse } from "next/server"
+import { logger } from "../logger"
+
+export type ApiHandler<T = unknown> = () => Promise<T>
+
+export async function withErrorHandler<T>(
+  handler: ApiHandler<T>,
+  context?: string
+): Promise<NextResponse> {
+  try {
+    const result = await handler()
+    return NextResponse.json(result)
+  } catch (error) {
+    if (isAppError(error)) {
+      if (!error.isOperational) {
+        logger.error({ err: error, context }, "Non-operational error occurred")
+      }
+      return NextResponse.json(error.toJSON(), { status: error.statusCode })
+    }
+
+    logger.error({ err: error, context }, "Unhandled error in API route")
+    const { statusCode, body } = handleError(error)
+    return NextResponse.json(body, { status: statusCode })
+  }
+}
+
+export async function withErrorHandlerAndData<T>(
+  handler: ApiHandler<T>,
+  context?: string
+): Promise<{ data: T | null; error: NextResponse | null }> {
+  try {
+    const data = await handler()
+    return { data, error: null }
+  } catch (error) {
+    if (isAppError(error)) {
+      if (!error.isOperational) {
+        logger.error({ err: error, context }, "Non-operational error occurred")
+      }
+      return { 
+        data: null, 
+        error: NextResponse.json(error.toJSON(), { status: error.statusCode }) 
+      }
+    }
+
+    logger.error({ err: error, context }, "Unhandled error in API route")
+    const { statusCode, body } = handleError(error)
+    return { data: null, error: NextResponse.json(body, { status: statusCode }) }
+  }
+}

@@ -20,12 +20,20 @@ import { prisma } from "@/lib/server/db"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactService } from "@/lib/server/services/contact/contact.service"
-import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
+import { serializeEntityWithCustomFields, serializeEntitiesWithCustomFields } from "@/lib/server/serialization"
 import { logger } from "@/lib/server/logger"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
+
+type ContactWithRelations = Prisma.ContactGetPayload<{
+  include: {
+    owner: { select: { id: true; name: true; email: true } }
+    leadSource: { select: { id: true; name: true; slug: true } }
+    identities: true
+  }
+}>
 
 async function serializeContact(workspaceId: string, contactId: string) {
   return serializeEntityWithCustomFields(
@@ -42,45 +50,12 @@ async function serializeContact(workspaceId: string, contactId: string) {
   )
 }
 
-/**
- * Serializes multiple contacts with their relations in a single batch
- * Fixes N+1 query problem by loading all custom fields at once
- */
-async function serializeContacts(workspaceId: string, contacts: Prisma.ContactGetPayload<{
-  include: {
-    owner: { select: { id: true; name: true; email: true } }
-    leadSource: { select: { id: true; name: true; slug: true } }
-    identities: true
-  }
-}>[]) {
-  if (contacts.length === 0) return []
-
-  const contactIds = contacts.map(c => c.id)
-
-  // Batch load all custom field values in a single query
-  const allCustomFieldValues = await prisma.customFieldValue.findMany({
-    where: {
-      entityType: CustomFieldEntityType.contact,
-      entityId: { in: contactIds },
-      workspaceId,
-    },
-    include: { field: true },
-  })
-
-  // Group custom fields by contactId for efficient lookup
-  const customFieldsByContactId = new Map<string, typeof allCustomFieldValues>()
-  for (const cfv of allCustomFieldValues) {
-    if (!customFieldsByContactId.has(cfv.entityId)) {
-      customFieldsByContactId.set(cfv.entityId, [])
-    }
-    customFieldsByContactId.get(cfv.entityId)!.push(cfv)
-  }
-
-  // Map contacts with their custom fields
-  return contacts.map(contact => ({
-    ...contact,
-    customFields: customFieldsByContactId.get(contact.id) || [],
-  }))
+async function serializeContacts(workspaceId: string, contacts: ContactWithRelations[]) {
+  return serializeEntitiesWithCustomFields(
+    CustomFieldEntityType.contact,
+    workspaceId,
+    contacts
+  )
 }
 
 export async function GET(req: NextRequest) {
@@ -133,11 +108,7 @@ export async function GET(req: NextRequest) {
   })
 }
 
-/**
- * Validates and normalizes contact request data
- * Extracted to improve readability and testability
- */
-async function validateContactRequest(body: {
+interface ContactRequestBody {
   email?: string | null
   phone?: string | null
   name?: string | null
@@ -150,7 +121,9 @@ async function validateContactRequest(body: {
   utmCampaign?: string
   utmTerm?: string
   utmContent?: string
-}, workspaceId: string) {
+}
+
+function normalizeContactInput(body: ContactRequestBody) {
   const email = normalizeEmail(body.email ? sanitizeEmailInput(body.email) : null)
   const phone = normalizePhone(body.phone ? sanitizePhoneNumber(body.phone) : null)
   const name = sanitizeText(formatName(body.name ?? null) ?? '')
@@ -161,16 +134,25 @@ async function validateContactRequest(body: {
     phone: normalizePhone(ident.phone ?? null),
   })) as ContactIdentityInput[]
 
-  let leadSourceIdValue: string | null = null
-  if (body.leadSourceId) {
-    const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
-    if (!source) throw new Error("Lead source not found")
-    leadSourceIdValue = source.id
-  } else if (body.leadSource) {
-    const source = await ensureLeadSource(workspaceId, slugifyLeadSource(body.leadSource), body.leadSource)
-    leadSourceIdValue = source.id
-  }
+  return { email, phone, name, identities }
+}
 
+async function resolveLeadSource(workspaceId: string, leadSourceId?: string, leadSource?: string): Promise<string | null> {
+  if (leadSourceId) {
+    const source = await getLeadSourceByIdOrSlug(workspaceId, leadSourceId)
+    if (!source) throw new Error("Lead source not found")
+    return source.id
+  }
+  if (leadSource) {
+    const source = await ensureLeadSource(workspaceId, slugifyLeadSource(leadSource), leadSource)
+    return source.id
+  }
+  return null
+}
+
+async function validateContactRequest(body: ContactRequestBody, workspaceId: string) {
+  const { email, phone, name, identities } = normalizeContactInput(body)
+  const leadSourceIdValue = await resolveLeadSource(workspaceId, body.leadSourceId, body.leadSource)
   const dedupedContact = await findContactByIdentifiers({ workspaceId, email, phone, identities })
 
   await assertNoIdentifierConflicts({

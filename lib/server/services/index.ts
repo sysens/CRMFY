@@ -30,6 +30,11 @@ export type { AnalyticsResult, SalesVelocityResult, ROIMetrics } from "./analyti
 export { reportService, ReportService } from "./report"
 export type { ReportConfig, ReportCreateInput, ReportUpdateInput } from "./report"
 
+// Meta (Instagram/Facebook) Services
+export * from "./meta/meta-auth.service"
+export * from "./meta/meta-messaging.service"
+export * from "./meta/meta-webhook.service"
+
 // Other Services
 export * from "./telegram.service"
 export * from "./search.service"

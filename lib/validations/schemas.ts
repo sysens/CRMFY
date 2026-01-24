@@ -203,3 +203,16 @@ export const messageSchema = z.object({
     size: z.number().optional(),
   })).optional(),
 })
+
+export interface ZodFlattenedError {
+  formErrors: string[]
+  fieldErrors: Record<string, string[] | undefined>
+}
+
+export function formatZodError(error: z.ZodError): ZodFlattenedError {
+  return error.flatten()
+}
+
+export function zodErrorToRecord(error: z.ZodError): Record<string, unknown> {
+  return error.flatten() as Record<string, unknown>
+}

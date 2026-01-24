@@ -350,7 +350,7 @@ export function getCircuitBreakerStatus(): { state: string; failures: number; ca
   }
 }
 
-if (IS_NEON) {
+if (IS_NEON && IS_PRODUCTION) {
   const WARMUP_INTERVAL = 4 * 60 * 1000
   setInterval(async () => {
     try {

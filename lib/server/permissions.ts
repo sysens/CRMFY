@@ -73,7 +73,15 @@ export function getRolePermissions(role: Role): Permission[] {
   return ROLE_PERMISSIONS[role]
 }
 
-export async function checkPermission(req: NextRequest, permission: Permission, options?: { skipCsrf?: boolean }) {
+interface CheckPermissionOptions {
+  skipCsrf?: boolean
+}
+
+export async function checkPermission(
+  req: NextRequest, 
+  permission: Permission, 
+  options?: CheckPermissionOptions
+) {
   if (!options?.skipCsrf && isMutatingMethod(req.method) && !validateCsrfToken(req)) {
     return { error: "Invalid CSRF token", status: 403 }
   }
