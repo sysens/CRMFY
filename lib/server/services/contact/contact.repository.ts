@@ -1,3 +1,16 @@
+/**
+ * Contact Repository
+ * 
+ * Bu modul Contact model uchun barcha database operatsiyalarini o'z ichiga oladi.
+ * Repository pattern'ga amal qilib, data access logikasini service layer'dan ajratadi.
+ * 
+ * Features:
+ * - Batched queries (N+1 muammosini hal qilish uchun)
+ * - Custom field values yuklab olish
+ * - Contact identity management
+ * - Soft delete va archive operatsiyalari
+ */
+
 import { Prisma, Contact, ContactIdentity, CustomFieldEntityType, Provider } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { ContactIdentityInput, ContactFilters, ContactCreateInput } from "./contact.types"

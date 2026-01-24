@@ -1,0 +1,250 @@
+/**
+ * Analytics Service
+ * 
+ * Bu service barcha analytics logikasini o'z ichiga oladi:
+ * - Funnel analytics (pipeline stages va conversion)
+ * - Manager efficiency (deals, win rate, revenue)
+ * - Sales forecasting (weighted revenue prediction)
+ * - Sales velocity metrics
+ * - ROI calculations
+ */
+
+import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
+import {
+  AnalyticsResult,
+  FunnelPipeline,
+  ManagerEfficiency,
+  SalesForecast,
+  SalesVelocityResult,
+  ROIMetrics,
+  DEFAULT_STAGE_PROBABILITIES,
+} from "./analytics.types"
+
+export class AnalyticsService {
+  /**
+   * Get complete analytics for a workspace
+   * Includes funnel, manager efficiency, and sales forecast
+   */
+  async getAnalytics(workspaceId: string): Promise<AnalyticsResult> {
+    const [funnel, efficiency, forecast] = await Promise.all([
+      this.getFunnelAnalytics(workspaceId),
+      this.getManagerEfficiency(workspaceId),
+      this.getSalesForecast(workspaceId),
+    ])
+
+    logger.debug({
+      type: "analytics",
+      event: "analytics_fetched",
+      workspaceId,
+    })
+
+    return { funnel, efficiency, forecast }
+  }
+
+  /**
+   * Get funnel analytics for all pipelines
+   * Calculates stage-by-stage conversion rates
+   */
+  async getFunnelAnalytics(workspaceId: string): Promise<FunnelPipeline[]> {
+    const pipelines = await prisma.pipeline.findMany({
+      where: { workspaceId, deletedAt: null },
+      include: {
+        stages: {
+          where: { deletedAt: null },
+          orderBy: { order: "asc" },
+          include: {
+            _count: {
+              select: { deals: { where: { deletedAt: null, isUnsorted: false } } },
+            },
+          },
+        },
+      },
+    })
+
+    return pipelines.map((p) => ({
+      id: p.id,
+      name: p.name,
+      stages: p.stages.map((s, index) => {
+        const count = s._count.deals
+        const prevCount = index > 0 ? p.stages[index - 1]._count.deals : count
+        const conversion = prevCount > 0 ? (count / prevCount) * 100 : 0
+        return {
+          id: s.id,
+          name: s.name,
+          count,
+          conversion: Math.round(conversion * 100) / 100,
+        }
+      }),
+    }))
+  }
+
+  /**
+   * Get manager efficiency metrics
+   * Includes deals count, win rate, and total revenue per manager
+   */
+  async getManagerEfficiency(workspaceId: string): Promise<ManagerEfficiency[]> {
+    const managers = await prisma.user.findMany({
+      where: {
+        memberships: { some: { workspaceId } },
+      },
+      include: {
+        ownedDeals: {
+          where: { workspaceId, deletedAt: null },
+        },
+      },
+    })
+
+    return managers.map((m) => {
+      const totalDeals = m.ownedDeals.length
+      const wonDeals = m.ownedDeals.filter((d) => d.status === "won").length
+      const totalRevenue = m.ownedDeals
+        .filter((d) => d.status === "won")
+        .reduce((sum, d) => sum + d.valueCents, 0)
+
+      return {
+        id: m.id,
+        name: m.name ?? m.email,
+        totalDeals,
+        wonDeals,
+        winRate: totalDeals > 0 ? Math.round((wonDeals / totalDeals) * 100) : 0,
+        totalRevenue: totalRevenue / 100,
+      }
+    })
+  }
+
+  /**
+   * Get sales forecast based on weighted probability
+   * Uses stage-based probability to predict revenue
+   */
+  async getSalesForecast(workspaceId: string): Promise<SalesForecast> {
+    const deals = await prisma.deal.findMany({
+      where: { workspaceId, deletedAt: null, isUnsorted: false, status: "open" },
+      include: { stage: true },
+    })
+
+    let forecastedRevenue = 0
+    deals.forEach((d) => {
+      const prob = DEFAULT_STAGE_PROBABILITIES[d.stage.name] ?? 30
+      forecastedRevenue += (d.valueCents * prob) / 100
+    })
+
+    return {
+      openDealsCount: deals.length,
+      weightedRevenue: Math.round(forecastedRevenue) / 100,
+      potentialRevenue: deals.reduce((sum, d) => sum + d.valueCents, 0) / 100,
+    }
+  }
+
+  /**
+   * Get sales velocity metrics
+   * Calculates average deal value, cycle time, and velocity
+   */
+  async getSalesVelocity(workspaceId: string, days: number = 30): Promise<SalesVelocityResult> {
+    const startDate = new Date()
+    startDate.setDate(startDate.getDate() - days)
+
+    const wonDeals = await prisma.deal.findMany({
+      where: {
+        workspaceId,
+        deletedAt: null,
+        status: "won",
+        closedAt: { gte: startDate },
+      },
+      select: {
+        id: true,
+        valueCents: true,
+        createdAt: true,
+        closedAt: true,
+      },
+    })
+
+    const totalDeals = await prisma.deal.count({
+      where: {
+        workspaceId,
+        deletedAt: null,
+        closedAt: { gte: startDate },
+      },
+    })
+
+    if (wonDeals.length === 0) {
+      return {
+        avgDealValue: 0,
+        avgSalesCycle: 0,
+        winRate: 0,
+        velocity: 0,
+        trends: [],
+      }
+    }
+
+    const totalValue = wonDeals.reduce((sum, d) => sum + d.valueCents, 0)
+    const avgDealValue = totalValue / wonDeals.length / 100
+
+    const totalCycleDays = wonDeals.reduce((sum, d) => {
+      if (!d.closedAt) return sum
+      const cycleDays = Math.ceil(
+        (d.closedAt.getTime() - d.createdAt.getTime()) / (1000 * 60 * 60 * 24)
+      )
+      return sum + cycleDays
+    }, 0)
+    const avgSalesCycle = totalCycleDays / wonDeals.length
+
+    const winRate = totalDeals > 0 ? (wonDeals.length / totalDeals) * 100 : 0
+    const velocity = avgSalesCycle > 0 
+      ? (wonDeals.length * avgDealValue * (winRate / 100)) / avgSalesCycle 
+      : 0
+
+    return {
+      avgDealValue,
+      avgSalesCycle: Math.round(avgSalesCycle * 10) / 10,
+      winRate: Math.round(winRate * 10) / 10,
+      velocity: Math.round(velocity * 100) / 100,
+      trends: [],
+    }
+  }
+
+  /**
+   * Get ROI metrics by lead source
+   */
+  async getROIMetrics(workspaceId: string): Promise<ROIMetrics> {
+    const sources = await prisma.leadSource.findMany({
+      where: { workspaceId, deletedAt: null },
+      include: {
+        deals: {
+          where: { deletedAt: null, status: "won" },
+          select: { valueCents: true },
+        },
+      },
+    })
+
+    const bySource = sources.map((s) => {
+      const revenue = s.deals.reduce((sum, d) => sum + d.valueCents, 0) / 100
+      const investment = 0 // TODO: Add investment tracking
+      const roi = investment > 0 ? ((revenue - investment) / investment) * 100 : 0
+
+      return {
+        sourceId: s.id,
+        sourceName: s.name,
+        investment,
+        revenue,
+        roi: Math.round(roi * 100) / 100,
+        dealCount: s.deals.length,
+      }
+    })
+
+    const totalRevenue = bySource.reduce((sum, s) => sum + s.revenue, 0)
+    const totalInvestment = bySource.reduce((sum, s) => sum + s.investment, 0)
+    const roi = totalInvestment > 0 
+      ? ((totalRevenue - totalInvestment) / totalInvestment) * 100 
+      : 0
+
+    return {
+      totalInvestment,
+      totalRevenue,
+      roi: Math.round(roi * 100) / 100,
+      bySource,
+    }
+  }
+}
+
+export const analyticsService = new AnalyticsService()

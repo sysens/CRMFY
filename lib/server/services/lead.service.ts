@@ -1,6 +1,23 @@
+/**
+ * Lead Service
+ * 
+ * Bu service barcha lead operatsiyalarini o'z ichiga oladi:
+ * - Lead CRUD operations
+ * - Kanban board data
+ * - Status management
+ */
+
 import { type Prisma } from "@prisma/client"
 import { prisma } from "../db"
 import { logger } from "../logger"
+
+/** Lead status definitions for kanban board */
+export const LEAD_STATUSES = [
+  { id: "NEW", name: "Yangi", color: "#3b82f6" },
+  { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b" },
+  { id: "QUALIFIED", name: "Saralandi", color: "#10b981" },
+  { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
+] as const
 
 export interface LeadFilters {
   workspaceId: string
@@ -173,6 +190,39 @@ export class LeadService {
     return lead
   }
 
+  /**
+   * Get kanban board data with leads grouped by status
+   * Includes overdue task count for each lead
+   */
+  async getKanbanData(workspaceId: string) {
+    const leads = await prisma.lead.findMany({
+      where: {
+        workspaceId,
+        deletedAt: null,
+      },
+      include: {
+        owner: true,
+        leadSource: true,
+        contact: true,
+        tasks: {
+          where: { isDone: false, dueAt: { lt: new Date() }, deletedAt: null },
+          select: { id: true }
+        }
+      },
+      orderBy: { createdAt: "desc" },
+    })
+
+    const mappedLeads = leads.map(l => ({
+      ...l,
+      overdueTaskCount: l.tasks.length
+    }))
+
+    return { statuses: LEAD_STATUSES, leads: mappedLeads }
+  }
+
+  /**
+   * Get kanban board data (legacy method)
+   */
   async getKanbanBoard(workspaceId: string) {
     const leads = await prisma.lead.findMany({
       where: { workspaceId, deletedAt: null },

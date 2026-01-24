@@ -1,3 +1,34 @@
+/**
+ * Database Client Module
+ * 
+ * Bu modul Prisma client'ni boshqaradi va quyidagi xususiyatlarni taqdim etadi:
+ * 
+ * Features:
+ * - Connection pooling (NeonDB va standart PostgreSQL uchun)
+ * - Circuit breaker pattern (database xatolarini boshqarish)
+ * - Automatic retry with exponential backoff
+ * - Read replica support
+ * - Serverless environment optimization (Vercel, AWS Lambda)
+ * - Connection warmup for cold starts
+ * - Slow query logging (development mode)
+ * 
+ * Circuit Breaker States:
+ * - closed: Normal operation
+ * - open: Blocking requests after multiple failures
+ * - half-open: Testing recovery after timeout
+ * 
+ * @example
+ * ```typescript
+ * import { prisma, withRetry } from "@/lib/server/db"
+ * 
+ * // Direct query
+ * const users = await prisma.user.findMany()
+ * 
+ * // With retry
+ * const data = await withRetry(() => prisma.deal.findMany(), "getDealList")
+ * ```
+ */
+
 import { PrismaClient, Prisma } from "@prisma/client"
 import { logger } from "../logger"
 

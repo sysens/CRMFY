@@ -1,3 +1,25 @@
+/**
+ * API Handler Module
+ * 
+ * Bu modul API routelar uchun markazlashtirilgan middleware'larni taqdim etadi.
+ * Barcha API routelar ushbu wrapper'lar orqali autentifikatsiya, 
+ * avtorizatsiya, CSRF himoyasi va rate limiting ni qo'llaydi.
+ * 
+ * @example
+ * ```typescript
+ * // Protected route with workspace scope
+ * export const GET = withAuth(async (req, auth) => {
+ *   const data = await service.getData(auth.workspace.id)
+ *   return jsonSuccess({ data })
+ * })
+ * 
+ * // Public route with rate limiting
+ * export const POST = withPublic(async (req) => {
+ *   return jsonSuccess({ message: "ok" })
+ * }, { rateLimit: { limit: 10, windowSeconds: 60 } })
+ * ```
+ */
+
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth, AuthContext } from "./auth"
 import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden } from "./responses"
