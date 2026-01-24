@@ -12,6 +12,10 @@ interface Member {
   email: string | null
 }
 
+interface WorkspaceMemberResponse {
+  user: Member
+}
+
 interface MultiMemberPickerProps {
   value: { id: string; name: string | null }[]
   onChange: (members: { id: string; name: string | null }[]) => void
@@ -32,7 +36,7 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
       const res = await fetch('/api/settings/workspace/members')
       if (res.ok) {
         const data = await res.json()
-        setMembers(data.members.map((m: any) => m.user) || [])
+          setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
       }
     } catch (err) {
       console.error(err)
