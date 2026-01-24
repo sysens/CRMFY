@@ -94,6 +94,7 @@ async function waitForResponse(
 
   return new Promise((resolve, reject) => {
     let isResolved = false
+    let handler: ((ch: string, message: string) => void) | null = null
     
     const timeout = setTimeout(() => {
       if (!isResolved) {
@@ -103,30 +104,33 @@ async function waitForResponse(
       }
     }, timeoutMs)
 
-    const handler = (ch: string, message: string) => {
+    handler = (ch: string, message: string) => {
       if (isResolved) return
       
       if (ch === channel) {
         try {
           const data = JSON.parse(message) as TelegramResponse
+          logger.debug({ channel, data, expectedSessionId: "waiting" }, "Received Telegram response")
           if (filter(data)) {
+            logger.info({ channel, action: data.action, sessionId: data.sessionId }, "Filter matched, resolving")
             isResolved = true
             cleanup()
             resolve(data)
           }
         } catch (error) {
           logger.warn({ err: error, channel }, "Failed to parse Telegram response")
-          // ignore parse errors, continue waiting
         }
       }
     }
 
     const cleanup = () => {
       clearTimeout(timeout)
-      try {
-        sub.removeListener("message", handler)
-      } catch (error) {
-        logger.warn({ err: error }, "Failed to remove listener")
+      if (handler) {
+        try {
+          sub.off("message", handler)
+        } catch (error) {
+          logger.warn({ err: error }, "Failed to remove listener")
+        }
       }
     }
 
@@ -193,7 +197,10 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
 
   const response = await waitForResponse(
     "telegram:auth-response", 
-    (data) => data.sessionId === client.sessionId && (data.action === 'code-sent' || (data.action === 'send-code' && !!data.error)),
+    (data) => {
+      if (data.sessionId !== client.sessionId) return false
+      return data.action === 'code-sent' || (data.action === 'send-code' && data.success === false)
+    },
     AUTH_TIMEOUT_MS
   )
 
