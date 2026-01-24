@@ -142,10 +142,11 @@ export async function POST(req: NextRequest) {
         userAccessToken: longLivedToken.access_token,
         expiresIn: longLivedToken.expires_in,
       })
-    } catch (error: any) {
-      console.error("Facebook OAuth error:", error)
-      return NextResponse.json({ error: error.message || "OAuth xatosi" }, { status: 400 })
-    }
+      } catch (error) {
+        console.error("Facebook OAuth error:", error)
+        const message = error instanceof Error ? error.message : "OAuth xatosi"
+        return NextResponse.json({ error: message }, { status: 400 })
+      }
   }
 
   if (parsed.data.step === "select_page") {
@@ -212,10 +213,11 @@ export async function POST(req: NextRequest) {
           pageName,
         },
       })
-    } catch (error: any) {
-      console.error("Facebook page save error:", error)
-      return NextResponse.json({ error: error.message || "Saqlashda xatolik" }, { status: 400 })
-    }
+      } catch (error) {
+        console.error("Facebook page save error:", error)
+        const message = error instanceof Error ? error.message : "Saqlashda xatolik"
+        return NextResponse.json({ error: message }, { status: 400 })
+      }
   }
 
   return NextResponse.json({ error: "Invalid step" }, { status: 400 })

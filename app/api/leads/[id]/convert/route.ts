@@ -88,7 +88,8 @@ export async function POST(
     })
 
     return NextResponse.json({ success: true, dealId: deal.id })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 400 })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    return NextResponse.json({ error: message }, { status: 400 })
   }
 }

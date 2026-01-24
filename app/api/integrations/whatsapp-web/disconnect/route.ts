@@ -36,10 +36,11 @@ export async function POST(req: NextRequest) {
         success: true,
         message: "WhatsApp uzildi va sessiya o'chirildi",
       })
-    } catch (error: any) {
+    } catch (error) {
       console.error("WhatsApp disconnect error:", error)
+      const message = error instanceof Error ? error.message : "Uzishda xatolik"
       return NextResponse.json(
-        { error: error?.message || "Uzishda xatolik" },
+        { error: message },
         { status: 400 }
       )
     }

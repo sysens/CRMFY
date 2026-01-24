@@ -1,4 +1,4 @@
-import { Provider } from "@prisma/client"
+import { Prisma, Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -116,15 +116,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     })
 
     // Update conversation and SLA
-    const updateData: any = { 
-      lastMessageAt: message.createdAt,
-      slaStatus: "ok",
-      slaBreachAt: null 
-    }
-    
-    if (!conversation.firstResponseAt) {
-      updateData.firstResponseAt = message.createdAt
-    }
+      const updateData: Prisma.ConversationUpdateInput = { 
+        lastMessageAt: message.createdAt,
+        slaStatus: "ok",
+        slaBreachAt: null 
+      }
+      
+      if (!conversation.firstResponseAt) {
+        updateData.firstResponseAt = message.createdAt
+      }
 
     await prisma.conversation.update({ 
       where: { id }, 

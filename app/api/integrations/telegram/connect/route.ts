@@ -18,7 +18,7 @@ import {
 } from "@/lib/server/telegram-client"
 
 // Temporary local helpers since the exports from lib/server/redis are failing to be detected
-async function setRedisValue(key: string, value: any, ttlSeconds?: number) {
+async function setRedisValue(key: string, value: string | Record<string, unknown>, ttlSeconds?: number) {
   const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
   if (ttlSeconds) {
     await redis.set(key, stringValue, { ex: ttlSeconds });
@@ -149,13 +149,14 @@ export async function POST(req: NextRequest) {
         channelAccountId: account.id,
         message: "SMS kod yuborildi",
       })
-    } catch (error: any) {
-      console.error("Telegram send code error:", error)
-      return NextResponse.json(
-        { error: error?.message || "Kod yuborishda xatolik" },
-        { status: 400 }
-      )
-    }
+      } catch (error) {
+        console.error("Telegram send code error:", error)
+        const message = error instanceof Error ? error.message : "Kod yuborishda xatolik"
+        return NextResponse.json(
+          { error: message },
+          { status: 400 }
+        )
+      }
   }
 
   if (parsed.data.step === "verify_code") {
@@ -240,46 +241,47 @@ export async function POST(req: NextRequest) {
           lastName: user.lastName,
         },
       })
-    } catch (error: any) {
-      const currentSessionString = client ? getSessionString(client) : ""
-      if (error?.message?.includes("SESSION_PASSWORD_NEEDED") || error?.errorMessage === "SESSION_PASSWORD_NEEDED") {
-        await prisma.telegramSession.update({
-          where: { channelAccountId },
-          data: {
-            sessionString: encryptSecret(currentSessionString),
-            status: "pending_2fa",
-          },
-        })
+      } catch (error) {
+        const currentSessionString = client ? getSessionString(client) : ""
+        const errorObj = error as { message?: string; errorMessage?: string }
+        if (errorObj?.message?.includes("SESSION_PASSWORD_NEEDED") || errorObj?.errorMessage === "SESSION_PASSWORD_NEEDED") {
+          await prisma.telegramSession.update({
+            where: { channelAccountId },
+            data: {
+              sessionString: encryptSecret(currentSessionString),
+              status: "pending_2fa",
+            },
+          })
 
-        await prisma.channelAccount.update({
-          where: { id: channelAccountId },
-          data: { status: "pending_2fa" },
-        })
+          await prisma.channelAccount.update({
+            where: { id: channelAccountId },
+            data: { status: "pending_2fa" },
+          })
 
-        await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+          await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
 
-        return NextResponse.json({
-          success: true,
-          step: "need_2fa",
-          channelAccountId,
-          message: "Ikki bosqichli parol kerak",
-        })
+          return NextResponse.json({
+            success: true,
+            step: "need_2fa",
+            channelAccountId,
+            message: "Ikki bosqichli parol kerak",
+          })
+        }
+
+        console.error("Telegram verify code error:", error)
+
+        let errorMessage = errorObj?.message || "Kodni tekshirishda xatolik"
+        if (errorObj?.message?.includes("PHONE_CODE_EXPIRED")) {
+          errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
+        } else if (errorObj?.message?.includes("PHONE_CODE_INVALID")) {
+          errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
+        }
+
+        return NextResponse.json(
+          { error: errorMessage },
+          { status: 400 }
+        )
       }
-
-      console.error("Telegram verify code error:", error)
-
-      let errorMessage = error?.message || "Kodni tekshirishda xatolik"
-      if (error?.message?.includes("PHONE_CODE_EXPIRED")) {
-        errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
-      } else if (error?.message?.includes("PHONE_CODE_INVALID")) {
-        errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
-      }
-
-      return NextResponse.json(
-        { error: errorMessage },
-        { status: 400 }
-      )
-    }
   }
 
   if (parsed.data.step === "verify_2fa") {
@@ -357,17 +359,18 @@ export async function POST(req: NextRequest) {
           lastName: user.lastName,
         },
       })
-    } catch (error: any) {
-      console.error("Telegram 2FA error:", error)
-      let errorMessage = error?.message || "2FA parolida xatolik"
-      if (error?.message?.includes("PASSWORD_HASH_INVALID")) {
-        errorMessage = "Noto'g'ri 2FA paroli kiritildi."
+      } catch (error) {
+        console.error("Telegram 2FA error:", error)
+        const errorObj = error as { message?: string }
+        let errorMessage = errorObj?.message || "2FA parolida xatolik"
+        if (errorObj?.message?.includes("PASSWORD_HASH_INVALID")) {
+          errorMessage = "Noto'g'ri 2FA paroli kiritildi."
+        }
+        return NextResponse.json(
+          { error: errorMessage },
+          { status: 400 }
+        )
       }
-      return NextResponse.json(
-        { error: errorMessage },
-        { status: 400 }
-      )
-    }
   }
 
   return NextResponse.json({ error: "Invalid step" }, { status: 400 })

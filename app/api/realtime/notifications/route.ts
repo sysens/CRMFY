@@ -2,6 +2,11 @@ import { NextRequest } from 'next/server';
 import { eventEmitter, EVENTS } from '@/lib/server/events';
 import { getAuthSession } from '@/lib/server/auth';
 
+interface NotificationData {
+  userId?: string;
+  [key: string]: unknown;
+}
+
 export async function GET(req: NextRequest) {
   const session = await getAuthSession();
   if (!session) {
@@ -13,8 +18,8 @@ export async function GET(req: NextRequest) {
 
   const stream = new ReadableStream({
     start(controller) {
-      const onNotification = (data: any) => {
-        // Only send if it's for this user or global
+      const onNotification = (rawData: unknown) => {
+        const data = rawData as NotificationData;
         if (!data.userId || data.userId === userId) {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
         }

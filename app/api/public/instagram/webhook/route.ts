@@ -60,7 +60,7 @@ async function recordWebhookLog(params: {
       status: params.status,
       deduped: params.deduped ?? false,
       message: params.message,
-      metadata: params.metadata as any,
+      metadata: params.metadata as Prisma.InputJsonValue,
     },
   })
 

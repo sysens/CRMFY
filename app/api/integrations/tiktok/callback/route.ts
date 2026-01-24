@@ -98,11 +98,12 @@ export async function GET(req: NextRequest) {
     const response = NextResponse.redirect(`${protocol}://${host}/settings?tab=integrations&tiktok=success`)
     response.cookies.delete("tiktok_code_verifier")
     return response
-  } catch (error: any) {
+  } catch (error) {
     console.error("[tiktok callback error]", error)
     const protocol = req.headers.get("x-forwarded-proto") || "http"
     const host = req.headers.get("host")
-    const response = NextResponse.redirect(`${protocol}://${host}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(error.message)}`)
+    const message = error instanceof Error ? error.message : "Xatolik yuz berdi"
+    const response = NextResponse.redirect(`${protocol}://${host}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(message)}`)
     response.cookies.delete("tiktok_code_verifier")
     return response
   }

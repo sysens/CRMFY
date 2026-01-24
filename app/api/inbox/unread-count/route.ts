@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { Prisma } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
@@ -8,7 +9,7 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const where: any = {
+  const where: Prisma.ConversationWhereInput = {
     workspaceId: auth.workspace.id,
     unreadCount: { gt: 0 },
   }

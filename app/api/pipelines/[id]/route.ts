@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client"
+import { Prisma, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -32,7 +32,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   })
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  const data: any = {}
+  const data: Prisma.PipelineUpdateInput = {}
   if (parsed.data.name !== undefined) data.name = parsed.data.name
 
   const updated = await prisma.pipeline.update({ where: { id: pipeline.id }, data })

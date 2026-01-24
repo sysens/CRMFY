@@ -91,8 +91,9 @@ export async function POST(req: NextRequest) {
       status: "connecting",
       message: "QR kod tayyorlanmoqda...",
     })
-  } catch (error: any) {
-    console.error("WhatsApp QR connect error:", error)
-    return NextResponse.json({ error: error?.message || "Ulashda xatolik" }, { status: 400 })
-  }
+    } catch (error) {
+      console.error("WhatsApp QR connect error:", error)
+      const message = error instanceof Error ? error.message : "Ulashda xatolik"
+      return NextResponse.json({ error: message }, { status: 400 })
+    }
 }
