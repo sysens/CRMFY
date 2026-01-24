@@ -13,7 +13,7 @@ const cspDirectives = [
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-  `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com https://*.upstash.io https://*.sentry.io ws://localhost:* wss://localhost:*`,
+    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com https://*.upstash.io https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -34,7 +34,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  allowedDevOrigins: ['*'],
+  allowedDevOrigins: ['*', 'http://192.168.111.10:3000'],
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
     root: path.join(__dirname)
