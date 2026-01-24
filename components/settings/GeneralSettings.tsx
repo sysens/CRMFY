@@ -49,8 +49,8 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
       setUserName(meData.user.name || '')
       setUserEmail(meData.user.email || '')
       setAvatarUrl(meData.user.avatarUrl || '')
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
       setLoading(false)
     }
@@ -79,8 +79,8 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
 
       const { url } = await res.json()
       setAvatarUrl(url)
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
       setUploading(false)
     }
@@ -135,8 +135,8 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
       if (!profileData.emailVerificationSent) {
         setTimeout(() => setSuccess(false), 3000)
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
       setSaving(false)
     }

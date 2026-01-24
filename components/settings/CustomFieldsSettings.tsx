@@ -147,14 +147,22 @@ const CustomFieldsSettings = () => {
       setCreating(true)
       setError(null)
       try {
-        const payload: any = {
-          entityType: newField.entityType,
-          key: generatedKey,
-          label: newField.label.trim(),
-          type: newField.type,
-          required: newField.required,
-          order: newField.order,
-        }
+      const payload: {
+        entityType: string
+        key: string
+        label: string
+        type: string
+        required: boolean
+        order: number
+        options?: string[]
+      } = {
+        entityType: newField.entityType,
+        key: generatedKey,
+        label: newField.label.trim(),
+        type: newField.type,
+        required: newField.required,
+        order: newField.order,
+      }
       if (newField.type === 'single_select' || newField.type === 'multi_select') {
         payload.options = newField.options
           .split(',')
@@ -170,8 +178,8 @@ const CustomFieldsSettings = () => {
     if (!res.ok) throw new Error(body.error || 'Failed to create custom field')
       setNewField(defaultNewField)
       await loadDefinitions()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create custom field')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create custom field')
     } finally {
       setCreating(false)
     }
@@ -180,7 +188,7 @@ const CustomFieldsSettings = () => {
   const handleUpdate = async (definition: CustomFieldDefinition) => {
     const draft = edits[definition.id]
     if (!draft) return
-    const payload: any = {}
+    const payload: { label?: string; required?: boolean; order?: number; options?: string[] } = {}
     if (draft.label.trim() !== definition.label) payload.label = draft.label.trim()
     if (draft.required !== definition.required) payload.required = draft.required
     if (draft.order !== definition.order) payload.order = draft.order
@@ -202,10 +210,10 @@ const CustomFieldsSettings = () => {
         body: JSON.stringify(payload),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to update field')
+      if (!res.ok) throw new Error(body.error || 'Failed to update field')
       await loadDefinitions()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update field')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update field')
     } finally {
       setSavingId(null)
     }
@@ -217,10 +225,10 @@ const CustomFieldsSettings = () => {
     try {
       const res = await fetch(`/api/custom-fields/definitions/${id}`, { method: 'DELETE' })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to delete field')
+      if (!res.ok) throw new Error(body.error || 'Failed to delete field')
       await loadDefinitions()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete field')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete field')
     } finally {
       setDeletingId(null)
     }
@@ -255,7 +263,7 @@ const CustomFieldsSettings = () => {
           <CardDescription>Kontaktlar va bitimlar uchun qo'shimcha maydonlarni belgilang.</CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          <Select value={filterEntity} onValueChange={(v) => setFilterEntity(v as any)}>
+          <Select value={filterEntity} onValueChange={(v) => setFilterEntity(v as 'all' | CustomFieldDefinition['entityType'])}>
             <SelectTrigger className="h-9 w-[160px] bg-background border-border">
               <SelectValue placeholder="Barcha turlar" />
             </SelectTrigger>
@@ -292,7 +300,7 @@ const CustomFieldsSettings = () => {
             <div className="grid gap-4 px-4 py-4 md:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1">
                 <Label>Tur</Label>
-                <Select value={newField.entityType} onValueChange={(v) => setNewField((prev) => ({ ...prev, entityType: v as any }))}>
+                <Select value={newField.entityType} onValueChange={(v) => setNewField((prev) => ({ ...prev, entityType: v as (typeof ENTITY_TYPES)[number]['value'] }))}>
                   <SelectTrigger className="bg-background border-border h-10">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>
@@ -315,7 +323,7 @@ const CustomFieldsSettings = () => {
               </div>
               <div className="space-y-1">
                 <Label>Turi</Label>
-                <Select value={newField.type} onValueChange={(v) => setNewField((prev) => ({ ...prev, type: v as any }))}>
+                <Select value={newField.type} onValueChange={(v) => setNewField((prev) => ({ ...prev, type: v as (typeof FIELD_TYPES)[number]['value'] }))}>
                   <SelectTrigger className="bg-background border-border h-10">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>

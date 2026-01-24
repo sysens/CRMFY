@@ -48,15 +48,15 @@ const SavedRepliesSettings = () => {
     try {
       const res = await fetch("/api/inbox-templates")
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to load saved replies")
-      setTemplates((body as any).templates || [])
+      if (!res.ok) throw new Error(body.error || "Failed to load saved replies")
+      setTemplates(body.templates || [])
       const next: Record<string, Draft> = {};
-      ((body as any).templates || []).forEach((t: InboxTemplate) => {
+      (body.templates || []).forEach((t: InboxTemplate) => {
         next[t.id] = { name: t.name, body: t.body, shortcut: t.shortcut || "" }
       })
       setEdits(next)
-    } catch (err: any) {
-      setError(err?.message || "Failed to load saved replies")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load saved replies")
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -81,11 +81,11 @@ const SavedRepliesSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Shablonni yaratishda xatolik")
+      if (!res.ok) throw new Error(body.error || "Shablonni yaratishda xatolik")
       setDraft(defaultDraft)
       await loadTemplates()
-    } catch (err: any) {
-      setError(err?.message || "Shablonni yaratishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Shablonni yaratishda xatolik")
     } finally {
       setCreating(false)
     }
@@ -111,11 +111,11 @@ const SavedRepliesSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Shablonni yangilashda xatolik")
+      if (!res.ok) throw new Error(body.error || "Shablonni yangilashda xatolik")
       setEditingId(null)
       await loadTemplates()
-    } catch (err: any) {
-      setError(err?.message || "Shablonni yangilashda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Shablonni yangilashda xatolik")
     } finally {
       setSavingId(null)
     }
@@ -128,10 +128,10 @@ const SavedRepliesSettings = () => {
     try {
       const res = await fetch(`/api/inbox-templates/${id}`, { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Shablonni o'chirishda xatolik")
+      if (!res.ok) throw new Error(body.error || "Shablonni o'chirishda xatolik")
       await loadTemplates()
-    } catch (err: any) {
-      setError(err?.message || "Shablonni o'chirishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Shablonni o'chirishda xatolik")
     } finally {
       setDeletingId(null)
     }

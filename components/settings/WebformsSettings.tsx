@@ -138,10 +138,10 @@ const WebformsSettings = () => {
     try {
       const res = await fetch("/api/pipelines")
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to load pipelines")
-      setPipelines((body as any).pipelines || [])
-    } catch (err: any) {
-      setError(err?.message || "Failed to load pipelines")
+      if (!res.ok) throw new Error(body.error || "Failed to load pipelines")
+      setPipelines(body.pipelines || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load pipelines")
     }
   }
 
@@ -152,10 +152,10 @@ const WebformsSettings = () => {
     try {
       const res = await fetch("/api/webforms")
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to load webforms")
-      setWebforms((body as any).webforms || [])
-    } catch (err: any) {
-      setError(err?.message || "Failed to load webforms")
+      if (!res.ok) throw new Error(body.error || "Failed to load webforms")
+      setWebforms(body.webforms || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load webforms")
     } finally {
       setRefreshing(false)
     }
@@ -168,18 +168,18 @@ const WebformsSettings = () => {
     try {
       const res = await fetch(`/api/webforms/${id}`)
       const body = await res.json().catch(() => ({}))
-      if (res.status === 500 && (body as any).error) {
-        setEnvError((body as any).error)
+      if (res.status === 500 && body.error) {
+        setEnvError(body.error)
         return null
       }
-      if (!res.ok) throw new Error((body as any).error || "Failed to load webform")
-      const detail = (body as any).webform as WebformDetail
-      const embedSnippet = (body as any).embedSnippet as string | undefined
-      const iframeSnippet = (body as any).iframeSnippet as string | undefined
+      if (!res.ok) throw new Error(body.error || "Failed to load webform")
+      const detail = body.webform as WebformDetail
+      const embedSnippet = body.embedSnippet as string | undefined
+      const iframeSnippet = body.iframeSnippet as string | undefined
       setDetails((prev) => ({ ...prev, [id]: { ...detail, embedSnippet, iframeSnippet } }))
       return { detail, embedSnippet, iframeSnippet }
-    } catch (err: any) {
-      setError(err?.message || "Failed to load webform")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load webform")
       return null
     } finally {
       setLoadingDetailId(null)
@@ -263,12 +263,12 @@ const WebformsSettings = () => {
         body: JSON.stringify(payload),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to save webform")
+      if (!res.ok) throw new Error(body.error || "Failed to save webform")
       resetBuilder()
       await loadWebforms()
       if (builder.id) await fetchDetail(builder.id)
-    } catch (err: any) {
-      setError(err?.message || "Failed to save webform")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save webform")
     } finally {
       setSaving(false)
     }
@@ -280,7 +280,7 @@ const WebformsSettings = () => {
     try {
       const res = await fetch(`/api/webforms/${id}`, { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to delete webform")
+      if (!res.ok) throw new Error(body.error || "Failed to delete webform")
       await loadWebforms()
       setDetails((prev) => {
         const next = { ...prev }
@@ -289,8 +289,8 @@ const WebformsSettings = () => {
       })
       if (selectedId === id) setSelectedId(null)
       if (builder.id === id) resetBuilder()
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete webform")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete webform")
     } finally {
       setDeletingId(null)
     }

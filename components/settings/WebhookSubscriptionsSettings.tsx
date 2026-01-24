@@ -49,11 +49,11 @@ const WebhookSubscriptionsSettings = () => {
     try {
       const res = await fetch("/api/webhook-subscriptions")
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to load webhook subscriptions")
-      setSubscriptions((body as any).webhookSubscriptions || [])
-      setAllowedEvents((body as any).allowedEvents || [])
-    } catch (err: any) {
-      setError(err?.message || "Failed to load webhook subscriptions")
+      if (!res.ok) throw new Error(body.error || "Failed to load webhook subscriptions")
+      setSubscriptions(body.webhookSubscriptions || [])
+      setAllowedEvents(body.allowedEvents || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load webhook subscriptions")
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -74,14 +74,14 @@ const WebhookSubscriptionsSettings = () => {
         body: JSON.stringify({ url: newSub.url.trim(), events: newSub.events, enabled: newSub.enabled }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to create webhook subscription")
-      const created = (body as any).webhookSubscription as WebhookSubscription
+      if (!res.ok) throw new Error(body.error || "Failed to create webhook subscription")
+      const created = body.webhookSubscription as WebhookSubscription
       setDetail(created)
       setSelectedId(created.id)
       setNewSub({ url: "", events: ["*"], enabled: true })
       await loadSubscriptions()
-    } catch (err: any) {
-      setError(err?.message || "Failed to create webhook subscription")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create webhook subscription")
     } finally {
       setCreating(false)
     }
@@ -93,11 +93,11 @@ const WebhookSubscriptionsSettings = () => {
     try {
       const res = await fetch(`/api/webhook-subscriptions/${id}`)
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to load subscription")
-      setDetail((body as any).webhookSubscription as WebhookSubscription)
+      if (!res.ok) throw new Error(body.error || "Failed to load subscription")
+      setDetail(body.webhookSubscription as WebhookSubscription)
       setSelectedId(id)
-    } catch (err: any) {
-      setError(err?.message || "Failed to load subscription")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load subscription")
     } finally {
       setSavingDetail(false)
     }
@@ -126,11 +126,11 @@ const WebhookSubscriptionsSettings = () => {
         body: JSON.stringify({ url: detail.url.trim(), events: detail.events, enabled: detail.enabled }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to update subscription")
-      setDetail((body as any).webhookSubscription as WebhookSubscription)
+      if (!res.ok) throw new Error(body.error || "Failed to update subscription")
+      setDetail(body.webhookSubscription as WebhookSubscription)
       await loadSubscriptions()
-    } catch (err: any) {
-      setError(err?.message || "Failed to update subscription")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update subscription")
     } finally {
       setSavingDetail(false)
     }
@@ -147,11 +147,11 @@ const WebhookSubscriptionsSettings = () => {
         body: JSON.stringify({ regenerateSecret: true }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to regenerate secret")
-      setDetail((body as any).webhookSubscription as WebhookSubscription)
+      if (!res.ok) throw new Error(body.error || "Failed to regenerate secret")
+      setDetail(body.webhookSubscription as WebhookSubscription)
       await loadSubscriptions()
-    } catch (err: any) {
-      setError(err?.message || "Failed to regenerate secret")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to regenerate secret")
     } finally {
       setRegenerating(false)
     }
@@ -163,14 +163,14 @@ const WebhookSubscriptionsSettings = () => {
     try {
       const res = await fetch(`/api/webhook-subscriptions/${id}`, { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Failed to delete subscription")
+      if (!res.ok) throw new Error(body.error || "Failed to delete subscription")
       await loadSubscriptions()
       if (selectedId === id) {
         setSelectedId(null)
         setDetail(null)
       }
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete subscription")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete subscription")
     } finally {
       setDeletingId(null)
     }

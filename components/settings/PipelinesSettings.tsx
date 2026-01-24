@@ -86,12 +86,12 @@ const PipelinesSettings = () => {
       const res = await fetch('/api/pipelines')
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error((body as any).error || 'Failed to load pipelines')
+        throw new Error(body.error || 'Failed to load pipelines')
       }
-      setPipelines((body as any).pipelines || [])
-      normalizePipelineNames((body as any).pipelines || [])
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load pipelines')
+      setPipelines(body.pipelines || [])
+      normalizePipelineNames(body.pipelines || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load pipelines')
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -114,8 +114,8 @@ const PipelinesSettings = () => {
       }
       setNewPipelineName('')
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create pipeline')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create pipeline')
     } finally {
       setCreatingPipeline(false)
     }
@@ -137,8 +137,8 @@ const PipelinesSettings = () => {
         throw new Error(body.error || 'Failed to rename pipeline')
       }
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to rename pipeline')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename pipeline')
     } finally {
       setRenamingPipelineId(null)
     }
@@ -154,8 +154,8 @@ const PipelinesSettings = () => {
         throw new Error(body.error || 'Failed to delete pipeline')
       }
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete pipeline')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete pipeline')
     } finally {
       setDeletingPipelineId(null)
     }
@@ -178,8 +178,8 @@ const PipelinesSettings = () => {
       }
       setStageDrafts((prev) => ({ ...prev, [pipelineId]: { name: '', color: DEFAULT_STAGE_COLOR, stageType: 'normal' } }))
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create stage')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create stage')
     } finally {
       setSavingStageId(null)
     }
@@ -208,8 +208,8 @@ const PipelinesSettings = () => {
         throw new Error(body.error || 'Failed to update stage')
       }
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update stage')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update stage')
     } finally {
       setSavingStageId(null)
     }
@@ -225,8 +225,8 @@ const PipelinesSettings = () => {
         throw new Error(body.error || 'Failed to delete stage')
       }
       await loadPipelines()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete stage')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete stage')
     } finally {
       setDeletingStageId(null)
     }

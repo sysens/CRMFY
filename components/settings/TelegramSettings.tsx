@@ -65,27 +65,27 @@ const TelegramSettings = () => {
         setIsOnline(false)
         setStep("idle")
       } else if (!res.ok) {
-        throw new Error((body as any).error || "Status yuklashda xatolik")
+        throw new Error(body.error || "Status yuklashda xatolik")
       } else {
-        setAccount((body as any).account || null)
-        setTelegramSession((body as any).telegramSession || null)
-        setConnectedUser((body as any).connectedUser || null)
-        setIsOnline((body as any).isOnline || false)
+        setAccount(body.account || null)
+        setTelegramSession(body.telegramSession || null)
+        setConnectedUser(body.connectedUser || null)
+        setIsOnline(body.isOnline || false)
 
-        if ((body as any).account?.status === "connected" || (body as any).account?.status === "active") {
+        if (body.account?.status === "connected" || body.account?.status === "active") {
           setStep("connected")
-        } else if ((body as any).account?.status === "pending_2fa") {
+        } else if (body.account?.status === "pending_2fa") {
           setStep("enter_2fa")
-          setChannelAccountId((body as any).account?.id)
-        } else if ((body as any).account?.status === "pending_code") {
+          setChannelAccountId(body.account?.id)
+        } else if (body.account?.status === "pending_code") {
           setStep("enter_code")
-          setChannelAccountId((body as any).account?.id)
+          setChannelAccountId(body.account?.id)
         } else {
           setStep("idle")
         }
       }
-    } catch (err: any) {
-      setError(err?.message || "Status yuklashda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
     } finally {
       setLoading(false)
     }
@@ -109,12 +109,12 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Kod yuborishda xatolik")
+      if (!res.ok) throw new Error(body.error || "Kod yuborishda xatolik")
 
-      setChannelAccountId((body as any).channelAccountId)
+      setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
-    } catch (err: any) {
-      setError(err?.message || "Kod yuborishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kod yuborishda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -138,16 +138,16 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "Kodni tekshirishda xatolik")
+      if (!res.ok) throw new Error(body.error || "Kodni tekshirishda xatolik")
 
-      if ((body as any).step === "need_2fa") {
+      if (body.step === "need_2fa") {
         setStep("enter_2fa")
-      } else if ((body as any).step === "connected") {
+      } else if (body.step === "connected") {
         setStep("connected")
         await loadStatus()
       }
-    } catch (err: any) {
-      setError(err?.message || "Kodni tekshirishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kodni tekshirishda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -171,14 +171,14 @@ const TelegramSettings = () => {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || "2FA xatolik")
+      if (!res.ok) throw new Error(body.error || "2FA xatolik")
 
-      if ((body as any).step === "connected") {
+      if (body.step === "connected") {
         setStep("connected")
         await loadStatus()
       }
-    } catch (err: any) {
-      setError(err?.message || "2FA xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "2FA xatolik")
     } finally {
       setConnecting(false)
     }
@@ -192,7 +192,7 @@ const TelegramSettings = () => {
       const res = await fetch("/api/integrations/telegram/status", { method: "DELETE" })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        throw new Error((body as any).error || "Uzishda xatolik")
+        throw new Error(body.error || "Uzishda xatolik")
       }
       setAccount(null)
       setTelegramSession(null)
@@ -203,8 +203,8 @@ const TelegramSettings = () => {
       setCode("")
       setPassword("")
       setChannelAccountId(null)
-    } catch (err: any) {
-      setError(err?.message || "Uzishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Uzishda xatolik")
     } finally {
       setDeleting(false)
     }

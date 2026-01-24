@@ -51,16 +51,16 @@ const LeadSourcesSettings = () => {
     try {
       const res = await fetch('/api/lead-sources?includeCounts=true')
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to load lead sources')
-      const list: LeadSource[] = (body as any).sources || []
+      if (!res.ok) throw new Error(body.error || 'Failed to load lead sources')
+      const list: LeadSource[] = body.sources || []
       setSources(list)
       const nextEdits: Record<string, EditSource> = {}
       list.forEach((s) => {
         nextEdits[s.id] = { name: s.name, slug: s.slug, active: s.active }
       })
       setEdits(nextEdits)
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load lead sources')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load lead sources')
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -89,11 +89,11 @@ const LeadSourcesSettings = () => {
           }),
         })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to create lead source')
+      if (!res.ok) throw new Error(body.error || 'Failed to create lead source')
       setNewSource(defaultNewSource)
       await loadSources()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create lead source')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create lead source')
     } finally {
       setCreating(false)
     }
@@ -102,7 +102,7 @@ const LeadSourcesSettings = () => {
   const handleUpdate = async (source: LeadSource) => {
     const draft = edits[source.id]
     if (!draft) return
-    const payload: any = {}
+    const payload: { name?: string; slug?: string; active?: boolean } = {}
     if (draft.name.trim() !== source.name) payload.name = draft.name.trim()
     if (draft.slug.trim() !== source.slug) payload.slug = draft.slug.trim()
     if (draft.active !== source.active) payload.active = draft.active
@@ -117,10 +117,10 @@ const LeadSourcesSettings = () => {
         body: JSON.stringify(payload),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to update lead source')
+      if (!res.ok) throw new Error(body.error || 'Failed to update lead source')
       await loadSources()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update lead source')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update lead source')
     } finally {
       setSavingId(null)
     }
@@ -132,10 +132,10 @@ const LeadSourcesSettings = () => {
     try {
       const res = await fetch(`/api/lead-sources/${id}`, { method: 'DELETE' })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to delete lead source')
+      if (!res.ok) throw new Error(body.error || 'Failed to delete lead source')
       await loadSources()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete lead source')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete lead source')
     } finally {
       setDeletingId(null)
     }

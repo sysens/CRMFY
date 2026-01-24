@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Loader2, Plus, RefreshCw, Save, Trash, ToggleLeft, ToggleRight, X, User } from 'lucide-react'
+import { Loader2, Plus, RefreshCw, Save, Trash, ToggleLeft, ToggleRight, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -65,11 +65,37 @@ interface Pipeline {
   stages: Stage[]
 }
 
+interface ActionConfig {
+  tag?: string
+  userId?: string
+  taskType?: string
+  dueInMinutes?: number
+  ownerId?: string
+  field?: string
+  value?: string
+  stageId?: string
+  taskId?: string
+  to?: string
+  subject?: string
+  body?: string
+  url?: string
+  secret?: string
+  type?: string
+}
+
 interface AutomationAction {
   id: string
   type: (typeof ACTION_TYPES)[number]['value']
-  configJson: any
+  configJson: ActionConfig
   order: number
+}
+
+interface TriggerConfig {
+  stageId?: string
+  pipelineId?: string
+  afterMinutes?: number
+  channel?: string
+  conversationId?: string
 }
 
 interface AutomationRule {
@@ -77,7 +103,7 @@ interface AutomationRule {
   pipelineId: string | null
   stageId: string | null
   triggerType: (typeof TRIGGER_TYPES)[number]['value']
-  triggerConfigJson: any
+  triggerConfigJson: TriggerConfig
   enabled: boolean
   actions: AutomationAction[]
   pipeline?: { id: string; name: string } | null
@@ -86,7 +112,7 @@ interface AutomationRule {
 
 type ActionDraft = {
   type: (typeof ACTION_TYPES)[number]['value']
-  config: Record<string, any>
+  config: Record<string, string | number | undefined>
 }
 
 type TriggerValues = {
@@ -97,6 +123,19 @@ type TriggerValues = {
   messageConversationId: string
   timeStageId: string
   timeAfterMinutes: number
+}
+
+interface PipelinesResponse {
+  pipelines?: Pipeline[]
+  error?: string
+}
+
+interface RulesResponse {
+  error?: string
+}
+
+interface RuleResponse {
+  error?: string
 }
 
 const defaultTriggerValues: TriggerValues = {
@@ -143,14 +182,14 @@ const AutomationsSettings = () => {
     setError(null)
     try {
       const [pipelinesRes, rulesRes] = await Promise.all([fetch('/api/pipelines'), fetch('/api/automations/rules')])
-      const pipelinesBody = await pipelinesRes.json().catch(() => ({}))
-      const rulesBody = await rulesRes.json().catch(() => [])
-      if (!pipelinesRes.ok) throw new Error((pipelinesBody as any).error || 'Failed to load pipelines')
-      if (!rulesRes.ok) throw new Error((rulesBody as any).error || 'Failed to load automation rules')
-      setPipelines((pipelinesBody as any).pipelines || [])
+      const pipelinesBody: PipelinesResponse = await pipelinesRes.json().catch(() => ({}))
+      const rulesBody = await rulesRes.json().catch(() => []) as AutomationRule[] | RulesResponse
+      if (!pipelinesRes.ok) throw new Error(pipelinesBody.error || 'Failed to load pipelines')
+      if (!rulesRes.ok) throw new Error((rulesBody as RulesResponse).error || 'Failed to load automation rules')
+      setPipelines(pipelinesBody.pipelines || [])
       setRules(rulesBody as AutomationRule[])
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load automations')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load automations')
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -286,7 +325,14 @@ const AutomationsSettings = () => {
 
       const actionsPayload = newRule.actions.map(serializeAction).filter((a) => a)
 
-      const payload: any = {
+      const payload: {
+        triggerType: string
+        triggerConfigJson: TriggerConfig
+        enabled: boolean
+        actions: typeof actionsPayload
+        stageId?: string
+        pipelineId?: string
+      } = {
         triggerType: newRule.triggerType,
         triggerConfigJson: triggerConfig,
         enabled: newRule.enabled,
@@ -305,13 +351,13 @@ const AutomationsSettings = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to create rule')
+      const body: RuleResponse = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || 'Failed to create rule')
 
       resetForm()
       await loadInitial()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to create rule')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create rule')
     } finally {
       setCreating(false)
     }
@@ -326,11 +372,11 @@ const AutomationsSettings = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !rule.enabled }),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to update rule')
+      const body: RuleResponse = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || 'Failed to update rule')
       await loadInitial()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to update rule')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update rule')
     } finally {
       setTogglingId(null)
     }
@@ -341,11 +387,11 @@ const AutomationsSettings = () => {
     setError(null)
     try {
       const res = await fetch(`/api/automations/rules/${id}`, { method: 'DELETE' })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error((body as any).error || 'Failed to delete rule')
+      const body: RuleResponse = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || 'Failed to delete rule')
       await loadInitial()
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete rule')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete rule')
     } finally {
       setDeletingId(null)
     }
@@ -361,7 +407,7 @@ const AutomationsSettings = () => {
               <div className="space-y-1">
                 <Label>Vazifa turi</Label>
                 <Select
-                  value={action.config.taskType || 'call'}
+                  value={String(action.config.taskType || 'call')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, taskType: v } }))}
                 >
                   <SelectTrigger className="bg-background border-border">
@@ -379,7 +425,7 @@ const AutomationsSettings = () => {
               <div className="space-y-1">
                 <Label>Mas'ul</Label>
                 <MemberPicker
-                  value={action.config.ownerId ? { id: action.config.ownerId, name: null } : null}
+                  value={action.config.ownerId ? { id: String(action.config.ownerId), name: null } : null}
                   onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, ownerId: v?.id || '' } }))}
                   placeholder="Mas'ulni tanlang"
                 />
@@ -401,7 +447,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>Teg</Label>
               <Input
-                value={action.config.tag || ''}
+                value={String(action.config.tag || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, tag: e.target.value } }))}
                 placeholder="vip"
               />
@@ -412,7 +458,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>Xodim</Label>
               <MemberPicker
-                value={action.config.userId ? { id: action.config.userId, name: null } : null}
+                value={action.config.userId ? { id: String(action.config.userId), name: null } : null}
                 onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, userId: v?.id || '' } }))}
                 placeholder="Xodimni tanlang"
               />
@@ -424,7 +470,7 @@ const AutomationsSettings = () => {
               <div className="space-y-1">
                 <Label>Maydon</Label>
                 <Select
-                  value={action.config.field || 'ownerId'}
+                  value={String(action.config.field || 'ownerId')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, field: v, value: '' } }))}
                 >
                   <SelectTrigger className="bg-background border-border">
@@ -443,7 +489,7 @@ const AutomationsSettings = () => {
                 <Label>Qiymat</Label>
                 {action.config.field === 'stageId' ? (
                   <Select
-                    value={action.config.value || ''}
+                    value={String(action.config.value || '')}
                     onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v } }))}
                   >
                     <SelectTrigger className="bg-background border-border">
@@ -459,13 +505,13 @@ const AutomationsSettings = () => {
                   </Select>
                 ) : action.config.field === 'ownerId' ? (
                   <MemberPicker
-                    value={action.config.value ? { id: action.config.value, name: null } : null}
+                    value={action.config.value ? { id: String(action.config.value), name: null } : null}
                     onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v?.id || '' } }))}
                     placeholder="Mas'ulni tanlang"
                   />
                 ) : (
                   <Input
-                    value={action.config.value ?? ''}
+                    value={String(action.config.value ?? '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: e.target.value } }))}
                     placeholder="Qiymat"
                   />
@@ -478,7 +524,7 @@ const AutomationsSettings = () => {
           <div className="space-y-1">
             <Label>Task ID</Label>
             <Input
-              value={action.config.taskId || ''}
+              value={String(action.config.taskId || '')}
               onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, taskId: e.target.value } }))}
               placeholder="task id"
             />
@@ -491,7 +537,7 @@ const AutomationsSettings = () => {
                 <div className="space-y-1">
                   <Label>Kimga (ixtiyoriy)</Label>
                   <Input
-                    value={action.config.to || ''}
+                    value={String(action.config.to || '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, to: e.target.value } }))}
                     placeholder="mijoz@misol.uz"
                   />
@@ -499,7 +545,7 @@ const AutomationsSettings = () => {
                 <div className="space-y-1">
                   <Label>Mavzu</Label>
                   <Input
-                    value={action.config.subject || ''}
+                    value={String(action.config.subject || '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, subject: e.target.value } }))}
                     placeholder="Eslatma"
                   />
@@ -509,7 +555,7 @@ const AutomationsSettings = () => {
                 <Label>Matn</Label>
                 <textarea
                   className="min-h-[100px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-                  value={action.config.body || ''}
+                  value={String(action.config.body || '')}
                   onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
                   placeholder="Email matni"
                 />
@@ -522,7 +568,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>URL</Label>
               <Input
-                value={action.config.url || ''}
+                value={String(action.config.url || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, url: e.target.value } }))}
                 placeholder="https://example.com/webhook"
               />
@@ -530,7 +576,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>Maxfiy kalit (ixtiyoriy)</Label>
               <Input
-                value={action.config.secret || ''}
+                value={String(action.config.secret || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, secret: e.target.value } }))}
                 placeholder="secret"
               />
@@ -617,7 +663,7 @@ const AutomationsSettings = () => {
                   <Label>Trigger turi</Label>
                   <Select 
                     value={newRule.triggerType} 
-                    onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerType: v as any }))}
+                    onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerType: v as (typeof TRIGGER_TYPES)[number]['value'] }))}
                   >
                     <SelectTrigger className="bg-background border-border">
                       <SelectValue placeholder="Tanlang" />

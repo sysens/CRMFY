@@ -63,8 +63,8 @@ const WhatsAppSettings = () => {
         if (body.account?.name) setName(body.account.name)
         if (body.account?.phoneNumber) setPhoneNumber(body.account.phoneNumber)
       }
-    } catch (err: any) {
-      setError(err?.message || "Status yuklashda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -89,11 +89,11 @@ const WhatsAppSettings = () => {
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error((body as any).error || "Ulashda xatolik")
+        throw new Error(body.error || "Ulashda xatolik")
       }
       await loadStatus()
-    } catch (err: any) {
-      setError(err?.message || "Ulashda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ulashda xatolik")
     } finally {
       setSaving(false)
     }
@@ -107,12 +107,12 @@ const WhatsAppSettings = () => {
       const res = await fetch("/api/integrations/whatsapp/status", { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error((body as any).error || "Uzishda xatolik")
+        throw new Error(body.error || "Uzishda xatolik")
       }
       setAccount(null)
       setPhoneNumber("")
-    } catch (err: any) {
-      setError(err?.message || "Uzishda xatolik")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Uzishda xatolik")
     } finally {
       setDeleting(false)
     }

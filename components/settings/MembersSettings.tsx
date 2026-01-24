@@ -129,8 +129,8 @@ const MembersSettings = () => {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to load members')
       setMembers(data.members)
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load members')
     } finally {
       setLoading(false)
     }
@@ -161,8 +161,8 @@ const MembersSettings = () => {
 
         setInviteEmail('')
         await loadMembers()
-      } catch (err: any) {
-        setError(err.message)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to invite member')
       } finally {
         setInviting(false)
       }
@@ -179,8 +179,8 @@ const MembersSettings = () => {
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Failed to update member')
         await loadMembers()
-      } catch (err: any) {
-        setError(err.message)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to update member')
       }
     }
 
@@ -195,8 +195,8 @@ const MembersSettings = () => {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to remove member')
       await loadMembers()
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load members')
     }
   }
 
