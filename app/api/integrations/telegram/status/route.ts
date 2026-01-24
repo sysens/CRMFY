@@ -33,12 +33,14 @@ export async function GET(req: NextRequest) {
       try {
         isOnline = true // Assume online if session exists, service manages real status
         const me = await getMe(account.id)
-        connectedUser = {
-          id: me.id?.toString(),
-          username: me.username,
-          firstName: me.firstName,
-          lastName: me.lastName,
-          phone: me.phone,
+        if (me) {
+          connectedUser = {
+            id: me.id?.toString(),
+            username: me.username,
+            firstName: me.firstName,
+            lastName: me.lastName,
+            phone: me.phone,
+          }
         }
       } catch (error) {
         console.error("Error getting connected user info:", error)

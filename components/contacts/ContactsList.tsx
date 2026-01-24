@@ -20,9 +20,9 @@ import {
   formatDate 
 } from './hooks/useContacts'
 
-import type { FixedSizeList as FixedSizeListType } from 'react-window'
-import * as ReactWindow from 'react-window'
-const List = ReactWindow.FixedSizeList as typeof FixedSizeListType
+// @ts-expect-error - react-window types
+import { FixedSizeList as List } from 'react-window'
+// @ts-expect-error - react-virtualized-auto-sizer types
 import AutoSizer from 'react-virtualized-auto-sizer'
 
 export function ContactsList() {

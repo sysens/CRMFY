@@ -125,9 +125,9 @@ export function CommandPalette() {
 
           {results && (
             <div className="space-y-4 p-2">
-            {results.navigation?.length > 0 && (
+            {(results.navigation?.length ?? 0) > 0 && (
               <ResultGroup label="Sahifalar">
-                {results.navigation.map((item: NavigationResult) => (
+                {results.navigation?.map((item: NavigationResult) => (
                   <ResultItem 
                     key={item.id} 
                     icon={LayoutDashboard} 
@@ -138,9 +138,9 @@ export function CommandPalette() {
               </ResultGroup>
             )}
             
-            {results.leads?.length > 0 && (
+            {(results.leads?.length ?? 0) > 0 && (
               <ResultGroup label="Lidlar">
-                {results.leads.map((item: LeadResult) => (
+                {results.leads?.map((item: LeadResult) => (
                   <ResultItem 
                     key={item.id} 
                     icon={Zap} 
@@ -151,9 +151,9 @@ export function CommandPalette() {
               </ResultGroup>
             )}
 
-            {results.contacts?.length > 0 && (
+            {(results.contacts?.length ?? 0) > 0 && (
               <ResultGroup label="Kontaktlar">
-                {results.contacts.map((item: ContactResult) => (
+                {results.contacts?.map((item: ContactResult) => (
                   <ResultItem 
                     key={item.id} 
                     icon={Users} 
@@ -165,9 +165,9 @@ export function CommandPalette() {
               </ResultGroup>
             )}
 
-            {results.deals?.length > 0 && (
+            {(results.deals?.length ?? 0) > 0 && (
               <ResultGroup label="Bitimlar">
-                {results.deals.map((item: DealResult) => (
+                {results.deals?.map((item: DealResult) => (
                   <ResultItem 
                     key={item.id} 
                     icon={Briefcase} 

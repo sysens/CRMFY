@@ -67,7 +67,7 @@ describe("Dashboard Manager Stats Service", () => {
           { ownerId: "user-2", _count: { id: 5 }, _sum: { valueCents: 500000 } },
         ]
 
-        mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
+        mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as unknown as WorkspaceMember[])
         mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
@@ -92,7 +92,7 @@ describe("Dashboard Manager Stats Service", () => {
         { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
       ]
 
-      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
+      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as unknown as WorkspaceMember[])
       mockPrismaDealGroupBy.mockResolvedValue([] as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
@@ -138,12 +138,12 @@ describe("Dashboard Manager Stats Service", () => {
         { userId: "user-1", user: { id: "user-1", name: "Manager A" }, role: "MANAGER" },
       ]
 
-      const mockDealStats: MockDealGroupByResult[] = [
-        { ownerId: "user-1", _count: { id: 3 }, _sum: { valueCents: null } },
+      const mockDealStatsWithNull: MockDealGroupByResult[] = [
+        { ownerId: "user-1", _count: { id: 0 }, _sum: { valueCents: null } },
       ]
 
-      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as WorkspaceMember[])
-      mockPrismaDealGroupBy.mockResolvedValue(mockDealStats as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
+      mockPrismaWorkspaceMemberFindMany.mockResolvedValue(mockMembers as unknown as WorkspaceMember[])
+      mockPrismaDealGroupBy.mockResolvedValue(mockDealStatsWithNull as Awaited<ReturnType<typeof prisma.deal.groupBy>>)
 
       const filters = createBaseFilters()
       const result = await fetchManagerStats(filters)

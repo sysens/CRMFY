@@ -25,30 +25,35 @@ async function sendMessageByProvider(
   channelAccountId: string,
   externalChatId: string,
   text: string,
-  accessToken?: string | null,
-  externalAccountId?: string | null
+  accessTokenEncrypted?: string | null,
+  externalId?: string | null
 ): Promise<{ messageId?: string }> {
   switch (provider) {
-    case Provider.telegram:
-      return sendTelegramMessage(channelAccountId, externalChatId, text)
+    case Provider.telegram: {
+      const tgResult = await sendTelegramMessage(channelAccountId, externalChatId, text)
+      return { messageId: tgResult.id }
+    }
     
-    case Provider.whatsapp:
+    case Provider.whatsapp: {
       const waResult = await sendWhatsAppMessage(channelAccountId, externalChatId, text)
       return { messageId: waResult?.key?.id }
+    }
     
-    case Provider.instagram:
-      if (!accessToken || !externalAccountId) {
+    case Provider.instagram: {
+      if (!accessTokenEncrypted || !externalId) {
         throw new Error("Instagram credentials not configured")
       }
-      const igResult = await sendInstagramMessage(externalAccountId, externalChatId, text, accessToken)
+      const igResult = await sendInstagramMessage(externalId, externalChatId, text, accessTokenEncrypted)
       return { messageId: igResult.message_id }
+    }
     
-    case Provider.facebook:
-      if (!accessToken || !externalAccountId) {
+    case Provider.facebook: {
+      if (!accessTokenEncrypted || !externalId) {
         throw new Error("Facebook credentials not configured")
       }
-      const fbResult = await sendFacebookMessage(externalAccountId, externalChatId, text, accessToken)
+      const fbResult = await sendFacebookMessage(externalId, externalChatId, text, accessTokenEncrypted)
       return { messageId: fbResult.message_id }
+    }
     
     default:
       throw new Error(`Unsupported provider: ${provider}`)
@@ -86,8 +91,8 @@ export async function POST(req: NextRequest) {
             select: {
               id: true,
               provider: true,
-              accessToken: true,
-              externalAccountId: true,
+              accessTokenEncrypted: true,
+              externalId: true,
             }
           }
         },
@@ -120,8 +125,8 @@ export async function POST(req: NextRequest) {
         convo.channelAccountId,
         convo.externalChatId,
         text,
-        convo.channelAccount.accessToken,
-        convo.channelAccount.externalAccountId
+        convo.channelAccount.accessTokenEncrypted,
+        convo.channelAccount.externalId
       )
       
       await prisma.message.create({

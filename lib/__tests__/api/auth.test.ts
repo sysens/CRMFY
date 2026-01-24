@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
-import type { User, Session, Workspace, WorkspaceMember } from '@prisma/client'
+import type { Workspace, User } from '@prisma/client'
 
-interface MockUser extends Partial<User> {
+interface MockUser {
   id: string
   email: string
   passwordHash?: string | null
@@ -22,7 +22,7 @@ interface MockWorkspace extends Partial<Workspace> {
   name: string
 }
 
-interface MockMembership extends Partial<WorkspaceMember> {
+interface MockMembership {
   role: string
   workspaceId?: string
   userId?: string
@@ -175,10 +175,8 @@ describe('Auth API', () => {
           passwordHash: 'hashed-password',
           name: 'Test User',
           isAdmin: false,
-          createdAt: new Date(),
-          updatedAt: new Date(),
         }
-        vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as User)
+        vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as unknown as User)
 
       // Mock password verification to return false
       vi.mocked(verifyPassword).mockResolvedValue(false)
@@ -231,7 +229,7 @@ describe('Auth API', () => {
               })
             }
           }
-          return (callback as (tx: MockTransactionClient) => Promise<unknown>)(txClient)
+          return (callback as unknown as (tx: MockTransactionClient) => Promise<unknown>)(txClient)
         })
 
         const sessionResult: SessionResult = {
@@ -254,7 +252,7 @@ describe('Auth API', () => {
             role: 'admin',
           },
         }
-        vi.mocked(createSession).mockResolvedValue(sessionResult as ReturnType<typeof createSession> extends Promise<infer T> ? T : never)
+        vi.mocked(createSession).mockResolvedValue(sessionResult as unknown as ReturnType<typeof createSession> extends Promise<infer T> ? T : never)
 
       const req = new NextRequest('http://localhost:3000/api/auth/register', {
         method: 'POST',

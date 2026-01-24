@@ -209,7 +209,8 @@ describe('LoginPage', () => {
       const user = userEvent.setup()
       vi.mocked(loginAction).mockResolvedValue({
         success: true,
-        isAdmin: true
+        isAdmin: true,
+        workspace: { id: 'ws-1', name: 'Test Workspace' }
       })
 
       render(<LoginPage />)
@@ -232,7 +233,8 @@ describe('LoginPage', () => {
       const user = userEvent.setup()
       vi.mocked(loginAction).mockResolvedValue({
         success: true,
-        isAdmin: false
+        isAdmin: false,
+        workspace: { id: 'ws-1', name: 'Test Workspace' }
       })
 
       render(<LoginPage />)
@@ -295,7 +297,7 @@ describe('LoginPage', () => {
   describe('Remember Me Checkbox', () => {
     it('should include rememberMe in form data', async () => {
       const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
 
       render(<LoginPage />)
 
@@ -320,7 +322,7 @@ describe('LoginPage', () => {
 
     it('should default rememberMe to false', async () => {
       const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
 
       render(<LoginPage />)
 
@@ -396,7 +398,7 @@ describe('LoginPage', () => {
         expect(screen.getByText('First error')).toBeInTheDocument()
       })
 
-      vi.mocked(loginAction).mockResolvedValueOnce({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValueOnce({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
       await user.clear(emailInput)
       await user.clear(passwordInput)
       await user.type(emailInput, 'user@example.com')
@@ -425,7 +427,7 @@ describe('LoginPage', () => {
 
       await user.type(emailInput, 'test@example.com')
       await user.type(passwordInput, 'password123')
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false })
+      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
 
       await user.click(submitButton)
 

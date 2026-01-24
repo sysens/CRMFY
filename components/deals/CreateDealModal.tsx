@@ -179,75 +179,78 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
             </select>
           </div>
 
-            {customFields.length > 0 && (
-              <div className="space-y-3 pt-2 border-t border-border">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Qo'shimcha maydonlar</label>
-                <div className="grid grid-cols-2 gap-3">
-                  {customFields.map((field) => {
-                    const currentValue = customFieldValues[field.id];
-                    return (
-                      <div key={field.id} className="space-y-1">
-                        <label className="text-xs text-muted-foreground">{field.label}</label>
-                        {field.type === 'text' || field.type === 'phone' || field.type === 'email' ? (
-                          <Input
-                            type={field.type === 'email' ? 'email' : 'text'}
-                            value={currentValue || ''}
-                            onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                            placeholder={`${field.label} kiriting`}
-                            className="h-9"
+          {customFields.length > 0 && (
+            <div className="space-y-3 pt-2 border-t border-border">
+                <label className="text-xs font-bold text-muted-foreground uppercase">Qo'shimcha maydonlar</label>
+              <div className="grid grid-cols-2 gap-3">
+                {customFields.map((field) => {
+                  const currentValue = customFieldValues[field.id];
+                  const stringValue = typeof currentValue === 'string' ? currentValue : typeof currentValue === 'number' ? String(currentValue) : '';
+                  const boolValue = typeof currentValue === 'boolean' ? currentValue : false;
+                  const fileValue = typeof currentValue === 'object' && currentValue !== null && 'url' in currentValue ? currentValue : null;
+                  return (
+                    <div key={field.id} className="space-y-1">
+                      <label className="text-xs text-muted-foreground">{field.label}</label>
+                      {field.type === 'text' || field.type === 'phone' || field.type === 'email' ? (
+                        <Input
+                          type={field.type === 'email' ? 'email' : 'text'}
+                          value={stringValue}
+                          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                          placeholder={`${field.label} kiriting`}
+                          className="h-9"
+                        />
+                      ) : field.type === 'number' ? (
+                        <Input
+                          type="number"
+                          value={stringValue}
+                          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                          placeholder={`${field.label} kiriting`}
+                          className="h-9"
+                        />
+                      ) : field.type === 'date' ? (
+                        <Input
+                          type="date"
+                          value={stringValue}
+                          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                          className="h-9"
+                        />
+                      ) : field.type === 'boolean' ? (
+                        <label className="flex items-center gap-2 cursor-pointer h-9">
+                          <input
+                            type="checkbox"
+                            checked={boolValue}
+                            onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.checked }))}
+                            className="w-4 h-4 rounded border-border"
                           />
-                        ) : field.type === 'number' ? (
-                          <Input
-                            type="number"
-                            value={currentValue ?? ''}
-                            onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                            placeholder={`${field.label} kiriting`}
-                            className="h-9"
-                          />
-                        ) : field.type === 'date' ? (
-                          <Input
-                            type="date"
-                            value={currentValue || ''}
-                            onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                            className="h-9"
-                          />
-                        ) : field.type === 'boolean' ? (
-                          <label className="flex items-center gap-2 cursor-pointer h-9">
-                            <input
-                              type="checkbox"
-                              checked={currentValue || false}
-                              onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.checked }))}
-                              className="w-4 h-4 rounded border-border"
-                            />
-                            <span className="text-sm">{currentValue ? 'Ha' : 'Yo\'q'}</span>
-                          </label>
-                        ) : field.type === 'single_select' ? (
-                          <Select value={currentValue || ''} onValueChange={(v) => setCustomFieldValues(prev => ({ ...prev, [field.id]: v }))}>
-                            <SelectTrigger className="h-9">
-                              <SelectValue placeholder="Tanlang..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                          {[...new Set((field.optionsJson || []) as string[])].map((opt, idx) => (
-                                <SelectItem key={`${field.id}-s-${idx}`} value={opt}>{opt}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : field.type === 'file' ? (
-                          <div className="space-y-2">
-                            {currentValue?.url ? (
-                              <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
-                                <a href={currentValue.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate max-w-[150px] font-medium">
-                                  {currentValue.url.split('/').pop()}
-                                </a>
-                                <button 
-                                  type="button"
-                                  onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null }))}
-                                  className="text-muted-foreground hover:text-red-500 transition-colors"
-                                >
-                                  <X size={14} />
-                                </button>
-                              </div>
-                            ) : (
+                          <span className="text-sm">{boolValue ? 'Ha' : 'Yo\'q'}</span>
+                        </label>
+                      ) : field.type === 'single_select' ? (
+                        <Select value={stringValue} onValueChange={(v) => setCustomFieldValues(prev => ({ ...prev, [field.id]: v }))}>
+                          <SelectTrigger className="h-9">
+                            <SelectValue placeholder="Tanlang..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                        {[...new Set((field.optionsJson || []) as string[])].map((opt, idx) => (
+                              <SelectItem key={`${field.id}-s-${idx}`} value={opt}>{opt}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : field.type === 'file' ? (
+                        <div className="space-y-2">
+                          {fileValue?.url ? (
+                            <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
+                              <a href={fileValue.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate max-w-[150px] font-medium">
+                                {fileValue.url.split('/').pop()}
+                              </a>
+                              <button 
+                                type="button"
+                                onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null }))}
+                                className="text-muted-foreground hover:text-red-500 transition-colors"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ) : (
                               <div className="relative">
                                 <input
                                   type="file"

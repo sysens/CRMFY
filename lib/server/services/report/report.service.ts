@@ -58,7 +58,7 @@ export class ReportService {
         name: input.name,
         description: input.description,
         type: input.type,
-        config: input.config as Prisma.InputJsonValue,
+        config: input.config as unknown as Prisma.InputJsonValue,
         schedule: input.schedule,
         isPublic: input.isPublic ?? false,
       },
@@ -92,7 +92,7 @@ export class ReportService {
       data: {
         name: input.name,
         description: input.description,
-        config: input.config as Prisma.InputJsonValue | undefined,
+        config: input.config as unknown as Prisma.InputJsonValue | undefined,
         schedule: input.schedule,
         isPublic: input.isPublic,
       },
@@ -143,7 +143,7 @@ export class ReportService {
       return null
     }
 
-    const config = report.config as ReportConfig
+    const config = report.config as unknown as ReportConfig
     const where = this.buildWhereClause(workspaceId, config.filters)
     const data = await this.executeQuery(config.entity, where)
 

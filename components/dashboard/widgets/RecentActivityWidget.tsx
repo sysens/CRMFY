@@ -9,7 +9,11 @@ interface RecentActivityWidgetProps {
 }
 
 export function RecentActivityWidget({ activities }: RecentActivityWidgetProps) {
+  const formattedActivities = activities.map(a => ({
+    ...a,
+    createdAt: a.createdAt instanceof Date ? a.createdAt.toISOString() : String(a.createdAt)
+  }))
   return (
-    <RecentActivityCard activities={activities} />
+    <RecentActivityCard activities={formattedActivities} />
   )
 }

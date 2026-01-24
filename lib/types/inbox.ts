@@ -109,8 +109,8 @@ export interface Template {
   id: string;
   name: string;
   body: string;
-  shortcut?: string | null;
-  createdAt: string;
+  shortcut?: string;
+  createdAt?: string;
 }
 
 export interface TemplatesResponse {

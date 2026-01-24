@@ -29,6 +29,7 @@ interface RoiDataItem {
   profit: number
   roi: number
   dealCount: number
+  [key: string]: string | number
 }
 
 interface StageStats {

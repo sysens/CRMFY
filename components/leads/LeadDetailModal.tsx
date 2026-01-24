@@ -184,9 +184,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
             <div>
               <h2 className="font-bold text-foreground uppercase tracking-tight line-clamp-1">
-                {lead.title || lead.name || 'Nomsiz lid'}
+                {lead?.title || lead?.name || 'Nomsiz lid'}
               </h2>
-              <p className="text-[11px] text-muted-foreground font-medium">Lid ID: {lead.id}</p>
+              <p className="text-[11px] text-muted-foreground font-medium">Lid ID: {lead?.id}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -204,27 +204,27 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">F.I.O</label>
                   <Input 
-                    value={lead.name || ''} 
-                    onChange={(e) => setLead({...lead, name: e.target.value})}
-                    onBlur={() => handleUpdateLead({ name: lead.name })}
+                    value={lead?.name || ''} 
+                    onChange={(e) => lead && setLead({...lead, name: e.target.value})}
+                    onBlur={() => lead && handleUpdateLead({ name: lead.name })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Telefon</label>
                   <Input 
-                    value={lead.phone || ''} 
-                    onChange={(e) => setLead({...lead, phone: e.target.value})}
-                    onBlur={() => handleUpdateLead({ phone: lead.phone })}
+                    value={lead?.phone || ''} 
+                    onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
+                    onBlur={() => lead && handleUpdateLead({ phone: lead.phone })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Email</label>
                   <Input 
-                    value={lead.email || ''} 
-                    onChange={(e) => setLead({...lead, email: e.target.value})}
-                    onBlur={() => handleUpdateLead({ email: lead.email })}
+                    value={lead?.email || ''} 
+                    onChange={(e) => lead && setLead({...lead, email: e.target.value})}
+                    onBlur={() => lead && handleUpdateLead({ email: lead.email })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
@@ -237,7 +237,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Holati</label>
                   <Select 
-                    value={lead.status} 
+                    value={lead?.status} 
                     onValueChange={(val) => handleUpdateLead({ status: val })}
                   >
                     <SelectTrigger className="h-9 text-sm bg-background border-border">
@@ -254,7 +254,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Manba</label>
                   <div className="text-sm font-medium text-foreground bg-muted p-2 rounded border border-border italic">
-                    {lead.leadSource?.name || 'Nomaʼlum'}
+                    {lead?.leadSource?.name || 'Nomaʼlum'}
                   </div>
                 </div>
               </div>
@@ -274,7 +274,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 <Select value={selectedPipelineId} onValueChange={(val) => {
                   setSelectedPipelineId(val)
                   const pipe = pipelines.find(p => p.id === val)
-                  if (pipe?.stages?.length > 0) setSelectedStageId(pipe.stages[0].id)
+                  if (pipe?.stages && pipe.stages.length > 0) setSelectedStageId(pipe.stages[0].id)
                 }}>
                   <SelectTrigger className="bg-primary-foreground/10 border-primary-foreground/20 text-primary-foreground h-9 text-xs focus:ring-0">
                     <SelectValue />
@@ -302,7 +302,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             <Button 
               className="w-full bg-background text-foreground hover:bg-muted font-bold uppercase tracking-widest border-none"
               onClick={handleConvert}
-              disabled={isConverting || lead.status === 'QUALIFIED'}
+              disabled={isConverting || lead?.status === 'QUALIFIED'}
             >
               {isConverting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <CheckCircle2 size={18} className="mr-2" />}
               Aylantirish (Convert)
@@ -327,7 +327,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </Button>
               </div>
               <div className="space-y-3">
-                {lead.notes?.map((note: LeadNote) => (
+                {lead?.notes?.map((note: LeadNote) => (
                   <div key={note.id} className="p-3 bg-muted/30 rounded-lg border border-border text-sm">
                     <p className="text-foreground whitespace-pre-wrap">{note.body}</p>
                     <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground italic">

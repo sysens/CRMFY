@@ -254,7 +254,7 @@ describe('Tasks API', () => {
         }
         vi.mocked(taskService.complete).mockResolvedValue(completedTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
 
-        vi.mocked(prisma.task.update).mockResolvedValue(completedTask as Task)
+        vi.mocked(prisma.task.update).mockResolvedValue(completedTask as unknown as Task)
 
       const req = new NextRequest('http://localhost:3000/api/tasks/t1/complete', {
         method: 'POST',

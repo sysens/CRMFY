@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { validateActionConfig, runAction } from '../server/automations/actions'
-import type { AutomationAction, AutomationActionType, AutomationEntityType } from '@prisma/client'
+import type { AutomationAction } from '@prisma/client'
 import type { AutomationContext } from '../server/automations/types'
+
+type AutomationActionType = 'create_task' | 'update_deal' | 'send_notification' | 'assign_deal' | 'send_email' | 'webhook'
+type AutomationEntityType = 'deal' | 'contact' | 'lead' | 'task'
 
 type MockFunction<T = unknown> = {
   (...args: unknown[]): T
@@ -142,7 +145,7 @@ describe('Automations Actions', () => {
           data: {},
         })
 
-        const result = validateActionConfig(actionType, config)
+        const result = validateActionConfig(actionType as unknown as Parameters<typeof validateActionConfig>[0], config)
 
         expect(schemasModule.actionConfigSchemas.unknown_action.safeParse).toHaveBeenCalledWith(config)
       })

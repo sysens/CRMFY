@@ -405,110 +405,114 @@ export function DealDetailModal({
                 </div>
 
               {/* Custom Fields */}
-                <div className="space-y-4 pt-4 border-t border-border">
-                  <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Maxsus maydonlar</h3>
-                  {customFields.length === 0 ? (
-                      <p className="text-sm text-muted-foreground italic">Bitimlar uchun maxsus maydonlar aniqlanmagan</p>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {customFields.map((field) => {
-                        const currentValue = customFieldValues[field.id];
-                        return (
-                          <div key={field.id} className="p-3 bg-muted/30 rounded-lg border border-border">
-                            <p className="text-[10px] text-muted-foreground uppercase font-bold mb-2">{field.label}</p>
-                            {field.type === 'text' || field.type === 'phone' || field.type === 'email' ? (
-                              <Input
-                                type={field.type === 'email' ? 'email' : 'text'}
-                                value={currentValue || ''}
-                                onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                                onBlur={() => saveCustomFieldValue(field.id, field.type, currentValue)}
-                                placeholder={`${field.label} kiriting`}
-                                className="h-8 text-sm"
-                                disabled={savingCustomFields}
-                              />
-                            ) : field.type === 'number' ? (
-                              <Input
-                                type="number"
-                                value={currentValue ?? ''}
-                                onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-                                onBlur={() => saveCustomFieldValue(field.id, field.type, currentValue)}
-                                placeholder={`${field.label} kiriting`}
-                                className="h-8 text-sm"
-                                disabled={savingCustomFields}
-                              />
-                            ) : field.type === 'date' ? (
-                              <Input
-                                type="date"
-                                value={currentValue || ''}
-                                onChange={(e) => {
-                                  setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }));
-                                  saveCustomFieldValue(field.id, field.type, e.target.value);
-                                }}
-                                className="h-8 text-sm"
-                                disabled={savingCustomFields}
-                              />
-                              ) : field.type === 'boolean' ? (
-                                <label className="flex items-center gap-2 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={currentValue || false}
-                                    onChange={(e) => {
-                                      setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.checked }));
-                                      saveCustomFieldValue(field.id, field.type, e.target.checked);
-                                    }}
-                                    className="w-4 h-4 rounded border-border"
-                                    disabled={savingCustomFields}
-                                  />
-                                  <span className="text-sm">{currentValue ? 'Ha' : 'Yo\'q'}</span>
-                                </label>
-                              ) : field.type === 'single_select' ? (
-                                <select
-                                  value={currentValue || ''}
+                  <div className="space-y-4 pt-4 border-t border-border">
+                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Maxsus maydonlar</h3>
+                    {customFields.length === 0 ? (
+                        <p className="text-sm text-muted-foreground italic">Bitimlar uchun maxsus maydonlar aniqlanmagan</p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {customFields.map((field) => {
+                          const currentValue = customFieldValues[field.id];
+                          const stringValue = typeof currentValue === 'string' ? currentValue : typeof currentValue === 'number' ? String(currentValue) : '';
+                          const boolValue = typeof currentValue === 'boolean' ? currentValue : false;
+                          const arrayValue = Array.isArray(currentValue) ? currentValue : [];
+                          const fileValue = typeof currentValue === 'object' && currentValue !== null && !Array.isArray(currentValue) && 'url' in currentValue ? currentValue : null;
+                          return (
+                            <div key={field.id} className="p-3 bg-muted/30 rounded-lg border border-border">
+                              <p className="text-[10px] text-muted-foreground uppercase font-bold mb-2">{field.label}</p>
+                              {field.type === 'text' || field.type === 'phone' || field.type === 'email' ? (
+                                <Input
+                                  type={field.type === 'email' ? 'email' : 'text'}
+                                  value={stringValue}
+                                  onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                                  onBlur={() => saveCustomFieldValue(field.id, field.type, currentValue)}
+                                  placeholder={`${field.label} kiriting`}
+                                  className="h-8 text-sm"
+                                  disabled={savingCustomFields}
+                                />
+                              ) : field.type === 'number' ? (
+                                <Input
+                                  type="number"
+                                  value={stringValue}
+                                  onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
+                                  onBlur={() => saveCustomFieldValue(field.id, field.type, currentValue)}
+                                  placeholder={`${field.label} kiriting`}
+                                  className="h-8 text-sm"
+                                  disabled={savingCustomFields}
+                                />
+                              ) : field.type === 'date' ? (
+                                <Input
+                                  type="date"
+                                  value={stringValue}
                                   onChange={(e) => {
                                     setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }));
                                     saveCustomFieldValue(field.id, field.type, e.target.value);
                                   }}
-                                  className="w-full h-8 text-sm rounded-md border border-input bg-background px-3"
+                                  className="h-8 text-sm"
                                   disabled={savingCustomFields}
-                                >
-                                  <option value="">Tanlang...</option>
-                                  {field.optionsJson?.map((opt: string) => (
-                                    <option key={opt} value={opt}>{opt}</option>
-                                  ))}
-                                </select>
-                             ) : field.type === 'multi_select' ? (
-                              <div className="flex flex-wrap gap-1">
-                                {field.optionsJson?.map((opt: string, idx: number) => {
-                                  const isSelected = Array.isArray(currentValue) && currentValue.includes(opt);
-                                  return (
-                                    <button
-                                      key={`${field.id}-${idx}`}
-                                      type="button"
-                                      onClick={() => {
-                                        const newValue = isSelected
-                                          ? (currentValue || []).filter((v: string) => v !== opt)
-                                          : [...(currentValue || []), opt];
-                                        setCustomFieldValues(prev => ({ ...prev, [field.id]: newValue }));
-                                        saveCustomFieldValue(field.id, field.type, newValue);
+                                />
+                                ) : field.type === 'boolean' ? (
+                                  <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={boolValue}
+                                      onChange={(e) => {
+                                        setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.checked }));
+                                        saveCustomFieldValue(field.id, field.type, e.target.checked);
                                       }}
-                                      className={cn(
-                                        "px-2 py-1 text-xs rounded-full border transition-colors",
-                                        isSelected ? "bg-primary text-primary-foreground border-primary" : "bg-muted border-border hover:bg-muted/80"
-                                      )}
+                                      className="w-4 h-4 rounded border-border"
                                       disabled={savingCustomFields}
-                                    >
+                                    />
+                                    <span className="text-sm">{boolValue ? 'Ha' : 'Yo\'q'}</span>
+                                  </label>
+                                ) : field.type === 'single_select' ? (
+                                  <select
+                                    value={stringValue}
+                                    onChange={(e) => {
+                                      setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }));
+                                      saveCustomFieldValue(field.id, field.type, e.target.value);
+                                    }}
+                                    className="w-full h-8 text-sm rounded-md border border-input bg-background px-3"
+                                    disabled={savingCustomFields}
+                                  >
+                                    <option value="">Tanlang...</option>
+                                    {field.optionsJson?.map((opt: string) => (
+                                      <option key={opt} value={opt}>{opt}</option>
+                                    ))}
+                                  </select>
+                               ) : field.type === 'multi_select' ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {field.optionsJson?.map((opt: string, idx: number) => {
+                                    const isSelected = arrayValue.includes(opt);
+                                    return (
+                                      <button
+                                        key={`${field.id}-${idx}`}
+                                        type="button"
+                                        onClick={() => {
+                                          const newValue = isSelected
+                                            ? arrayValue.filter((v: string) => v !== opt)
+                                            : [...arrayValue, opt];
+                                          setCustomFieldValues(prev => ({ ...prev, [field.id]: newValue }));
+                                          saveCustomFieldValue(field.id, field.type, newValue);
+                                        }}
+                                        className={cn(
+                                          "px-2 py-1 text-xs rounded-full border transition-colors",
+                                          isSelected ? "bg-primary text-primary-foreground border-primary" : "bg-muted border-border hover:bg-muted/80"
+                                        )}
+                                        disabled={savingCustomFields}
+                                      >
                                        {opt}
                                      </button>
                                    );
                                  })}
                                </div>
                               ) : field.type === 'file' ? (
-                                <div className="space-y-2">
-                                  {currentValue?.url ? (
-                                    <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
-                                      <a href={currentValue.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate max-w-[180px] font-medium">
-                                        {currentValue.url.split('/').pop()}
-                                      </a>
+                                  <div className="space-y-2">
+                                    {fileValue?.url ? (
+                                      <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
+                                        <a href={fileValue.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate max-w-[180px] font-medium">
+                                          {fileValue.url.split('/').pop()}
+                                        </a>
                                       <button 
                                         type="button"
                                         onClick={() => {
