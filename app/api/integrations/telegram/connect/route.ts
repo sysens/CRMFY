@@ -256,7 +256,7 @@ export async function POST(req: NextRequest) {
         }
 
 
-      const user = await signInWithCode(
+        let user = await signInWithCode(
         client,
         telegramSession.phone,
         telegramSession.phoneCodeHash!,
@@ -453,7 +453,7 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const user = await signInWith2FA(client, password)
+          let user = await signInWith2FA(client, password)
 
       const finalSessionString = getSessionString(client)
 
