@@ -1,5 +1,5 @@
 import { logger } from '../utils/logger'
-import { safeRedisPublish } from '../utils/redis'
+import { safeRedisPublish, withTelegramPrefix } from '../utils/redis'
 import { activeClients, healthCheckIntervals } from '../state'
 import { DisconnectData } from '../utils/types'
 import type { Redis } from 'ioredis'
@@ -29,7 +29,7 @@ export async function handleDisconnect(publisher: Redis | null, data: Disconnect
 
     await safeRedisPublish(
       publisher,
-      'telegram:disconnect-response',
+      withTelegramPrefix('telegram:disconnect-response'),
       JSON.stringify({
         channelAccountId,
         success: true,
@@ -38,7 +38,7 @@ export async function handleDisconnect(publisher: Redis | null, data: Disconnect
   } catch (error) {
     await safeRedisPublish(
       publisher,
-      'telegram:disconnect-response',
+      withTelegramPrefix('telegram:disconnect-response'),
       JSON.stringify({
         channelAccountId,
         success: false,

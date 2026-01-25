@@ -1,6 +1,10 @@
 import { Redis } from 'ioredis'
 import { logger } from './logger'
 
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ''
+
+export const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+
 export interface RedisClients {
   subscriber: Redis | null
   publisher: Redis | null

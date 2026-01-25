@@ -7,12 +7,21 @@ import { handleGetMe } from './handlers/get-me'
 import { handleSyncHistory } from './handlers/history'
 import { startHttpServer } from './http-server'
 import { logger } from './utils/logger'
-import { initRedis } from './utils/redis'
+import { initRedis, withTelegramPrefix } from './utils/redis'
 import { handleDownloadMedia } from './handlers/download-media'
 import { handleSendMessage } from './handlers/send'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 
 const { subscriber, publisher } = initRedis()
+
+const channels = {
+  send: withTelegramPrefix('telegram:send'),
+  auth: withTelegramPrefix('telegram:auth'),
+  syncHistory: withTelegramPrefix('telegram:sync-history'),
+  getMe: withTelegramPrefix('telegram:get-me'),
+  disconnect: withTelegramPrefix('telegram:disconnect'),
+  downloadMedia: withTelegramPrefix('telegram:download-media'),
+}
 
 logger.info('Starting telegram-service...')
 
@@ -24,12 +33,12 @@ let messageHandler: ((channel: string, message: string) => Promise<void>) | null
 
 if (subscriber) {
   subscriber.subscribe(
-    'telegram:send',
-    'telegram:auth',
-    'telegram:sync-history',
-    'telegram:get-me',
-    'telegram:disconnect',
-    'telegram:download-media',
+    channels.send,
+    channels.auth,
+    channels.syncHistory,
+    channels.getMe,
+    channels.disconnect,
+    channels.downloadMedia,
     (err) => {
       if (err) {
         logger.error('Failed to subscribe:', err)
@@ -44,25 +53,26 @@ if (subscriber) {
       const data = JSON.parse(message)
 
       switch (channel) {
-        case 'telegram:send':
+        case channels.send:
           await handleSendMessage(publisher, data)
           break
-        case 'telegram:auth':
+        case channels.auth:
           await handleAuthRequest(publisher, data)
           break
-        case 'telegram:sync-history':
+        case channels.syncHistory:
           await handleSyncHistory(publisher, data)
           break
-        case 'telegram:get-me':
+        case channels.getMe:
           await handleGetMe(publisher, data)
           break
-        case 'telegram:disconnect':
+        case channels.disconnect:
           await handleDisconnect(publisher, data)
           break
-        case 'telegram:download-media':
+        case channels.downloadMedia:
           await handleDownloadMedia(publisher, data)
           break
       }
+
     } catch (error) {
       logger.error(`Error handling ${channel}:`, error)
     }

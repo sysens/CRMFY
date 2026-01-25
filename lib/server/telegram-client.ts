@@ -11,6 +11,8 @@ let subscriber: Redis | null = null
 let messageSubscriber: Redis | null = null
 
 const REDIS_URL = process.env.REDIS_URL
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 const USER_INFO_CACHE_TTL = 300
 const DEFAULT_TIMEOUT_MS = 30000
 const AUTH_TIMEOUT_MS = 60000
@@ -41,7 +43,12 @@ async function ensureSubscriber() {
       })
 
       await subscriber.connect()
-      await subscriber.subscribe("telegram:auth-response", "telegram:sent", "telegram:user-info")
+      await subscriber.subscribe(
+        withTelegramPrefix("telegram:auth-response"),
+        withTelegramPrefix("telegram:sent"),
+        withTelegramPrefix("telegram:user-info")
+      )
+
     } catch (error) {
       logger.warn({ err: error }, "Failed to connect Redis subscriber for Telegram")
       subscriber = null
@@ -167,7 +174,7 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
 
   // Set up response listener BEFORE publishing
   const responsePromise = waitForResponse(
-    "telegram:auth-response", 
+    withTelegramPrefix("telegram:auth-response"), 
     (data) => data.sessionId === sessionId && data.action === 'client-created',
     AUTH_TIMEOUT_MS
   )
@@ -175,7 +182,7 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish("telegram:auth", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:auth"), JSON.stringify({
     action: "create-client",
     sessionId,
     phone: credentials.phone
@@ -222,7 +229,7 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
     }, AUTH_TIMEOUT_MS)
 
     const handler = (ch: string, message: string) => {
-      if (isResolved || ch !== "telegram:auth-response") return
+      if (isResolved || ch !== withTelegramPrefix("telegram:auth-response")) return
 
       try {
         const data = JSON.parse(message) as TelegramResponse
@@ -258,7 +265,7 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish("telegram:auth", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:auth"), JSON.stringify({
     action: "send-code",
     sessionId: client.sessionId,
     phone
@@ -289,7 +296,7 @@ export async function signInWithCode(
 
   // Set up response listener BEFORE publishing
   const responsePromise = waitForResponse(
-    "telegram:auth-response", 
+    withTelegramPrefix("telegram:auth-response"), 
     (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
     AUTH_TIMEOUT_MS
   )
@@ -297,7 +304,7 @@ export async function signInWithCode(
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish("telegram:auth", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:auth"), JSON.stringify({
     action: "sign-in",
     sessionId: client.sessionId,
     phone,
@@ -343,7 +350,7 @@ export async function signInWith2FA(
 
   // Set up response listener BEFORE publishing
   const responsePromise = waitForResponse(
-    "telegram:auth-response", 
+    withTelegramPrefix("telegram:auth-response"), 
     (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
     AUTH_TIMEOUT_MS
   )
@@ -351,7 +358,7 @@ export async function signInWith2FA(
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish("telegram:auth", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:auth"), JSON.stringify({
     action: "sign-in-2fa",
     sessionId: client.sessionId,
     password,
@@ -405,7 +412,7 @@ export async function sendTelegramMessage(
 
   const messageId = `msg-${Date.now()}-${Math.random()}`
 
-  await pub.publish("telegram:send", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:send"), JSON.stringify({
     channelAccountId,
     chatId: String(chatId), // Normalize to string
     text,
@@ -415,7 +422,7 @@ export async function sendTelegramMessage(
   // Wait for response from telegram-service
   try {
     const response = await waitForResponse(
-      "telegram:sent",
+      withTelegramPrefix("telegram:sent"),
       (data) => data.messageId === messageId,
       DEFAULT_TIMEOUT_MS
     )
@@ -448,7 +455,7 @@ export async function getConnectedClient(_channelAccountId: string) {
 export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo | null> {
   if (typeof arg === 'string') {
     const channelAccountId = arg
-    const cacheKey = `telegram:user-info:${channelAccountId}`
+    const cacheKey = withTelegramPrefix(`telegram:user-info:${channelAccountId}`)
     const pub = getPublisher()
     if (!pub) throw new Error("Redis not configured")
 
@@ -462,12 +469,12 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
     }
 
     const requestId = `req-${Date.now()}`
-    await pub.publish("telegram:get-me", JSON.stringify({
+    await pub.publish(withTelegramPrefix("telegram:get-me"), JSON.stringify({
       channelAccountId,
       requestId
     }))
 
-    const response = await waitForResponse("telegram:user-info", (data) => data.requestId === requestId)
+    const response = await waitForResponse(withTelegramPrefix("telegram:user-info"), (data) => data.requestId === requestId)
     if (!response.success) throw new Error(response.error)
     
     if (response.user) {
@@ -513,28 +520,28 @@ async function startMessageSubscriber() {
     })
 
     await messageSubscriber.connect()
-    await messageSubscriber.subscribe("telegram:message")
+    await messageSubscriber.subscribe(withTelegramPrefix("telegram:message"))
 
-      messageSubscriber.on("message", async (_channel, message) => {
-        try {
-          const data = JSON.parse(message) as {
-            channelAccountId: string
-            workspaceId: string
-            chatId: string
-            messageId: number
-            text: string
-            fromId?: string
-            media?: boolean
-            mediaInfo?: { fileId: string; mimeType?: string; fileName?: string }
-            timestamp: number
-            isHistory?: boolean
-          }
-
-          await handleIncomingTelegramMessage(data)
-        } catch (error) {
-          logger.error({ err: error }, "Failed to process telegram:message")
+    messageSubscriber.on("message", async (_channel, message) => {
+      try {
+        const data = JSON.parse(message) as {
+          channelAccountId: string
+          workspaceId: string
+          chatId: string
+          messageId: number
+          text: string
+          fromId?: string
+          media?: boolean
+          mediaInfo?: { fileId: string; mimeType?: string; fileName?: string }
+          timestamp: number
+          isHistory?: boolean
         }
-      })
+
+        await handleIncomingTelegramMessage(data)
+      } catch (error) {
+        logger.error({ err: error }, "Failed to process telegram:message")
+      }
+    })
 
     logger.info("Telegram message subscriber started")
   } catch (error) {
@@ -559,7 +566,7 @@ interface IncomingTelegramMessage {
 async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
   const { channelAccountId, workspaceId, chatId, messageId, text, fromId, timestamp, isHistory, media, mediaInfo } = data
 
-  const lockKey = `lock:telegram:message:${workspaceId}:${messageId}`
+  const lockKey = withTelegramPrefix(`lock:telegram:message:${workspaceId}:${messageId}`)
   const pub = getPublisher()
   let lockAcquired = false
   
@@ -767,7 +774,7 @@ export async function syncTelegramHistory(channelAccountId: string, workspaceId:
     return
   }
 
-  await pub.publish("telegram:sync-history", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:sync-history"), JSON.stringify({
     channelAccountId,
     workspaceId
   }))

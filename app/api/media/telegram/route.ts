@@ -4,6 +4,8 @@ import { redis } from "@/lib/server/redis"
 import { Redis } from "ioredis"
 
 const REDIS_URL = process.env.REDIS_URL
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 
 let publisher: Redis | null = null
 
@@ -107,7 +109,7 @@ async function handleMTProtoMedia(url: string) {
     return NextResponse.json({ error: "Redis not configured" }, { status: 500 })
   }
 
-  await pub.publish("telegram:download-media", JSON.stringify({
+  await pub.publish(withTelegramPrefix("telegram:download-media"), JSON.stringify({
     channelAccountId,
     fileId,
     requestId,
@@ -118,7 +120,7 @@ async function handleMTProtoMedia(url: string) {
   let elapsed = 0
 
   while (elapsed < maxWait) {
-    const response = await redis.get(`telegram:media-response:${requestId}`)
+    const response = await redis.get(withTelegramPrefix(`telegram:media-response:${requestId}`))
     if (response && typeof response === "string") {
       interface MediaResponse {
         success: boolean
@@ -130,7 +132,7 @@ async function handleMTProtoMedia(url: string) {
       
       const result = JSON.parse(response) as MediaResponse
       
-      await redis.del(`telegram:media-response:${requestId}`)
+      await redis.del(withTelegramPrefix(`telegram:media-response:${requestId}`))
       
       if (!result.success) {
         return NextResponse.json({ error: result.error || "Download failed" }, { status: 500 })

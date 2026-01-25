@@ -2,6 +2,7 @@ import bigInt from 'big-integer'
 import { Api } from 'telegram'
 import { logger } from '../utils/logger'
 import { activeClients } from '../state'
+import { withTelegramPrefix } from '../utils/redis'
 import { DownloadMediaData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
@@ -93,7 +94,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
 
       if (publisher) {
         await publisher.setex(
-          `telegram:media-response:${requestId}`,
+          withTelegramPrefix(`telegram:media-response:${requestId}`),
           120,
           JSON.stringify({
             success: true,
@@ -103,6 +104,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
           })
         )
       }
+
 
       logger.info(`Media downloaded: ${fileId} (${fileName}, ${buffer.length} bytes)`)
       return
@@ -133,7 +135,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
   const errorMessage = lastError?.message || 'Unknown error'
   if (publisher) {
     await publisher.setex(
-      `telegram:media-response:${requestId}`,
+      withTelegramPrefix(`telegram:media-response:${requestId}`),
       120,
       JSON.stringify({
         success: false,
@@ -141,4 +143,5 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
       })
     )
   }
+
 }
