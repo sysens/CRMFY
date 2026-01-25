@@ -6,6 +6,38 @@ import { SendMessageData, TelegramError } from '../utils/types'
 import { normalizeChatId } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
+async function markClientDisconnected(channelAccountId: string) {
+  await prisma.channelAccount
+    .update({
+      where: { id: channelAccountId },
+      data: { status: 'disconnected' },
+    })
+    .catch((err) => logger.error('Failed to update account status:', err))
+
+  await prisma.telegramSession
+    .update({
+      where: { channelAccountId },
+      data: { status: 'disconnected' },
+    })
+    .catch((err) => logger.error('Failed to update session status:', err))
+
+  activeClients.delete(channelAccountId)
+
+  const interval = healthCheckIntervals.get(channelAccountId)
+  if (interval) {
+    clearInterval(interval)
+    healthCheckIntervals.delete(channelAccountId)
+  }
+}
+
+function isAuthError(error: TelegramError): boolean {
+  return (
+    error?.message?.includes('AUTH_KEY') ||
+    error?.message?.includes('SESSION_') ||
+    error?.code === 401
+  )
+}
+
 export async function handleSendMessage(publisher: Redis | null, data: SendMessageData) {
   const { channelAccountId, chatId, text, messageId, media } = data
 
@@ -66,34 +98,9 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     logger.error(`Failed to send message ${channelAccountId} -> ${chatId}:`, errorMessage)
 
-    if (
-      telegramError?.message?.includes('AUTH_KEY') ||
-      telegramError?.message?.includes('SESSION_') ||
-      telegramError?.code === 401
-    ) {
+    if (isAuthError(telegramError)) {
       logger.warn(`Auth error for ${channelAccountId}, marking as disconnected`)
-
-      await prisma.channelAccount
-        .update({
-          where: { id: channelAccountId },
-          data: { status: 'disconnected' },
-        })
-        .catch((err) => logger.error('Failed to update account status:', err))
-
-      await prisma.telegramSession
-        .update({
-          where: { channelAccountId },
-          data: { status: 'disconnected' },
-        })
-        .catch((err) => logger.error('Failed to update session status:', err))
-
-      activeClients.delete(channelAccountId)
-
-      const interval = healthCheckIntervals.get(channelAccountId)
-      if (interval) {
-        clearInterval(interval)
-        healthCheckIntervals.delete(channelAccountId)
-      }
+      await markClientDisconnected(channelAccountId)
     }
 
     await safeRedisPublish(
@@ -102,7 +109,7 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
       JSON.stringify({
         messageId,
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMessage,
         timestamp: Date.now(),
       })
     )
