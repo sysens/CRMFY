@@ -7,6 +7,13 @@ import { prisma } from "@/lib/server/db"
 import { uploadFile } from "@/lib/server/storage"
 import { redis } from "@/lib/server/redis"
 
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+const telegramChannels = {
+  downloadMedia: withTelegramPrefix("telegram:download-media"),
+  mediaResponse: (requestId: string) => withTelegramPrefix(`telegram:media-response:${requestId}`),
+}
+
 export const runtime = "nodejs"
 export const maxDuration = 60
 
@@ -63,7 +70,7 @@ async function processTelegramMedia(data: {
 }) {
   const requestId = `media-${Date.now()}-${Math.random().toString(36).slice(2)}`
   
-  await redis.publish("telegram:download-media", JSON.stringify({
+  await redis.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId: data.channelAccountId,
     fileId: data.fileId,
     requestId,
@@ -73,7 +80,7 @@ async function processTelegramMedia(data: {
   const startTime = Date.now()
   
   while (Date.now() - startTime < timeout) {
-    const response = await redis.get(`telegram:media-response:${requestId}`)
+    const response = await redis.get(telegramChannels.mediaResponse(requestId))
     if (response && typeof response === "string") {
       interface MediaResponse {
         success: boolean
@@ -84,7 +91,7 @@ async function processTelegramMedia(data: {
       }
       
       const result = JSON.parse(response) as MediaResponse
-      await redis.del(`telegram:media-response:${requestId}`)
+      await redis.del(telegramChannels.mediaResponse(requestId))
       
       if (!result.success) {
         throw new Error(result.error || "Failed to download media")
