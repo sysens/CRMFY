@@ -1,6 +1,6 @@
 import { Api } from 'telegram'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, withTelegramPrefix } from '../utils/redis'
+import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
 import { GetMeData } from '../utils/types'
 import type { Redis } from 'ioredis'
@@ -18,7 +18,7 @@ export async function handleGetMe(publisher: Redis | null, data: GetMeData) {
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:user-info'),
+      telegramChannels.userInfo,
       JSON.stringify({
         requestId,
         success: true,
@@ -35,7 +35,7 @@ export async function handleGetMe(publisher: Redis | null, data: GetMeData) {
     logger.error('Failed to fetch telegram user info:', error)
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:user-info'),
+      telegramChannels.userInfo,
       JSON.stringify({
         requestId,
         success: false,

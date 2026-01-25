@@ -1,6 +1,6 @@
 import { prisma } from '../config'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, withTelegramPrefix } from '../utils/redis'
+import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients, healthCheckIntervals } from '../state'
 import { SendMessageData, TelegramError } from '../utils/types'
 import { normalizeChatId } from '../utils/utils'
@@ -51,7 +51,7 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:sent'),
+      telegramChannels.sent,
       JSON.stringify({
         messageId,
         success: true,
@@ -98,7 +98,7 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:sent'),
+      telegramChannels.sent,
       JSON.stringify({
         messageId,
         success: false,

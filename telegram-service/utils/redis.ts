@@ -5,6 +5,21 @@ const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ''
 
 export const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 
+export const telegramChannels = {
+  send: withTelegramPrefix('telegram:send'),
+  auth: withTelegramPrefix('telegram:auth'),
+  syncHistory: withTelegramPrefix('telegram:sync-history'),
+  getMe: withTelegramPrefix('telegram:get-me'),
+  disconnect: withTelegramPrefix('telegram:disconnect'),
+  downloadMedia: withTelegramPrefix('telegram:download-media'),
+  authResponse: withTelegramPrefix('telegram:auth-response'),
+  sent: withTelegramPrefix('telegram:sent'),
+  userInfo: withTelegramPrefix('telegram:user-info'),
+  message: withTelegramPrefix('telegram:message'),
+  syncComplete: withTelegramPrefix('telegram:sync-complete'),
+  disconnectResponse: withTelegramPrefix('telegram:disconnect-response'),
+}
+
 export interface RedisClients {
   subscriber: Redis | null
   publisher: Redis | null

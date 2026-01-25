@@ -2,7 +2,7 @@ import { Api, TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { API_HASH, API_ID } from '../config'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, withTelegramPrefix } from '../utils/redis'
+import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { tempClients, tempClientTimestamps } from '../state'
 import { AuthRequestData, TelegramError } from '../utils/types'
 import type { Redis } from 'ioredis'
@@ -36,7 +36,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
       await safeRedisPublish(
         publisher,
-        withTelegramPrefix('telegram:auth-response'),
+        telegramChannels.authResponse,
         JSON.stringify({
           sessionId,
           success: true,
@@ -69,7 +69,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
         await safeRedisPublish(
           publisher,
-          withTelegramPrefix('telegram:auth-response'),
+          telegramChannels.authResponse,
           JSON.stringify({
             sessionId,
             success: true,
@@ -108,7 +108,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
         await safeRedisPublish(
           publisher,
-          withTelegramPrefix('telegram:auth-response'),
+          telegramChannels.authResponse,
           JSON.stringify({
             sessionId,
             success: true,
@@ -127,7 +127,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
           const sessionString = (client.session as StringSession).save()
           await safeRedisPublish(
             publisher,
-            withTelegramPrefix('telegram:auth-response'),
+            telegramChannels.authResponse,
             JSON.stringify({
               sessionId,
               success: false,
@@ -184,7 +184,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
         const sessionString = (client.session as StringSession).save()
         await safeRedisPublish(
           publisher,
-          withTelegramPrefix('telegram:auth-response'),
+          telegramChannels.authResponse,
           JSON.stringify({
             sessionId,
             success: true,
@@ -221,7 +221,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
         await safeRedisPublish(
           publisher,
-          withTelegramPrefix('telegram:auth-response'),
+          telegramChannels.authResponse,
           JSON.stringify({
             sessionId,
             success: true,
@@ -248,7 +248,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
             const sessionString = (retryClient.session as StringSession).save()
             await safeRedisPublish(
               publisher,
-              withTelegramPrefix('telegram:auth-response'),
+              telegramChannels.authResponse,
               JSON.stringify({
                 sessionId,
                 success: true,
@@ -265,7 +265,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
             const sessionString = await attemptSignIn(retryClient)
             await safeRedisPublish(
               publisher,
-              withTelegramPrefix('telegram:auth-response'),
+              telegramChannels.authResponse,
               JSON.stringify({
                 sessionId,
                 success: true,
@@ -295,7 +295,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:auth-response'),
+      telegramChannels.authResponse,
       JSON.stringify({
         sessionId,
         success: false,

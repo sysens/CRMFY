@@ -1,6 +1,6 @@
 import { Api } from 'telegram'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, withTelegramPrefix } from '../utils/redis'
+import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
 import { SyncHistoryData } from '../utils/types'
 import { extractMediaInfo, extractSenderId, normalizeChatId } from '../utils/utils'
@@ -42,7 +42,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
 
           await safeRedisPublish(
             publisher,
-            withTelegramPrefix('telegram:message'),
+            telegramChannels.message,
             JSON.stringify({
               channelAccountId,
               workspaceId,
@@ -66,7 +66,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:sync-complete'),
+      telegramChannels.syncComplete,
       JSON.stringify({
         channelAccountId,
         chatId,
@@ -81,7 +81,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
 
     await safeRedisPublish(
       publisher,
-      withTelegramPrefix('telegram:sync-complete'),
+      telegramChannels.syncComplete,
       JSON.stringify({
         channelAccountId,
         chatId,

@@ -7,21 +7,14 @@ import { handleGetMe } from './handlers/get-me'
 import { handleSyncHistory } from './handlers/history'
 import { startHttpServer } from './http-server'
 import { logger } from './utils/logger'
-import { initRedis, withTelegramPrefix } from './utils/redis'
+import { initRedis, telegramChannels } from './utils/redis'
 import { handleDownloadMedia } from './handlers/download-media'
 import { handleSendMessage } from './handlers/send'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 
 const { subscriber, publisher } = initRedis()
 
-const channels = {
-  send: withTelegramPrefix('telegram:send'),
-  auth: withTelegramPrefix('telegram:auth'),
-  syncHistory: withTelegramPrefix('telegram:sync-history'),
-  getMe: withTelegramPrefix('telegram:get-me'),
-  disconnect: withTelegramPrefix('telegram:disconnect'),
-  downloadMedia: withTelegramPrefix('telegram:download-media'),
-}
+const channels = telegramChannels
 
 logger.info('Starting telegram-service...')
 

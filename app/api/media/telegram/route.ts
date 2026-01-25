@@ -6,6 +6,9 @@ import { Redis } from "ioredis"
 const REDIS_URL = process.env.REDIS_URL
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+const telegramChannels = {
+  downloadMedia: withTelegramPrefix("telegram:download-media"),
+}
 
 let publisher: Redis | null = null
 
@@ -109,7 +112,7 @@ async function handleMTProtoMedia(url: string) {
     return NextResponse.json({ error: "Redis not configured" }, { status: 500 })
   }
 
-  await pub.publish(withTelegramPrefix("telegram:download-media"), JSON.stringify({
+  await pub.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId,
     fileId,
     requestId,
