@@ -55,12 +55,21 @@ export async function handleSessionTerminated(params: SessionTerminatedParams): 
       })
     )
 
+    const client = activeClients.get(channelAccountId)
     activeClients.delete(channelAccountId)
 
     const interval = healthCheckIntervals.get(channelAccountId)
     if (interval) {
       clearInterval(interval)
       healthCheckIntervals.delete(channelAccountId)
+    }
+
+    if (client) {
+      try {
+        await client.disconnect()
+      } catch (err) {
+        logger.debug(`Client disconnect error (expected): ${err}`)
+      }
     }
   } finally {
     terminatingClients.delete(channelAccountId)

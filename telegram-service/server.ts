@@ -89,8 +89,12 @@ if (subscriber && publisher) {
   logger.warn('Skipping Telegram client initialization (no Redis)')
 }
 
-process.on('SIGTERM', async () => {
-  logger.info('Shutting down...')
+let isShuttingDown = false
+
+async function gracefulShutdown(signal: string) {
+  if (isShuttingDown) return
+  isShuttingDown = true
+  logger.info(`Shutting down (${signal})...`)
 
   if (tempCleanupInterval) {
     clearInterval(tempCleanupInterval)
@@ -141,7 +145,10 @@ process.on('SIGTERM', async () => {
   })
 
   process.exit(0)
-})
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
+process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 
 process.on('unhandledRejection', (reason, promise) => {
   logger.error('Unhandled Rejection at:', promise, 'reason:', reason)
