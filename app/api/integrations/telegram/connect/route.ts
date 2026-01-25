@@ -406,9 +406,10 @@ export async function POST(req: NextRequest) {
           }
 
           if (!sessionString || sessionString.trim().length === 0) {
-            
+            console.log("(!sessionString || sessionString.trim().length === 0) true bo'ldi, sessionString qiymati: " + sessionString)
+            console.log("(!sessionString || sessionString.trim().length === 0) true bo'ldi, sessionString.trim().length qiymati: " + sessionString.trim().length)
             await resetTelegramAuthState(channelAccountId)
-            console.log(channelAccountId)
+            console.log("channelAccountId: "+channelAccountId)
             return NextResponse.json(
               { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring.", reset: true },
               { status: 400 }
