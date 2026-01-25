@@ -161,7 +161,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             await handleSessionTerminated('auth_error_healthcheck')
           }
         }
-      }, 5 * 1000)
+      }, 30 * 1000)
 
       healthCheckIntervals.set(channelAccountId, healthCheckInterval)
 

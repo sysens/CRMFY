@@ -225,7 +225,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 await handleSessionTerminated('auth_error_healthcheck')
               }
             }
-          }, 5 * 1000)
+          }, 30 * 1000)
 
           healthCheckIntervals.set(channel.id, healthCheckInterval)
 
