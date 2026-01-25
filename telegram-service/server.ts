@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { handleAuthRequest } from './handlers/auth'
+import { handleActivateClient } from './handlers/activate-client'
 import { initializeTelegramClients, startTempClientCleanup } from './clients'
 import { prisma } from './config'
 import { handleDisconnect } from './handlers/disconnect'
@@ -32,6 +33,7 @@ if (subscriber) {
     channels.getMe,
     channels.disconnect,
     channels.downloadMedia,
+    channels.activateClient,
     (err) => {
       if (err) {
         logger.error('Failed to subscribe:', err)
@@ -63,6 +65,9 @@ if (subscriber) {
           break
         case channels.downloadMedia:
           await handleDownloadMedia(publisher, data)
+          break
+        case channels.activateClient:
+          await handleActivateClient(publisher, data)
           break
       }
 

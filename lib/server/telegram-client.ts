@@ -18,10 +18,12 @@ const telegramChannels = {
   auth: withTelegramPrefix("telegram:auth"),
   syncHistory: withTelegramPrefix("telegram:sync-history"),
   getMe: withTelegramPrefix("telegram:get-me"),
+  activateClient: withTelegramPrefix("telegram:activate-client"),
   authResponse: withTelegramPrefix("telegram:auth-response"),
   sent: withTelegramPrefix("telegram:sent"),
   userInfo: withTelegramPrefix("telegram:user-info"),
   message: withTelegramPrefix("telegram:message"),
+  activateResponse: withTelegramPrefix("telegram:activate-response"),
 }
 const USER_INFO_CACHE_TTL = 300
 const DEFAULT_TIMEOUT_MS = 30000
@@ -56,7 +58,8 @@ async function ensureSubscriber() {
       await subscriber.subscribe(
         telegramChannels.authResponse,
         telegramChannels.sent,
-        telegramChannels.userInfo
+        telegramChannels.userInfo,
+        telegramChannels.activateResponse
       )
 
     } catch (error) {
@@ -395,6 +398,46 @@ export async function signInWith2FA(
 
 export function getSessionString(client: TelegramClientStub): string {
   return client.sessionString || ""
+}
+
+// ==========================================
+// Activate Client Function
+// ==========================================
+
+export async function activateTelegramClient(
+  channelAccountId: string
+): Promise<TelegramUserInfo | null> {
+  const pub = getPublisher()
+  if (!pub) throw new Error("Redis not configured")
+
+  await ensureSubscriber()
+
+  const requestId = `activate-${Date.now()}`
+
+  logger.info({ channelAccountId, requestId }, "Activating telegram client")
+
+  const responsePromise = waitForResponse(
+    telegramChannels.activateResponse,
+    (data) => data.requestId === requestId,
+    AUTH_TIMEOUT_MS
+  )
+
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  await pub.publish(telegramChannels.activateClient, JSON.stringify({
+    channelAccountId,
+    requestId
+  }))
+
+  const response = await responsePromise
+
+  if (!response.success) {
+    throw new Error(response.error || "Failed to activate client")
+  }
+
+  logger.info({ channelAccountId }, "Telegram client activated successfully")
+
+  return response.user ?? null
 }
 
 // ==========================================

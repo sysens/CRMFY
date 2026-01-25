@@ -12,12 +12,14 @@ export const telegramChannels = {
   getMe: withTelegramPrefix('telegram:get-me'),
   disconnect: withTelegramPrefix('telegram:disconnect'),
   downloadMedia: withTelegramPrefix('telegram:download-media'),
+  activateClient: withTelegramPrefix('telegram:activate-client'),
   authResponse: withTelegramPrefix('telegram:auth-response'),
   sent: withTelegramPrefix('telegram:sent'),
   userInfo: withTelegramPrefix('telegram:user-info'),
   message: withTelegramPrefix('telegram:message'),
   syncComplete: withTelegramPrefix('telegram:sync-complete'),
   disconnectResponse: withTelegramPrefix('telegram:disconnect-response'),
+  activateResponse: withTelegramPrefix('telegram:activate-response'),
 }
 
 export interface RedisClients {

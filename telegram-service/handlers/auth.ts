@@ -1,10 +1,12 @@
 import { Api, TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
-import { API_HASH, API_ID } from '../config'
+import { NewMessage, NewMessageEvent } from 'telegram/events'
+import { API_HASH, API_ID, prisma } from '../config'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
-import { tempClients, tempClientTimestamps } from '../state'
+import { activeClients, healthCheckIntervals, tempClients, tempClientTimestamps } from '../state'
 import { AuthRequestData, TelegramError } from '../utils/types'
+import { extractMediaInfo, extractSenderId } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 const ongoingAuthRequests = new Set<string>()

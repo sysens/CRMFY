@@ -14,6 +14,7 @@ import {
   signInWith2FA,
   getSessionString,
   getMe,
+  activateTelegramClient,
   TelegramClientStub,
 } from "@/lib/server/telegram-client"
 
@@ -295,7 +296,21 @@ export async function POST(req: NextRequest) {
         await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
         await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
 
-        // startMessageListener removed - handled by service
+        // Activate client in telegram-service
+        try {
+          const activatedUser = await activateTelegramClient(channelAccountId)
+          if (activatedUser) {
+            user = {
+              id: activatedUser.id,
+              username: activatedUser.username,
+              firstName: activatedUser.firstName,
+              lastName: activatedUser.lastName,
+            }
+          }
+        } catch (activateError) {
+          console.error("Failed to activate telegram client:", activateError)
+          // Continue anyway, client will be activated on next service restart
+        }
 
         return NextResponse.json({
           success: true,
@@ -473,7 +488,21 @@ export async function POST(req: NextRequest) {
       await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
       await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
 
-      // startMessageListener removed
+      // Activate client in telegram-service
+      try {
+        const activatedUser = await activateTelegramClient(channelAccountId)
+        if (activatedUser) {
+          user = {
+            id: activatedUser.id,
+            username: activatedUser.username,
+            firstName: activatedUser.firstName,
+            lastName: activatedUser.lastName,
+          }
+        }
+      } catch (activateError) {
+        console.error("Failed to activate telegram client:", activateError)
+        // Continue anyway, client will be activated on next service restart
+      }
 
       return NextResponse.json({
         success: true,
