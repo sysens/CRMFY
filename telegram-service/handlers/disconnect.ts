@@ -5,12 +5,16 @@ import { DisconnectData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
 export async function handleDisconnect(publisher: Redis | null, data: DisconnectData) {
-  const { channelAccountId } = data
+  const { channelAccountId, logOut = false } = data
 
   try {
     const client = activeClients.get(channelAccountId)
     if (client) {
       try {
+        if (logOut) {
+          logger.info(`Logging out client ${channelAccountId} (will remove from Telegram devices)`)
+          await client.invoke(new (await import('telegram')).Api.auth.LogOut())
+        }
         await client.disconnect()
       } catch (error) {
         logger.warn(`Error during client disconnect for ${channelAccountId}:`, error)
@@ -24,7 +28,7 @@ export async function handleDisconnect(publisher: Redis | null, data: Disconnect
         healthCheckIntervals.delete(channelAccountId)
       }
 
-      logger.info(`Disconnected: ${channelAccountId}`)
+      logger.info(`Disconnected: ${channelAccountId}${logOut ? ' (logged out)' : ''}`)
     }
 
     await safeRedisPublish(

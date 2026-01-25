@@ -4,7 +4,7 @@ import { prisma } from "./db"
 import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
 import { ensureLeadSource } from "./lead-sources"
 import { emitEvent, recordTimelineEvent } from "./events"
-import { broadcastRealtime } from "./realtime"
+import { broadcastRealtime, broadcastNotification } from "./realtime"
 
 let publisher: Redis | null = null
 let subscriber: Redis | null = null
@@ -24,6 +24,7 @@ const telegramChannels = {
   userInfo: withTelegramPrefix("telegram:user-info"),
   message: withTelegramPrefix("telegram:message"),
   activateResponse: withTelegramPrefix("telegram:activate-response"),
+  sessionTerminated: withTelegramPrefix("telegram:session-terminated"),
 }
 const USER_INFO_CACHE_TTL = 300
 const DEFAULT_TIMEOUT_MS = 30000
@@ -573,10 +574,23 @@ async function startMessageSubscriber() {
     })
 
     await messageSubscriber.connect()
-    await messageSubscriber.subscribe(telegramChannels.message)
+    await messageSubscriber.subscribe(
+      telegramChannels.message,
+      telegramChannels.sessionTerminated
+    )
 
-    messageSubscriber.on("message", async (_channel, message) => {
+    messageSubscriber.on("message", async (channel, message) => {
       try {
+        if (channel === telegramChannels.sessionTerminated) {
+          const data = JSON.parse(message) as {
+            channelAccountId: string
+            workspaceId: string
+            reason: string
+          }
+          await handleSessionTerminated(data)
+          return
+        }
+
         const data = JSON.parse(message) as {
           channelAccountId: string
           workspaceId: string
@@ -592,7 +606,7 @@ async function startMessageSubscriber() {
 
         await handleIncomingTelegramMessage(data)
       } catch (error) {
-        logger.error({ err: error }, "Failed to process telegram:message")
+        logger.error({ err: error }, "Failed to process telegram message")
       }
     })
 
@@ -601,6 +615,30 @@ async function startMessageSubscriber() {
     logger.warn({ err: error }, "Failed to start telegram message subscriber")
     messageSubscriber = null
   }
+}
+
+async function handleSessionTerminated(data: {
+  channelAccountId: string
+  workspaceId: string
+  reason: string
+}) {
+  const { channelAccountId, workspaceId, reason } = data
+  
+  logger.info({ channelAccountId, workspaceId, reason }, "Telegram session terminated from device")
+
+  broadcastRealtime(workspaceId, {
+    type: "telegram.session_terminated",
+    payload: {
+      channelAccountId,
+      reason,
+    },
+  })
+
+  await broadcastNotification(workspaceId, {
+    title: "Telegram uzildi",
+    message: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun sozlamalarga o'ting.",
+    type: "warning",
+  })
 }
 
 interface IncomingTelegramMessage {
@@ -833,4 +871,20 @@ export async function syncTelegramHistory(channelAccountId: string, workspaceId:
   }))
 
   logger.info({ channelAccountId, workspaceId }, "[telegram] History sync requested")
+}
+
+export async function disconnectTelegramClient(channelAccountId: string, logOut = false) {
+  const pub = getPublisher()
+  if (!pub) {
+    logger.warn("Redis not configured, skipping disconnect")
+    return
+  }
+
+  const telegramDisconnectChannel = withTelegramPrefix("telegram:disconnect")
+  await pub.publish(telegramDisconnectChannel, JSON.stringify({
+    channelAccountId,
+    logOut
+  }))
+
+  logger.info({ channelAccountId, logOut }, "[telegram] Disconnect requested")
 }

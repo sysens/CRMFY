@@ -43,7 +43,7 @@ import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
 
-function IntegrationSettingsContent() {
+function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
   return (
     <div className="space-y-8">
       <section>
@@ -54,7 +54,7 @@ function IntegrationSettingsContent() {
           </p>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <TelegramSettings />
+          <TelegramSettings workspaceId={workspaceId} />
           <WhatsAppWebSettings />
           <InstagramSettings />
           <FacebookSettings />
@@ -71,6 +71,7 @@ const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
   const [hasBranches, setHasBranches] = useState<boolean | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
+  const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -81,6 +82,7 @@ const SettingsPage = () => {
       .then(([workspaceData, meData]) => {
         setHasBranches(workspaceData.workspace?.hasBranches || false)
         setUserRole(meData.membership?.role || 'agent')
+        setWorkspaceId(meData.membership?.workspaceId || undefined)
       })
       .catch(() => {
         setHasBranches(false)
@@ -137,7 +139,7 @@ const SettingsPage = () => {
       case 'integrations':
         return (
           <Suspense fallback={<div className="flex items-center justify-center p-12"><Loader2 className="animate-spin" /></div>}>
-            <IntegrationSettingsContent />
+            <IntegrationSettingsContent workspaceId={workspaceId} />
           </Suspense>
         )
       case 'universities':

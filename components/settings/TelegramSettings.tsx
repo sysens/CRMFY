@@ -1,10 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { Loader2, Phone, Key, CheckCircle, Trash2, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { usePusher } from "@/lib/client/use-pusher"
+import { useToast } from "@/components/ui/use-toast"
 
 interface TelegramAccount {
   id: string
@@ -58,7 +60,7 @@ const resolveErrorMessage = (err: unknown, fallback: string) => {
   return fallback
 }
 
-const TelegramSettings = () => {
+const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [account, setAccount] = useState<TelegramAccount | null>(null)
   const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
   const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
@@ -76,6 +78,41 @@ const TelegramSettings = () => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
+  const { toast } = useToast()
+
+  const handleSessionTerminated = useCallback(() => {
+    setAccount(null)
+    setTelegramSession(null)
+    setConnectedUser(null)
+    setIsOnline(false)
+    setStep("idle")
+    setChannelAccountId(null)
+    toast({
+      variant: "destructive",
+      title: "Telegram uzildi",
+      description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
+    })
+  }, [toast])
+
+  usePusher({
+    workspaceId: workspaceId || null,
+    enabled: !!workspaceId,
+  })
+
+  useEffect(() => {
+    if (!workspaceId) return
+
+    const handlePusherEvent = (event: CustomEvent<{ channelAccountId: string; reason: string }>) => {
+      if (event.detail?.reason === "session_revoked") {
+        handleSessionTerminated()
+      }
+    }
+
+    window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+    return () => {
+      window.removeEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+    }
+  }, [workspaceId, handleSessionTerminated])
 
   useEffect(() => {
     void loadStatus()

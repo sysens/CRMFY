@@ -35,6 +35,7 @@ export interface GetMeData {
 
 export interface DisconnectData {
   channelAccountId: string
+  logOut?: boolean
 }
 
 export interface DownloadMediaData {

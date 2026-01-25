@@ -5,7 +5,7 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
-import { getMe } from "@/lib/server/telegram-client"
+import { getMe, disconnectTelegramClient } from "@/lib/server/telegram-client"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
@@ -145,6 +145,11 @@ export async function DELETE(req: NextRequest) {
   if (!account) {
     return NextResponse.json({ error: "Telegram akkaunt topilmadi" }, { status: 404 })
   }
+
+  await disconnectTelegramClient(account.id, true)
+
+  await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
+  await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
   await prisma.telegramSession.deleteMany({
     where: { channelAccountId: account.id },

@@ -1,10 +1,11 @@
 import { Api, TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
+import { Raw } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
 import { decryptSecret } from './utils/crypto'
 import { logger } from './utils/logger'
-import { safeRedisPublish } from './utils/redis'
+import { safeRedisPublish, telegramChannels } from './utils/redis'
 import {
   activeClients,
   healthCheckIntervals,
@@ -140,25 +141,36 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             }
           }
 
-          const stillAuthorized = await currentClient.isUserAuthorized()
-          if (!stillAuthorized) {
-            logger.warn(`Client ${channel.id} session invalid, marking as disconnected`)
-            await prisma.channelAccount
-              .update({
-                where: { id: channel.id },
-                data: { status: 'disconnected' },
-              })
-              .catch((err) => logger.error('Failed to update account status:', err))
-            await prisma.telegramSession
-              .update({
-                where: { channelAccountId: channel.id },
-                data: { status: 'disconnected' },
-              })
-              .catch((err) => logger.error('Failed to update session status:', err))
-            activeClients.delete(channel.id)
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channel.id)
-          }
+        const stillAuthorized = await currentClient.isUserAuthorized()
+            if (!stillAuthorized) {
+              logger.warn(`Client ${channel.id} session invalid, marking as disconnected`)
+              await prisma.channelAccount
+                .update({
+                  where: { id: channel.id },
+                  data: { status: 'disconnected' },
+                })
+                .catch((err) => logger.error('Failed to update account status:', err))
+              await prisma.telegramSession
+                .update({
+                  where: { channelAccountId: channel.id },
+                  data: { status: 'disconnected' },
+                })
+                .catch((err) => logger.error('Failed to update session status:', err))
+
+              await safeRedisPublish(
+                publisher,
+                telegramChannels.sessionTerminated,
+                JSON.stringify({
+                  channelAccountId: channel.id,
+                  workspaceId: channel.workspaceId,
+                  reason: 'session_revoked',
+                })
+              )
+
+              activeClients.delete(channel.id)
+              clearInterval(healthCheckInterval)
+              healthCheckIntervals.delete(channel.id)
+            }
         } catch (error) {
           logger.error(`Health check failed for ${channel.id}:`, error)
           if (!activeClients.has(channel.id)) {
@@ -168,9 +180,27 @@ export async function initializeTelegramClients(publisher: Redis | null) {
         }
       }, 5 * 60 * 1000)
 
-      healthCheckIntervals.set(channel.id, healthCheckInterval)
+    healthCheckIntervals.set(channel.id, healthCheckInterval)
 
-      client.addEventHandler(async (event: NewMessageEvent) => {
+        client.addEventHandler(async (update: Api.TypeUpdate) => {
+          try {
+            if (update instanceof Api.UpdateUserStatus) {
+              return
+            }
+            
+            if (
+              update.className === 'UpdateNewAuthorization' ||
+              update.className === 'UpdateAuthorizationState'
+            ) {
+              logger.info(`Auth update received for ${channel.id}: ${update.className}`)
+              return
+            }
+          } catch (error) {
+            logger.error(`Error handling raw update for ${channel.id}:`, error)
+          }
+        }, new Raw({}))
+
+        client.addEventHandler(async (event: NewMessageEvent) => {
         try {
           logger.debug(`Event received for ${channel.id}`)
           const message = event.message

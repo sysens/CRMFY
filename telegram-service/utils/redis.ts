@@ -20,6 +20,7 @@ export const telegramChannels = {
   syncComplete: withTelegramPrefix('telegram:sync-complete'),
   disconnectResponse: withTelegramPrefix('telegram:disconnect-response'),
   activateResponse: withTelegramPrefix('telegram:activate-response'),
+  sessionTerminated: withTelegramPrefix('telegram:session-terminated'),
 }
 
 export interface RedisClients {

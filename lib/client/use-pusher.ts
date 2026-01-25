@@ -198,9 +198,13 @@ export function usePusher({
     })
 
     channel.bind("contact:change", (data: PusherEventData) => {
-      handleBatchedEvent<PusherEventData>(data, () => { })
-    })
-  }, [workspaceId, enabled])
+        handleBatchedEvent<PusherEventData>(data, () => { })
+      })
+
+      channel.bind("telegram.session_terminated", (data: PusherEventData) => {
+        window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
+      })
+    }, [workspaceId, enabled])
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimeoutRef.current) {
