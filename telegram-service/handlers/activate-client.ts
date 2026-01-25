@@ -6,6 +6,7 @@ import { API_HASH, API_ID, prisma } from '../config'
 import { decryptSecret } from '../utils/crypto'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
+import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId } from '../utils/utils'
 import type { Redis } from 'ioredis'
@@ -72,98 +73,70 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
       activeClients.set(channelAccountId, client)
 
-      const handleSessionTerminated = async (reason: string) => {
-        if (!activeClients.has(channelAccountId)) return
-
-        logger.warn(`Session terminated for ${channelAccountId}: ${reason}`)
-        
-        await prisma.channelAccount
-          .update({
-            where: { id: channelAccountId },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update account status:', err))
-        
-        await prisma.telegramSession
-          .update({
-            where: { channelAccountId },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update session status:', err))
-
-        await safeRedisPublish(
-          publisher,
-          telegramChannels.sessionTerminated,
-          JSON.stringify({
+        const terminateSession = (reason: string) => {
+          handleSessionTerminated({
             channelAccountId,
             workspaceId: channel.workspaceId,
             reason,
+            publisher,
           })
-        )
-
-        activeClients.delete(channelAccountId)
-        const interval = healthCheckIntervals.get(channelAccountId)
-        if (interval) {
-          clearInterval(interval)
-          healthCheckIntervals.delete(channelAccountId)
         }
-      }
 
-      client.disconnected.then(() => {
-        logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
-        handleSessionTerminated('client_disconnected')
-      }).catch((error) => {
-        const errMsg = error instanceof Error ? error.message : String(error)
-        logger.error(`Client ${channelAccountId} disconnect error:`, errMsg)
-        if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
-          handleSessionTerminated('disconnect_auth_error')
-        }
-      })
-
-      const healthCheckInterval = setInterval(async () => {
-        try {
-          if (!activeClients.has(channelAccountId)) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            return
+        client.disconnected.then(() => {
+          logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
+          terminateSession('client_disconnected')
+        }).catch((error) => {
+          const errMsg = error instanceof Error ? error.message : String(error)
+          logger.error(`Client ${channelAccountId} disconnect error:`, errMsg)
+          if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+            terminateSession('disconnect_auth_error')
           }
+        })
 
-          const currentClient = activeClients.get(channelAccountId)
-          if (!currentClient) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            return
-          }
+        const healthCheckInterval = setInterval(async () => {
+          try {
+            if (!activeClients.has(channelAccountId)) {
+              clearInterval(healthCheckInterval)
+              healthCheckIntervals.delete(channelAccountId)
+              return
+            }
 
-          if (!currentClient.connected) {
-            logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
-            try {
-              await currentClient.connect()
-            } catch (error) {
-              logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
-              const errMsg = error instanceof Error ? error.message : String(error)
-              if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
-                await handleSessionTerminated('auth_error_reconnect')
-                return
+            const currentClient = activeClients.get(channelAccountId)
+            if (!currentClient) {
+              clearInterval(healthCheckInterval)
+              healthCheckIntervals.delete(channelAccountId)
+              return
+            }
+
+            if (!currentClient.connected) {
+              logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
+              try {
+                await currentClient.connect()
+              } catch (error) {
+                logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
+                const errMsg = error instanceof Error ? error.message : String(error)
+                if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+                  await terminateSession('auth_error_reconnect')
+                  return
+                }
               }
             }
-          }
 
-          const stillAuthorized = await currentClient.isUserAuthorized()
-          if (!stillAuthorized) {
-            await handleSessionTerminated('session_revoked')
+            const stillAuthorized = await currentClient.isUserAuthorized()
+            if (!stillAuthorized) {
+              await terminateSession('session_revoked')
+            }
+          } catch (error) {
+            const errMsg = error instanceof Error ? error.message : String(error)
+            logger.error(`Health check failed for ${channelAccountId}:`, errMsg)
+            
+            if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+              await terminateSession('auth_error_healthcheck')
+            }
           }
-        } catch (error) {
-          const errMsg = error instanceof Error ? error.message : String(error)
-          logger.error(`Health check failed for ${channelAccountId}:`, errMsg)
-          
-          if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
-            await handleSessionTerminated('auth_error_healthcheck')
-          }
-        }
-      }, 30 * 1000)
+        }, 30 * 1000)
 
-      healthCheckIntervals.set(channelAccountId, healthCheckInterval)
+        healthCheckIntervals.set(channelAccountId, healthCheckInterval)
 
     client.addEventHandler(async (event: NewMessageEvent) => {
       try {
