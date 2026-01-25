@@ -117,43 +117,33 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
         activeClients.set(channel.id, client)
 
-            const terminateSession = (reason: string) => {
-              handleSessionTerminated({
-                channelAccountId: channel.id,
-                workspaceId: channel.workspaceId,
-                reason,
-                publisher,
-              })
+        const terminateSession = (reason: string) => {
+          handleSessionTerminated({
+            channelAccountId: channel.id,
+            workspaceId: channel.workspaceId,
+            reason,
+            publisher,
+          })
+        }
+
+        client.addEventHandler(async (update: Api.TypeUpdate) => {
+          try {
+            if (update instanceof Api.UpdateUserStatus) {
+              return
             }
 
-            client.disconnected.then(() => {
-              logger.warn(`Client ${channel.id} disconnected (promise resolved)`)
-              terminateSession('client_disconnected')
-            }).catch((error) => {
-              logger.error(`Client ${channel.id} disconnect error:`, error)
-              if (isAuthError(error)) {
-                terminateSession('disconnect_auth_error')
+            if (update.className === 'UpdateServiceNotification') {
+              const svcUpdate = update as Api.UpdateServiceNotification
+              logger.info(`Service notification for ${channel.id}: ${svcUpdate.message}`)
+              if (svcUpdate.type?.includes('AUTH') || svcUpdate.message?.toLowerCase().includes('session')) {
+                await terminateSession('service_notification')
               }
-            })
-
-            client.addEventHandler(async (update: Api.TypeUpdate) => {
-              try {
-                if (update instanceof Api.UpdateUserStatus) {
-                  return
-                }
-
-                if (update.className === 'UpdateServiceNotification') {
-                  const svcUpdate = update as Api.UpdateServiceNotification
-                  logger.info(`Service notification for ${channel.id}: ${svcUpdate.message}`)
-                  if (svcUpdate.type?.includes('AUTH') || svcUpdate.message?.toLowerCase().includes('session')) {
-                    await terminateSession('service_notification')
-                  }
-                  return
-                }
-              } catch (error) {
-                logger.error(`Error handling raw update for ${channel.id}:`, error)
-              }
-            }, new Raw({}))
+              return
+            }
+          } catch (error) {
+            logger.error(`Error handling raw update for ${channel.id}:`, error)
+          }
+        }, new Raw({}))
 
             const healthCheckInterval = setInterval(async () => {
               try {

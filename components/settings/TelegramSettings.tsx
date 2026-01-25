@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { usePusher } from "@/lib/client/use-pusher"
-import { useToast } from "@/components/ui/use-toast"
+import { toast } from "sonner"
 
 interface TelegramAccount {
   id: string
@@ -78,7 +78,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
-  const { toast } = useToast()
 
   const handleSessionTerminated = useCallback(() => {
     setAccount(null)
@@ -87,12 +86,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     setIsOnline(false)
     setStep("idle")
     setChannelAccountId(null)
-    toast({
-      variant: "destructive",
-      title: "Telegram uzildi",
+    toast.error("Telegram uzildi", {
       description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
     })
-  }, [toast])
+  }, [])
 
   usePusher({
     workspaceId: workspaceId || null,

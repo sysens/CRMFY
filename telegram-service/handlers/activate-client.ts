@@ -82,16 +82,6 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         })
       }
 
-      client.disconnected.then(() => {
-        logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
-        terminateSession('client_disconnected')
-      }).catch((error) => {
-        logger.error(`Client ${channelAccountId} disconnect error:`, error)
-        if (isAuthError(error)) {
-          terminateSession('disconnect_auth_error')
-        }
-      })
-
       const healthCheckInterval = setInterval(async () => {
         try {
           if (!activeClients.has(channelAccountId)) {
