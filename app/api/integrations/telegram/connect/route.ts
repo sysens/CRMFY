@@ -1,4 +1,4 @@
-import { Provider, Role } from "@prisma/client"
+import { Provider, Role, Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -76,12 +76,13 @@ const resetTelegramAuthState = async (channelAccountId: string) => {
 
   await prisma.channelAccount.update({
     where: { id: channelAccountId },
-    data: {
-      status: "disconnected",
-      accessTokenEncrypted: "",
-      externalId: null,
-      credentials: null,
-    },
+      data: {
+        status: "disconnected",
+        accessTokenEncrypted: "",
+        externalId: null,
+        credentials: Prisma.JsonNull,
+      },
+
   })
 
   await prisma.telegramSession.updateMany({
@@ -397,12 +398,17 @@ export async function POST(req: NextRequest) {
 
         try {
           let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+          console.log("await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}` kodidan qaytayotgan sessionString qiymati: " + sessionString)
           if (!sessionString) {
+            console.log("!sessionString true qaytardi if ichida, sessionString qiymati: " + !sessionString)
             sessionString = decryptSecret(telegramSession.sessionString)
+            console.log("decryptSecret(telegramSession.sessionString) qiymati: " + sessionString)
           }
 
           if (!sessionString || sessionString.trim().length === 0) {
+            
             await resetTelegramAuthState(channelAccountId)
+            console.log(channelAccountId)
             return NextResponse.json(
               { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring.", reset: true },
               { status: 400 }
