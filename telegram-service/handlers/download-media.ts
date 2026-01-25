@@ -4,6 +4,7 @@ import { logger } from '../utils/logger'
 import { activeClients } from '../state'
 import { withTelegramPrefix } from '../utils/redis'
 import { DownloadMediaData } from '../utils/types'
+import { isAuthError } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {
@@ -117,7 +118,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
         break
       }
 
-      if (errorMessage.includes('AUTH_KEY') || errorMessage.includes('SESSION_') || errorMessage.includes('401')) {
+      if (isAuthError(lastError)) {
         logger.warn(`Auth error for ${fileId}, cannot retry`)
         break
       }

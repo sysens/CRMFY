@@ -8,7 +8,7 @@ import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
-import { extractMediaInfo, extractSenderId } from '../utils/utils'
+import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -86,9 +86,8 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
           terminateSession('client_disconnected')
         }).catch((error) => {
-          const errMsg = error instanceof Error ? error.message : String(error)
-          logger.error(`Client ${channelAccountId} disconnect error:`, errMsg)
-          if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+          logger.error(`Client ${channelAccountId} disconnect error:`, error)
+          if (isAuthError(error)) {
             terminateSession('disconnect_auth_error')
           }
         })
@@ -114,8 +113,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
                 await currentClient.connect()
               } catch (error) {
                 logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
-                const errMsg = error instanceof Error ? error.message : String(error)
-                if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+                if (isAuthError(error)) {
                   await terminateSession('auth_error_reconnect')
                   return
                 }
@@ -127,10 +125,9 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               await terminateSession('session_revoked')
             }
           } catch (error) {
-            const errMsg = error instanceof Error ? error.message : String(error)
-            logger.error(`Health check failed for ${channelAccountId}:`, errMsg)
+            logger.error(`Health check failed for ${channelAccountId}:`, error)
             
-            if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+            if (isAuthError(error)) {
               await terminateSession('auth_error_healthcheck')
             }
           }

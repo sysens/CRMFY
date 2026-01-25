@@ -14,8 +14,7 @@ import {
   tempClientTimestamps,
   TEMP_CLIENT_TTL,
 } from './state'
-import { TelegramError } from './utils/types'
-import { extractMediaInfo, extractSenderId } from './utils/utils'
+import { extractMediaInfo, extractSenderId, isAuthError } from './utils/utils'
 import type { Redis } from 'ioredis'
 
 export function startTempClientCleanup() {
@@ -131,9 +130,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               logger.warn(`Client ${channel.id} disconnected (promise resolved)`)
               terminateSession('client_disconnected')
             }).catch((error) => {
-              const errMsg = error instanceof Error ? error.message : String(error)
-              logger.error(`Client ${channel.id} disconnect error:`, errMsg)
-              if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+              logger.error(`Client ${channel.id} disconnect error:`, error)
+              if (isAuthError(error)) {
                 terminateSession('disconnect_auth_error')
               }
             })
@@ -178,8 +176,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                     await currentClient.connect()
                   } catch (error) {
                     logger.error(`Failed to reconnect client ${channel.id}:`, error)
-                    const errMsg = error instanceof Error ? error.message : String(error)
-                    if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+                    if (isAuthError(error)) {
                       await terminateSession('auth_error_reconnect')
                       return
                     }
@@ -191,10 +188,9 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   await terminateSession('session_revoked')
                 }
               } catch (error) {
-                const errMsg = error instanceof Error ? error.message : String(error)
-                logger.error(`Health check failed for ${channel.id}:`, errMsg)
+                logger.error(`Health check failed for ${channel.id}:`, error)
                 
-                if (errMsg.includes('AUTH_KEY') || errMsg.includes('SESSION_') || errMsg.includes('401')) {
+                if (isAuthError(error)) {
                   await terminateSession('auth_error_healthcheck')
                 }
               }
@@ -248,14 +244,9 @@ export async function initializeTelegramClients(publisher: Redis | null) {
         }
       }, new NewMessage({}))
     } catch (error) {
-      const telegramError = error as TelegramError
       logger.error(`Failed to connect ${channel.id}:`, error)
 
-      if (
-        telegramError?.message?.includes('AUTH_KEY') ||
-        telegramError?.message?.includes('SESSION_') ||
-        telegramError?.code === 401
-      ) {
+      if (isAuthError(error)) {
         logger.warn(`Auth error for ${channel.id}, marking as disconnected`)
         await prisma.channelAccount
           .update({

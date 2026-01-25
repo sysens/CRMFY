@@ -2,8 +2,8 @@ import { prisma } from '../config'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients, healthCheckIntervals } from '../state'
-import { SendMessageData, TelegramError } from '../utils/types'
-import { normalizeChatId } from '../utils/utils'
+import { SendMessageData } from '../utils/types'
+import { isAuthError, normalizeChatId } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 async function markClientDisconnected(channelAccountId: string) {
@@ -28,14 +28,6 @@ async function markClientDisconnected(channelAccountId: string) {
     clearInterval(interval)
     healthCheckIntervals.delete(channelAccountId)
   }
-}
-
-function isAuthError(error: TelegramError): boolean {
-  return (
-    error?.message?.includes('AUTH_KEY') ||
-    error?.message?.includes('SESSION_') ||
-    error?.code === 401
-  )
 }
 
 export async function handleSendMessage(publisher: Redis | null, data: SendMessageData) {
@@ -94,11 +86,10 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
 
     logger.info(`Message sent: ${channelAccountId} -> ${chatId} (externalId: ${result.id})`)
   } catch (error) {
-    const telegramError = error as TelegramError
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     logger.error(`Failed to send message ${channelAccountId} -> ${chatId}:`, errorMessage)
 
-    if (isAuthError(telegramError)) {
+    if (isAuthError(error)) {
       logger.warn(`Auth error for ${channelAccountId}, marking as disconnected`)
       await markClientDisconnected(channelAccountId)
     }

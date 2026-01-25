@@ -1,5 +1,16 @@
 import { Api } from 'telegram'
-import { MediaInfo } from './types'
+import { MediaInfo, TelegramError } from './types'
+
+export function isAuthError(error: TelegramError | Error | unknown): boolean {
+  const err = error as TelegramError
+  const message = err?.message || ''
+  return (
+    message.includes('AUTH_KEY') ||
+    message.includes('SESSION_') ||
+    err?.code === 401 ||
+    message.includes('401')
+  )
+}
 
 export function normalizeChatId(chatId: string | number): string | number {
   if (typeof chatId === 'string') {
