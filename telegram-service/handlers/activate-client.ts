@@ -69,71 +69,71 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       throw new Error(`Failed to get user info for ${channelAccountId}`)
     }
 
-    logger.info(`Session validated for ${channelAccountId}, user: ${me.firstName || 'Unknown'}`)
+      logger.info(`Session validated for ${channelAccountId}, user: ${me.firstName || 'Unknown'}`)
 
       activeClients.set(channelAccountId, client)
 
-        const terminateSession = (reason: string) => {
-          handleSessionTerminated({
-            channelAccountId,
-            workspaceId: channel.workspaceId,
-            reason,
-            publisher,
-          })
-        }
-
-        client.disconnected.then(() => {
-          logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
-          terminateSession('client_disconnected')
-        }).catch((error) => {
-          logger.error(`Client ${channelAccountId} disconnect error:`, error)
-          if (isAuthError(error)) {
-            terminateSession('disconnect_auth_error')
-          }
+      const terminateSession = (reason: string) => {
+        handleSessionTerminated({
+          channelAccountId,
+          workspaceId: channel.workspaceId,
+          reason,
+          publisher,
         })
+      }
 
-        const healthCheckInterval = setInterval(async () => {
-          try {
-            if (!activeClients.has(channelAccountId)) {
-              clearInterval(healthCheckInterval)
-              healthCheckIntervals.delete(channelAccountId)
-              return
-            }
+      client.disconnected.then(() => {
+        logger.warn(`Client ${channelAccountId} disconnected (promise resolved)`)
+        terminateSession('client_disconnected')
+      }).catch((error) => {
+        logger.error(`Client ${channelAccountId} disconnect error:`, error)
+        if (isAuthError(error)) {
+          terminateSession('disconnect_auth_error')
+        }
+      })
 
-            const currentClient = activeClients.get(channelAccountId)
-            if (!currentClient) {
-              clearInterval(healthCheckInterval)
-              healthCheckIntervals.delete(channelAccountId)
-              return
-            }
+      const healthCheckInterval = setInterval(async () => {
+        try {
+          if (!activeClients.has(channelAccountId)) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channelAccountId)
+            return
+          }
 
-            if (!currentClient.connected) {
-              logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
-              try {
-                await currentClient.connect()
-              } catch (error) {
-                logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
-                if (isAuthError(error)) {
-                  await terminateSession('auth_error_reconnect')
-                  return
-                }
+          const currentClient = activeClients.get(channelAccountId)
+          if (!currentClient) {
+            clearInterval(healthCheckInterval)
+            healthCheckIntervals.delete(channelAccountId)
+            return
+          }
+
+          if (!currentClient.connected) {
+            logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
+            try {
+              await currentClient.connect()
+            } catch (error) {
+              logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
+              if (isAuthError(error)) {
+                await terminateSession('auth_error_reconnect')
+                return
               }
             }
-
-            const stillAuthorized = await currentClient.isUserAuthorized()
-            if (!stillAuthorized) {
-              await terminateSession('session_revoked')
-            }
-          } catch (error) {
-            logger.error(`Health check failed for ${channelAccountId}:`, error)
-            
-            if (isAuthError(error)) {
-              await terminateSession('auth_error_healthcheck')
-            }
           }
-        }, 30 * 1000)
 
-        healthCheckIntervals.set(channelAccountId, healthCheckInterval)
+          const stillAuthorized = await currentClient.isUserAuthorized()
+          if (!stillAuthorized) {
+            await terminateSession('session_revoked')
+          }
+        } catch (error) {
+          logger.error(`Health check failed for ${channelAccountId}:`, error)
+          
+          if (isAuthError(error)) {
+            await terminateSession('auth_error_healthcheck')
+          }
+        }
+      }, 30 * 1000)
+
+      healthCheckIntervals.set(channelAccountId, healthCheckInterval)
 
     client.addEventHandler(async (event: NewMessageEvent) => {
       try {

@@ -237,53 +237,55 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
 
-        if (errorMessage.includes('AUTH_KEY_UNREGISTERED') && data.sessionString) {
-          logger.warn(`Auth key unregistered for ${sessionId}, attempting recovery with fresh connection`)
-          const session = new StringSession(data.sessionString)
-          const retryClient = new TelegramClient(session, API_ID, API_HASH, {
-            connectionRetries: 5,
-          })
-          await retryClient.connect()
+          if (errorMessage.includes('AUTH_KEY_UNREGISTERED') && data.sessionString) {
+            logger.warn(`Auth key unregistered for ${sessionId}, attempting recovery with fresh connection`)
+            const session = new StringSession(data.sessionString)
+            const retryClient = new TelegramClient(session, API_ID, API_HASH, {
+              connectionRetries: 5,
+            })
+            await retryClient.connect()
 
-          const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
-          if (retryAuthorized) {
-            const sessionString = (retryClient.session as StringSession).save()
-            await safeRedisPublish(
-              publisher,
-              telegramChannels.authResponse,
-              JSON.stringify({
-                sessionId,
-                success: true,
-                action: 'signed-in',
-                sessionString,
-              })
-            )
-            tempClients.delete(sessionId)
-            tempClientTimestamps.delete(sessionId)
-            return
-          }
+            try {
+              const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
+              if (retryAuthorized) {
+                const sessionString = (retryClient.session as StringSession).save()
+                await safeRedisPublish(
+                  publisher,
+                  telegramChannels.authResponse,
+                  JSON.stringify({
+                    sessionId,
+                    success: true,
+                    action: 'signed-in',
+                    sessionString,
+                  })
+                )
+                tempClients.delete(sessionId)
+                tempClientTimestamps.delete(sessionId)
+                return
+              }
 
-          try {
-            const sessionString = await attemptSignIn(retryClient)
-            await safeRedisPublish(
-              publisher,
-              telegramChannels.authResponse,
-              JSON.stringify({
-                sessionId,
-                success: true,
-                action: 'signed-in',
-                sessionString,
-              })
-            )
-            tempClients.delete(sessionId)
-            tempClientTimestamps.delete(sessionId)
-            return
-          } catch (retryError) {
-            const retryErrorMessage = retryError instanceof Error ? retryError.message : 'Retry failed'
-            logger.error(`Retry 2FA sign in failed for ${sessionId}:`, retryErrorMessage)
-            throw retryError
+              const sessionString = await attemptSignIn(retryClient)
+              await safeRedisPublish(
+                publisher,
+                telegramChannels.authResponse,
+                JSON.stringify({
+                  sessionId,
+                  success: true,
+                  action: 'signed-in',
+                  sessionString,
+                })
+              )
+              tempClients.delete(sessionId)
+              tempClientTimestamps.delete(sessionId)
+              return
+            } catch (retryError) {
+              const retryErrorMessage = retryError instanceof Error ? retryError.message : 'Retry failed'
+              logger.error(`Retry 2FA sign in failed for ${sessionId}:`, retryErrorMessage)
+              throw retryError
+            } finally {
+              await retryClient.disconnect().catch(() => {})
+            }
           }
-        }
 
         logger.error(`2FA sign in error for ${sessionId}:`, errorMessage)
         throw error
