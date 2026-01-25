@@ -4,6 +4,13 @@ import { prisma } from "./db"
 import { logger } from "./logger"
 import { redis } from "./redis"
 
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+const telegramChannels = {
+  getMe: withTelegramPrefix("telegram:get-me"),
+  userInfo: withTelegramPrefix("telegram:user-info"),
+}
+
 let healthCheckInterval: NodeJS.Timeout | null = null
 
 export async function startTelegramHealthCheck() {
@@ -45,9 +52,9 @@ async function checkTelegramSessions() {
     
     try {
       // Publish request to telegram-service
-      await redis.publish("telegram:get-me", JSON.stringify({
+      await redis.publish(telegramChannels.getMe, JSON.stringify({
         channelAccountId: session.channelAccountId,
-        requestId
+        requestId,
       }))
       
       // Wait for response (with timeout)
@@ -94,33 +101,33 @@ interface TelegramHealthResponse {
 async function waitForResponse(requestId: string, timeout: number): Promise<TelegramHealthResponse | null> {
   return new Promise((resolve) => {
     const timeoutId = setTimeout(() => {
-      subscriber.unsubscribe("telegram:user-info")
+      subscriber.unsubscribe(telegramChannels.userInfo)
       subscriber.quit()
       resolve(null)
     }, timeout)
-    
+
     // Create a new Redis subscriber instance
     const redisUrl = process.env.REDIS_URL!
     const subscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } : 
+      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
            redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
     })
-    
-    subscriber.subscribe("telegram:user-info", (err) => {
+
+    subscriber.subscribe(telegramChannels.userInfo, (err) => {
       if (err) {
         clearTimeout(timeoutId)
         subscriber.quit()
         resolve(null)
       }
     })
-    
+
     subscriber.on("message", (channel, message) => {
-      if (channel === "telegram:user-info") {
+      if (channel === telegramChannels.userInfo) {
         try {
           const data = JSON.parse(message)
           if (data.requestId === requestId) {
             clearTimeout(timeoutId)
-            subscriber.unsubscribe("telegram:user-info")
+            subscriber.unsubscribe(telegramChannels.userInfo)
             subscriber.quit()
             resolve(data)
           }
