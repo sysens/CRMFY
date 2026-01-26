@@ -22,7 +22,7 @@ const metrics: MetricCounters = {
 export function trackMediaDownload(success: boolean, sizeBytes?: number) {
   if (success) {
     metrics.mediaDownloads.success++
-    logger.debug({ sizeBytes }, 'Media download success')
+    logger.debug(`Media download success - Size: ${sizeBytes || 'unknown'} bytes`)
   } else {
     metrics.mediaDownloads.failed++
     logger.debug('Media download failed')

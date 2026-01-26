@@ -2,15 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/server/api-handler';
 import { logger } from '@/lib/server/logger';
 import { globalSearch } from '@/lib/server/services/search.service';
-import { checkApiRateLimit } from '@/lib/server/rate-limit';
+import { checkApiRateLimit, getIP } from '@/lib/server/rate-limit';
 
 export const GET = withAuth(async (req, auth) => {
   try {
-    const rl = await checkApiRateLimit(req, 'search');
-    if (!rl.isAllowed) {
+    const ip = getIP(req)
+    const rl = await checkApiRateLimit(`search:${ip}`);
+    if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Too many requests' },
-        { status: 429, headers: { 'Retry-After': String(rl.retryAfter) } }
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } }
       );
     }
 

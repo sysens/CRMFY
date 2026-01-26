@@ -3,7 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { checkApiRateLimit } from "@/lib/server/rate-limit"
+import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
 
 const MAX_BULK_ITEMS = 100
 
@@ -14,11 +14,12 @@ const bulkSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const rateLimitResult = await checkApiRateLimit(req, 'bulk')
-  if (!rateLimitResult.isAllowed) {
+  const ip = getIP(req)
+  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
+  if (!rateLimitResult.allowed) {
     return NextResponse.json(
       { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter) } }
+      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
     )
   }
 

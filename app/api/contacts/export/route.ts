@@ -21,8 +21,8 @@ export async function GET(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
 
-  const rateLimitResult = await checkExportRateLimit(userId, workspaceId)
-  if (!rateLimitResult.isAllowed) {
+  const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
+  if (!rateLimitResult.allowed) {
     await createAuditLog({
       action: AuditAction.READ,
       entityType: "contact",
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(
       { 
-        error: `Export limit reached. You can export up to 2 times per hour. Please try again in ${Math.ceil(rateLimitResult.retryAfter / 60)} minutes.`,
+        error: `Export limit reached. You can export up to 10 times per minute. Please try again in ${Math.ceil((rateLimitResult.retryAfter || 60) / 60)} minutes.`,
         retryAfter: rateLimitResult.retryAfter,
       },
       { status: 429 }

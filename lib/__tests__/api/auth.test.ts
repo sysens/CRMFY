@@ -144,9 +144,8 @@ describe('Auth API', () => {
     vi.mocked(rateLimit).mockResolvedValue({
       isAllowed: true,
       remaining: 4,
+      resetAt: new Date(Date.now() + 900000),
       reset: 900,
-      retryAfter: 900,
-      success: true,
     })
   })
 

@@ -45,7 +45,7 @@ export async function checkRateLimit(
   try {
     // Get current count
     const current = await redis.get(key)
-    const count = current ? parseInt(current) : 0
+    const count = current ? parseInt(current as string) : 0
 
     if (count >= maxRequests) {
       const retryAfter = Math.ceil((windowEnd - now) / 1000)
@@ -118,7 +118,18 @@ export async function checkRateLimitSliding(
     if (count >= maxRequests) {
       // Get oldest request timestamp
       const oldest = await redis.zrange(key, 0, 0, { withScores: true })
-      const oldestTimestamp = oldest.length > 0 ? oldest[0].score : now
+      let oldestTimestamp = now
+      
+      if (oldest.length > 0) {
+        const firstItem = oldest[0]
+        if (firstItem && typeof firstItem === 'object' && 'score' in firstItem) {
+          const scoreValue = firstItem.score
+          if (scoreValue !== null && scoreValue !== undefined && typeof scoreValue === 'number') {
+            oldestTimestamp = scoreValue
+          }
+        }
+      }
+      
       const retryAfter = Math.ceil((oldestTimestamp + windowMs - now) / 1000)
 
       logger.debug({
@@ -205,3 +216,78 @@ export const authRateLimiter = createRateLimiter({
 })
 
 logger.info("Rate limiters initialized")
+
+// ✅ Helper function to get IP address from request
+export function getIP(req: any): string {
+  // Try various headers for IP address
+  const forwarded = req.headers.get?.('x-forwarded-for') || req.headers['x-forwarded-for']
+  const realIp = req.headers.get?.('x-real-ip') || req.headers['x-real-ip']
+  const cfConnectingIp = req.headers.get?.('cf-connecting-ip') || req.headers['cf-connecting-ip']
+  
+  if (forwarded) {
+    const ips = forwarded.split(',')
+    return ips[0].trim()
+  }
+  
+  if (realIp) {
+    return realIp
+  }
+  
+  if (cfConnectingIp) {
+    return cfConnectingIp
+  }
+  
+  // Fallback
+  return req.ip || req.socket?.remoteAddress || 'unknown'
+}
+
+// ✅ Legacy API wrapper for backward compatibility
+interface LegacyRateLimitOptions {
+  key: string
+  limit: number
+  windowSeconds?: number
+}
+
+interface LegacyRateLimitResult {
+  isAllowed: boolean
+  remaining: number
+  resetAt: Date
+  reset: number // Seconds until reset (for backward compatibility)
+  retryAfter?: number // Seconds until retry (for backward compatibility)
+}
+
+export async function rateLimit(options: LegacyRateLimitOptions): Promise<LegacyRateLimitResult> {
+  const { key, limit, windowSeconds = 60 } = options
+  
+  const result = await checkRateLimit(key, {
+    windowMs: windowSeconds * 1000,
+    maxRequests: limit,
+    keyPrefix: 'ratelimit:legacy'
+  })
+  
+  // Calculate seconds until reset
+  const reset = Math.ceil((result.resetAt.getTime() - Date.now()) / 1000)
+  
+  return {
+    isAllowed: result.allowed,
+    remaining: result.remaining,
+    resetAt: result.resetAt,
+    reset: Math.max(0, reset),
+    retryAfter: result.retryAfter
+  }
+}
+
+// ✅ Backward compatibility wrapper for checkApiRateLimit
+export async function checkApiRateLimit(identifier: string): Promise<RateLimitResult> {
+  return apiRateLimiter(identifier)
+}
+
+// ✅ Backward compatibility wrapper for checkExportRateLimit  
+export async function checkExportRateLimit(identifier: string): Promise<RateLimitResult> {
+  const limiter = createRateLimiter({
+    windowMs: 60 * 1000, // 1 minute
+    maxRequests: 10, // 10 exports per minute
+    keyPrefix: "ratelimit:export",
+  })
+  return limiter(identifier)
+}

@@ -63,7 +63,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
           ...options.rateLimit
         })
         if (!rl.isAllowed) {
-          response = rateLimited(rl.retryAfter)
+          response = rateLimited(rl.retryAfter || 60)
           return response
         }
       }
@@ -178,7 +178,7 @@ export function withPublic(handler: PublicRouteHandler, options?: { rateLimit?: 
           ...options.rateLimit
         })
         if (!rl.isAllowed) {
-          response = rateLimited(rl.retryAfter)
+          response = rateLimited(rl.retryAfter || 60)
           return response
         }
       }

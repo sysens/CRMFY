@@ -18,11 +18,12 @@ const bulkDeleteSchema = z.object({
 })
 
 export async function PATCH(req: NextRequest) {
-  const rateLimitResult = await checkApiRateLimit(req, 'bulk')
-  if (!rateLimitResult.isAllowed) {
+  const ip = getIP(req)
+  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
+  if (!rateLimitResult.allowed) {
     return NextResponse.json(
       { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter) } }
+      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
     )
   }
 
@@ -68,11 +69,12 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const rateLimitResult = await checkApiRateLimit(req, 'bulk')
-  if (!rateLimitResult.isAllowed) {
+  const ip = getIP(req)
+  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
+  if (!rateLimitResult.allowed) {
     return NextResponse.json(
       { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter) } }
+      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
     )
   }
 

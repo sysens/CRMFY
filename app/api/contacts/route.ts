@@ -293,8 +293,12 @@ async function handleContactRelations(
 
 export async function POST(req: NextRequest) {
   const ip = getIP(req)
-  const rl = await checkRateLimit(`rl:contacts:post:${ip}`)
-  if (!rl.isAllowed) {
+  const rl = await checkRateLimit(`rl:contacts:post:${ip}`, {
+    windowMs: 60 * 1000,
+    maxRequests: 100,
+    keyPrefix: 'ratelimit:contacts'
+  })
+  if (!rl.allowed) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 })
   }
 

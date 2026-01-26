@@ -59,17 +59,20 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith('/api/auth/login')) type = 'login'
     if (pathname.startsWith('/api/public')) type = 'webhook'
 
-      const rl = await checkApiRateLimit(request, type)
-    if (!rl.isAllowed) {
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0] || 
+               request.headers.get('x-real-ip') || 
+               'unknown'
+    const rl = await checkApiRateLimit(`${type}:${ip}`)
+    if (!rl.allowed) {
       return NextResponse.json(
-        { error: `Too many requests. Try again in ${rl.retryAfter}s` },
+        { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
         { 
           status: 429,
           headers: {
-            'Retry-After': rl.retryAfter.toString(),
+            'Retry-After': (rl.retryAfter || 60).toString(),
             'X-RateLimit-Limit': '100',
             'X-RateLimit-Remaining': rl.remaining.toString(),
-            'X-RateLimit-Reset': rl.reset.toString(),
+            'X-RateLimit-Reset': rl.resetAt.toISOString(),
           }
         }
       )

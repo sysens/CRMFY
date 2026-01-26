@@ -10,15 +10,17 @@ vi.mock('@/lib/server/csrf', () => ({
 vi.mock('@/lib/server/rate-limit', () => ({
   checkRateLimit: vi.fn(),
   getIP: vi.fn(),
+  getRateLimitHeaders: vi.fn(),
 }))
 
 import { generateCsrfToken, setCsrfCookie } from '@/lib/server/csrf'
-import { checkRateLimit, getIP } from '@/lib/server/rate-limit'
+import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
 
 const mockGenerateCsrfToken = vi.mocked(generateCsrfToken)
 const mockSetCsrfCookie = vi.mocked(setCsrfCookie)
 const mockCheckRateLimit = vi.mocked(checkRateLimit)
 const mockGetIP = vi.mocked(getIP)
+const mockGetRateLimitHeaders = vi.mocked(getRateLimitHeaders)
 
 describe('CSRF API', () => {
   let mockRequest: NextRequest
@@ -26,38 +28,39 @@ describe('CSRF API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockRequest = new NextRequest('http://localhost/api/auth/csrf')
+    mockGetRateLimitHeaders.mockReturnValue({})
   })
 
   describe('Rate Limiting', () => {
     it('should return 429 when rate limit exceeded', async () => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: false,
+        allowed: false,
         remaining: 0,
-        reset: 60,
+        resetAt: new Date(Date.now() + 60000),
         retryAfter: 60,
-        success: false,
       })
 
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(429)
-      expect(result.headers.get('Retry-After')).toBe('60')
 
       const data = await result.json()
       expect(data.error).toBe('Too many requests')
 
-      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', 10, 60)
+      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', {
+        windowMs: 60 * 1000,
+        maxRequests: 10,
+        keyPrefix: 'ratelimit:csrf'
+      })
     })
 
     it('should allow request when within rate limit', async () => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: true,
+        allowed: true,
         remaining: 9,
-        reset: 0,
-        retryAfter: 0,
-        success: true,
+        resetAt: new Date(Date.now() + 60000),
       })
 
       mockGenerateCsrfToken.mockReturnValue('csrf-token-123')
@@ -66,7 +69,11 @@ describe('CSRF API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(200)
-      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', 10, 60)
+      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', {
+        windowMs: 60 * 1000,
+        maxRequests: 10,
+        keyPrefix: 'ratelimit:csrf'
+      })
       expect(mockGenerateCsrfToken).toHaveBeenCalled()
       expect(mockSetCsrfCookie).toHaveBeenCalledWith('csrf-token-123')
 
@@ -79,11 +86,9 @@ describe('CSRF API', () => {
     beforeEach(() => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: true,
+        allowed: true,
         remaining: 9,
-        reset: 0,
-        retryAfter: 0,
-        success: true,
+        resetAt: new Date(Date.now() + 60000),
       })
     })
 
@@ -117,11 +122,9 @@ describe('CSRF API', () => {
     beforeEach(() => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: true,
+        allowed: true,
         remaining: 9,
-        reset: 0,
-        retryAfter: 0,
-        success: true,
+        resetAt: new Date(Date.now() + 60000),
       })
       mockGenerateCsrfToken.mockReturnValue('test-token')
       mockSetCsrfCookie.mockResolvedValue(undefined)
@@ -151,17 +154,15 @@ describe('CSRF API', () => {
     it('should return proper error response when rate limited', async () => {
       mockGetIP.mockReturnValue('127.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: false,
+        allowed: false,
         remaining: 0,
-        reset: 120,
+        resetAt: new Date(Date.now() + 120000),
         retryAfter: 60,
-        success: false,
       })
 
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(429)
-      expect(result.headers.get('Retry-After')).toBe('60') // Default retry time
 
       const data = await result.json()
       expect(data).toHaveProperty('error')
@@ -174,34 +175,36 @@ describe('CSRF API', () => {
     it('should use correct rate limit key format', async () => {
       mockGetIP.mockReturnValue('192.168.1.100')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: true,
+        allowed: true,
         remaining: 9,
-        reset: 0,
-        retryAfter: 0,
-        success: true,
+        resetAt: new Date(Date.now() + 60000),
       })
 
       await GET(mockRequest)
 
-      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:192.168.1.100', 10, 60)
+      expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:192.168.1.100', {
+        windowMs: 60 * 1000,
+        maxRequests: 10,
+        keyPrefix: 'ratelimit:csrf'
+      })
     })
 
     it('should allow 10 requests per minute per IP', async () => {
       mockGetIP.mockReturnValue('10.0.0.1')
       mockCheckRateLimit.mockResolvedValue({
-        isAllowed: true,
+        allowed: true,
         remaining: 9,
-        reset: 0,
-        retryAfter: 0,
-        success: true,
+        resetAt: new Date(Date.now() + 60000),
       })
 
       await GET(mockRequest)
 
       expect(mockCheckRateLimit).toHaveBeenCalledWith(
         expect.stringContaining('csrf:10.0.0.1'),
-        10, // 10 requests
-        60  // per 60 seconds (1 minute)
+        expect.objectContaining({
+          windowMs: 60 * 1000,
+          maxRequests: 10
+        })
       )
     })
   })

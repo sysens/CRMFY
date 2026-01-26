@@ -4,7 +4,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermission } from "@/lib/server/permissions"
 import { withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
-import { checkApiRateLimit } from "@/lib/server/rate-limit"
+import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
 import {
   fetchPipelineStats,
   fetchTaskStats,
@@ -55,9 +55,10 @@ async function fetchDashboardStats(filters: DashboardFilters): Promise<Dashboard
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const rl = await checkApiRateLimit(req, "api")
-  if (!rl.isAllowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": String(rl.retryAfter) } })
+  const ip = getIP(req)
+  const rl = await checkApiRateLimit(`api:${ip}`)
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": String(rl.retryAfter || 60) } })
   }
 
   const url = new URL(req.url)

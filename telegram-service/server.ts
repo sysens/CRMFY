@@ -109,7 +109,7 @@ if (subscriber) {
         }
 
       } catch (error) {
-        logger.error(`Error handling ${channel}:`, error)
+        logger.error(`Error handling ${channel}: ${error instanceof Error ? error.message : 'Unknown error'}`)
       }
     })()
     
@@ -177,7 +177,7 @@ async function gracefulShutdown(signal: string) {
         }
       })
       .catch((err) => {
-        logger.error({ err }, 'Error waiting for operations')
+        logger.error(`Error waiting for operations: ${err instanceof Error ? err.message : 'Unknown error'}`)
       })
   }
 

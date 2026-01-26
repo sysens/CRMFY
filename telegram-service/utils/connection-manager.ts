@@ -60,7 +60,7 @@ async function cleanupIdleClients(): Promise<void> {
   setActiveConnections(activeCount)
   setIdleConnections(idleCount)
   
-  logger.debug({ activeCount, idleCount }, 'Connection metrics updated')
+  logger.debug(`Connection metrics updated - Active: ${activeCount}, Idle: ${idleCount}`)
 }
 
 /**

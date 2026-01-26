@@ -117,7 +117,7 @@ export class ChatValidator {
       const checkResponse = async () => {
         try {
           const response = await redis.get(channel)
-          if (response) {
+          if (response && typeof response === 'string') {
             await cleanup()
             await redis.del(channel)
             resolve(JSON.parse(response))

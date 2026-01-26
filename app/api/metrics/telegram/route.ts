@@ -29,7 +29,10 @@ export async function GET(req: NextRequest) {
   }
   
   if (!apiKey || apiKey !== expectedApiKey) {
-    logger.warn({ ip: req.ip }, "Unauthorized metrics access attempt")
+    const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || 
+               req.headers.get('x-real-ip') || 
+               'unknown'
+    logger.warn({ ip }, "Unauthorized metrics access attempt")
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
