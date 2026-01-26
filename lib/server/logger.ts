@@ -16,7 +16,7 @@ if (isVercel) {
       service: "crm-api",
     },
     formatters: {
-      level: (label) => ({ level: label }),
+      level: (label: string) => ({ level: label }),
     },
     redact: {
       paths: [
@@ -63,7 +63,7 @@ if (isVercel) {
   });
 } else {
   // Local development uchun transport bilan
-  const targets: pino.TransportTargetOptions[] = [];
+  const targets: pino.TransportTargetOptions<Record<string, any>>[] = [];
 
   if (isDev) {
     targets.push({
@@ -86,7 +86,9 @@ if (isVercel) {
     });
   }
 
-  const transport = pino.transport({ targets });
+  const transport = pino.transport({ 
+    targets,
+  });
 
   logger = pino(
     {
@@ -96,7 +98,7 @@ if (isVercel) {
         service: "crm-api",
       },
       formatters: {
-        level: (label) => ({ level: label }),
+        level: (label: string) => ({ level: label }),
       },
       redact: {
         paths: [

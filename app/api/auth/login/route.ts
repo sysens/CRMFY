@@ -5,7 +5,7 @@ import { prisma } from "@/lib/server/db"
 import { createSession, setSessionCookie, verifyPassword, createRefreshToken, setRefreshCookie } from "@/lib/server/auth"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
-import { generateCsrfToken, setCsrfCookieOnResponse } from "@/lib/server/csrf"
+import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
 
 // Route segment config for Next.js
 export const runtime = 'nodejs'
@@ -19,6 +19,16 @@ const schema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  // ✅ Validate CSRF token first
+  const csrfValidation = validateCsrfToken(req)
+  if (!csrfValidation.valid) {
+    logger.warn({ reason: csrfValidation.reason }, "CSRF validation failed on login")
+    return NextResponse.json(
+      { error: "Security validation failed. Please refresh the page and try again." },
+      { status: 403 }
+    )
+  }
+
   const ip = getIP(req)
   const limiter = await rateLimit({
     key: `login:${ip}`,

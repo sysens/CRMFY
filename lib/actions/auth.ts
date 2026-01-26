@@ -10,6 +10,7 @@ const loginSchema = z.object({
   password: z.string().min(1, "Parol kiritilishi shart"),
   workspaceId: z.string().optional(),
   rememberMe: z.boolean().optional(),
+  csrfToken: z.string().min(1, "CSRF token kiritilishi shart"),
 })
 
 export async function loginAction(values: z.infer<typeof loginSchema>) {
@@ -18,8 +19,16 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
     return { error: "Ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }
   }
 
-  const { email, password, workspaceId, rememberMe } = parsed.data
+  const { email, password, workspaceId, rememberMe, csrfToken } = parsed.data
   const normalizedEmail = email.trim().toLowerCase()
+
+  // ✅ Validate CSRF token
+  const cookieStore = await cookies()
+  const csrfCookie = cookieStore.get('csrf_token')?.value
+  
+  if (!csrfCookie || csrfCookie !== csrfToken) {
+    return { error: "Xavfsizlik tekshiruvi muvaffaqiyatsiz. Sahifani yangilang va qaytadan urinib ko'ring." }
+  }
 
   try {
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
@@ -82,7 +91,7 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
     }
   } catch (error) {
     console.error("Login error:", error)
-    return { error: "Tizimda xatolik yuz berdi" }
+    return { error: "Tizimda xatolik yuz berdi", retryAfter: undefined }
   }
 }
 
