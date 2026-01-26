@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { redis } from "@/lib/server/redis"
+import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
+import { logger } from "@/lib/server/logger"
+import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
 
 const REDIS_URL = process.env.REDIS_URL
@@ -10,23 +13,73 @@ const telegramChannels = {
   downloadMedia: withTelegramPrefix("telegram:download-media"),
 }
 
+// ✅ Singleton Redis publisher with proper cleanup
 let publisher: Redis | null = null
+let publisherInitialized = false
+let exitHandlerRegistered = false
 
 function getPublisher() {
-  if (!publisher && REDIS_URL) {
+  if (!publisherInitialized && REDIS_URL) {
     publisher = new Redis(REDIS_URL, {
       tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
            REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
       maxRetriesPerRequest: 3,
+      lazyConnect: true,
+      enableOfflineQueue: false,
     })
+    
+    publisher.on('error', (err) => {
+      logger.error({ err }, 'Redis publisher error in media route')
+    })
+    
+    // ✅ Handle connection errors
+    publisher.on('connect', () => {
+      logger.debug('Redis publisher connected in media route')
+    })
+    
+    publisher.on('close', () => {
+      logger.warn('Redis publisher connection closed in media route')
+    })
+    
+    publisherInitialized = true
+    
+    // ✅ Register exit handler only once
+    if (!exitHandlerRegistered) {
+      exitHandlerRegistered = true
+      process.on('beforeExit', async () => {
+        if (publisher) {
+          await publisher.quit().catch(() => {})
+          publisher = null
+          publisherInitialized = false
+        }
+      })
+    }
   }
   return publisher
 }
 
+// ✅ File size limits
+const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
+const FETCH_TIMEOUT = 30000 // 30 seconds
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth) {
+  if (!auth?.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const workspaceId = auth.workspace.id
+  
+  // ✅ Rate limiting
+  const rateLimitResult = await mediaRateLimiter(`workspace:${workspaceId}`)
+  const rateLimitHeaders = getRateLimitHeaders(rateLimitResult)
+  
+  if (!rateLimitResult.allowed) {
+    logger.warn({ workspaceId, retryAfter: rateLimitResult.retryAfter }, "Media rate limit exceeded")
+    return NextResponse.json(
+      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
+      { status: 429, headers: rateLimitHeaders }
+    )
   }
 
   const url = req.nextUrl.searchParams.get("url")
@@ -35,7 +88,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (url.startsWith("tg://")) {
-    return handleMTProtoMedia(url)
+    return handleMTProtoMedia(url, workspaceId, rateLimitHeaders)
   }
 
   const isValidUrl = url.includes("cdn-telegram.org") ||
@@ -45,10 +98,24 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const response = await fetch(url)
+    // ✅ Fetch with timeout
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT)
+    
+    const response = await fetch(url, { 
+      signal: controller.signal 
+    }).finally(() => clearTimeout(timeoutId))
+    
     if (!response.ok) {
-      // Log error but don't expose internal details to client
+      logger.error({ url, status: response.status }, "Failed to fetch media from Telegram")
       return NextResponse.json({ error: "Failed to fetch media from Telegram" }, { status: 502 })
+    }
+
+    // ✅ Check content length before downloading
+    const contentLength = response.headers.get("content-length")
+    if (contentLength && parseInt(contentLength) > MAX_FILE_SIZE) {
+      logger.warn({ url, size: contentLength }, "Media file too large")
+      return NextResponse.json({ error: "File too large (max 100MB)" }, { status: 413 })
     }
 
     let contentType = response.headers.get("content-type")
@@ -84,21 +151,35 @@ export async function GET(req: NextRequest) {
     }
 
     const buffer = await response.arrayBuffer()
+    
+    // ✅ Validate actual size after download
+    if (buffer.byteLength > MAX_FILE_SIZE) {
+      logger.warn({ url, size: buffer.byteLength }, "Downloaded media file too large")
+      return NextResponse.json({ error: "File too large (max 100MB)" }, { status: 413 })
+    }
+
+    logger.debug({ url, size: buffer.byteLength, contentType }, "Media fetched successfully")
 
     return new NextResponse(buffer, {
       headers: {
         "Content-Type": contentType || "application/octet-stream",
         "Cache-Control": "public, max-age=31536000, immutable",
         "Content-Length": buffer.byteLength.toString(),
+        ...rateLimitHeaders,
       },
     })
   } catch (error) {
-    // Log error but don't expose internal details to client
+    if (error instanceof Error && error.name === 'AbortError') {
+      logger.error({ url }, "Media fetch timeout")
+      return NextResponse.json({ error: "Request timeout" }, { status: 504 })
+    }
+    
+    logger.error({ err: error, url }, "Internal server error while proxying media")
     return NextResponse.json({ error: "Internal server error while proxying media" }, { status: 500 })
   }
 }
 
-async function handleMTProtoMedia(url: string) {
+async function handleMTProtoMedia(url: string, workspaceId: string, rateLimitHeaders: Record<string, string>) {
   const match = url.match(/^tg:\/\/([^/]+)\/(.+)$/)
   if (!match) {
     return NextResponse.json({ error: "Invalid tg:// URL format" }, { status: 400 })
@@ -116,91 +197,33 @@ async function handleMTProtoMedia(url: string) {
     channelAccountId,
     fileId,
     requestId,
+    workspaceId,
   }))
 
-  const maxWait = 30000
-  const pollInterval = 200
-  let elapsed = 0
-
-  while (elapsed < maxWait) {
-    const response = await redis.get(withTelegramPrefix(`telegram:media-response:${requestId}`))
-    if (response && typeof response === "string") {
-      interface MediaResponse {
-        success: boolean
-        buffer?: string
-        fileName?: string
-        mimeType?: string
-        error?: string
-      }
-      
-      const result = JSON.parse(response) as MediaResponse
-      
-      await redis.del(withTelegramPrefix(`telegram:media-response:${requestId}`))
-      
-      if (!result.success) {
-        return NextResponse.json({ error: result.error || "Download failed" }, { status: 500 })
-      }
-
-      if (!result.buffer) {
-        return NextResponse.json({ error: "No buffer returned" }, { status: 500 })
-      }
-
-      const buffer = Buffer.from(result.buffer, "base64")
-      
-      // Determine content type from mimeType, fileId, or fileName
-      let contentType = result.mimeType || "application/octet-stream"
-      
-      if (!result.mimeType) {
-        // Try to detect from fileId prefix
-        if (fileId.startsWith("photo_")) {
-          contentType = "image/jpeg"
-        } else if (fileId.includes("video") || fileId.includes("videonote")) {
-          contentType = "video/mp4"
-        } else if (fileId.includes("voice")) {
-          contentType = "audio/ogg"
-        } else if (fileId.includes("audio")) {
-          contentType = "audio/mpeg"
-        } else if (fileId.includes("sticker")) {
-          contentType = "image/webp"
-        } else if (fileId.includes("animation")) {
-          contentType = "video/mp4"
-        } else if (fileId.includes("document")) {
-          // Try to detect from fileName extension
-          if (result.fileName) {
-            const ext = result.fileName.split('.').pop()?.toLowerCase()
-            const mimeTypes: Record<string, string> = {
-              'jpg': 'image/jpeg',
-              'jpeg': 'image/jpeg',
-              'png': 'image/png',
-              'gif': 'image/gif',
-              'webp': 'image/webp',
-              'pdf': 'application/pdf',
-              'doc': 'application/msword',
-              'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-              'xls': 'application/vnd.ms-excel',
-              'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              'txt': 'text/plain',
-            }
-            if (ext && mimeTypes[ext]) {
-              contentType = mimeTypes[ext]
-            }
-          }
-        }
-      }
-
-      return new NextResponse(buffer, {
-        headers: {
-          "Content-Type": contentType,
-          "Cache-Control": "public, max-age=31536000, immutable",
-          "Content-Length": buffer.byteLength.toString(),
-          "X-Content-Type-Options": "nosniff",
-        },
-      })
+  // ✅ Event-driven waiting (no polling)
+  try {
+    const result = await waitForMediaResponse(requestId, 30000)
+    
+    if (!result.success) {
+      logger.error({ requestId, error: result.error, code: result.code }, "Media download failed")
+      return NextResponse.json({ 
+        error: result.error || "Download failed",
+        code: result.code 
+      }, { status: 500, headers: rateLimitHeaders })
     }
 
-    await new Promise(resolve => setTimeout(resolve, pollInterval))
-    elapsed += pollInterval
-  }
+    // ✅ Return R2 URL - redirect to it
+    if (result.url) {
+      logger.debug({ requestId, url: result.url }, "Media download successful, redirecting to R2")
+      return NextResponse.redirect(result.url, { headers: rateLimitHeaders })
+    }
 
-  return NextResponse.json({ error: "Media download timed out" }, { status: 504 })
+    logger.error({ requestId }, "No media URL returned from service")
+    return NextResponse.json({ error: "No media URL returned" }, { status: 500, headers: rateLimitHeaders })
+  } catch (error) {
+    logger.error({ err: error, requestId }, "Media download exception")
+    return NextResponse.json({ 
+      error: error instanceof Error ? error.message : "Media download failed" 
+    }, { status: 504, headers: rateLimitHeaders })
+  }
 }

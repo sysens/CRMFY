@@ -1,0 +1,189 @@
+import { logger } from "./logger"
+import { prisma } from "./db"
+import { activateTelegramClient } from "./telegram-client"
+import { userInfoCache } from "./multi-level-cache"
+
+interface SessionInfo {
+  channelAccountId: string
+  lastCheck: number
+  isValid: boolean
+}
+
+const sessionCache = new Map<string, SessionInfo>()
+const SESSION_CHECK_INTERVAL = 300000 // 5 minutes
+const SESSION_REFRESH_THRESHOLD = 3600000 // 1 hour
+
+/**
+ * Session Auto-Refresh Manager
+ * Automatically refreshes expired sessions
+ */
+export class SessionManager {
+  private checkInterval: NodeJS.Timeout | null = null
+  
+  start() {
+    if (this.checkInterval) return
+    
+    // Check sessions every 5 minutes
+    this.checkInterval = setInterval(() => {
+      this.checkAllSessions()
+    }, SESSION_CHECK_INTERVAL)
+    
+    logger.info('Session manager started')
+  }
+  
+  stop() {
+    if (this.checkInterval) {
+      clearInterval(this.checkInterval)
+      this.checkInterval = null
+    }
+    sessionCache.clear()
+    logger.info('Session manager stopped')
+  }
+  
+  private async checkAllSessions() {
+    try {
+      const accounts = await prisma.channelAccount.findMany({
+        where: {
+          provider: 'telegram',
+          status: 'active'
+        },
+        select: {
+          id: true,
+          workspaceId: true
+        }
+      })
+      
+      logger.debug({ count: accounts.length }, 'Checking telegram sessions')
+      
+      for (const account of accounts) {
+        await this.checkSession(account.id, account.workspaceId)
+      }
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to check sessions')
+    }
+  }
+  
+  async checkSession(channelAccountId: string, workspaceId: string): Promise<boolean> {
+    const cached = sessionCache.get(channelAccountId)
+    const now = Date.now()
+    
+    // Use cached result if recent
+    if (cached && (now - cached.lastCheck) < SESSION_CHECK_INTERVAL) {
+      return cached.isValid
+    }
+    
+    try {
+      // Try to get user info (tests session validity)
+      const userInfo = await activateTelegramClient(channelAccountId)
+      
+      if (userInfo) {
+        sessionCache.set(channelAccountId, {
+          channelAccountId,
+          lastCheck: now,
+          isValid: true
+        })
+        return true
+      }
+      
+      // Session invalid, try to refresh
+      logger.warn({ channelAccountId }, 'Session invalid, attempting refresh')
+      await this.refreshSession(channelAccountId, workspaceId)
+      return false
+    } catch (error) {
+      logger.error({ err: error, channelAccountId }, 'Session check failed')
+      
+      sessionCache.set(channelAccountId, {
+        channelAccountId,
+        lastCheck: now,
+        isValid: false
+      })
+      
+      // Mark as disconnected
+      await this.markDisconnected(channelAccountId)
+      return false
+    }
+  }
+  
+  private async refreshSession(channelAccountId: string, workspaceId: string) {
+    try {
+      // Get session from database
+      const session = await prisma.telegramSession.findUnique({
+        where: { channelAccountId },
+        select: { sessionString: true }
+      })
+      
+      if (!session?.sessionString) {
+        throw new Error('No session string found')
+      }
+      
+      // Try to re-activate
+      const userInfo = await activateTelegramClient(channelAccountId)
+      
+      if (userInfo) {
+        logger.info({ channelAccountId }, 'Session refreshed successfully')
+        
+        // Update cache
+        await userInfoCache.set(channelAccountId, userInfo)
+        
+        sessionCache.set(channelAccountId, {
+          channelAccountId,
+          lastCheck: Date.now(),
+          isValid: true
+        })
+      } else {
+        throw new Error('Failed to refresh session')
+      }
+    } catch (error) {
+      logger.error({ err: error, channelAccountId }, 'Session refresh failed')
+      await this.markDisconnected(channelAccountId)
+    }
+  }
+  
+  private async markDisconnected(channelAccountId: string) {
+    try {
+      await prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: { status: 'disconnected' }
+      })
+      
+      await prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: { status: 'disconnected' }
+      })
+      
+      logger.warn({ channelAccountId }, 'Marked session as disconnected')
+    } catch (error) {
+      logger.error({ err: error, channelAccountId }, 'Failed to mark as disconnected')
+    }
+  }
+  
+  // Manual session validation
+  async ensureValidSession(channelAccountId: string, workspaceId: string): Promise<boolean> {
+    const cached = sessionCache.get(channelAccountId)
+    const now = Date.now()
+    
+    // If recently checked and valid, return true
+    if (cached?.isValid && (now - cached.lastCheck) < SESSION_REFRESH_THRESHOLD) {
+      return true
+    }
+    
+    // Otherwise, check now
+    return await this.checkSession(channelAccountId, workspaceId)
+  }
+  
+  getMetrics() {
+    const validSessions = Array.from(sessionCache.values()).filter(s => s.isValid).length
+    const totalSessions = sessionCache.size
+    
+    return {
+      total_sessions: totalSessions,
+      valid_sessions: validSessions,
+      invalid_sessions: totalSessions - validSessions,
+      validity_rate: totalSessions > 0 ? (validSessions / totalSessions * 100).toFixed(2) + '%' : '0%'
+    }
+  }
+}
+
+// Global session manager
+export const sessionManager = new SessionManager()
+

@@ -1,55 +1,73 @@
-import * as crypto from 'crypto'
-import { logger } from './logger'
+import crypto from 'crypto'
 
-// Decrypt function (same as in main app)
-export function decryptSecret(payload: string): string {
-  if (!payload) return ""
+const ALGORITHM = 'aes-256-gcm'
+const KEY_LENGTH = 32
+const IV_LENGTH = 16
+const AUTH_TAG_LENGTH = 16
 
-  const secret = process.env.SESSION_SECRET
-  if (!secret || secret.length < 16) {
-    throw new Error("SESSION_SECRET is required and must be at least 16 characters")
+/**
+ * Get encryption key from environment or generate one
+ * IMPORTANT: Set TELEGRAM_ENCRYPTION_KEY in production!
+ */
+function getEncryptionKey(): Buffer {
+  const key = process.env.TELEGRAM_ENCRYPTION_KEY
+  if (!key) {
+    throw new Error('TELEGRAM_ENCRYPTION_KEY environment variable is required')
   }
-  const key = crypto.createHash("sha256").update(secret).digest()
-
-  const parts = payload.split(":")
-
-  // New format: v1:iv:tag:data
-  if (parts.length === 4 && parts[0]?.startsWith("v")) {
-    const [, ivB64, tagB64, dataB64] = parts
-    if (!ivB64 || !tagB64 || !dataB64) return payload
-
-    try {
-      const iv = Buffer.from(ivB64, "base64")
-      const tag = Buffer.from(tagB64, "base64")
-      const encrypted = Buffer.from(dataB64, "base64")
-      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv)
-      decipher.setAuthTag(tag)
-      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
-      return decrypted.toString("utf8")
-    } catch (err) {
-      logger.error('Decryption failed:', err)
-      return payload
-    }
+  
+  // Key should be 64 hex characters (32 bytes)
+  if (key.length !== 64) {
+    throw new Error('TELEGRAM_ENCRYPTION_KEY must be 64 hex characters (32 bytes)')
   }
+  
+  return Buffer.from(key, 'hex')
+}
 
-  // Old format: iv:tag:data
-  if (parts.length === 3) {
-    const [ivB64, tagB64, dataB64] = parts
-    if (!ivB64 || !tagB64 || !dataB64) return payload
+/**
+ * Encrypt sensitive data (session strings, passwords)
+ */
+export function encrypt(text: string): string {
+  const key = getEncryptionKey()
+  const iv = crypto.randomBytes(IV_LENGTH)
+  
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv)
+  
+  let encrypted = cipher.update(text, 'utf8', 'hex')
+  encrypted += cipher.final('hex')
+  
+  const authTag = cipher.getAuthTag()
+  
+  // Format: iv:authTag:encrypted
+  return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`
+}
 
-    try {
-      const iv = Buffer.from(ivB64, "base64")
-      const tag = Buffer.from(tagB64, "base64")
-      const encrypted = Buffer.from(dataB64, "base64")
-      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv)
-      decipher.setAuthTag(tag)
-      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()])
-      return decrypted.toString("utf8")
-    } catch (err) {
-      logger.error('Decryption failed:', err)
-      return payload
-    }
+/**
+ * Decrypt sensitive data
+ */
+export function decrypt(encryptedText: string): string {
+  const key = getEncryptionKey()
+  const parts = encryptedText.split(':')
+  
+  if (parts.length !== 3) {
+    throw new Error('Invalid encrypted data format')
   }
+  
+  const [ivHex, authTagHex, encrypted] = parts
+  const iv = Buffer.from(ivHex, 'hex')
+  const authTag = Buffer.from(authTagHex, 'hex')
+  
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv)
+  decipher.setAuthTag(authTag)
+  
+  let decrypted = decipher.update(encrypted, 'hex', 'utf8')
+  decrypted += decipher.final('utf8')
+  
+  return decrypted
+}
 
-  return payload
+/**
+ * Generate a secure encryption key (for setup)
+ */
+export function generateEncryptionKey(): string {
+  return crypto.randomBytes(KEY_LENGTH).toString('hex')
 }

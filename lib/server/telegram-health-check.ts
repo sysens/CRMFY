@@ -12,6 +12,19 @@ const telegramChannels = {
 }
 
 let healthCheckInterval: NodeJS.Timeout | null = null
+let healthCheckSubscriber: Redis | null = null
+
+async function getHealthCheckSubscriber(): Promise<Redis> {
+  if (!healthCheckSubscriber) {
+    const redisUrl = process.env.REDIS_URL!
+    healthCheckSubscriber = new Redis(redisUrl, {
+      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
+           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    })
+    await healthCheckSubscriber.subscribe(telegramChannels.userInfo)
+  }
+  return healthCheckSubscriber
+}
 
 export async function startTelegramHealthCheck() {
   if (healthCheckInterval) return
@@ -28,11 +41,22 @@ export async function startTelegramHealthCheck() {
   logger.info("Telegram health check started")
 }
 
-export function stopTelegramHealthCheck() {
+export async function stopTelegramHealthCheck() {
   if (healthCheckInterval) {
     clearInterval(healthCheckInterval)
     healthCheckInterval = null
     logger.info("Telegram health check stopped")
+  }
+  
+  // ✅ Cleanup subscriber
+  if (healthCheckSubscriber) {
+    try {
+      await healthCheckSubscriber.unsubscribe(telegramChannels.userInfo)
+      await healthCheckSubscriber.quit()
+      healthCheckSubscriber = null
+    } catch (error) {
+      logger.error({ error }, "Failed to cleanup health check subscriber")
+    }
   }
 }
 
@@ -99,42 +123,35 @@ interface TelegramHealthResponse {
 }
 
 async function waitForResponse(requestId: string, timeout: number): Promise<TelegramHealthResponse | null> {
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
+    let isResolved = false
+    const subscriber = await getHealthCheckSubscriber()
+    
     const timeoutId = setTimeout(() => {
-      subscriber.unsubscribe(telegramChannels.userInfo)
-      subscriber.quit()
-      resolve(null)
-    }, timeout)
-
-    // Create a new Redis subscriber instance
-    const redisUrl = process.env.REDIS_URL!
-    const subscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
-           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
-    })
-
-    subscriber.subscribe(telegramChannels.userInfo, (err) => {
-      if (err) {
-        clearTimeout(timeoutId)
-        subscriber.quit()
+      if (!isResolved) {
+        isResolved = true
         resolve(null)
       }
-    })
+    }, timeout)
 
-    subscriber.on("message", (channel, message) => {
+    const handler = (channel: string, message: string) => {
+      if (isResolved) return
+      
       if (channel === telegramChannels.userInfo) {
         try {
           const data = JSON.parse(message)
           if (data.requestId === requestId) {
+            isResolved = true
             clearTimeout(timeoutId)
-            subscriber.unsubscribe(telegramChannels.userInfo)
-            subscriber.quit()
+            subscriber.removeListener("message", handler)
             resolve(data)
           }
         } catch (error) {
           // Ignore parse errors
         }
       }
-    })
+    }
+
+    subscriber.on("message", handler)
   })
 }

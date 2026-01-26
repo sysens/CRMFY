@@ -1,15 +1,30 @@
 import { Api, TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
-import { NewMessage, NewMessageEvent } from 'telegram/events'
-import { API_HASH, API_ID, prisma } from '../config'
+import { API_HASH, API_ID } from '../config'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
-import { activeClients, healthCheckIntervals, tempClients, tempClientTimestamps } from '../state'
+import { tempClients, tempClientTimestamps } from '../state'
 import { AuthRequestData, TelegramError } from '../utils/types'
-import { extractMediaInfo, extractSenderId } from '../utils/utils'
+import { toSafeError } from '../utils/error-handler'
+import { encrypt } from '../utils/crypto'
+import { trackAuthAttempt } from '../utils/metrics'
 import type { Redis } from 'ioredis'
 
 const ongoingAuthRequests = new Set<string>()
+const AUTH_REQUEST_TIMEOUT = 120000 // 2 minutes
+const authRequestTimestamps = new Map<string, number>()
+
+// ✅ Cleanup stale auth requests periodically
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, timestamp] of authRequestTimestamps.entries()) {
+    if (now - timestamp > AUTH_REQUEST_TIMEOUT) {
+      ongoingAuthRequests.delete(key)
+      authRequestTimestamps.delete(key)
+      logger.warn(`Cleaned up stale auth request: ${key}`)
+    }
+  }
+}, 60000) // Cleanup every minute
 
 export async function handleAuthRequest(publisher: Redis | null, data: AuthRequestData) {
   const { action, sessionId, phone, code, password } = data
@@ -20,6 +35,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
     return
   }
   ongoingAuthRequests.add(requestKey)
+  authRequestTimestamps.set(requestKey, Date.now())
 
   logger.info(`Auth request: ${action} for session ${sessionId}`)
 
@@ -108,6 +124,12 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
           throw new Error('Failed to save session string')
         }
 
+        // ✅ Encrypt session string before sending
+        const encryptedSession = encrypt(sessionString)
+
+        // ✅ Track success metrics
+        trackAuthAttempt(true)
+
         await safeRedisPublish(
           publisher,
           telegramChannels.authResponse,
@@ -115,7 +137,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
             sessionId,
             success: true,
             action: 'signed-in',
-            sessionString,
+            sessionString: encryptedSession,
           })
         )
 
@@ -127,6 +149,8 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
         if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
           const sessionString = (client.session as StringSession).save()
+          // ✅ Encrypt session string
+          const encryptedSession = encrypt(sessionString)
           await safeRedisPublish(
             publisher,
             telegramChannels.authResponse,
@@ -135,7 +159,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
               success: false,
               action: 'sign-in',
               error: 'SESSION_PASSWORD_NEEDED',
-              sessionString,
+              sessionString: encryptedSession,
             })
           )
           return
@@ -151,7 +175,10 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       }
 
       if (!client && data.sessionString) {
-        const session = new StringSession(data.sessionString)
+        // ✅ Decrypt session string before use
+        const { decrypt } = await import('../utils/crypto')
+        const decryptedSession = decrypt(data.sessionString)
+        const session = new StringSession(decryptedSession)
         client = new TelegramClient(session, API_ID, API_HASH, {
           connectionRetries: 5,
         })
@@ -184,6 +211,12 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       if (isAuthorized) {
         logger.info(`Session ${sessionId} already authorized, skipping sign in`)
         const sessionString = (client.session as StringSession).save()
+        // ✅ Encrypt session string
+        const encryptedSession = encrypt(sessionString)
+        
+        // ✅ Track success metrics
+        trackAuthAttempt(true)
+        
         await safeRedisPublish(
           publisher,
           telegramChannels.authResponse,
@@ -191,7 +224,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
             sessionId,
             success: true,
             action: 'signed-in',
-            sessionString,
+            sessionString: encryptedSession,
           })
         )
         tempClients.delete(sessionId)
@@ -220,6 +253,11 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
       try {
         const sessionString = await attemptSignIn(client)
+        // ✅ Encrypt session string
+        const encryptedSession = encrypt(sessionString)
+
+        // ✅ Track success metrics
+        trackAuthAttempt(true)
 
         await safeRedisPublish(
           publisher,
@@ -228,7 +266,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
             sessionId,
             success: true,
             action: 'signed-in',
-            sessionString,
+            sessionString: encryptedSession,
           })
         )
 
@@ -239,7 +277,10 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
 
           if (errorMessage.includes('AUTH_KEY_UNREGISTERED') && data.sessionString) {
             logger.warn(`Auth key unregistered for ${sessionId}, attempting recovery with fresh connection`)
-            const session = new StringSession(data.sessionString)
+            // ✅ Decrypt session string before use
+            const { decrypt } = await import('../utils/crypto')
+            const decryptedSession = decrypt(data.sessionString)
+            const session = new StringSession(decryptedSession)
             const retryClient = new TelegramClient(session, API_ID, API_HASH, {
               connectionRetries: 5,
             })
@@ -249,6 +290,12 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
               const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
               if (retryAuthorized) {
                 const sessionString = (retryClient.session as StringSession).save()
+                // ✅ Encrypt session string
+                const encryptedSession = encrypt(sessionString)
+                
+                // ✅ Track success metrics
+                trackAuthAttempt(true)
+                
                 await safeRedisPublish(
                   publisher,
                   telegramChannels.authResponse,
@@ -256,7 +303,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
                     sessionId,
                     success: true,
                     action: 'signed-in',
-                    sessionString,
+                    sessionString: encryptedSession,
                   })
                 )
                 tempClients.delete(sessionId)
@@ -265,6 +312,12 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
               }
 
               const sessionString = await attemptSignIn(retryClient)
+              // ✅ Encrypt session string
+              const encryptedSession = encrypt(sessionString)
+              
+              // ✅ Track success metrics
+              trackAuthAttempt(true)
+              
               await safeRedisPublish(
                 publisher,
                 telegramChannels.authResponse,
@@ -272,7 +325,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
                   sessionId,
                   success: true,
                   action: 'signed-in',
-                  sessionString,
+                  sessionString: encryptedSession,
                 })
               )
               tempClients.delete(sessionId)
@@ -294,8 +347,23 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       throw new Error(`Unknown action: ${action}`)
     }
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    logger.error(`Auth request error for ${sessionId} (${action}):`, errorMessage)
+    logger.error(`Auth request error for ${sessionId} (${action}):`, error)
+    
+    // ✅ Cleanup temp client on error
+    const client = tempClients.get(sessionId)
+    if (client) {
+      try {
+        await client.disconnect()
+      } catch (disconnectError) {
+        const errorMsg = disconnectError instanceof Error ? disconnectError.message : 'Unknown error'
+        logger.warn(`Failed to disconnect temp client on error for session ${sessionId}: ${errorMsg}`)
+      }
+      tempClients.delete(sessionId)
+      tempClientTimestamps.delete(sessionId)
+    }
+    
+    // ✅ Convert to safe error message
+    const safeError = toSafeError(error)
 
     await safeRedisPublish(
       publisher,
@@ -304,10 +372,13 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
         sessionId,
         success: false,
         action,
-        error: errorMessage,
+        error: safeError.message,
+        code: safeError.code,
+        retryable: safeError.retryable,
       })
     )
   } finally {
     ongoingAuthRequests.delete(requestKey)
+    authRequestTimestamps.delete(requestKey)
   }
 }

@@ -12,6 +12,8 @@ node_modules
 dist
 dist-ssr
 *.local
+coverage
+.kiro
 
 # Environment variables - NEVER commit these!
 .env

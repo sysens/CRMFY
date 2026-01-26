@@ -4,6 +4,8 @@ import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients, healthCheckIntervals } from '../state'
 import { SendMessageData } from '../utils/types'
 import { isAuthError, normalizeChatId } from '../utils/utils'
+import { updateActivity } from '../utils/connection-manager'
+import { trackMessageSent } from '../utils/metrics'
 import type { Redis } from 'ioredis'
 
 async function markClientDisconnected(channelAccountId: string) {
@@ -32,6 +34,9 @@ async function markClientDisconnected(channelAccountId: string) {
 
 export async function handleSendMessage(publisher: Redis | null, data: SendMessageData) {
   const { channelAccountId, chatId, text, messageId, media } = data
+
+  // ✅ Update activity
+  updateActivity(channelAccountId)
 
   try {
     if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
@@ -84,6 +89,9 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
       })
     )
 
+    // ✅ Track success metrics
+    trackMessageSent(true)
+
     logger.info(`Message sent: ${channelAccountId} -> ${chatId} (externalId: ${result.id})`)
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
@@ -94,13 +102,21 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
       await markClientDisconnected(channelAccountId)
     }
 
+    // ✅ Convert to safe error message
+    const { toSafeError } = await import('../utils/error-handler')
+    const safeError = toSafeError(error)
+
+    // ✅ Track failure metrics
+    trackMessageSent(false)
+
     await safeRedisPublish(
       publisher,
       telegramChannels.sent,
       JSON.stringify({
         messageId,
         success: false,
-        error: errorMessage,
+        error: safeError.message,
+        code: safeError.code,
         timestamp: Date.now(),
       })
     )

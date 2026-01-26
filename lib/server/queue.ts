@@ -1,5 +1,6 @@
 import { logger } from "./logger"
 import { redis } from "./redis"
+import * as Sentry from "@sentry/nextjs"
 
 type JobData = Record<string, unknown>
 type JobProcessor<T> = (data: T) => Promise<void>
@@ -17,6 +18,39 @@ interface QueueJob<T> {
 const QUEUE_PREFIX = "queue:"
 const PROCESSING_TIMEOUT = 30000
 const DEFAULT_MAX_ATTEMPTS = 3
+const DLQ_PREFIX = "dlq:"
+
+// ✅ Sentry rate limiting
+const sentryRateLimiter = new Map<string, number>()
+const SENTRY_RATE_LIMIT_WINDOW = 60000 // 1 minute
+const SENTRY_MAX_EVENTS_PER_WINDOW = 10
+
+function shouldSendToSentry(queueName: string): boolean {
+  const now = Date.now()
+  const key = `dlq:${queueName}`
+  const lastCount = sentryRateLimiter.get(key) || 0
+  
+  // Reset counter if window expired
+  const windowStart = Math.floor(now / SENTRY_RATE_LIMIT_WINDOW) * SENTRY_RATE_LIMIT_WINDOW
+  const currentWindowKey = `${key}:${windowStart}`
+  
+  const count = sentryRateLimiter.get(currentWindowKey) || 0
+  
+  if (count >= SENTRY_MAX_EVENTS_PER_WINDOW) {
+    return false
+  }
+  
+  sentryRateLimiter.set(currentWindowKey, count + 1)
+  
+  // Cleanup old entries
+  for (const [k] of sentryRateLimiter.entries()) {
+    if (k.startsWith(key) && k !== currentWindowKey) {
+      sentryRateLimiter.delete(k)
+    }
+  }
+  
+  return true
+}
 
 async function generateJobId(queueName: string): Promise<string> {
   const counter = await redis.incr(`${QUEUE_PREFIX}${queueName}:counter`)
@@ -154,6 +188,10 @@ export function createQueue<T extends JobData>(name: string) {
             const failedJobString = JSON.stringify(job)
             await redis.lrem(processingKey, 1, jobString)
             await redis.lpush(failedKey, failedJobString)
+            
+            // ✅ Send to Dead Letter Queue with alerting
+            await sendToDLQ(name, job, job.error || 'Unknown error')
+            
             logger.error({ err, jobId: job.id, queue: name }, "Job failed permanently")
           }
           return false
@@ -199,15 +237,123 @@ export function createQueue<T extends JobData>(name: string) {
 export function createWorker<T extends JobData>(
   name: string,
   processor: JobProcessor<T>,
-  options?: { pollInterval?: number; batchSize?: number }
+  options?: { pollInterval?: number; batchSize?: number; useBlocking?: boolean }
 ) {
   const queue = createQueue<T>(name)
   const pollInterval = options?.pollInterval ?? 1000
   const batchSize = options?.batchSize ?? 5
+  const useBlocking = options?.useBlocking ?? true // ✅ Default to blocking
   let isRunning = false
   let pollTimer: NodeJS.Timeout | null = null
 
-  const processJobs = async () => {
+  // ✅ Blocking pop worker (event-driven, no polling)
+  const processJobsBlocking = async () => {
+    let consecutiveErrors = 0
+    const MAX_CONSECUTIVE_ERRORS = 5
+    
+    while (isRunning) {
+      try {
+        // ✅ Check if still running before blocking call
+        if (!isRunning) break
+        
+        // ✅ BLPOP - blocks until job available (no CPU waste)
+        const result = await redis.blmove(
+          `${QUEUE_PREFIX}${name}`,
+          `${QUEUE_PREFIX}${name}:processing`,
+          "right",
+          "left",
+          5 // 5 second timeout
+        ).catch((err) => {
+          // ✅ Handle Redis connection errors
+          logger.error({ err, queue: name }, "Redis BLMOVE error")
+          throw err
+        })
+        
+        // ✅ Reset error counter on success
+        consecutiveErrors = 0
+        
+        // ✅ Check again after blocking call
+        if (!isRunning) {
+          // Put job back if we're shutting down
+          if (result) {
+            await redis.lmove(
+              `${QUEUE_PREFIX}${name}:processing`,
+              `${QUEUE_PREFIX}${name}`,
+              "left",
+              "right"
+            ).catch(() => {})
+          }
+          break
+        }
+        
+        if (!result) continue // Timeout, retry
+        
+        let job: QueueJob<T>
+        try {
+          job = typeof result === 'string' ? JSON.parse(result) : result as QueueJob<T>
+        } catch {
+          logger.error({ result }, "Failed to parse job from queue")
+          continue
+        }
+
+        job.attempts++
+        job.status = 'processing'
+
+        try {
+          await processor(job.data)
+          
+          job.status = 'completed'
+          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, result)
+          await redis.incr(`${QUEUE_PREFIX}${name}:completed:count`)
+          
+          logger.debug({ jobId: job.id, queue: name }, "Job completed successfully")
+        } catch (err) {
+          job.error = err instanceof Error ? err.message : String(err)
+          
+          if (job.attempts < job.maxAttempts) {
+            job.status = 'pending'
+            const updatedJobString = JSON.stringify(job)
+            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, result)
+            await redis.lpush(`${QUEUE_PREFIX}${name}`, updatedJobString)
+            logger.warn({ 
+              err, 
+              jobId: job.id, 
+              queue: name, 
+              attempt: job.attempts,
+              maxAttempts: job.maxAttempts 
+            }, "Job failed, will retry")
+          } else {
+            job.status = 'failed'
+            const failedJobString = JSON.stringify(job)
+            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, result)
+            await redis.lpush(`${QUEUE_PREFIX}${name}:failed`, failedJobString)
+            
+            await sendToDLQ(name, job, job.error || 'Unknown error')
+            
+            logger.error({ err, jobId: job.id, queue: name }, "Job failed permanently")
+          }
+        }
+      } catch (err) {
+        if (!isRunning) break // Shutting down
+        
+        consecutiveErrors++
+        logger.error({ err, queue: name, consecutiveErrors }, "Worker error during blocking processing")
+        
+        // ✅ Exponential backoff on consecutive errors
+        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+          logger.error({ queue: name }, "Too many consecutive errors, stopping worker")
+          isRunning = false
+          break
+        }
+        
+        const backoffDelay = Math.min(1000 * Math.pow(2, consecutiveErrors - 1), 30000)
+        await new Promise(resolve => setTimeout(resolve, backoffDelay))
+      }
+    }
+  }
+
+  // ✅ Polling worker (fallback, less efficient)
+  const processJobsPolling = async () => {
     if (!isRunning) return
 
     try {
@@ -222,7 +368,7 @@ export function createWorker<T extends JobData>(
     }
 
     if (isRunning) {
-      pollTimer = setTimeout(processJobs, pollInterval)
+      pollTimer = setTimeout(processJobsPolling, pollInterval)
     }
   }
 
@@ -230,8 +376,13 @@ export function createWorker<T extends JobData>(
     start: () => {
       if (isRunning) return
       isRunning = true
-      logger.info({ queue: name }, "Worker started")
-      processJobs()
+      logger.info({ queue: name, mode: useBlocking ? 'blocking' : 'polling' }, "Worker started")
+      
+      if (useBlocking) {
+        processJobsBlocking()
+      } else {
+        processJobsPolling()
+      }
     },
 
     stop: () => {
@@ -308,3 +459,131 @@ export const telegramMediaQueue = createQueue<{
   fileName: string
   mediaType: string
 }>("telegram-media")
+
+// ✅ Dead Letter Queue (DLQ) with Sentry alerting and duplicate prevention
+async function sendToDLQ<T>(queueName: string, job: QueueJob<T>, error: string) {
+  const dlqKey = `${DLQ_PREFIX}${queueName}`
+  
+  try {
+    // ✅ Check for duplicates in DLQ
+    const existingEntries = await redis.lrange(dlqKey, 0, -1)
+    const isDuplicate = existingEntries.some(entry => {
+      try {
+        const existingJob = typeof entry === 'string' ? JSON.parse(entry) : entry as QueueJob<T>
+        return existingJob.id === job.id
+      } catch {
+        return false
+      }
+    })
+    
+    if (isDuplicate) {
+      logger.warn({ queue: queueName, jobId: job.id }, "Job already in DLQ, skipping duplicate")
+      return
+    }
+    
+    const dlqEntry = {
+      ...job,
+      dlqTimestamp: Date.now(),
+      originalQueue: queueName,
+      finalError: error,
+    }
+    
+    await redis.lpush(dlqKey, JSON.stringify(dlqEntry))
+    
+    // ✅ Send alert to Sentry with rate limiting
+    if (shouldSendToSentry(queueName)) {
+      Sentry.captureException(new Error(`Job failed permanently: ${queueName}`), {
+        level: 'error',
+        tags: {
+          queue: queueName,
+          jobId: job.id,
+          attempts: job.attempts,
+        },
+        extra: {
+          jobData: job.data,
+          error,
+          createdAt: job.createdAt,
+        },
+      })
+    } else {
+      logger.warn({ queue: queueName, jobId: job.id }, "Sentry rate limit reached, skipping alert")
+    }
+    
+    logger.error({ 
+      queue: queueName, 
+      jobId: job.id, 
+      error 
+    }, "Job sent to Dead Letter Queue")
+  } catch (err) {
+    logger.error({ err, queue: queueName, jobId: job.id }, "Failed to send job to DLQ")
+  }
+}
+
+// ✅ Get DLQ stats
+export async function getDLQStats(queueName: string) {
+  const dlqKey = `${DLQ_PREFIX}${queueName}`
+  const count = await redis.llen(dlqKey)
+  
+  return {
+    queue: queueName,
+    count,
+  }
+}
+
+// ✅ Get DLQ entries
+export async function getDLQEntries<T>(queueName: string, limit: number = 10): Promise<QueueJob<T>[]> {
+  const dlqKey = `${DLQ_PREFIX}${queueName}`
+  const entries = await redis.lrange(dlqKey, 0, limit - 1)
+  
+  return entries.map(entry => {
+    try {
+      return typeof entry === 'string' ? JSON.parse(entry) : entry as QueueJob<T>
+    } catch {
+      return null
+    }
+  }).filter((e): e is QueueJob<T> => e !== null)
+}
+
+// ✅ Retry from DLQ
+export async function retryFromDLQ<T>(queueName: string, jobId: string): Promise<boolean> {
+  const dlqKey = `${DLQ_PREFIX}${queueName}`
+  const queueKey = `${QUEUE_PREFIX}${queueName}`
+  
+  const entries = await redis.lrange(dlqKey, 0, -1)
+  
+  for (let i = 0; i < entries.length; i++) {
+    try {
+      const job: QueueJob<T> = typeof entries[i] === 'string' ? JSON.parse(entries[i]) : entries[i] as QueueJob<T>
+      
+      if (job.id === jobId) {
+        // Reset job for retry
+        job.attempts = 0
+        job.status = 'pending'
+        job.error = undefined
+        
+        // Remove from DLQ
+        await redis.lrem(dlqKey, 1, entries[i])
+        
+        // Add back to queue
+        await redis.lpush(queueKey, JSON.stringify(job))
+        
+        logger.info({ queue: queueName, jobId }, "Job retried from DLQ")
+        return true
+      }
+    } catch {
+      continue
+    }
+  }
+  
+  return false
+}
+
+// ✅ Clear DLQ
+export async function clearDLQ(queueName: string): Promise<number> {
+  const dlqKey = `${DLQ_PREFIX}${queueName}`
+  const count = await redis.llen(dlqKey)
+  await redis.del(dlqKey)
+  
+  logger.info({ queue: queueName, count }, "DLQ cleared")
+  return count
+}

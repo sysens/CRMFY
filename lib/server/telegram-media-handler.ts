@@ -1,0 +1,166 @@
+import { Redis } from "ioredis"
+import { redis } from "./redis"
+import { logger } from "./logger"
+
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+
+interface MediaResponse {
+  success: boolean
+  url?: string
+  fileName?: string
+  mimeType?: string
+  fileSize?: number
+  error?: string
+  code?: string
+}
+
+// ✅ Singleton subscriber to prevent connection leak
+let sharedSubscriber: Redis | null = null
+let subscriberRefCount = 0
+let cleanupTimer: NodeJS.Timeout | null = null
+
+function getSharedSubscriber(): Redis {
+  if (!sharedSubscriber) {
+    const redisUrl = process.env.REDIS_URL
+    if (!redisUrl) {
+      throw new Error("Redis not configured")
+    }
+    
+    sharedSubscriber = new Redis(redisUrl, {
+      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
+           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    })
+    
+    sharedSubscriber.on('error', (err) => {
+      logger.error({ err }, "Media subscriber error")
+    })
+    
+    logger.debug("Created shared media subscriber")
+  }
+  
+  subscriberRefCount++
+  
+  // ✅ Cancel any pending cleanup
+  if (cleanupTimer) {
+    clearTimeout(cleanupTimer)
+    cleanupTimer = null
+  }
+  
+  return sharedSubscriber
+}
+
+function releaseSharedSubscriber() {
+  subscriberRefCount--
+  
+  // ✅ Cleanup if no active subscriptions
+  if (subscriberRefCount <= 0 && sharedSubscriber) {
+    subscriberRefCount = 0
+    
+    // ✅ Cancel any existing cleanup timer
+    if (cleanupTimer) {
+      clearTimeout(cleanupTimer)
+    }
+    
+    cleanupTimer = setTimeout(async () => {
+      if (subscriberRefCount === 0 && sharedSubscriber) {
+        try {
+          await sharedSubscriber.quit()
+          sharedSubscriber = null
+          cleanupTimer = null
+          logger.debug("Closed shared media subscriber")
+        } catch (error) {
+          logger.warn({ error }, "Failed to close shared subscriber")
+        }
+      }
+    }, 5000) // 5 second grace period
+  }
+}
+
+/**
+ * Event-driven media response waiting (no polling)
+ */
+export async function waitForMediaResponse(
+  requestId: string,
+  timeout: number = 30000
+): Promise<MediaResponse> {
+  return new Promise((resolve, reject) => {
+    let isResolved = false
+    let subscriber: Redis | null = null
+    let timeoutId: NodeJS.Timeout | null = null
+    const channel = withTelegramPrefix(`telegram:media-response:${requestId}`)
+    
+    const cleanup = async () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+        timeoutId = null
+      }
+      
+      if (subscriber) {
+        try {
+          await subscriber.unsubscribe(channel)
+          releaseSharedSubscriber()
+          subscriber = null
+        } catch (error) {
+          logger.error({ error, requestId }, "Failed to cleanup media subscriber")
+        }
+      }
+    }
+    
+    timeoutId = setTimeout(async () => {
+      if (!isResolved) {
+        isResolved = true
+        await cleanup()
+        reject(new Error("Media download timed out"))
+      }
+    }, timeout)
+    
+    try {
+      subscriber = getSharedSubscriber()
+      
+      subscriber.subscribe(channel, (err) => {
+        if (err) {
+          if (!isResolved) {
+            isResolved = true
+            clearTimeout(timeoutId!)
+            cleanup()
+            reject(err)
+          }
+        }
+      })
+      
+      // ✅ Proper error handling
+      const messageHandler = async (ch: string, message: string) => {
+        if (isResolved || ch !== channel) return
+        
+        try {
+          const result = JSON.parse(message) as MediaResponse
+          isResolved = true
+          await cleanup()
+          
+          // Delete response from Redis
+          await redis.del(withTelegramPrefix(`telegram:media-response:${requestId}`))
+          
+          resolve(result)
+        } catch (error) {
+          if (!isResolved) {
+            isResolved = true
+            await cleanup()
+            reject(new Error(`Failed to parse media response: ${error instanceof Error ? error.message : 'Unknown'}`))
+          }
+        }
+      }
+      
+      subscriber.on("message", messageHandler)
+      
+    } catch (error) {
+      if (!isResolved) {
+        isResolved = true
+        cleanup()
+        reject(error)
+      }
+    }
+  })
+}

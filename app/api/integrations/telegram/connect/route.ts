@@ -7,6 +7,7 @@ import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
 import { redis } from "@/lib/server/redis"
+import { logger } from "@/lib/server/logger"
 import {
   createTelegramClient,
   sendPhoneCode,
@@ -189,7 +190,7 @@ export async function POST(req: NextRequest) {
         message: "SMS kod yuborildi",
       })
         } catch (error) {
-          console.error("Telegram send code error:", error)
+          logger.error({ error, phone }, "Telegram send code error")
           const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
           const waitSeconds = extractWaitSeconds(rawMessage)
           const message = waitSeconds
@@ -308,7 +309,7 @@ export async function POST(req: NextRequest) {
             }
           }
         } catch (activateError) {
-          console.error("Failed to activate telegram client:", activateError)
+          logger.error({ error: activateError, channelAccountId }, "Failed to activate telegram client")
           // Continue anyway, client will be activated on next service restart
         }
 
@@ -413,18 +414,16 @@ export async function POST(req: NextRequest) {
 
         try {
           let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
-          console.log("await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}` kodidan qaytayotgan sessionString qiymati: " + sessionString)
+          logger.debug({ channelAccountId, hasSession: !!sessionString }, "Retrieved session from Redis")
+          
           if (!sessionString) {
-            console.log("!sessionString true qaytardi if ichida, sessionString qiymati: " + !sessionString)
             sessionString = decryptSecret(telegramSession.sessionString)
-            console.log("decryptSecret(telegramSession.sessionString) qiymati: " + sessionString)
+            logger.debug({ channelAccountId }, "Decrypted session from database")
           }
 
           if (!sessionString || sessionString.trim().length === 0) {
-            console.log("(!sessionString || sessionString.trim().length === 0) true bo'ldi, sessionString qiymati: " + sessionString)
-            console.log("(!sessionString || sessionString.trim().length === 0) true bo'ldi, sessionString.trim().length qiymati: " + sessionString.trim().length)
+            logger.warn({ channelAccountId }, "Invalid session string")
             await resetTelegramAuthState(channelAccountId)
-            console.log("channelAccountId: "+channelAccountId)
             return NextResponse.json(
               { error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring.", reset: true },
               { status: 400 }
@@ -500,7 +499,7 @@ export async function POST(req: NextRequest) {
           }
         }
       } catch (activateError) {
-        console.error("Failed to activate telegram client:", activateError)
+        logger.error({ error: activateError, channelAccountId }, "Failed to activate telegram client")
         // Continue anyway, client will be activated on next service restart
       }
 
@@ -515,7 +514,7 @@ export async function POST(req: NextRequest) {
         },
       })
       } catch (error) {
-        console.error("Telegram 2FA error:", error)
+        logger.error({ error, channelAccountId }, "Telegram 2FA error")
         interface TelegramError {
           message?: string
         }

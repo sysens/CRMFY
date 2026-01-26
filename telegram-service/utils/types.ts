@@ -42,6 +42,7 @@ export interface DownloadMediaData {
   channelAccountId: string
   fileId: string
   requestId: string
+  workspaceId: string
 }
 
 export interface MediaInfo {

@@ -3,7 +3,7 @@ import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
 import { Raw } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
-import { decryptSecret } from './utils/crypto'
+import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
 import { safeRedisPublish } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
@@ -54,7 +54,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
       }
 
       const encryptedSessionString = channel.telegramSession.sessionString
-      const sessionString = decryptSecret(encryptedSessionString)
+      const sessionString = decrypt(encryptedSessionString)
 
       if (!sessionString || sessionString.length === 0) {
         logger.error(`Empty session string after decryption for ${channel.id}`)
@@ -167,6 +167,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   } catch (error) {
                     logger.error(`Failed to reconnect client ${channel.id}:`, error)
                     if (isAuthError(error)) {
+                      clearInterval(healthCheckInterval)
+                      healthCheckIntervals.delete(channel.id)
                       await terminateSession('auth_error_reconnect')
                       return
                     }
@@ -175,12 +177,16 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
                 const stillAuthorized = await currentClient.isUserAuthorized()
                 if (!stillAuthorized) {
+                  clearInterval(healthCheckInterval)
+                  healthCheckIntervals.delete(channel.id)
                   await terminateSession('session_revoked')
                 }
               } catch (error) {
                 logger.error(`Health check failed for ${channel.id}:`, error)
                 
                 if (isAuthError(error)) {
+                  clearInterval(healthCheckInterval)
+                  healthCheckIntervals.delete(channel.id)
                   await terminateSession('auth_error_healthcheck')
                 }
               }

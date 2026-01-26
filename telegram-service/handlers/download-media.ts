@@ -1,14 +1,16 @@
 import bigInt from 'big-integer'
 import { Api } from 'telegram'
+import { Readable } from 'stream'
 import { logger } from '../utils/logger'
 import { activeClients } from '../state'
 import { withTelegramPrefix } from '../utils/redis'
 import { DownloadMediaData } from '../utils/types'
-import { isAuthError } from '../utils/utils'
+import { isAuthError, toSafeError } from '../utils/error-handler'
+import { trackMediaDownload } from '../utils/metrics'
 import type { Redis } from 'ioredis'
 
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {
-  const { channelAccountId, fileId, requestId } = data
+  const { channelAccountId, fileId, requestId, workspaceId } = data
 
   const MAX_RETRIES = 3
   let lastError: Error | null = null
@@ -93,21 +95,38 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
         mimeType = 'application/octet-stream'
       }
 
+      // ✅ Upload to R2 instead of storing in Redis
+      const { uploadToR2 } = await import('../utils/r2-storage')
+      const r2Key = `${workspaceId}/telegram/${fileName}`
+      const url = await uploadToR2(r2Key, buffer, mimeType)
+
+      const responseData = {
+        success: true,
+        url, // ✅ Return URL instead of base64 buffer
+        fileName,
+        mimeType,
+        fileSize: buffer.length,
+      }
+
       if (publisher) {
+        // ✅ Store in Redis for fallback
         await publisher.setex(
           withTelegramPrefix(`telegram:media-response:${requestId}`),
           120,
-          JSON.stringify({
-            success: true,
-            buffer: Buffer.from(buffer).toString('base64'),
-            fileName,
-            mimeType,
-          })
+          JSON.stringify(responseData)
+        )
+        
+        // ✅ Publish to Pub/Sub channel for event-driven waiting
+        await publisher.publish(
+          withTelegramPrefix(`telegram:media-response:${requestId}`),
+          JSON.stringify(responseData)
         )
       }
 
+      // ✅ Track success metrics
+      trackMediaDownload(true, buffer.length)
 
-      logger.info(`Media downloaded: ${fileId} (${fileName}, ${buffer.length} bytes)`)
+      logger.info(`Media downloaded and uploaded to R2: ${fileId} (${fileName}, ${buffer.length} bytes)`)
       return
     } catch (error) {
       lastError = error instanceof Error ? error : new Error('Unknown error')
@@ -133,16 +152,21 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
     }
   }
 
-  const errorMessage = lastError?.message || 'Unknown error'
+  // ✅ Safe error message
+  const safeError = toSafeError(lastError)
+  
+  // ✅ Track failure metrics
+  trackMediaDownload(false)
+  
   if (publisher) {
     await publisher.setex(
       withTelegramPrefix(`telegram:media-response:${requestId}`),
       120,
       JSON.stringify({
         success: false,
-        error: errorMessage,
+        error: safeError.message,
+        code: safeError.code,
       })
     )
   }
-
 }

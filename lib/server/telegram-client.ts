@@ -5,10 +5,23 @@ import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/
 import { ensureLeadSource } from "./lead-sources"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { broadcastRealtime, broadcastNotification } from "./realtime"
+import { publishWithRetry } from "./telegram-retry"
+import { 
+  trackMessageSent, 
+  trackMessageReceived, 
+  trackAuthAttempt,
+  withMetrics,
+  setActiveConnections 
+} from "./telegram-metrics"
+import { userInfoCache, chatCache } from "./multi-level-cache"
+import { sessionManager } from "./telegram-session-manager"
+import { chatValidator } from "./telegram-chat-validator"
+import { cacheWarmer } from "./telegram-cache-warmer"
 
 let publisher: Redis | null = null
 let subscriber: Redis | null = null
 let messageSubscriber: Redis | null = null
+let subscriberInitializing: Promise<Redis | null> | null = null
 
 const REDIS_URL = process.env.REDIS_URL
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
@@ -42,9 +55,22 @@ function getPublisher() {
 }
 
 async function ensureSubscriber() {
-  if (!subscriber && REDIS_URL) {
+  // ✅ Prevent duplicate subscriber creation with promise caching
+  if (subscriberInitializing) {
+    return subscriberInitializing
+  }
+  
+  if (subscriber) {
+    return subscriber
+  }
+  
+  if (!REDIS_URL) {
+    return null
+  }
+
+  subscriberInitializing = (async () => {
     try {
-      subscriber = new Redis(REDIS_URL, {
+      const newSubscriber = new Redis(REDIS_URL, {
         tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
              REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
         maxRetriesPerRequest: 3,
@@ -55,20 +81,43 @@ async function ensureSubscriber() {
         lazyConnect: true,
       })
 
-      await subscriber.connect()
-      await subscriber.subscribe(
+      // ✅ Reconnection handling
+      newSubscriber.on('error', (err) => {
+        logger.error({ err }, 'Telegram subscriber error')
+      })
+      
+      newSubscriber.on('close', () => {
+        logger.warn('Telegram subscriber connection closed')
+      })
+      
+      newSubscriber.on('reconnecting', () => {
+        logger.info('Telegram subscriber reconnecting...')
+      })
+      
+      newSubscriber.on('connect', () => {
+        logger.info('Telegram subscriber connected')
+      })
+
+      await newSubscriber.connect()
+      await newSubscriber.subscribe(
         telegramChannels.authResponse,
         telegramChannels.sent,
         telegramChannels.userInfo,
         telegramChannels.activateResponse
       )
-
+      
+      subscriber = newSubscriber
+      return subscriber
     } catch (error) {
       logger.warn({ err: error }, "Failed to connect Redis subscriber for Telegram")
       subscriber = null
+      return null
+    } finally {
+      subscriberInitializing = null
     }
-  }
-  return subscriber
+  })()
+  
+  return subscriberInitializing
 }
 
 interface TelegramResponseFilter {
@@ -116,8 +165,24 @@ async function waitForResponse(
   return new Promise((resolve, reject) => {
     let isResolved = false
     let handler: ((ch: string, message: string) => void) | null = null
+    let timeoutId: NodeJS.Timeout | null = null
     
-    const timeout = setTimeout(() => {
+    const cleanup = () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+        timeoutId = null
+      }
+      if (handler) {
+        try {
+          sub.removeListener("message", handler)
+          handler = null
+        } catch (error) {
+          logger.warn({ err: error }, "Failed to remove listener")
+        }
+      }
+    }
+    
+    timeoutId = setTimeout(() => {
       if (!isResolved) {
         isResolved = true
         cleanup()
@@ -140,17 +205,6 @@ async function waitForResponse(
           }
         } catch (error) {
           logger.warn({ err: error, channel }, "Failed to parse Telegram response")
-        }
-      }
-    }
-
-    const cleanup = () => {
-      clearTimeout(timeout)
-      if (handler) {
-        try {
-          sub.off("message", handler)
-        } catch (error) {
-          logger.warn({ err: error }, "Failed to remove listener")
         }
       }
     }
@@ -196,7 +250,7 @@ export async function createTelegramClient(credentials: { apiId: number; apiHash
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish(telegramChannels.auth, JSON.stringify({
+  await publishWithRetry(pub, telegramChannels.auth, JSON.stringify({
     action: "create-client",
     sessionId,
     phone: credentials.phone
@@ -279,7 +333,7 @@ export async function sendPhoneCode(client: TelegramClientStub, phone: string) {
   // Small delay to ensure listener is attached
   await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish(telegramChannels.auth, JSON.stringify({
+  await publishWithRetry(pub, telegramChannels.auth, JSON.stringify({
     action: "send-code",
     sessionId: client.sessionId,
     phone
@@ -302,99 +356,109 @@ export async function signInWithCode(
   phoneCodeHash: string,
   code: string
 ) {
-  const pub = getPublisher()
-  if (!pub) throw new Error("Redis not configured")
+  return withMetrics('sign_in_code', async () => {
+    const pub = getPublisher()
+    if (!pub) throw new Error("Redis not configured")
 
-  // Ensure subscriber is ready
-  await ensureSubscriber()
+    // Ensure subscriber is ready
+    await ensureSubscriber()
 
-  // Set up response listener BEFORE publishing
-  const responsePromise = waitForResponse(
-    telegramChannels.authResponse, 
-    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
-    AUTH_TIMEOUT_MS
-  )
+    // Set up response listener BEFORE publishing
+    const responsePromise = waitForResponse(
+      telegramChannels.authResponse, 
+      (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+      AUTH_TIMEOUT_MS
+    )
 
-  // Small delay to ensure listener is attached
-  await new Promise(resolve => setTimeout(resolve, 50))
+    // Small delay to ensure listener is attached
+    await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish(telegramChannels.auth, JSON.stringify({
-    action: "sign-in",
-    sessionId: client.sessionId,
-    phone,
-    phoneCodeHash,
-    code
-  }))
+    await publishWithRetry(pub, telegramChannels.auth, JSON.stringify({
+      action: "sign-in",
+      sessionId: client.sessionId,
+      phone,
+      phoneCodeHash,
+      code
+    }))
 
-  const response = await responsePromise
+    const response = await responsePromise
 
-  if (!response.success) {
+    if (!response.success) {
+      trackAuthAttempt(false, 'code')
+      if (response.sessionString) {
+        client.sessionString = response.sessionString
+      }
+      if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
+        const err = new Error("SESSION_PASSWORD_NEEDED") as Error & { errorMessage: string }
+        err.errorMessage = "SESSION_PASSWORD_NEEDED"
+        throw err
+      }
+      throw new Error(response.error || "Failed to sign in")
+    }
+
+    trackAuthAttempt(true, 'code')
+
     if (response.sessionString) {
       client.sessionString = response.sessionString
     }
-    if (response.error?.includes("SESSION_PASSWORD_NEEDED")) {
-      const err = new Error("SESSION_PASSWORD_NEEDED") as Error & { errorMessage: string }
-      err.errorMessage = "SESSION_PASSWORD_NEEDED"
-      throw err
+
+    return {
+      id: "unknown",
+      username: "",
+      firstName: "Telegram User",
+      lastName: ""
     }
-    throw new Error(response.error || "Failed to sign in")
-  }
-
-  if (response.sessionString) {
-    client.sessionString = response.sessionString
-  }
-
-  return {
-    id: "unknown",
-    username: "",
-    firstName: "Telegram User",
-    lastName: ""
-  }
+  })
 }
 
 export async function signInWith2FA(
   client: TelegramClientStub,
   password: string
 ) {
-  const pub = getPublisher()
-  if (!pub) throw new Error("Redis not configured")
+  return withMetrics('sign_in_2fa', async () => {
+    const pub = getPublisher()
+    if (!pub) throw new Error("Redis not configured")
 
-  // Ensure subscriber is ready
-  await ensureSubscriber()
+    // Ensure subscriber is ready
+    await ensureSubscriber()
 
-  // Set up response listener BEFORE publishing
-  const responsePromise = waitForResponse(
-    telegramChannels.authResponse, 
-    (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
-    AUTH_TIMEOUT_MS
-  )
+    // Set up response listener BEFORE publishing
+    const responsePromise = waitForResponse(
+      telegramChannels.authResponse, 
+      (data) => data.sessionId === client.sessionId && (data.action === 'signed-in' || !!data.error),
+      AUTH_TIMEOUT_MS
+    )
 
-  // Small delay to ensure listener is attached
-  await new Promise(resolve => setTimeout(resolve, 50))
+    // Small delay to ensure listener is attached
+    await new Promise(resolve => setTimeout(resolve, 50))
 
-  await pub.publish(telegramChannels.auth, JSON.stringify({
-    action: "sign-in-2fa",
-    sessionId: client.sessionId,
-    password,
-    sessionString: client.sessionString
-  }))
+    await pub.publish(telegramChannels.auth, JSON.stringify({
+      action: "sign-in-2fa",
+      sessionId: client.sessionId,
+      password,
+      sessionString: client.sessionString
+    }))
 
-  const response = await responsePromise
+    const response = await responsePromise
 
-  if (!response.success) {
-    throw new Error(response.error || "Failed to sign in with 2FA")
-  }
+    if (!response.success) {
+      trackAuthAttempt(false, '2fa')
+      throw new Error(response.error || "Failed to sign in with 2FA")
+    }
 
-  if (response.sessionString) {
-    client.sessionString = response.sessionString
-  }
+    trackAuthAttempt(true, '2fa')
 
-  return {
-    id: "unknown",
-    username: "",
-    firstName: "Telegram User",
-    lastName: ""
-  }
+    if (response.sessionString) {
+      client.sessionString = response.sessionString
+    }
+
+    return {
+      id: "unknown",
+      username: "",
+      firstName: "Telegram User",
+      lastName: ""
+    }
+  })
 }
 
 export function getSessionString(client: TelegramClientStub): string {
@@ -450,50 +514,68 @@ export async function sendTelegramMessage(
   chatId: string,
   text: string
 ): Promise<{ id: string; externalMessageId?: string }> {
-  // Validate inputs
-  if (!channelAccountId || typeof channelAccountId !== 'string') {
-    throw new Error('Invalid channelAccountId')
-  }
-  if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
-    throw new Error('Invalid chatId')
-  }
-  if (!text || typeof text !== 'string') {
-    throw new Error('Invalid text')
-  }
-  
-  const pub = getPublisher()
-  if (!pub) throw new Error("Redis not configured")
-
-  const messageId = `msg-${Date.now()}-${Math.random()}`
-
-  await pub.publish(telegramChannels.send, JSON.stringify({
-    channelAccountId,
-    chatId: String(chatId), // Normalize to string
-    text,
-    messageId
-  }))
-
-  // Wait for response from telegram-service
-  try {
-    const response = await waitForResponse(
-      telegramChannels.sent,
-      (data) => data.messageId === messageId,
-      DEFAULT_TIMEOUT_MS
-    )
-
-    if (!response.success) {
-      throw new Error(response.error || "Failed to send message")
+  return withMetrics('send_message', async () => {
+    // Validate inputs
+    if (!channelAccountId || typeof channelAccountId !== 'string') {
+      throw new Error('Invalid channelAccountId')
     }
-
-    return {
-      id: messageId,
-      externalMessageId: response.externalMessageId?.toString(),
+    if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
+      throw new Error('Invalid chatId')
     }
-  } catch (error) {
-    // If timeout or error, still return the messageId for tracking
-    logger.warn({ err: error, messageId }, "Failed to get send confirmation, but message may have been sent")
-    return { id: messageId }
-  }
+    if (!text || typeof text !== 'string') {
+      throw new Error('Invalid text')
+    }
+    
+    // ✅ Validate chat ID before sending
+    const validation = await chatValidator.validateChatId(channelAccountId, chatId)
+    if (!validation.valid) {
+      throw new Error(`Invalid chat ID: ${chatId}. ${validation.error || 'Chat not found'}`)
+    }
+    
+    const pub = getPublisher()
+    if (!pub) throw new Error("Redis not configured")
+
+    const messageId = `msg-${Date.now()}-${Math.random()}`
+
+    // Get workspaceId for metrics
+    const account = await prisma.channelAccount.findUnique({
+      where: { id: channelAccountId },
+      select: { workspaceId: true }
+    })
+
+    await pub.publish(telegramChannels.send, JSON.stringify({
+      channelAccountId,
+      chatId: String(chatId), // Normalize to string
+      text,
+      messageId
+    }))
+
+    // Wait for response from telegram-service
+    try {
+      const response = await waitForResponse(
+        telegramChannels.sent,
+        (data) => data.messageId === messageId,
+        DEFAULT_TIMEOUT_MS
+      )
+
+      if (!response.success) {
+        if (account) trackMessageSent(account.workspaceId, false)
+        throw new Error(response.error || "Failed to send message")
+      }
+
+      if (account) trackMessageSent(account.workspaceId, true)
+
+      return {
+        id: messageId,
+        externalMessageId: response.externalMessageId?.toString(),
+      }
+    } catch (error) {
+      if (account) trackMessageSent(account.workspaceId, false)
+      // If timeout or error, still return the messageId for tracking
+      logger.warn({ err: error, messageId }, "Failed to get send confirmation, but message may have been sent")
+      return { id: messageId }
+    }
+  })
 }
 
 // ==========================================
@@ -504,24 +586,36 @@ export async function getConnectedClient(_channelAccountId: string) {
   return null
 }
 
+// ✅ Revalidation lock to prevent duplicate requests with TTL cleanup
+const revalidationLocks = new Map<string, { promise: Promise<void>, timestamp: number }>()
+const REVALIDATION_LOCK_TTL = 60000 // 1 minute
+
+// ✅ Cleanup old locks periodically
+setInterval(() => {
+  const now = Date.now()
+  for (const [key, value] of revalidationLocks.entries()) {
+    if (now - value.timestamp > REVALIDATION_LOCK_TTL) {
+      revalidationLocks.delete(key)
+    }
+  }
+}, 30000) // Cleanup every 30 seconds
+
 // This now fetches from service via Redis, expects channelAccountId as arg
 // Overloaded to support old usage (client object) but will fail or return dummy
 export async function getMe(arg: string | TelegramClientStub): Promise<TelegramUserInfo | null> {
   if (typeof arg === 'string') {
     const channelAccountId = arg
-    const cacheKey = withTelegramPrefix(`telegram:user-info:${channelAccountId}`)
-    const pub = getPublisher()
-    if (!pub) throw new Error("Redis not configured")
-
-    const cached = await pub.get(cacheKey)
+    
+    // ✅ Multi-level cache: L1 (Memory) → L2 (Redis)
+    const cached = await userInfoCache.get(channelAccountId)
     if (cached) {
-      try {
-        return JSON.parse(cached) as TelegramUserInfo
-      } catch {
-        // ignore parse error
-      }
+      return cached
     }
 
+    // ✅ No cache - fetch fresh
+    const pub = getPublisher()
+    if (!pub) throw new Error("Redis not configured")
+    
     const requestId = `req-${Date.now()}`
     await pub.publish(telegramChannels.getMe, JSON.stringify({
       channelAccountId,
@@ -532,7 +626,8 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
     if (!response.success) throw new Error(response.error)
     
     if (response.user) {
-      await pub.setex(cacheKey, USER_INFO_CACHE_TTL, JSON.stringify(response.user))
+      // Store in multi-level cache
+      await userInfoCache.set(channelAccountId, response.user)
     }
     
     return response.user ?? null
@@ -548,12 +643,20 @@ export async function getMe(arg: string | TelegramClientStub): Promise<TelegramU
 }
 
 
+
 export async function startTelegramBridge() {
   try {
     await ensureSubscriber()
     await startMessageSubscriber()
+    
+    // ✅ Start session manager
+    sessionManager.start()
+    
+    // ✅ Start cache warmer
+    await cacheWarmer.start()
+    
     if (subscriber) {
-      logger.info("Telegram bridge initialized")
+      logger.info("Telegram bridge initialized with session manager and cache warmer")
     } else {
       logger.warn("Telegram bridge not initialized: Redis not configured")
     }
@@ -579,7 +682,8 @@ async function startMessageSubscriber() {
       telegramChannels.sessionTerminated
     )
 
-    messageSubscriber.on("message", async (channel, message) => {
+    // ✅ Store handler reference to prevent duplicate handlers
+    const messageHandler = async (channel: string, message: string) => {
       try {
         if (channel === telegramChannels.sessionTerminated) {
           const data = JSON.parse(message) as {
@@ -608,7 +712,11 @@ async function startMessageSubscriber() {
       } catch (error) {
         logger.error({ err: error }, "Failed to process telegram message")
       }
-    })
+    }
+
+    // ✅ Remove any existing handlers before adding new one
+    messageSubscriber.removeAllListeners('message')
+    messageSubscriber.on("message", messageHandler)
 
     logger.info("Telegram message subscriber started")
   } catch (error) {
@@ -671,6 +779,19 @@ async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
   }
 
   try {
+    // ✅ Database-level duplicate check
+    const existingMessage = await prisma.message.findFirst({
+      where: {
+        workspaceId,
+        externalMessageId: String(messageId),
+      },
+      select: { id: true }
+    })
+
+    if (existingMessage) {
+      logger.debug({ messageId }, "Message already exists in database, skipping")
+      return
+    }
     const account = await prisma.channelAccount.findUnique({
       where: { id: channelAccountId },
       select: { id: true, workspaceId: true, credentials: true }
@@ -697,17 +818,7 @@ async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
       return
     }
 
-    const existingMessage = await prisma.message.findFirst({
-      where: {
-        workspaceId,
-        externalMessageId: String(messageId),
-      }
-    })
-
-    if (existingMessage) {
-      logger.debug({ messageId }, "Message already exists, skipping")
-      return
-    }
+    // Remove duplicate check here since we already checked above
 
     let contactId: string
     const existingIdentity = await prisma.contactIdentity.findUnique({
@@ -805,7 +916,22 @@ async function handleIncomingTelegramMessage(data: IncomingTelegramMessage) {
         status: MessageStatus.sent,
         createdAt: messageAt,
       },
+    }).catch((error) => {
+      // ✅ Handle duplicate error gracefully
+      if (error.code === 'P2002') {
+        logger.debug({ messageId }, "Message already exists (caught by unique constraint)")
+        return null
+      }
+      throw error
     })
+
+    if (!savedMessage) {
+      // Message was duplicate, skip further processing
+      return
+    }
+
+    // ✅ Track metrics
+    trackMessageReceived(workspaceId)
 
     if (!isHistory) {
       await recordTimelineEvent({

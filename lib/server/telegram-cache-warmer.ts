@@ -1,0 +1,259 @@
+import { logger } from "./logger"
+import { prisma } from "./db"
+import { getMe, activateTelegramClient } from "./telegram-client"
+import { userInfoCache, chatCache } from "./multi-level-cache"
+
+/**
+ * Cache Warmer
+ * Pre-loads frequently accessed data into cache on startup
+ */
+export class CacheWarmer {
+  private warmupInterval: NodeJS.Timeout | null = null
+  private isWarming = false
+  
+  /**
+   * Start cache warming on application startup
+   */
+  async start() {
+    logger.info('Starting cache warmer...')
+    
+    // Initial warmup
+    await this.warmup()
+    
+    // Periodic warmup every 10 minutes
+    this.warmupInterval = setInterval(() => {
+      this.warmup()
+    }, 600000) // 10 minutes
+    
+    logger.info('Cache warmer started')
+  }
+  
+  stop() {
+    if (this.warmupInterval) {
+      clearInterval(this.warmupInterval)
+      this.warmupInterval = null
+    }
+    logger.info('Cache warmer stopped')
+  }
+  
+  /**
+   * Warm up cache with frequently accessed data
+   */
+  async warmup() {
+    if (this.isWarming) {
+      logger.debug('Cache warmup already in progress, skipping')
+      return
+    }
+    
+    this.isWarming = true
+    const startTime = Date.now()
+    
+    try {
+      logger.info('Cache warmup started')
+      
+      // Warm user info cache
+      await this.warmUserInfoCache()
+      
+      // Warm chat cache
+      await this.warmChatCache()
+      
+      // Warm media metadata cache
+      await this.warmMediaCache()
+      
+      const duration = Date.now() - startTime
+      logger.info({ duration }, 'Cache warmup completed')
+    } catch (error) {
+      logger.error({ err: error }, 'Cache warmup failed')
+    } finally {
+      this.isWarming = false
+    }
+  }
+  
+  /**
+   * Warm user info cache for all active accounts
+   */
+  private async warmUserInfoCache() {
+    try {
+      const accounts = await prisma.channelAccount.findMany({
+        where: {
+          provider: 'telegram',
+          status: 'active'
+        },
+        select: {
+          id: true,
+          workspaceId: true
+        },
+        take: 100 // Limit to prevent overload
+      })
+      
+      logger.debug({ count: accounts.length }, 'Warming user info cache')
+      
+      let warmed = 0
+      for (const account of accounts) {
+        try {
+          const userInfo = await getMe(account.id)
+          if (userInfo) {
+            warmed++
+          }
+        } catch (error) {
+          logger.debug({ err: error, accountId: account.id }, 'Failed to warm user info')
+        }
+      }
+      
+      logger.info({ warmed, total: accounts.length }, 'User info cache warmed')
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to warm user info cache')
+    }
+  }
+  
+  /**
+   * Warm chat cache with recent conversations
+   */
+  private async warmChatCache() {
+    try {
+      const conversations = await prisma.conversation.findMany({
+        where: {
+          channelAccount: {
+            provider: 'telegram',
+            status: 'active'
+          },
+          deletedAt: null
+        },
+        select: {
+          externalChatId: true,
+          channelAccountId: true,
+          lastMessageAt: true
+        },
+        orderBy: {
+          lastMessageAt: 'desc'
+        },
+        take: 500 // Top 500 recent conversations
+      })
+      
+      logger.debug({ count: conversations.length }, 'Warming chat cache')
+      
+      let warmed = 0
+      for (const conv of conversations) {
+        try {
+          const cacheKey = `${conv.channelAccountId}:${conv.externalChatId}`
+          await chatCache.set(cacheKey, {
+            chatId: conv.externalChatId,
+            valid: true,
+            lastMessageAt: conv.lastMessageAt
+          })
+          warmed++
+        } catch (error) {
+          logger.debug({ err: error, chatId: conv.externalChatId }, 'Failed to warm chat')
+        }
+      }
+      
+      logger.info({ warmed, total: conversations.length }, 'Chat cache warmed')
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to warm chat cache')
+    }
+  }
+  
+  /**
+   * Warm media metadata cache
+   */
+  private async warmMediaCache() {
+    try {
+      const messages = await prisma.message.findMany({
+        where: {
+          mediaUrl: {
+            startsWith: 'tg://'
+          },
+          createdAt: {
+            gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // Last 7 days
+          }
+        },
+        select: {
+          mediaUrl: true,
+          mediaType: true,
+          id: true
+        },
+        take: 1000 // Top 1000 recent media
+      })
+      
+      logger.debug({ count: messages.length }, 'Warming media cache')
+      
+      let warmed = 0
+      for (const message of messages) {
+        if (!message.mediaUrl) continue
+        
+        try {
+          // Extract file ID from URL
+          const match = message.mediaUrl.match(/^tg:\/\/([^/]+)\/(.+)$/)
+          if (match) {
+            const [, channelAccountId, fileId] = match
+            const cacheKey = `${channelAccountId}:${fileId}`
+            
+            // Pre-cache metadata (not actual file)
+            await chatCache.set(cacheKey, {
+              fileId,
+              mimeType: message.mediaType,
+              messageId: message.id
+            })
+            warmed++
+          }
+        } catch (error) {
+          logger.debug({ err: error, mediaUrl: message.mediaUrl }, 'Failed to warm media')
+        }
+      }
+      
+      logger.info({ warmed, total: messages.length }, 'Media cache warmed')
+    } catch (error) {
+      logger.error({ err: error }, 'Failed to warm media cache')
+    }
+  }
+  
+  /**
+   * Warm cache for specific account
+   */
+  async warmAccount(channelAccountId: string) {
+    try {
+      logger.debug({ channelAccountId }, 'Warming cache for account')
+      
+      // Warm user info
+      await getMe(channelAccountId)
+      
+      // Warm recent chats
+      const conversations = await prisma.conversation.findMany({
+        where: {
+          channelAccountId,
+          deletedAt: null
+        },
+        select: {
+          externalChatId: true
+        },
+        orderBy: {
+          lastMessageAt: 'desc'
+        },
+        take: 50
+      })
+      
+      for (const conv of conversations) {
+        const cacheKey = `${channelAccountId}:${conv.externalChatId}`
+        await chatCache.set(cacheKey, {
+          chatId: conv.externalChatId,
+          valid: true
+        })
+      }
+      
+      logger.info({ channelAccountId, chats: conversations.length }, 'Account cache warmed')
+    } catch (error) {
+      logger.error({ err: error, channelAccountId }, 'Failed to warm account cache')
+    }
+  }
+  
+  getMetrics() {
+    return {
+      is_warming: this.isWarming,
+      interval_active: !!this.warmupInterval
+    }
+  }
+}
+
+// Global cache warmer
+export const cacheWarmer = new CacheWarmer()
+
