@@ -1,6 +1,6 @@
 import { logger } from "./logger"
 import { prisma } from "./db"
-import { getMe, activateTelegramClient } from "./telegram-client"
+import { getMe, activateTelegramClient } from "./telegram"
 import { userInfoCache, chatCache } from "./multi-level-cache"
 
 /**

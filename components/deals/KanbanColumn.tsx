@@ -7,8 +7,25 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import type { DealColumn } from './types'
+import type { DealColumn, Deal } from './types'
 import { SortableDealItem, DroppableColumnBody } from './DealsSortable'
+import { calcColumnTotal } from './utils/calculations'
+import {
+  LABEL_STAGE_NAME,
+  LABEL_STAGE_CATEGORY,
+  LABEL_STAGE_ACTIVE,
+  LABEL_STAGE_WON,
+  LABEL_STAGE_LOST,
+  LABEL_SAVE,
+  LABEL_DEALS_COUNT,
+  LABEL_EDIT_TO_CLICK,
+  LABEL_ADMIN_ONLY,
+  ARIA_AUTOMATION,
+  ARIA_DELETE_STAGE_BTN,
+  ARIA_SAVE_STAGE,
+  ARIA_CANCEL_EDIT,
+  ARIA_CATEGORY_SELECT,
+} from './constants'
 
 interface KanbanColumnProps {
   column: DealColumn
@@ -28,9 +45,7 @@ interface KanbanColumnProps {
   onAutomation: (stageId: string, name: string) => void
 }
 
-const calcColumnTotal = (col: DealColumn) => col.deals.reduce((sum, d) => sum + (d.value || 0), 0)
-
-export function KanbanColumn({
+export const KanbanColumn = React.memo(function KanbanColumn({
   column,
   selectedDeals,
   onSelectDeal,
@@ -53,7 +68,9 @@ export function KanbanColumn({
   return (
     <div className="w-[340px] flex flex-col h-full rounded-lg overflow-hidden bg-muted/30">
       <div 
-        className="p-3 flex flex-col items-center justify-between border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 border-t-4"
+        className={cn(
+          "p-3 flex flex-col items-center justify-between border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 border-t-4",
+        )}
         style={{ borderTopColor: column.color || 'hsl(var(--muted-foreground))' }}
       >
         <div className="flex items-center justify-between w-full mb-1">
@@ -64,19 +81,19 @@ export function KanbanColumn({
                 className="h-8 text-xs font-bold uppercase"
                 value={stageNameInput}
                 onChange={(e) => onStageNameChange(e.target.value)}
-                placeholder="Bosqich nomi"
+                placeholder={LABEL_STAGE_NAME}
               />
               <Select 
                 value={stageTypeInput} 
                 onValueChange={(val: 'normal' | 'won' | 'lost') => onStageTypeChange(val)}
               >
-                <SelectTrigger className="h-8 text-[10px] uppercase bg-card border-border">
-                  <SelectValue placeholder="Kategoriya" />
+                <SelectTrigger className="h-8 text-[10px] uppercase bg-card border-border" aria-label={ARIA_CATEGORY_SELECT}>
+                  <SelectValue placeholder={LABEL_STAGE_CATEGORY} />
                 </SelectTrigger>
                 <SelectContent className="bg-card border-border">
-                  <SelectItem value="normal">Faol (Jarayon)</SelectItem>
-                  <SelectItem value="won">Muvaffaqiyatli</SelectItem>
-                  <SelectItem value="lost">Muvaffaqiyatsiz</SelectItem>
+                  <SelectItem value="normal">{LABEL_STAGE_ACTIVE}</SelectItem>
+                  <SelectItem value="won">{LABEL_STAGE_WON}</SelectItem>
+                  <SelectItem value="lost">{LABEL_STAGE_LOST}</SelectItem>
                 </SelectContent>
               </Select>
               <div className="flex gap-1 justify-center">
@@ -84,14 +101,16 @@ export function KanbanColumn({
                   size="sm" 
                   className="h-7 px-2 text-[10px] w-full" 
                   onClick={() => onSaveStage(column.id)}
+                  aria-label={ARIA_SAVE_STAGE}
                 >
-                  <Check className="w-3 h-3 mr-1" /> Saqlash
+                  <Check className="w-3 h-3 mr-1" /> {LABEL_SAVE}
                 </Button>
                 <Button 
                   size="sm" 
                   variant="outline" 
                   className="h-7 px-2 text-[10px]" 
                   onClick={onCancelEdit}
+                  aria-label={ARIA_CANCEL_EDIT}
                 >
                   <X className="w-3 h-3" />
                 </Button>
@@ -109,7 +128,7 @@ export function KanbanColumn({
                     onEditStage(column.id, column.title, column.stageType || 'normal')
                   }
                 }}
-                title={userRole === 'admin' ? "Tahrirlash uchun bosing" : "Faqat admin tahrirlashi mumkin"}
+                title={userRole === 'admin' ? LABEL_EDIT_TO_CLICK : LABEL_ADMIN_ONLY}
               >
                 {column.title}
               </h3>
@@ -121,7 +140,8 @@ export function KanbanColumn({
                       onAutomation(column.id, column.title)
                     }}
                     className="p-1 text-muted-foreground hover:text-primary rounded"
-                    title="Avtomatizatsiya"
+                    title={ARIA_AUTOMATION}
+                    aria-label={ARIA_AUTOMATION}
                   >
                     <Zap size={14} />
                   </button>
@@ -131,7 +151,8 @@ export function KanbanColumn({
                       onDeleteStage(column.id, column.title)
                     }}
                     className="p-1 text-muted-foreground hover:text-destructive rounded"
-                    title="Bosqichni o'chirish"
+                    title={ARIA_DELETE_STAGE_BTN}
+                    aria-label={ARIA_DELETE_STAGE_BTN}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -141,7 +162,7 @@ export function KanbanColumn({
           )}
         </div>
         <div className="text-[11px] text-muted-foreground font-medium">
-          {count} bitim:{' '}
+          {count} {LABEL_DEALS_COUNT}{' '}
           <span className="text-foreground font-bold">
             {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: column.deals[0]?.currency || 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalValueCol / 100)}
           </span>
@@ -149,9 +170,9 @@ export function KanbanColumn({
       </div>
 
       <DroppableColumnBody column={column}>
-        <SortableContext items={column.deals.map((d) => d.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={column.deals.map((d: Deal) => d.id)} strategy={verticalListSortingStrategy}>
           <div className="flex flex-col gap-3 p-1">
-            {column.deals.map((deal) => (
+            {column.deals.map((deal: Deal) => (
               <div key={deal.id} onClick={() => onDealClick(deal.id)}>
                 <SortableDealItem 
                   deal={deal} 
@@ -165,7 +186,7 @@ export function KanbanColumn({
       </DroppableColumnBody>
     </div>
   )
-}
+})
 
 interface AddStageButtonProps {
   isAddingStage: boolean

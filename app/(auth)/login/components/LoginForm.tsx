@@ -1,0 +1,286 @@
+/**
+ * Login Form Component
+ * 
+ * Asosiy login forma komponenti
+ */
+
+'use client'
+
+import { useCallback, useEffect, useRef } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { detectCapsLock } from '@/lib/client/validation'
+import { toast } from 'sonner'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+
+// Hooks
+import { useCsrfToken } from '../hooks/useCsrfToken'
+import { useSessionCheck } from '../hooks/useSessionCheck'
+import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useRetryTimer } from '../hooks/useRetryTimer'
+import { useLocalBruteForce } from '../hooks/useLocalBruteForce'
+import { useLoginForm } from '../hooks/useLoginForm'
+import { useEmailValidation } from '../hooks/useEmailValidation'
+import { usePasswordStrength } from '../hooks/usePasswordStrength'
+import { useLoginSubmit } from '../hooks/useLoginSubmit'
+import { useMultiTabSync } from '../hooks/useMultiTabSync'
+
+// Components
+import { LoginSkeleton } from './LoginSkeleton'
+import { LoginAlerts } from './LoginAlerts'
+import { EmailField } from './EmailField'
+import { PasswordField } from './PasswordField'
+import { LoginFormFooter } from './LoginFormFooter'
+import { LoginSubmitButton } from './LoginSubmitButton'
+
+// Constants
+import { DEFAULT_RETURN_URL } from '../constants'
+
+export function LoginForm() {
+  const searchParams = useSearchParams()
+  const returnUrl = searchParams?.get('returnUrl')?.trim() || DEFAULT_RETURN_URL
+  const submitAttempted = useRef<boolean>(false)
+
+  // CSRF Token
+  const { csrfToken, csrfError, csrfLoading, fetchCsrfToken } = useCsrfToken()
+
+  // Session Check
+  const { checkingSession } = useSessionCheck({ returnUrl })
+
+  // Online Status
+  const { isOnline } = useOnlineStatus({ 
+    onOnline: () => {
+      if (csrfError) fetchCsrfToken()
+    }
+  })
+
+  // Retry Timer
+  const { retryAfter, setRetryAfter } = useRetryTimer()
+
+  // Local Brute Force Protection
+  const { addAttempt, clearAttempts, localBlocked, remainingTime } = useLocalBruteForce()
+
+  // Form State
+  const { 
+    formData, 
+    setFormData, 
+    showPassword, 
+    setShowPassword,
+    capsLockOn,
+    setCapsLockOn 
+  } = useLoginForm()
+
+  // Email Validation
+  const { 
+    emailTouched, 
+    setEmailTouched, 
+    emailValidation 
+  } = useEmailValidation({ email: formData.email })
+
+  // Password Strength
+  const { 
+    passwordStrength, 
+    showPasswordStrength 
+  } = usePasswordStrength({ password: formData.password })
+
+  // Login Submit
+  const {
+    loading,
+    success,
+    error,
+    fieldErrors,
+    handleSubmit,
+    dismissError,
+    copyErrorToClipboard,
+  } = useLoginSubmit({
+    csrfToken,
+    csrfError,
+    isOnline,
+    localBlocked,
+    retryAfter: localBlocked ? remainingTime : retryAfter,
+    returnUrl,
+    onAddAttempt: addAttempt,
+    onClearAttempts: clearAttempts,
+    onSetRetryAfter: setRetryAfter,
+  })
+
+  // Multi-Tab Sync
+  useMultiTabSync({ returnUrl })
+
+  // Storage quota exceeded event - handled via toast notification
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+
+    const handleQuotaExceeded = () => {
+      toast.error('Xotira to\'lib ketdi. Brauzer ma\'lumotlarini tozalang.')
+    }
+    
+    window.addEventListener('storage-quota-exceeded', handleQuotaExceeded)
+    return () => window.removeEventListener('storage-quota-exceeded', handleQuotaExceeded)
+  }, [])
+
+  // Clear errors on input change
+  useEffect(() => {
+    if (submitAttempted.current) {
+      dismissError()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.email, formData.password]) // dismissError stable function, dependency kerak emas
+
+  // Handlers
+  const handleEmailBlur = useCallback(() => {
+    setEmailTouched(true)
+  }, [setEmailTouched])
+
+  const handleEmailPaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault()
+    const pastedText = e.clipboardData.getData('text')
+    
+    // Sanitization - faqat XSS uchun xavfli belgilarni o'chirish
+    const sanitized = pastedText
+      .trim()
+      .replace(/\s+/g, '') // Remove all whitespace
+      .toLowerCase()
+      .replace(/[<>]/g, '') // Remove only XSS dangerous characters
+    
+    // Basic email format validation before setting
+    if (sanitized && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitized)) {
+      setFormData(prev => ({ ...prev, email: sanitized }))
+    } else if (sanitized) {
+      // If format is invalid, still set it but validation will show error
+      setFormData(prev => ({ ...prev, email: sanitized }))
+    }
+  }, [setFormData])
+
+  const handlePasswordKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    const isCapsLock = detectCapsLock(e)
+    setCapsLockOn(isCapsLock)
+    
+    // Toggle visibility with Alt+P (less common shortcut)
+    if (e.altKey && e.key === 'p') {
+      e.preventDefault()
+      setShowPassword(!showPassword)
+    }
+  }, [setCapsLockOn, setShowPassword, showPassword])
+
+  const handlePasswordInput = useCallback((e: React.FormEvent<HTMLInputElement>) => {
+    // Additional Caps Lock detection on input (for paste/autofill)
+    const input = e.currentTarget
+    if (input.value) {
+      // Check if getModifierState is available (modern browsers)
+      try {
+        const nativeEvent = e.nativeEvent as InputEvent & { getModifierState?: (key: string) => boolean }
+        if (nativeEvent.getModifierState) {
+          const isCapsLock = nativeEvent.getModifierState('CapsLock')
+          setCapsLockOn(isCapsLock)
+        }
+      } catch (error) {
+        // Fallback - silently fail
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('getModifierState not supported:', error)
+        }
+      }
+    }
+  }, [setCapsLockOn])
+
+  const handleFormSubmit = useCallback((e: React.FormEvent) => {
+    e.preventDefault()
+    submitAttempted.current = true
+    handleSubmit(e, formData)
+    // Password clearing is handled inside useLoginSubmit hook
+  }, [handleSubmit, formData])
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      dismissError()
+      // Focus first input field for better UX
+      const emailInput = document.getElementById('email')
+      emailInput?.focus()
+    }
+  }, [dismissError])
+
+  // Loading skeleton
+  if (checkingSession) {
+    return <LoginSkeleton />
+  }
+
+  const isDisabled = loading || retryAfter > 0 || localBlocked || csrfLoading
+
+  return (
+    <Card className="w-full max-w-md mx-auto" onKeyDown={handleKeyDown}>
+      <CardHeader className="text-center">
+        <CardTitle className="text-3xl font-bold tracking-tight">EduCRM</CardTitle>
+        <CardDescription>Ta'lim agentligingiz hisobiga kiring</CardDescription>
+      </CardHeader>
+
+      <form onSubmit={handleFormSubmit} name="login-form" autoComplete="on" noValidate>
+        <CardContent className="space-y-6">
+          <LoginAlerts
+            csrfError={csrfError}
+            csrfLoading={csrfLoading}
+            onRetryCsrf={fetchCsrfToken}
+            isOnline={isOnline}
+            success={success}
+            error={error}
+            retryAfter={localBlocked ? remainingTime : retryAfter}
+            onDismissError={dismissError}
+            onCopyError={copyErrorToClipboard}
+          />
+
+          <EmailField
+            formData={formData}
+            setFormData={setFormData}
+            disabled={isDisabled}
+            fieldError={fieldErrors.email}
+            emailTouched={emailTouched}
+            emailValidation={emailValidation}
+            onBlur={handleEmailBlur}
+            onPaste={handleEmailPaste}
+            onSetEmailTouched={setEmailTouched}
+            autoFocus={!checkingSession}
+          />
+
+          <PasswordField
+            formData={formData}
+            setFormData={setFormData}
+            disabled={isDisabled}
+            showPassword={showPassword}
+            onTogglePassword={() => setShowPassword(!showPassword)}
+            fieldError={fieldErrors.password}
+            capsLockOn={capsLockOn}
+            passwordStrength={passwordStrength}
+            showPasswordStrength={showPasswordStrength}
+            onKeyDown={handlePasswordKeyDown}
+            onInput={handlePasswordInput}
+          />
+
+          <LoginFormFooter
+            formData={formData}
+            setFormData={setFormData}
+            disabled={isDisabled}
+            loading={loading}
+          />
+
+          <LoginSubmitButton
+            loading={loading}
+            success={success}
+            disabled={isDisabled || !isOnline || success || csrfError || !csrfToken}
+            retryAfter={localBlocked ? remainingTime : retryAfter}
+          />
+        </CardContent>
+      </form>
+
+      <CardFooter className="flex justify-center border-t py-6">
+        <p className="text-muted-foreground text-sm">
+          Akkauntingiz yo'qmi? <span className="text-foreground font-semibold">Admin bilan bog'laning</span>
+        </p>
+      </CardFooter>
+    </Card>
+  )
+}

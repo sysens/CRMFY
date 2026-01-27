@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import type { Task } from './types'
 import { Badge } from '../ui/badge'
 import { Bell } from 'lucide-react'
+import { logger } from '@/lib/utils/logger'
 
 const TaskTypeIcon = ({ type }: { type: Task['type'] }) => {
   switch (type) {
@@ -104,11 +105,11 @@ export const TaskCard = ({
         })
         setEditing(false)
       } catch (err) {
-      console.error(err)
-    } finally {
-      setSaving(false)
+        logger.error('Vazifani tahrirlashda xatolik', err, { taskId: task.id })
+      } finally {
+        setSaving(false)
+      }
     }
-  }
 
   return (
     <div className={cn(

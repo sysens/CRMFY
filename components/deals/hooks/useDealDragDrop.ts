@@ -1,0 +1,138 @@
+'use client'
+
+import { useState, useCallback } from 'react'
+import * as Sentry from '@sentry/nextjs'
+import type { Deal, DealColumn } from '../types'
+import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core'
+
+interface UseDealDragDropReturn {
+  activeDeal: Deal | null
+  dragSourceColumnId: string | null
+  handleDragStart: (event: DragStartEvent) => void
+  handleDragOver: (event: DragOverEvent) => void
+  handleDragEnd: (event: DragEndEvent) => Promise<void>
+}
+
+export function useDealDragDrop(
+  columns: DealColumn[],
+  setColumns: React.Dispatch<React.SetStateAction<DealColumn[]>>,
+  dealsById: Map<string, Deal>,
+  fetchBoard: () => Promise<void>
+): UseDealDragDropReturn {
+  const [activeDeal, setActiveDeal] = useState<Deal | null>(null)
+  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
+
+  const findColumnId = useCallback((id: string): string | undefined => {
+    return (
+      columns.find((col) => col.deals.some((deal: Deal) => deal.id === id))?.id ||
+      columns.find((col) => col.id === id)?.id
+    )
+  }, [columns])
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    const deal = dealsById.get(String(event.active.id))
+    if (deal) {
+      setActiveDeal(deal)
+      const sourceColumnId = findColumnId(String(event.active.id))
+      setDragSourceColumnId(sourceColumnId || null)
+    }
+  }, [dealsById, findColumnId])
+
+  const handleDragOver = useCallback((event: DragOverEvent) => {
+    const { active, over } = event
+    if (!over) return
+
+    const activeId = String(active.id)
+    const overId = String(over.id)
+
+    const activeColumnId = findColumnId(activeId)
+    const overColumnId = findColumnId(overId)
+
+    if (!activeColumnId || !overColumnId || activeColumnId === overColumnId) return
+
+    setColumns((prev) => {
+      const activeItems = prev.find((col) => col.id === activeColumnId)?.deals || []
+      const overItems = prev.find((col) => col.id === overColumnId)?.deals || []
+      const activeIndex = activeItems.findIndex((i: Deal) => i.id === activeId)
+      const overIndex = overItems.findIndex((i: Deal) => i.id === overId)
+
+      let newIndex
+      if (overItems.length === 0) {
+        newIndex = 0
+      } else {
+        const isBelowOverItem =
+          active.rect.current.translated && active.rect.current.translated.top > over.rect.top + over.rect.height
+        const modifier = isBelowOverItem ? 1 : 0
+        newIndex = overIndex >= 0 ? overIndex + modifier : overItems.length + 1
+      }
+
+      return prev.map((col) => {
+        if (col.id === activeColumnId) {
+          return {
+            ...col,
+            deals: col.deals.filter((item: Deal) => item.id !== activeId),
+          }
+        }
+        if (col.id === overColumnId) {
+          const moved = activeItems[activeIndex]
+          if (!moved) return col
+          const newDeals = [...col.deals.slice(0, newIndex), moved, ...col.deals.slice(newIndex)]
+          return {
+            ...col,
+            deals: newDeals,
+          }
+        }
+        return col
+      })
+    })
+  }, [findColumnId, setColumns])
+
+  const handleDragEnd = useCallback(async (event: DragEndEvent) => {
+    const { active, over } = event
+    const activeId = String(active.id)
+    const overId = over ? String(over.id) : null
+
+    const overColumnId = overId ? findColumnId(overId) : null
+    const sourceColumnId = dragSourceColumnId
+
+    if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
+      try {
+        const res = await fetch(`/api/deals/${activeId}/move-stage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stageId: overColumnId })
+        })
+        if (!res.ok) {
+          Sentry.captureException(new Error('Failed to move stage on server'), {
+            tags: { component: 'DealsBoard', action: 'move-stage' },
+            extra: { dealId: activeId, stageId: overColumnId, status: res.status },
+          })
+          // Revert on error
+          await fetchBoard()
+        }
+      } catch (err) {
+        Sentry.captureException(err, {
+          tags: { component: 'DealsBoard', action: 'move-stage' },
+          extra: { dealId: activeId, stageId: overColumnId },
+        })
+        // Revert on error
+        await fetchBoard()
+      }
+    } else {
+        // If dropped in same column or invalid, just reset state
+        setActiveDeal(null)
+        setDragSourceColumnId(null)
+    }
+
+    setActiveDeal(null)
+    setDragSourceColumnId(null)
+  }, [dragSourceColumnId, findColumnId, fetchBoard])
+
+  return {
+    activeDeal,
+    dragSourceColumnId,
+    handleDragStart,
+    handleDragOver,
+    handleDragEnd,
+  }
+}

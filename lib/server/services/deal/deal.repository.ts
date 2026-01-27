@@ -1,6 +1,7 @@
 import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { DealFilters, DealCreateInput } from "./deal.types"
+import { DealFilters, DealCreateInput, DealKanbanFilters } from "./deal.types"
+import { DealStatus } from "./deal.enums"
 
 const DEAL_INCLUDE = {
   contact: { select: { id: true, name: true, email: true, phone: true } },
@@ -71,14 +72,59 @@ export async function findStages(pipelineId: string) {
   })
 }
 
-export async function findKanbanDeals(workspaceId: string, pipelineId: string) {
+export async function findKanbanDeals(filters: DealKanbanFilters) {
+  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50 } = filters
+
+  const where: Prisma.DealWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    status: DealStatus.OPEN,
+    ...(pipelineId && { pipelineId }),
+    ...(stageId && { stageId }),
+    ...(ownerId && { ownerId }),
+    ...(branchId && { branchId }),
+    ...(cursor && { id: { lt: cursor } }),
+    ...(search && {
+      OR: [
+        { title: { contains: search, mode: "insensitive" } },
+        { contact: { name: { contains: search, mode: "insensitive" } } },
+        { contact: { email: { contains: search, mode: "insensitive" } } },
+      ],
+    }),
+  }
+
   return prisma.deal.findMany({
-    where: { workspaceId, pipelineId, status: "OPEN" },
-    include: {
-      contact: { select: { id: true, name: true, email: true } },
-      owner: { select: { id: true, name: true } },
+    where,
+    select: {
+      id: true,
+      title: true,
+      valueCents: true,
+      currency: true,
+      stageId: true,
+      closedAt: true,
+      createdAt: true,
+      stageChangedAt: true,
+      tags: true,
+      contact: { select: { id: true, name: true, email: true, phone: true } },
+      owner: { select: { id: true, name: true, email: true } },
+      stage: { select: { id: true, name: true, color: true, pipelineId: true } },
+      _count: { select: { tasks: { where: { isDone: false } } } },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ stageChangedAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+  })
+}
+
+export async function findKanbanAggregations(workspaceId: string, pipelineId?: string) {
+  return prisma.deal.groupBy({
+    by: ['stageId'],
+    where: {
+      workspaceId,
+      deletedAt: null,
+      ...(pipelineId ? { stage: { pipelineId } } : {}),
+    },
+    _count: { id: true },
+    _sum: { valueCents: true },
   })
 }
 
@@ -137,10 +183,7 @@ export async function findUnsortedDeals(workspaceId: string) {
     where: { 
       workspaceId, 
       deletedAt: null,
-      OR: [
-        { stageId: { equals: undefined as unknown as string } },
-        { pipelineId: { equals: undefined as unknown as string } },
-      ],
+      isUnsorted: true,
     },
     include: DEAL_INCLUDE,
     orderBy: { createdAt: "desc" },

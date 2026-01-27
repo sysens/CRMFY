@@ -4,6 +4,7 @@ export interface DealFilters {
   stageId?: string
   contactId?: string
   ownerId?: string
+  branchId?: string
   status?: string
   q?: string
   leadSource?: string
@@ -11,6 +12,18 @@ export interface DealFilters {
   page?: number
   limit?: number
   cursor?: string | null
+}
+
+export interface DealKanbanFilters {
+  workspaceId: string
+  pipelineId?: string
+  stageId?: string
+  ownerId?: string
+  branchId?: string
+  search?: string
+  showClosed?: boolean
+  cursor?: string | null
+  limit?: number
 }
 
 export interface DealCreateInput {

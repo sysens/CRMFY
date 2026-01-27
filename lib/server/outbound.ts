@@ -5,7 +5,7 @@ import { logger } from "./logger"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { broadcastRealtime } from "./realtime"
 import { createQueue } from "./queue"
-import { sendTelegramMessage, getConnectedClient } from "./telegram-client"
+import { sendTelegramMessage } from "./telegram"
 import {
   createWhatsAppClient,
   getConnectedClient as getWhatsAppClient,

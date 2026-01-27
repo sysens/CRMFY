@@ -1,10 +1,20 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import * as Sentry from '@sentry/nextjs'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Loader2, Plus, Trash2, Zap } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  TEXT_STAGE_AUTOMATION_TITLE,
+  TEXT_NO_AUTOMATION,
+  TEXT_AUTOMATION_DESC,
+  TEXT_ADD_RULE,
+  TEXT_RULE_DELETED,
+  TEXT_RULE_DELETE_ERROR,
+  ARIA_DELETE,
+} from './constants'
 
 interface AutomationRule {
   id: string
@@ -40,7 +50,10 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
         setRules(data.rules || [])
       }
     } catch (err) {
-      console.error('Failed to fetch rules:', err)
+      Sentry.captureException(err, {
+        tags: { component: 'StageAutomationModal', action: 'fetch-rules' },
+        extra: { stageId },
+      })
     } finally {
       setLoading(false)
     }
@@ -50,11 +63,11 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
       try {
         const res = await fetch(`/api/automations/rules/${id}`, { method: 'DELETE' })
         if (res.ok) {
-          toast.success("Qoida o'chirildi")
+          toast.success(TEXT_RULE_DELETED)
           setRules(prev => prev.filter(r => r.id !== id))
         }
       } catch (err) {
-        toast.error("Qoidani o'chirishda xatolik")
+        toast.error(TEXT_RULE_DELETE_ERROR)
       }
     }
 
@@ -64,7 +77,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Zap className="w-5 h-5 text-blue-600" />
-              Bosqich avtomatizatsiyasi: {stageName}
+              {TEXT_STAGE_AUTOMATION_TITLE} {stageName}
             </DialogTitle>
           </DialogHeader>
 
@@ -78,7 +91,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
                 {rules.length === 0 ? (
                   <div className="text-center py-12 border-2 border-dashed border-border rounded-xl bg-muted/30">
                     <Zap className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
-                    <p className="text-sm text-muted-foreground">Bu bosqichda avtomatizatsiya yo'q</p>
+                    <p className="text-sm text-muted-foreground">{TEXT_NO_AUTOMATION}</p>
                   </div>
                 ) : (
                   rules.map(rule => (
@@ -87,7 +100,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
                         <p className="text-sm font-bold text-foreground">{rule.name}</p>
                         <p className="text-xs text-muted-foreground">{rule.trigger} → {rule.action}</p>
                       </div>
-                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => handleDelete(rule.id)} aria-label="O'chirish">
+                      <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => handleDelete(rule.id)} aria-label={ARIA_DELETE}>
                         <Trash2 size={16} />
                       </Button>
                     </div>
@@ -99,10 +112,10 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
 
           <DialogFooter className="flex sm:justify-between items-center gap-4 border-t border-border pt-4">
             <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-              Bu bosqichda takroriy vazifalarni avtomatlashtirilng
+              {TEXT_AUTOMATION_DESC}
             </p>
             <Button size="sm" className="font-bold uppercase tracking-wide">
-              <Plus size={16} className="mr-1" /> Qoida qo'shish
+              <Plus size={16} className="mr-1" /> {TEXT_ADD_RULE}
             </Button>
           </DialogFooter>
         </DialogContent>

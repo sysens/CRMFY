@@ -278,8 +278,22 @@ export async function rateLimit(options: LegacyRateLimitOptions): Promise<Legacy
 }
 
 // ✅ Backward compatibility wrapper for checkApiRateLimit
-export async function checkApiRateLimit(identifier: string): Promise<RateLimitResult> {
-  return apiRateLimiter(identifier)
+export async function checkApiRateLimit(
+  identifier: string,
+  limit: number = 100,
+  windowSeconds: number = 60
+): Promise<RateLimitResult> {
+  if (limit === 100 && windowSeconds === 60) {
+    return apiRateLimiter(identifier)
+  }
+
+  const limiter = createRateLimiter({
+    windowMs: windowSeconds * 1000,
+    maxRequests: limit,
+    keyPrefix: "ratelimit:api",
+  })
+
+  return limiter(identifier)
 }
 
 // ✅ Backward compatibility wrapper for checkExportRateLimit  

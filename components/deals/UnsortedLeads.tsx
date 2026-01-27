@@ -1,11 +1,23 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import * as Sentry from '@sentry/nextjs'
 import { Loader2, Check, X, User, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import {
+  TEXT_INCOMING_DEALS_TITLE,
+  TEXT_INCOMING_DEALS_DESC,
+  TEXT_NO_INCOMING_DEALS,
+  TEXT_ALL_REVIEWED,
+  TEXT_ACCEPT,
+  TEXT_REJECT,
+  TEXT_DEAL_ACCEPTED,
+  TEXT_DEAL_REJECTED,
+  ERROR_GENERAL,
+} from './constants'
 
 interface UnsortedLead {
   id: string
@@ -26,7 +38,9 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
         setLeads(data.leads || [])
       }
     } catch (err) {
-      console.error('Failed to fetch unsorted leads:', err)
+      Sentry.captureException(err, {
+        tags: { component: 'UnsortedLeads', action: 'fetch-leads' },
+      })
     } finally {
       setLoading(false)
     }
@@ -44,12 +58,12 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
         body: JSON.stringify({ id, action })
       })
       if (res.ok) {
-        toast.success(action === 'accept' ? "Bitim qabul qilindi" : "Bitim rad etildi")
+        toast.success(action === 'accept' ? TEXT_DEAL_ACCEPTED : TEXT_DEAL_REJECTED)
         setLeads(prev => prev.filter(l => l.id !== id))
         if (action === 'accept') onAccepted()
       }
     } catch (err) {
-      toast.error('Xatolik yuz berdi')
+      toast.error(ERROR_GENERAL)
     }
   }
 
@@ -66,10 +80,10 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
       <div className="p-6 border-b border-border bg-card sticky top-0 z-10">
         <h3 className="text-sm font-bold text-foreground uppercase tracking-widest flex items-center gap-2">
           <MessageSquare className="w-4 h-4 text-primary" />
-          Kelgan bitimlar
+          {TEXT_INCOMING_DEALS_TITLE}
         </h3>
         <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
-          Ushbu bitimlarni ko'rib chiqing va quvuringizga (pipeline) qo'shing
+          {TEXT_INCOMING_DEALS_DESC}
         </p>
       </div>
 
@@ -79,8 +93,8 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
             <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center mb-3">
               <User className="w-6 h-6 text-muted-foreground/40" />
             </div>
-            <p className="text-sm font-medium text-muted-foreground">Yangi kelgan bitimlar yo'q</p>
-            <p className="text-[11px] text-muted-foreground/70 mt-1">Barcha bitimlar ko'rib chiqilgan</p>
+            <p className="text-sm font-medium text-muted-foreground">{TEXT_NO_INCOMING_DEALS}</p>
+            <p className="text-[11px] text-muted-foreground/70 mt-1">{TEXT_ALL_REVIEWED}</p>
           </div>
         ) : (
           leads.map((lead, index) => (
@@ -118,7 +132,7 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
                     className="flex-1 h-8 text-[11px] font-bold uppercase tracking-wide bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
                     onClick={() => handleAction(lead.id, 'accept')}
                   >
-                    <Check size={14} className="mr-1.5" /> Qabul qilish
+                    <Check size={14} className="mr-1.5" /> {TEXT_ACCEPT}
                   </Button>
                   <Button 
                     size="sm" 
@@ -126,7 +140,7 @@ export function UnsortedLeads({ onAccepted }: { onAccepted: () => void }) {
                     className="flex-1 h-8 text-[11px] font-bold uppercase tracking-wide text-muted-foreground hover:bg-destructive/10 hover:text-destructive hover:border-destructive/20 transition-colors"
                     onClick={() => handleAction(lead.id, 'dismiss')}
                   >
-                    <X size={14} className="mr-1.5" /> Rad etish
+                    <X size={14} className="mr-1.5" /> {TEXT_REJECT}
                   </Button>
                 </div>
               </CardContent>

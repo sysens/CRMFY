@@ -1,0 +1,5 @@
+export const API_DEALS = '/api/deals'
+export const API_PIPELINES = '/api/pipelines'
+export const API_CUSTOM_FIELDS = '/api/custom-fields'
+export const API_CUSTOM_FIELD_DEFINITIONS = '/api/custom-fields/definitions'
+export const API_UPLOAD = '/api/upload'

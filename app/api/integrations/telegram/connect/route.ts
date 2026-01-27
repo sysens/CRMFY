@@ -8,6 +8,8 @@ import { requireRole } from "@/lib/server/tenant"
 import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
 import { redis } from "@/lib/server/redis"
 import { logger } from "@/lib/server/logger"
+
+// Import from new modular structure
 import {
   createTelegramClient,
   sendPhoneCode,
@@ -16,8 +18,9 @@ import {
   getSessionString,
   getMe,
   activateTelegramClient,
-  TelegramClientStub,
-} from "@/lib/server/telegram-client"
+  type TelegramClientStub,
+  type TelegramUserInfo,
+} from "@/lib/server/telegram"
 
 // Temporary local helpers since the exports from lib/server/redis are failing to be detected
 async function setRedisValue(key: string, value: string | Record<string, unknown>, ttlSeconds?: number) {

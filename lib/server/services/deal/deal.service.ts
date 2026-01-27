@@ -1,9 +1,12 @@
-import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
+import { Prisma, Deal, CustomFieldEntityType, TimelineEntityType } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
 import * as repo from "./deal.repository"
-import { DealFilters, DealCreateInput, CachedDeal, CachedKanbanBoard, DealBulkUpdateInput, DealExportFilters, ExportedDeal } from "./deal.types"
+import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 
 const CACHE_TTL = 300
 
@@ -61,20 +64,34 @@ export class DealService {
       throw new Error("Stage does not belong to pipeline")
     }
 
-    const deal = await repo.createDeal({
-      ...data,
-      workspaceId,
-    })
+    const deal = await prisma.$transaction(async (tx) => {
+      const newDeal = await tx.deal.create({
+        data: {
+          ...data,
+          workspaceId,
+        },
+        include: {
+          contact: { select: { id: true, name: true, email: true, phone: true } },
+          owner: { select: { id: true, name: true, email: true } },
+          stage: { select: { id: true, name: true, color: true } },
+          pipeline: { select: { id: true, name: true } },
+        },
+      })
 
       if (customFields?.length) {
-        await repo.createCustomFieldValues(customFields.map(cf => ({
-          workspaceId,
-          entityType: CustomFieldEntityType.deal,
-          entityId: deal.id,
-          fieldId: cf.fieldId,
-          valueJson: cf.value as Prisma.InputJsonValue,
-        })))
+        await tx.customFieldValue.createMany({
+          data: customFields.map(cf => ({
+            workspaceId,
+            entityType: CustomFieldEntityType.deal,
+            entityId: newDeal.id,
+            fieldId: cf.fieldId,
+            valueJson: cf.value as Prisma.InputJsonValue,
+          })),
+        })
       }
+
+      return newDeal
+    })
 
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
@@ -108,7 +125,7 @@ export class DealService {
     return deal
   }
 
-  async moveStage(id: string, workspaceId: string, stageId: string, position?: number) {
+  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, position?: number) {
     const deal = await this.findById(id, workspaceId)
 
     if (!deal) {
@@ -136,6 +153,47 @@ export class DealService {
       toStageId: stageId,
     })
 
+    await createAuditLog({
+      action: AuditAction.UPDATE,
+      entityType: "deal",
+      entityId: id,
+      userId,
+      workspaceId,
+      payload: {
+        action: "move_stage",
+        fromStageId: deal.stageId,
+        toStageId: stageId,
+        fromPipelineId: deal.pipelineId,
+        toPipelineId: stage.pipelineId,
+      }
+    })
+
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.deal,
+      entityId: id,
+      type: "deal.stage_changed",
+      payload: {
+        fromStageId: deal.stageId,
+        toStageId: stageId,
+        fromPipelineId: deal.pipelineId,
+        toPipelineId: stage.pipelineId,
+      },
+    })
+
+    await emitEvent({
+      name: "deal.stage_changed",
+      workspaceId,
+      entityType: TimelineEntityType.deal,
+      entityId: id,
+      payload: {
+        fromStageId: deal.stageId,
+        toStageId: stageId,
+        fromPipelineId: deal.pipelineId,
+        toPipelineId: stage.pipelineId,
+      },
+    })
+
     return updated
   }
 
@@ -156,15 +214,27 @@ export class DealService {
     })
   }
 
-  async getKanbanBoard(workspaceId: string, pipelineId: string) {
-    const cacheKey = `kanban:${workspaceId}:${pipelineId}`
-    const cached = await cache.get<CachedKanbanBoard>(cacheKey)
-    if (cached) return cached
+  async getKanbanBoard(filters: DealKanbanFilters) {
+    const { workspaceId, pipelineId, limit = 50, cursor, search, ownerId, branchId, stageId } = filters
+    
+    // Include filters in cache key
+    const cacheKey = getCacheKey("kanban", workspaceId, pipelineId || 'all', limit.toString(), cursor || 'none', search || 'none', ownerId || 'none', branchId || 'none', stageId || 'none')
+    
+    // Only cache first page without filters
+    const shouldCache = !cursor && !search && !ownerId && !branchId && !stageId
+    
+    const fetchBoard = async () => {
+      const [stages, deals, aggregations] = await Promise.all([
+        pipelineId ? repo.findStages(pipelineId) : Promise.resolve([]),
+        repo.findKanbanDeals(filters),
+        repo.findKanbanAggregations(workspaceId, pipelineId)
+      ])
+      return { stages, deals, aggregations }
+    }
 
-    const [stages, deals] = await Promise.all([
-      repo.findStages(pipelineId),
-      repo.findKanbanDeals(workspaceId, pipelineId),
-    ])
+    const { stages, deals, aggregations } = shouldCache
+      ? await cachedQuery(cacheKey, fetchBoard, { ttl: 60, tags: [`deals:${workspaceId}`] })
+      : await fetchBoard()
 
     const dealsByStage = new Map<string, typeof deals>()
     for (const stage of stages) {
@@ -176,14 +246,32 @@ export class DealService {
       dealsByStage.set(deal.stageId, stageDeals)
     }
 
-    const result = stages.map(stage => ({
-      ...stage,
-      deals: dealsByStage.get(stage.id) || [],
-    }))
+    const stageStats = new Map<string, { count: number; totalValue: number }>()
+    for (const agg of aggregations) {
+      stageStats.set(agg.stageId, {
+        count: agg._count.id,
+        totalValue: Number(agg._sum.valueCents) || 0,
+      })
+    }
 
-    await cache.set(cacheKey, result, 60)
+    const result = stages.map(stage => {
+      const stats = stageStats.get(stage.id) || { count: 0, totalValue: 0 }
+      return {
+        ...stage,
+        deals: dealsByStage.get(stage.id) || [],
+        totalDeals: stats.count,
+        totalValue: stats.totalValue,
+      }
+    })
 
-    return result
+    const hasMore = deals.length > limit
+    const nextCursor = hasMore ? deals[limit - 1]?.id : null
+
+    return { 
+      columns: result,
+      hasMore,
+      nextCursor
+    }
   }
 
   async bulkUpdate(workspaceId: string, dealIds: string[], data: DealBulkUpdateInput) {
@@ -246,7 +334,7 @@ export class DealService {
       ownerEmail: deal.owner?.email || null,
       leadSource: deal.leadSourceRef?.name || deal.leadSource || null,
       createdAt: deal.createdAt.toISOString(),
-      updatedAt: deal.createdAt.toISOString(),
+      updatedAt: (deal.stageChangedAt || deal.createdAt).toISOString(),
     }))
   }
 }
