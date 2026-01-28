@@ -106,11 +106,22 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       } else if (action === 'sign-in') {
         logger.info(`[DEBUG] sign-in action received. sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`)
         
-        const client = tempClients.get(sessionId)
+        let client = tempClients.get(sessionId)
+        
         if (!client) {
-          logger.error(`[DEBUG] Client NOT found for session: ${sessionId}`)
-          throw new Error('Client not found for session')
+          logger.info(`[DEBUG] Client NOT found, creating new one for sign-in`)
+          const session = new StringSession('')
+          client = new TelegramClient(session, telegramApiId, telegramApiHash, {
+            connectionRetries: 3,
+            useWSS: true,
+            timeout: 30000,
+          })
+          await client.connect()
+          tempClients.set(sessionId, client)
+          tempClientTimestamps.set(sessionId, Date.now())
+          logger.info(`[DEBUG] New client created for sign-in`)
         }
+        
         if (!phone || !code || !data.phoneCodeHash) {
           logger.error(`[DEBUG] Missing required fields: phone=${!!phone}, code=${!!code}, phoneCodeHash=${!!data.phoneCodeHash}`)
           throw new Error('Phone, code, and phoneCodeHash are required')
