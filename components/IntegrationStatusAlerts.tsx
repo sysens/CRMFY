@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 interface FailedIntegration {
   id: string;
@@ -12,9 +12,8 @@ interface FailedIntegration {
 }
 
 export function IntegrationStatusAlerts() {
-  const [shownIds, setShownIds] = useState<Set<string>>(new Set());
-  const router = useRouter();
-  const initialFetchDone = useRef(false);
+  const [failedIntegrations, setFailedIntegrations] = useState<FailedIntegration[]>([]);
+  const shownToastsRef = useRef<Set<string>>(new Set());
 
   const fetchStatus = async () => {
     try {
@@ -22,19 +21,32 @@ export function IntegrationStatusAlerts() {
       if (!res.ok) return;
       
       const data = await res.json();
-      const failed: FailedIntegration[] = data.failed || [];
+      const failed = data.failed || [];
+      setFailedIntegrations(failed);
       
-      failed.forEach((int) => {
-        if (!shownIds.has(int.id)) {
-          toast.error(`${int.provider} ulanishi uzildi`, {
-            description: `${int.name} akkauntingiz bilan aloqa uzildi. Xabarlar sinxronlanmasligi mumkin.`,
-            duration: 10000,
-            action: {
-              label: 'Sozlamalar',
-              onClick: () => router.push('/settings'),
-            },
-          });
-          setShownIds((prev) => new Set(prev).add(int.id));
+      failed.forEach((int: FailedIntegration) => {
+        if (!shownToastsRef.current.has(int.id)) {
+          shownToastsRef.current.add(int.id);
+          toast.error(
+            `${int.provider} integratsiyasi uzildi`,
+            {
+              description: `${int.name} akkauntingiz uzilgan. Xabarlar sinxronlanmasligi mumkin. Qayta ulash uchun Sozlamalar > Integratsiyalar bo'limiga o'ting.`,
+              duration: 10000,
+              action: {
+                label: "Sozlamalarga o'tish",
+                onClick: () => {
+                  window.location.href = '/settings';
+                },
+              },
+            }
+          );
+        }
+      });
+      
+      const currentIds = new Set(failed.map((f: FailedIntegration) => f.id));
+      shownToastsRef.current.forEach((id) => {
+        if (!currentIds.has(id)) {
+          shownToastsRef.current.delete(id);
         }
       });
     } catch (error) {
@@ -43,10 +55,7 @@ export function IntegrationStatusAlerts() {
   };
 
   useEffect(() => {
-    if (!initialFetchDone.current) {
-      initialFetchDone.current = true;
-      fetchStatus();
-    }
+    fetchStatus();
     const interval = setInterval(fetchStatus, 5 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
