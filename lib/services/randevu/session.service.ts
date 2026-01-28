@@ -230,11 +230,13 @@ export class SessionService {
   /**
    * Cookie parsing
    */
-  private parseCookies(setCookieHeaders: string[] | undefined): CookieStore {
+  private parseCookies(setCookieHeaders: string | string[] | undefined): CookieStore {
     const cookies: CookieStore = {};
     if (!setCookieHeaders) return cookies;
 
-    setCookieHeaders.forEach((cookie: string) => {
+    const headersArray = Array.isArray(setCookieHeaders) ? setCookieHeaders : [setCookieHeaders];
+    
+    headersArray.forEach((cookie: string) => {
       const [nameValue] = cookie.split(';');
       const eqIndex = nameValue.indexOf('=');
       if (eqIndex > 0) {
