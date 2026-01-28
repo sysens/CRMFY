@@ -31,7 +31,6 @@ export async function sendPhoneCode(
     throw new TelegramConnectionError()
   }
 
-  // Publish send-code request
   await pub.publish(
     telegramChannels.auth,
     JSON.stringify({
