@@ -7,6 +7,7 @@ import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
 import { getMe, disconnectTelegramClient } from "@/lib/server/telegram-client"
 import { logger } from "@/lib/server/logger"
+import { userInfoCache } from "@/lib/server/multi-level-cache"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
@@ -70,6 +71,10 @@ export async function GET(req: NextRequest) {
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
+      // Telegram API hujjatlariga ko'ra: real-time ma'lumotlar uchun cache'ni bypass qilish
+      // Status route'da har safar Telegram serverdan to'g'ridan-to'g'ri ma'lumot olish kerak
+      await userInfoCache.delete(account.id)
+      
       const me = await getMe(account.id)
       if (me) {
         // Real-time ma'lumotlar olindi - online

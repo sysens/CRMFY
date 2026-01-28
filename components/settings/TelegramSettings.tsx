@@ -387,26 +387,36 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           </div>
         ) : isConnected ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-xl bg-green-500/10 p-4">
-              <CheckCircle className="h-5 w-5 text-green-500" />
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-foreground truncate">
-                  {connectedUser?.firstName 
-                    || connectedUser?.username 
-                    || telegramSession?.connectedFirstName 
-                    || telegramSession?.connectedUsername 
-                    || account.name}
-                </p>
-                {(connectedUser?.username || telegramSession?.connectedUsername) && (
-                  <p className="text-sm text-muted-foreground">
-                    @{connectedUser?.username || telegramSession?.connectedUsername}
+            {isOnline && connectedUser ? (
+              <div className="flex items-center gap-3 rounded-xl bg-green-500/10 p-4">
+                <CheckCircle className="h-5 w-5 text-green-500" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-foreground truncate">
+                    {connectedUser.firstName || connectedUser.username || account.name}
                   </p>
-                )}
-                {telegramSession?.phone && (
-                  <p className="text-xs text-muted-foreground mt-1">{telegramSession.phone}</p>
-                )}
+                  {connectedUser.username && (
+                    <p className="text-sm text-muted-foreground">
+                      @{connectedUser.username}
+                    </p>
+                  )}
+                  {connectedUser.phone && (
+                    <p className="text-xs text-muted-foreground mt-1">{connectedUser.phone}</p>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-3 rounded-xl bg-amber-500/10 p-4">
+                <CheckCircle className="h-5 w-5 text-amber-500" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-foreground truncate">
+                    {account.name}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Real-time ma'lumotlar olinmadi
+                  </p>
+                </div>
+              </div>
+            )}
 
             <Button
               variant="ghost"
