@@ -113,6 +113,17 @@ export async function signInWithCode(
     )
   }
 
+  // Handle 2FA requirement
+  if (response.need2FA) {
+    client.sessionString = response.sessionString
+    const error = new TelegramAuthError('SESSION_PASSWORD_NEEDED', {
+      sessionId: client.sessionId,
+      need2FA: true,
+      sessionString: response.sessionString,
+    })
+    throw error
+  }
+
   if (!response.user) {
     throw new TelegramAuthError('No user info received', {
       sessionId: client.sessionId,
