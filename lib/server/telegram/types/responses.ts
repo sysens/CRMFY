@@ -20,6 +20,7 @@ export interface TelegramResponse {
   messageId?: string
   externalMessageId?: number | string
   user?: TelegramUserInfo
+  need2FA?: boolean
 }
 
 /**
@@ -39,6 +40,7 @@ export interface TelegramAuthResponse extends TelegramResponse {
   phoneCodeHash?: string
   sessionString?: string
   user?: TelegramUserInfo
+  need2FA?: boolean
 }
 
 /**
