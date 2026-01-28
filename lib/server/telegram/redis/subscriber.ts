@@ -97,6 +97,8 @@ export async function waitForResponse(
     throw new TelegramConnectionError('Redis subscriber not available')
   }
 
+  logger.debug({ channel, timeoutMs }, '[DEBUG] Waiting for response on channel')
+
   return new Promise((resolve, reject) => {
     let isResolved = false
     let handler: ((ch: string, message: string) => void) | null = null
@@ -122,6 +124,7 @@ export async function waitForResponse(
       if (!isResolved) {
         isResolved = true
         cleanup()
+        logger.error({ channel, timeoutMs }, '[DEBUG] Timeout waiting for response - telegram-service ishlamayotgan bo\'lishi mumkin!')
         reject(new TelegramTimeoutError(channel, timeoutMs))
       }
     }, timeoutMs)
