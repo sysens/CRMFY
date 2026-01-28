@@ -211,6 +211,7 @@ async function handleSignIn2FA(
     logger.info(`Session ${sessionId} already authorized`)
     const savedSession = (client.session as StringSession).save()
     const encryptedSession = encrypt(savedSession)
+    const me = await client.getMe()
     trackAuthAttempt(true)
 
     await publishAuthResponse(publisher, {
@@ -218,6 +219,12 @@ async function handleSignIn2FA(
       success: true,
       action: 'signed-in',
       sessionString: encryptedSession,
+      user: {
+        id: me.id?.toString(),
+        username: me.username,
+        firstName: me.firstName,
+        lastName: me.lastName,
+      },
     })
     tempClients.delete(sessionId)
     tempClientTimestamps.delete(sessionId)
@@ -245,6 +252,7 @@ async function handleSignIn2FA(
   try {
     const savedSession = await attemptSignIn(client)
     const encryptedSession = encrypt(savedSession)
+    const me = await client.getMe()
     trackAuthAttempt(true)
 
     await publishAuthResponse(publisher, {
@@ -252,6 +260,12 @@ async function handleSignIn2FA(
       success: true,
       action: 'signed-in',
       sessionString: encryptedSession,
+      user: {
+        id: me.id?.toString(),
+        username: me.username,
+        firstName: me.firstName,
+        lastName: me.lastName,
+      },
     })
 
     tempClients.delete(sessionId)
@@ -269,10 +283,33 @@ async function handleSignIn2FA(
       await retryClient.connect()
 
       try {
-        const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
-        if (retryAuthorized) {
-          const savedSession = (retryClient.session as StringSession).save()
+          const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
+          if (retryAuthorized) {
+            const savedSession = (retryClient.session as StringSession).save()
+            const encryptedSession = encrypt(savedSession)
+            const me = await retryClient.getMe()
+            trackAuthAttempt(true)
+
+            await publishAuthResponse(publisher, {
+              sessionId,
+              success: true,
+              action: 'signed-in',
+              sessionString: encryptedSession,
+              user: {
+                id: me.id?.toString(),
+                username: me.username,
+                firstName: me.firstName,
+                lastName: me.lastName,
+              },
+            })
+            tempClients.delete(sessionId)
+            tempClientTimestamps.delete(sessionId)
+            return
+          }
+
+          const savedSession = await attemptSignIn(retryClient)
           const encryptedSession = encrypt(savedSession)
+          const me = await retryClient.getMe()
           trackAuthAttempt(true)
 
           await publishAuthResponse(publisher, {
@@ -280,26 +317,17 @@ async function handleSignIn2FA(
             success: true,
             action: 'signed-in',
             sessionString: encryptedSession,
+            user: {
+              id: me.id?.toString(),
+              username: me.username,
+              firstName: me.firstName,
+              lastName: me.lastName,
+            },
           })
           tempClients.delete(sessionId)
           tempClientTimestamps.delete(sessionId)
           return
-        }
-
-        const savedSession = await attemptSignIn(retryClient)
-        const encryptedSession = encrypt(savedSession)
-        trackAuthAttempt(true)
-
-        await publishAuthResponse(publisher, {
-          sessionId,
-          success: true,
-          action: 'signed-in',
-          sessionString: encryptedSession,
-        })
-        tempClients.delete(sessionId)
-        tempClientTimestamps.delete(sessionId)
-        return
-      } catch (retryError) {
+        } catch (retryError) {
         logger.error(`Retry 2FA sign in failed for ${sessionId}`)
         throw retryError
       } finally {
