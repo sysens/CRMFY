@@ -54,6 +54,7 @@ model Workspace {
   customRoles            CustomRole[]
   workflows              Workflow[]
   savedReports           SavedReport[]
+  randevuChecks          RandevuCheck[]       @relation("WorkspaceRandevuChecks")
 
   @@index([id])
 }
@@ -90,6 +91,7 @@ model User {
   internalMessages         InternalMessage[]
   observedDeals            Deal[]              @relation("DealObservers")
   salesTargets             SalesTarget[]
+  randevuChecks            RandevuCheck[]      @relation("UserRandevuChecks")
 }
 
 model OnboardingToken {

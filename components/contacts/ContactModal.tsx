@@ -5,6 +5,7 @@ import { X, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
 
 interface ContactModalProps {
@@ -56,6 +57,22 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Randevu PDF'dan olingan ma'lumotlarni handle qilish
+  const handleRandevuDataExtracted = (data: {
+    registrationNumber: string;
+    documentNumber: string;
+    phone?: string;
+    email?: string;
+  }) => {
+    // Phone va email'ni form'ga to'ldirish
+    if (data.phone && !phone) {
+      setPhone(data.phone);
+    }
+    if (data.email && !email) {
+      setEmail(data.email);
+    }
+  };
 
   React.useEffect(() => {
     fetch('/api/settings/workspace/members')
@@ -317,6 +334,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                   placeholder="John Doe"
                 />
               </div>
+
+              {/* Randevu PDF Upload */}
+              <RandevuPdfUpload 
+                variant="compact" 
+                onDataExtracted={handleRandevuDataExtracted} 
+              />
   
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1">Elektron pochta</label>

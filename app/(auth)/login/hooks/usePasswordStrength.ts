@@ -22,15 +22,14 @@ interface UsePasswordStrengthReturn {
 export function usePasswordStrength({ password }: UsePasswordStrengthProps): UsePasswordStrengthReturn {
   const debouncedPassword = useDebounce(password, PASSWORD_DEBOUNCE_DELAY_MS)
   const [passwordStrength, setPasswordStrength] = useState<PasswordStrengthResult>(checkPasswordStrength(''))
-  const [showPasswordStrength, setShowPasswordStrength] = useState(false)
+  // Password strength indicator o'chirilgan (foydalanuvchi so'rovi bo'yicha)
+  const [showPasswordStrength] = useState(false)
 
   useEffect(() => {
     if (debouncedPassword) {
       const strength = checkPasswordStrength(debouncedPassword)
       setPasswordStrength(strength)
-      setShowPasswordStrength(true)
-    } else {
-      setShowPasswordStrength(false)
+      // setShowPasswordStrength(true) - o'chirilgan
     }
   }, [debouncedPassword])
 

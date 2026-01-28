@@ -1,7 +1,14 @@
 /**
- * Deal Data Hook
+ * Deal Data Hook - OPTIMIZED VERSION
  * 
  * Bitim ma'lumotlarini yuklash va boshqarish uchun custom hook
+ * 
+ * FIXES:
+ * - Race condition prevention
+ * - Proper timeout cleanup
+ * - Better error handling
+ * - Parallel stages fetch
+ * - Correct useEffect dependencies
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react'
@@ -39,6 +46,28 @@ interface UseDealDataReturn {
   fetchDeal: () => Promise<void>
 }
 
+/**
+ * Fetch timeout bilan
+ */
+async function fetchWithTimeout(
+  url: string, 
+  options: RequestInit, 
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal
+    })
+    return response
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
   const [deal, setDeal] = useState<Deal | null>(null)
   const [stages, setStages] = useState<Stage[]>([])
@@ -46,31 +75,47 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   
-  const abortControllerRef = useRef<AbortController | null>(null)
+  // Race condition prevention
+  const requestIdRef = useRef(0)
   const isMountedRef = useRef(true)
+  const fetchInProgressRef = useRef(false)
+  
+  // Store dealId in ref to avoid useCallback recreation
+  const dealIdRef = useRef(dealId)
+  
+  // Update ref when dealId changes
+  useEffect(() => {
+    dealIdRef.current = dealId
+  }, [dealId])
 
   const fetchDeal = useCallback(async () => {
-    if (!isMountedRef.current) return
+    const currentDealId = dealIdRef.current
     
+    console.log('[useDealData] fetchDeal called:', {
+      currentDealId,
+      isMounted: isMountedRef.current,
+      fetchInProgress: fetchInProgressRef.current
+    })
+    
+    if (!isMountedRef.current || !currentDealId || fetchInProgressRef.current) {
+      console.log('[useDealData] Early return - conditions not met')
+      return
+    }
+    
+    // Increment request ID to track latest request
+    const currentRequestId = ++requestIdRef.current
+    
+    fetchInProgressRef.current = true
     setLoading(true)
     setError(null)
 
-    // Cancel previous request
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-    }
-
-    abortControllerRef.current = new AbortController()
-    const timeoutId = setTimeout(() => {
-      abortControllerRef.current?.abort()
-    }, FETCH_TIMEOUT_MS)
-
     try {
-      // Fetch deal and custom fields in parallel
-      const [dealRes, cfRes] = await Promise.all([
-        fetch(`${API_DEALS}/${dealId}`, { signal: abortControllerRef.current.signal }),
-        fetch(`${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}`, { signal: abortControllerRef.current.signal })
-      ])
+      // Fetch deal data
+      const dealRes = await fetchWithTimeout(
+        `${API_DEALS}/${currentDealId}`,
+        {},
+        FETCH_TIMEOUT_MS
+      )
 
       if (!dealRes.ok) {
         throw new Error(`HTTP error! status: ${dealRes.status}`)
@@ -78,80 +123,124 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
 
       const dealData: DealFetchResponse = await dealRes.json()
 
-      if (!isMountedRef.current) return
-
-      setDeal(dealData.deal)
-
-      if (cfRes.ok) {
-        const cfData: CustomFieldsFetchResponse = await cfRes.json()
-        if (isMountedRef.current) {
-          setCustomFields(cfData.definitions || [])
-        }
+      // Check if this is still the latest request
+      if (currentRequestId !== requestIdRef.current || !isMountedRef.current) {
+        // Early return - but loading will be set to false in finally
+        return
       }
 
-      // Fetch stages for this pipeline
-      if (dealData.deal.pipelineId) {
-        const stagesRes = await fetch(
-          `${API_PIPELINES}/${dealData.deal.pipelineId}/stages`,
-          { signal: abortControllerRef.current.signal }
+      // Fetch custom fields and stages in parallel
+      const fetchPromises: Promise<void>[] = [
+        // Custom fields
+        fetchWithTimeout(
+          `${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}`,
+          {},
+          FETCH_TIMEOUT_MS
         )
+          .then(async (cfRes) => {
+            if (cfRes.ok) {
+              const cfData: CustomFieldsFetchResponse = await cfRes.json()
+              if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+                setCustomFields(cfData.definitions || [])
+              }
+            }
+          })
+          .catch((err) => {
+            // Log but don't fail the whole operation
+            console.warn('Failed to fetch custom fields:', err)
+          })
+      ]
 
-        if (stagesRes.ok) {
-          const stagesData: StagesFetchResponse = await stagesRes.json()
-          if (isMountedRef.current) {
-            setStages(stagesData.stages || [])
-          }
-        }
+      // Stages (if pipeline exists)
+      if (dealData.deal.pipelineId) {
+        fetchPromises.push(
+          fetchWithTimeout(
+            `${API_PIPELINES}/${dealData.deal.pipelineId}/stages`,
+            {},
+            FETCH_TIMEOUT_MS
+          )
+            .then(async (stagesRes) => {
+              if (stagesRes.ok) {
+                const stagesData: StagesFetchResponse = await stagesRes.json()
+                if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+                  setStages(stagesData.stages || [])
+                }
+              }
+            })
+            .catch((err) => {
+              console.warn('Failed to fetch stages:', err)
+            })
+        )
       }
 
-      clearTimeout(timeoutId)
+      // Wait for all parallel fetches
+      await Promise.allSettled(fetchPromises)
+
+      // Set deal data last (after checking request ID again)
+      if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+        setDeal(dealData.deal)
+      }
+
     } catch (err) {
-      clearTimeout(timeoutId)
+      // Only handle error if this is still the latest request
+      if (currentRequestId !== requestIdRef.current || !isMountedRef.current) {
+        return
+      }
 
-      if (!isMountedRef.current) return
-
-      // Handle different error types
+      // Classify error type
+      let errorMessage = ERROR_LOAD_DEAL
+      
       if (err instanceof Error) {
         if (err.name === 'AbortError') {
-          setError(ERROR_TIMEOUT)
-          toast.error(ERROR_TIMEOUT)
-        } else if (err.message.includes('fetch')) {
-          setError(ERROR_NETWORK)
-          toast.error(ERROR_NETWORK)
-        } else {
-          setError(ERROR_LOAD_DEAL)
-          toast.error(ERROR_LOAD_DEAL)
+          errorMessage = ERROR_TIMEOUT
+        } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+          errorMessage = ERROR_NETWORK
         }
-      } else {
-        setError(ERROR_LOAD_DEAL)
-        toast.error(ERROR_LOAD_DEAL)
       }
+
+      setError(errorMessage)
+      toast.error(errorMessage)
 
       Sentry.captureException(err, {
-        tags: { component: 'DealDetailModal', action: 'fetch-deal' },
-        extra: { dealId },
+        tags: { 
+          component: 'DealDetailModal', 
+          action: 'fetch-deal',
+          errorType: err instanceof Error ? err.name : 'unknown'
+        },
+        extra: { 
+          dealId: currentDealId,
+          requestId: currentRequestId
+        },
       })
     } finally {
-      if (isMountedRef.current) {
+      console.log('[useDealData] Finally block:', {
+        currentRequestId,
+        latestRequestId: requestIdRef.current,
+        isMounted: isMountedRef.current,
+        willSetLoadingFalse: currentRequestId === requestIdRef.current && isMountedRef.current
+      })
+      
+      if (currentRequestId === requestIdRef.current && isMountedRef.current) {
         setLoading(false)
       }
+      fetchInProgressRef.current = false
     }
-  }, [dealId])
+  }, []) // ✅ EMPTY DEPENDENCIES - function never recreated
 
-  // Initial fetch
+  // Initial fetch - dealId changes trigger fetch
   useEffect(() => {
+    console.log('[useDealData] useEffect triggered:', { dealId })
     if (dealId) {
       fetchDeal()
     }
-  }, [dealId, fetchDeal])
+  }, [dealId, fetchDeal]) // ✅ fetchDeal is stable now (empty deps)
 
   // Cleanup
   useEffect(() => {
+    isMountedRef.current = true // ✅ Mount'da true qilish
+    
     return () => {
       isMountedRef.current = false
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort()
-      }
     }
   }, [])
 

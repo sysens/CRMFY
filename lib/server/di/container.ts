@@ -35,6 +35,14 @@ import { LeadService } from "@/lib/server/services/lead.service"
 import { AnalyticsService } from "@/lib/server/services/analytics/analytics.service"
 import { ReportService } from "@/lib/server/services/report/report.service"
 
+// Randevu services
+import { RandevuService } from "@/lib/services/randevu/randevu.service"
+import { SessionService } from "@/lib/services/randevu/session.service"
+import { CaptchaService } from "@/lib/services/randevu/captcha.service"
+import { RandevuCacheService } from "@/lib/services/randevu/cache.service"
+import { PDFParserService } from "@/lib/services/pdf/pdf-parser.service"
+import { RandevuRepository } from "@/lib/server/repositories/randevu.repository"
+
 // Service tokens for injection
 export const SERVICE_TOKENS = {
   ContactService: "ContactService",
@@ -43,6 +51,13 @@ export const SERVICE_TOKENS = {
   LeadService: "LeadService",
   AnalyticsService: "AnalyticsService",
   ReportService: "ReportService",
+  // Randevu services
+  RandevuService: "RandevuService",
+  SessionService: "SessionService",
+  CaptchaService: "CaptchaService",
+  RandevuCacheService: "RandevuCacheService",
+  PDFParserService: "PDFParserService",
+  RandevuRepository: "RandevuRepository",
 } as const
 
 // Register services as singletons
@@ -52,6 +67,14 @@ container.registerSingleton(SERVICE_TOKENS.TaskService, TaskService)
 container.registerSingleton(SERVICE_TOKENS.LeadService, LeadService)
 container.registerSingleton(SERVICE_TOKENS.AnalyticsService, AnalyticsService)
 container.registerSingleton(SERVICE_TOKENS.ReportService, ReportService)
+
+// Register Randevu services
+container.register(RandevuService, { useClass: RandevuService })
+container.register(SessionService, { useClass: SessionService })
+container.register(CaptchaService, { useClass: CaptchaService })
+container.register(RandevuCacheService, { useClass: RandevuCacheService })
+container.register(PDFParserService, { useClass: PDFParserService })
+container.register(RandevuRepository, { useClass: RandevuRepository })
 
 /**
  * Get a service instance from the container
@@ -72,6 +95,10 @@ export const services = {
   lead: () => container.resolve<LeadService>(SERVICE_TOKENS.LeadService),
   analytics: () => container.resolve<AnalyticsService>(SERVICE_TOKENS.AnalyticsService),
   report: () => container.resolve<ReportService>(SERVICE_TOKENS.ReportService),
+  // Randevu services
+  randevu: () => container.resolve(RandevuService),
+  pdfParser: () => container.resolve(PDFParserService),
+  randevuRepo: () => container.resolve(RandevuRepository),
 }
 
 export { container }

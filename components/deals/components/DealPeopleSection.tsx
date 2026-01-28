@@ -9,6 +9,7 @@
 import { User } from 'lucide-react'
 import type { Deal } from '../types'
 import { getInitials } from '../utils/formatters'
+import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload'
 import { 
   LABEL_PEOPLE, 
   LABEL_CONTACT, 
@@ -29,6 +30,9 @@ export function DealPeopleSection({ deal }: DealPeopleSectionProps) {
         {LABEL_PEOPLE}
       </h3>
       <div className="space-y-3">
+        {/* Randevu PDF Upload */}
+        <RandevuPdfUpload variant="full" />
+        
         {deal.contact && (
           <div className="p-3 bg-primary/5 border border-primary/10 rounded-lg">
             <p className="text-[10px] text-primary uppercase font-bold mb-2">

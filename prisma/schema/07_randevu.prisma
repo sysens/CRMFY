@@ -1,0 +1,37 @@
+// Randevu Check History Schema
+// Turkiya e-ikamet randevu tekshirish tarixi
+
+model RandevuCheck {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  userId          String
+  
+  // Application data
+  basvuruNo       String   // Registration Number
+  pasaportBelgeNo String   // Document Number
+  checkType       String   // 'email' | 'phone'
+  
+  // Check result
+  success         Boolean
+  status          String?  // Holat
+  permitType      String?  // İkamet İzni Türü
+  dates           String?  // Muddat
+  pttBarcode      String?  // PTT Barkod
+  error           String?
+  attempts        Int      @default(1)
+  
+  // Metadata
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  workspace       Workspace @relation("WorkspaceRandevuChecks", fields: [workspaceId], references: [id], onDelete: Cascade)
+  user            User      @relation("UserRandevuChecks", fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Indexes
+  @@index([workspaceId])
+  @@index([userId])
+  @@index([basvuruNo])
+  @@index([createdAt])
+  @@map("randevu_checks")
+}

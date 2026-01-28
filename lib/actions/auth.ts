@@ -58,18 +58,18 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
       return { error: "Tanlangan ish joyi topilmadi" }
     }
 
-      const sessionResult = await createSession(user.id, chosen.workspaceId)
-      const cookieStore = await cookies()
-      
-      cookieStore.set({
-        name: SESSION_COOKIE_NAME,
-        value: sessionResult.session.id,
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        expires: sessionResult.session.expiresAt,
-      })
+    const sessionResult = await createSession(user.id, chosen.workspaceId)
+    
+    // ✅ cookieStore allaqachon yuqorida e'lon qilingan, qayta e'lon qilmaslik kerak
+    cookieStore.set({
+      name: SESSION_COOKIE_NAME,
+      value: sessionResult.session.id,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      expires: sessionResult.session.expiresAt,
+    })
 
     if (rememberMe) {
       const { token, expiresAt } = await createRefreshToken(user.id)

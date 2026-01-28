@@ -39,7 +39,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname)
   },
-  serverExternalPackages: ['pdf-parse'],
+  serverExternalPackages: ['pdf-parse', 'pdf2json'],
   headers: async () => [
     {
       source: '/(.*)',

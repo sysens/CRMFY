@@ -271,21 +271,17 @@ export function useLoginSubmit({
         
         // Redirect with return URL support and error handling
         try {
-          if (res.isAdmin) {
-            router.push(ADMIN_RETURN_URL)
-          } else {
-            // Validate return URL to prevent open redirect
-            // Must start with / but not // and must not contain protocol
-            const safeReturnUrl = (() => {
-              if (returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
-                if (!returnUrl.includes('://')) {
-                  return returnUrl
-                }
+          // Always redirect to dashboard first for better UX
+          // Admin can navigate to /administrator from there
+          const safeReturnUrl = (() => {
+            if (returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
+              if (!returnUrl.includes('://')) {
+                return returnUrl
               }
-              return DEFAULT_RETURN_URL
-            })()
-            router.push(safeReturnUrl)
-          }
+            }
+            return DEFAULT_RETURN_URL
+          })()
+          router.push(safeReturnUrl)
           router.refresh()
         } catch (routerError) {
           // Fallback if router fails

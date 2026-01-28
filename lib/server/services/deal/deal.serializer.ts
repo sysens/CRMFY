@@ -10,7 +10,7 @@ const DEAL_INCLUDE = {
 }
 
 export async function serializeDeal(workspaceId: string, dealId: string) {
-  const [deal, customFields] = await Promise.all([
+  const [deal, customFieldValues] = await Promise.all([
     prisma.deal.findFirst({
       where: { id: dealId, workspaceId, deletedAt: null },
       include: DEAL_INCLUDE,
@@ -26,6 +26,14 @@ export async function serializeDeal(workspaceId: string, dealId: string) {
   ])
 
   if (!deal) return null
+
+  // Serialize custom fields properly
+  const customFields = customFieldValues.map(cfv => ({
+    id: cfv.id,
+    fieldId: cfv.fieldId,
+    value: cfv.valueJson,
+    field: cfv.field,
+  }))
 
   return { ...deal, customFields }
 }
