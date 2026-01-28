@@ -1,0 +1,125 @@
+import { Prisma, Provider } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { encryptSecret } from "@/lib/server/crypto"
+import { logger } from "@/lib/server/logger"
+import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
+import { setRedisValue, REDIS_KEY_PREFIX, REDIS_SESSION_ID_PREFIX, extractWaitSeconds } from "./utils"
+
+interface SendCodeInput {
+  phone: string
+  name?: string
+  workspaceId: string
+}
+
+interface SendCodeResult {
+  success: boolean
+  step?: string
+  channelAccountId?: string
+  message?: string
+  error?: string
+  waitSeconds?: number | null
+  status?: number
+}
+
+export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResult> {
+  const { phone, name, workspaceId } = input
+
+  const apiId = process.env.TELEGRAM_API_ID
+  const apiHash = process.env.TELEGRAM_API_HASH
+
+  if (!apiId || !apiHash) {
+    return {
+      success: false,
+      error: "Telegram API credentials not configured. Please set TELEGRAM_API_ID and TELEGRAM_API_HASH in .env",
+      status: 500,
+    }
+  }
+
+  try {
+    const client = await createTelegramClient({
+      apiId: parseInt(apiId),
+      apiHash,
+      phone,
+    })
+
+    const { phoneCodeHash } = await sendPhoneCode(client, phone)
+    const sessionString = getSessionString(client)
+
+    const existing = await prisma.channelAccount.findFirst({
+      where: { workspaceId, provider: Provider.telegram },
+    })
+
+    const account = existing
+      ? await prisma.channelAccount.update({
+          where: { id: existing.id },
+          data: { name: name ?? "Telegram Account", status: "pending_code" },
+        })
+      : await prisma.channelAccount.create({
+          data: {
+            workspaceId,
+            provider: Provider.telegram,
+            name: name ?? "Telegram Account",
+            accessTokenEncrypted: "",
+            status: "pending_code",
+          },
+        })
+
+    await prisma.telegramSession.upsert({
+      where: { channelAccountId: account.id },
+      update: {
+        phone,
+        apiId: encryptSecret(apiId),
+        apiHash: encryptSecret(apiHash),
+        phoneCodeHash,
+        sessionString: encryptSecret(sessionString),
+        status: "pending_code",
+      },
+      create: {
+        workspaceId,
+        channelAccountId: account.id,
+        phone,
+        apiId: encryptSecret(apiId),
+        apiHash: encryptSecret(apiHash),
+        phoneCodeHash,
+        sessionString: encryptSecret(sessionString),
+        status: "pending_code",
+      },
+    })
+
+    await setRedisValue(`${REDIS_KEY_PREFIX}${account.id}`, sessionString, 600)
+    await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${account.id}`, client.sessionId, 600)
+
+    return {
+      success: true,
+      step: "code_sent",
+      channelAccountId: account.id,
+      message: "SMS kod yuborildi",
+    }
+  } catch (error) {
+    logger.error({ error, phone }, "Telegram send code error")
+    const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
+    const waitSeconds = extractWaitSeconds(rawMessage)
+
+    const isTimeoutError =
+      rawMessage.includes("TELEGRAM_TIMEOUT") ||
+      rawMessage.includes("Timeout") ||
+      (error as { code?: string })?.code === "TELEGRAM_TIMEOUT"
+
+    let message: string
+    if (isTimeoutError) {
+      message = "Telegram servisi javob bermadi. Iltimos, keyinroq qayta urinib ko'ring yoki administrator bilan bog'laning."
+      logger.error({ phone }, "Telegram service timeout - service may not be running")
+    } else if (waitSeconds) {
+      message = `Telegram limit. ${waitSeconds} soniya kuting.`
+    } else {
+      message = rawMessage
+    }
+
+    return {
+      success: false,
+      error: message,
+      waitSeconds,
+      status: isTimeoutError ? 503 : 400,
+    }
+  }
+}

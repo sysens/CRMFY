@@ -41,10 +41,10 @@ export async function signInWith2FA(
     })
   )
 
-  // Wait for response
+  // Wait for response - telegram-service 'signed-in' action yuboradi
   const response = await waitForResponse(
     telegramChannels.authResponse,
-    (data) => data.sessionId === client.sessionId && data.action === 'signed-in-2fa',
+    (data) => data.sessionId === client.sessionId && data.action === 'signed-in',
     TIMEOUT.AUTH
   )
 

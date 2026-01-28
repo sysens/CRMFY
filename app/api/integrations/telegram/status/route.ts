@@ -6,6 +6,7 @@ import { prisma } from "@/lib/server/db"
 import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
 import { getMe, disconnectTelegramClient } from "@/lib/server/telegram-client"
+import { logger } from "@/lib/server/logger"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
@@ -61,52 +62,47 @@ export async function GET(req: NextRequest) {
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
-      try {
-        isOnline = true // Assume online if session exists, service manages real status
-        const me = await getMe(account.id)
-        if (me) {
-          connectedUser = {
-            id: me.id?.toString(),
-            username: me.username,
-            firstName: me.firstName,
-            lastName: me.lastName,
-            phone: me.phone,
-          }
+      isOnline = true
+      const me = await getMe(account.id)
+      if (me) {
+        connectedUser = {
+          id: me.id?.toString(),
+          username: me.username,
+          firstName: me.firstName,
+          lastName: me.lastName,
+          phone: me.phone,
         }
-        } catch (error) {
-          console.error("Error getting connected user info:", error)
-          const message = error instanceof Error ? error.message : ""
-          isOnline = false
-
-          if (message.includes("Client not found") || message.includes("AUTH_KEY_UNREGISTERED")) {
-            await prisma.channelAccount.update({
-              where: { id: account.id },
-              data: { status: "disconnected" },
-            })
-
-            if (account.telegramSession) {
-              await prisma.telegramSession.update({
-                where: { channelAccountId: account.id },
-                data: { status: "disconnected" },
-              })
-            }
-
-            await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
-            await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
-
-            account = {
-              ...account,
-              status: "disconnected",
-              telegramSession: account.telegramSession
-                ? { ...account.telegramSession, status: "disconnected" }
-                : account.telegramSession,
-            }
-          }
-        }
-      } catch (error) {
-        console.error("Error getting connected user:", error)
       }
+    } catch (error) {
+      logger.error({ error, accountId: account.id }, "Error getting connected user info")
+      const message = error instanceof Error ? error.message : ""
+      isOnline = false
 
+      if (message.includes("Client not found") || message.includes("AUTH_KEY_UNREGISTERED")) {
+        await prisma.channelAccount.update({
+          where: { id: account.id },
+          data: { status: "disconnected" },
+        })
+
+        if (account.telegramSession) {
+          await prisma.telegramSession.update({
+            where: { channelAccountId: account.id },
+            data: { status: "disconnected" },
+          })
+        }
+
+        await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
+        await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+
+        account = {
+          ...account,
+          status: "disconnected",
+          telegramSession: account.telegramSession
+            ? { ...account.telegramSession, status: "disconnected" }
+            : account.telegramSession,
+        }
+      }
+    }
   }
 
   return NextResponse.json({
@@ -118,12 +114,12 @@ export async function GET(req: NextRequest) {
     },
     telegramSession: account.telegramSession
       ? {
-        phone: account.telegramSession.phone,
-        status: account.telegramSession.status,
-        connectedUsername: account.telegramSession.connectedUsername,
-        connectedFirstName: account.telegramSession.connectedFirstName,
-        lastSyncAt: account.telegramSession.lastSyncAt,
-      }
+          phone: account.telegramSession.phone,
+          status: account.telegramSession.status,
+          connectedUsername: account.telegramSession.connectedUsername,
+          connectedFirstName: account.telegramSession.connectedFirstName,
+          lastSyncAt: account.telegramSession.lastSyncAt,
+        }
       : null,
     connectedUser,
     isOnline,
