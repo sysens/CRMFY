@@ -42,17 +42,27 @@ interface OpenRouterResponse {
 export class CaptchaService {
   private readonly BASE_URL = 'https://e-ikamet.goc.gov.tr';
   private readonly USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/121.0';
-  private readonly OPENROUTER_API_KEYS: string[];
-  private currentKeyIndex = 0;
+  private static failedKeyIndices: Set<number> = new Set();
+  private static lastResetTime: number = 0;
+  private static readonly RESET_INTERVAL_MS = 60 * 60 * 1000;
 
-  constructor() {
-    // Environment variable'dan API key'larni olish
+  constructor() {}
+
+  private getApiKeys(): string[] {
     const apiKeys = process.env.OPENROUTER_API_KEYS;
     if (!apiKeys) {
       throw new Error('OPENROUTER_API_KEYS environment variable is not set');
     }
-    this.OPENROUTER_API_KEYS = apiKeys.split(',').map(key => key.trim());
-    logger.info({ keyCount: this.OPENROUTER_API_KEYS.length }, 'Captcha service initialized');
+    return apiKeys.split(',').map(key => key.trim()).filter(key => key.length > 0);
+  }
+
+  private resetFailedKeysIfNeeded(): void {
+    const now = Date.now();
+    if (now - CaptchaService.lastResetTime > CaptchaService.RESET_INTERVAL_MS) {
+      CaptchaService.failedKeyIndices.clear();
+      CaptchaService.lastResetTime = now;
+      logger.info('Reset failed API keys - starting fresh');
+    }
   }
 
   /**
@@ -92,10 +102,9 @@ export class CaptchaService {
   }
 
   /**
-   * AI bilan captcha yechish
+   * AI bilan captcha yechish - barcha API key'larni ketma-ket sinab ko'radi
    */
-  private async solveCaptchaWithAI(gifBuffer: Buffer, retryCount = 0): Promise<string | null> {
-    // GIF ni PNG ga convert qilish
+  private async solveCaptchaWithAI(gifBuffer: Buffer): Promise<string | null> {
     const pngBuffer = await sharp(gifBuffer).png().toBuffer();
     const base64Image = pngBuffer.toString('base64');
 
@@ -117,87 +126,79 @@ export class CaptchaService {
       max_tokens: 20
     };
 
-    try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${this.getCurrentApiKey()}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
-          'X-Title': 'EduCRM Captcha Solver'
-        },
-        body: JSON.stringify(requestBody)
-      });
+    this.resetFailedKeysIfNeeded();
+    const apiKeys = this.getApiKeys();
+    
+    logger.info({ 
+      totalKeys: apiKeys.length, 
+      failedKeys: CaptchaService.failedKeyIndices.size 
+    }, 'Starting captcha solve with available API keys');
 
-      const data = await response.json() as OpenRouterResponse;
+    for (let keyIndex = 0; keyIndex < apiKeys.length; keyIndex++) {
+      if (CaptchaService.failedKeyIndices.has(keyIndex)) {
+        logger.debug({ keyIndex }, 'Skipping failed key');
+        continue;
+      }
 
-      // Limit tugadi yoki provider xatosi
-      if (data.error) {
-        const errorMsg = data.error.message || JSON.stringify(data.error);
+      const currentKey = apiKeys[keyIndex];
+      logger.info({ keyIndex, maskedKey: this.maskApiKey(currentKey) }, 'Trying API key');
 
-        // Rate limit yoki provider xatosi
-        if (errorMsg.includes('rate limit') ||
-            errorMsg.includes('Provider returned error') ||
-            errorMsg.includes('limit') ||
-            errorMsg.includes('quota')) {
+      try {
+        const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${currentKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
+            'X-Title': 'EduCRM Captcha Solver'
+          },
+          body: JSON.stringify(requestBody)
+        });
 
-          logger.warn({ retryCount, keyIndex: this.currentKeyIndex }, 'API limit reached');
+        const data = await response.json() as OpenRouterResponse;
 
-          // Agar barcha key'lar sinab ko'rilmagan bo'lsa
-          if (retryCount < this.OPENROUTER_API_KEYS.length - 1) {
-            this.rotateApiKey();
-            logger.info({ newKeyIndex: this.currentKeyIndex }, 'Rotating to next API key');
-            return await this.solveCaptchaWithAI(gifBuffer, retryCount + 1);
-          } else {
-            logger.error('All API keys exhausted');
-            return null;
+        if (data.error) {
+          const errorMsg = data.error.message || JSON.stringify(data.error);
+          
+          if (errorMsg.includes('rate limit') ||
+              errorMsg.includes('Provider returned error') ||
+              errorMsg.includes('limit') ||
+              errorMsg.includes('quota') ||
+              errorMsg.includes('exceeded')) {
+            
+            logger.warn({ keyIndex, errorMsg }, 'API key limit reached, marking as failed');
+            CaptchaService.failedKeyIndices.add(keyIndex);
+            continue;
           }
+          
+          logger.error({ keyIndex, errorMsg }, 'API error (not rate limit)');
+          continue;
         }
 
-        throw new Error(errorMsg);
-      }
+        let result = data.choices[0].message.content.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+        if (result.length > 8) result = result.substring(0, 8);
 
-      let result = data.choices[0].message.content.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+        logger.info({ captchaText: result, keyIndex }, 'Captcha solved successfully');
+        return result;
 
-      if (result.length > 8) result = result.substring(0, 8);
-
-      logger.info({ captchaText: result }, 'Captcha solved');
-
-      return result;
-    } catch (error) {
-      const err = error as Error;
-
-      // Network xatosi
-      if (err.message.includes('socket') || err.message.includes('network')) {
-        logger.warn({ retryCount }, 'Network error, retrying');
-
-        if (retryCount < this.OPENROUTER_API_KEYS.length - 1) {
-          this.rotateApiKey();
-          return await this.solveCaptchaWithAI(gifBuffer, retryCount + 1);
+      } catch (error) {
+        const err = error as Error;
+        logger.error({ keyIndex, error: err.message }, 'Request failed');
+        
+        if (err.message.includes('socket') || err.message.includes('network') || err.message.includes('ECONNRESET')) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
         }
+        continue;
       }
-
-      throw error;
     }
+
+    logger.error({ 
+      totalKeys: apiKeys.length, 
+      failedKeys: CaptchaService.failedKeyIndices.size 
+    }, 'All API keys exhausted');
+    return null;
   }
 
-  /**
-   * Keyingi API key'ga o'tish
-   */
-  private rotateApiKey(): void {
-    this.currentKeyIndex = (this.currentKeyIndex + 1) % this.OPENROUTER_API_KEYS.length;
-  }
-
-  /**
-   * Hozirgi API key'ni olish
-   */
-  private getCurrentApiKey(): string {
-    return this.OPENROUTER_API_KEYS[this.currentKeyIndex];
-  }
-
-  /**
-   * API key'ni mask qilish (security uchun)
-   */
   private maskApiKey(key: string): string {
     if (key.length < 15) return '***';
     return key.substring(0, 10) + '...' + key.substring(key.length - 4);
