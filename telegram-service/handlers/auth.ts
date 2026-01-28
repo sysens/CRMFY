@@ -98,54 +98,63 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
           )
           
           logger.info(`[DEBUG] Response published for send-code`)
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
-          logger.error(`[DEBUG] Send code error for ${sessionId}:`, errorMessage)
-          throw error
+          } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
+            logger.error(`[DEBUG] Send code error for ${sessionId}:`, errorMessage)
+            throw error
+          }
+      } else if (action === 'sign-in') {
+        logger.info(`[DEBUG] sign-in action received. sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`)
+        
+        const client = tempClients.get(sessionId)
+        if (!client) {
+          logger.error(`[DEBUG] Client NOT found for session: ${sessionId}`)
+          throw new Error('Client not found for session')
         }
-    } else if (action === 'sign-in') {
-      const client = tempClients.get(sessionId)
-      if (!client) {
-        throw new Error('Client not found for session')
-      }
-      if (!phone || !code || !data.phoneCodeHash) {
-        throw new Error('Phone, code, and phoneCodeHash are required')
-      }
-
-      try {
-        await client.invoke(
-          new Api.auth.SignIn({
-            phoneNumber: phone,
-            phoneCodeHash: data.phoneCodeHash,
-            phoneCode: code,
-          })
-        )
-
-        const sessionString = (client.session as StringSession).save()
-
-        if (!sessionString) {
-          throw new Error('Failed to save session string')
+        if (!phone || !code || !data.phoneCodeHash) {
+          logger.error(`[DEBUG] Missing required fields: phone=${!!phone}, code=${!!code}, phoneCodeHash=${!!data.phoneCodeHash}`)
+          throw new Error('Phone, code, and phoneCodeHash are required')
         }
 
-        // ✅ Encrypt session string before sending
-        const encryptedSession = encrypt(sessionString)
+        logger.info(`[DEBUG] Attempting sign-in with code: ${code?.slice(0, 2)}***`)
+        try {
+          await client.invoke(
+            new Api.auth.SignIn({
+              phoneNumber: phone,
+              phoneCodeHash: data.phoneCodeHash,
+              phoneCode: code,
+            })
+          )
 
-        // ✅ Track success metrics
-        trackAuthAttempt(true)
+          const me = await client.getMe()
+          const sessionString = (client.session as StringSession).save()
 
-        await safeRedisPublish(
-          publisher,
-          telegramChannels.authResponse,
-          JSON.stringify({
-            sessionId,
-            success: true,
-            action: 'signed-in',
-            sessionString: encryptedSession,
-          })
-        )
+          if (!sessionString) {
+            throw new Error('Failed to save session string')
+          }
 
-        tempClients.delete(sessionId)
-        tempClientTimestamps.delete(sessionId)
+          const encryptedSession = encrypt(sessionString)
+          trackAuthAttempt(true)
+
+          await safeRedisPublish(
+            publisher,
+            telegramChannels.authResponse,
+            JSON.stringify({
+              sessionId,
+              success: true,
+              action: 'signed-in',
+              sessionString: encryptedSession,
+              user: {
+                id: me.id?.toString(),
+                username: me.username,
+                firstName: me.firstName,
+                lastName: me.lastName,
+              },
+            })
+          )
+
+          tempClients.delete(sessionId)
+          tempClientTimestamps.delete(sessionId)
       } catch (error) {
         const telegramError = error as TelegramError
         const errorMessage = error instanceof Error ? error.message : 'Failed to sign in'
