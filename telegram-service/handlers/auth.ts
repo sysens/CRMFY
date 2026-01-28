@@ -171,23 +171,22 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
         const telegramError = error as TelegramError
         const errorMessage = error instanceof Error ? error.message : 'Failed to sign in'
 
-        if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
-          const sessionString = (client.session as StringSession).save()
-          // ✅ Encrypt session string
-          const encryptedSession = encrypt(sessionString)
-          await safeRedisPublish(
-            publisher,
-            telegramChannels.authResponse,
-            JSON.stringify({
-              sessionId,
-              success: false,
-              action: 'sign-in',
-              error: 'SESSION_PASSWORD_NEEDED',
-              sessionString: encryptedSession,
-            })
-          )
-          return
-        }
+          if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
+            const sessionString = (client.session as StringSession).save()
+            const encryptedSession = encrypt(sessionString)
+            await safeRedisPublish(
+              publisher,
+              telegramChannels.authResponse,
+              JSON.stringify({
+                sessionId,
+                success: true,
+                action: 'signed-in',
+                need2FA: true,
+                sessionString: encryptedSession,
+              })
+            )
+            return
+          }
 
         logger.error(`Sign in error for ${sessionId}:`, errorMessage)
         throw error

@@ -340,12 +340,16 @@ export async function POST(req: NextRequest) {
           },
         })
         } catch (error) {
-          const currentSessionString = client ? getSessionString(client) : ""
           interface TelegramError {
             message?: string
             errorMessage?: string
+            details?: {
+              sessionString?: string
+              need2FA?: boolean
+            }
           }
           const errorObj = error as TelegramError
+          const currentSessionString = errorObj?.details?.sessionString || (client ? getSessionString(client) : "")
           if (errorObj?.message?.includes("SESSION_PASSWORD_NEEDED") || errorObj?.errorMessage === "SESSION_PASSWORD_NEEDED") {
             await prisma.telegramSession.update({
               where: { channelAccountId },
