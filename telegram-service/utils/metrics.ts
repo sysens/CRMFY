@@ -49,6 +49,11 @@ export function setActiveConnections(count: number) {
   metrics.activeConnections = count
 }
 
+export function setIdleConnections(count: number) {
+  // For now, just log - we could track idle connections separately if needed
+  logger.debug(`Idle connections set to: ${count}`)
+}
+
 export function getMetrics() {
   return { ...metrics }
 }

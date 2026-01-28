@@ -1,7 +1,7 @@
 import { TelegramClient } from 'telegram'
 import { logger } from './logger'
 import { activeClients, healthCheckIntervals } from '../state'
-import { setActiveConnections, setIdleConnections } from '../../lib/server/telegram-metrics'
+import { setActiveConnections, setIdleConnections } from './metrics'
 
 const MAX_IDLE_TIME = 30 * 60 * 1000 // 30 minutes
 const CLEANUP_INTERVAL = 5 * 60 * 1000 // 5 minutes
