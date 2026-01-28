@@ -192,19 +192,32 @@ export async function POST(req: NextRequest) {
         channelAccountId: account.id,
         message: "SMS kod yuborildi",
       })
-        } catch (error) {
-          logger.error({ error, phone }, "Telegram send code error")
-          const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
-          const waitSeconds = extractWaitSeconds(rawMessage)
-          const message = waitSeconds
-            ? `Telegram limit. ${waitSeconds} soniya kuting.`
-            : rawMessage
-          return NextResponse.json(
-            { error: message, waitSeconds },
-            { status: 400 }
-          )
-        }
-  }
+      } catch (error) {
+            logger.error({ error, phone }, "Telegram send code error")
+            const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
+            const waitSeconds = extractWaitSeconds(rawMessage)
+            
+            // Check for timeout error - likely telegram-service not running
+            const isTimeoutError = rawMessage.includes('TELEGRAM_TIMEOUT') || 
+                                   rawMessage.includes('Timeout') ||
+                                   (error as { code?: string })?.code === 'TELEGRAM_TIMEOUT'
+            
+            let message: string
+            if (isTimeoutError) {
+              message = "Telegram servisi javob bermadi. Iltimos, keyinroq qayta urinib ko'ring yoki administrator bilan bog'laning."
+              logger.error({ phone }, "Telegram service timeout - service may not be running")
+            } else if (waitSeconds) {
+              message = `Telegram limit. ${waitSeconds} soniya kuting.`
+            } else {
+              message = rawMessage
+            }
+            
+            return NextResponse.json(
+              { error: message, waitSeconds },
+              { status: isTimeoutError ? 503 : 400 }
+            )
+          }
+    }
 
     if (parsed.data.step === "verify_code") {
     const { channelAccountId, code } = parsed.data
