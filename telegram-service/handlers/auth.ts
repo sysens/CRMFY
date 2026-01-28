@@ -192,12 +192,16 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
         throw error
       }
     } else if (action === 'sign-in-2fa') {
+      logger.info(`[DEBUG] sign-in-2fa action received. sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`)
       let client = tempClients.get(sessionId)
+      logger.info(`[DEBUG] Client found: ${!!client}, has sessionString: ${!!data.sessionString}, has password: ${!!password}`)
+      
       if (!password) {
         throw new Error('Password is required')
       }
 
       if (!client && data.sessionString) {
+        logger.info(`[DEBUG] Creating new client from sessionString for 2FA`)
         // ✅ Decrypt session string before use
         const { decrypt } = await import('../utils/crypto')
         const decryptedSession = decrypt(data.sessionString)
