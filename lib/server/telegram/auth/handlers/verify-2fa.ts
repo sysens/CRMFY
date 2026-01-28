@@ -1,0 +1,189 @@
+import { prisma } from "@/lib/server/db"
+import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { logger } from "@/lib/server/logger"
+import {
+  signInWith2FA,
+  getSessionString,
+  activateTelegramClient,
+  type TelegramClientStub,
+} from "@/lib/server/telegram"
+import {
+  setRedisValue,
+  getRedisValue,
+  deleteRedisValue,
+  resetTelegramAuthState,
+  extractWaitSeconds,
+  REDIS_KEY_PREFIX,
+  REDIS_SESSION_ID_PREFIX,
+  type TelegramError,
+} from "./utils"
+
+interface Verify2FAInput {
+  channelAccountId: string
+  password: string
+}
+
+interface Verify2FAResult {
+  success: boolean
+  step?: string
+  user?: {
+    id?: string
+    username?: string
+    firstName?: string
+    lastName?: string
+  }
+  error?: string
+  waitSeconds?: number | null
+  reset?: boolean
+  status?: number
+}
+
+export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAResult> {
+  const { channelAccountId, password } = input
+
+  const telegramSession = await prisma.telegramSession.findUnique({
+    where: { channelAccountId },
+  })
+
+  if (!telegramSession) {
+    return { success: false, error: "Session topilmadi", status: 404 }
+  }
+
+  if (telegramSession.status !== "pending_2fa") {
+    await resetTelegramAuthState(channelAccountId)
+    return {
+      success: false,
+      error: "Sessiya eskirgan. Iltimos, kodni qaytadan yuboring.",
+      reset: true,
+      status: 400,
+    }
+  }
+
+  try {
+    let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+    logger.debug({ channelAccountId, hasSession: !!sessionString }, "Retrieved session from Redis")
+
+    if (!sessionString) {
+      sessionString = decryptSecret(telegramSession.sessionString)
+      logger.debug({ channelAccountId }, "Decrypted session from database")
+    }
+
+    if (!sessionString || sessionString.trim().length === 0) {
+      logger.warn({ channelAccountId }, "Invalid session string")
+      await resetTelegramAuthState(channelAccountId)
+      return {
+        success: false,
+        error: "Sessiya yaroqsiz. Iltimos, kodni qaytadan yuboring.",
+        reset: true,
+        status: 400,
+      }
+    }
+
+    const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+    let client: TelegramClientStub
+    if (storedSessionId) {
+      client = {
+        sessionId: storedSessionId,
+        phone: telegramSession.phone,
+        sessionString,
+      }
+    } else {
+      const fallbackSessionId = `auth-${telegramSession.phone}-${Date.now()}`
+      await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, fallbackSessionId, 600)
+      client = {
+        sessionId: fallbackSessionId,
+        phone: telegramSession.phone,
+        sessionString,
+      }
+    }
+
+    let user = await signInWith2FA(client, password)
+
+    const finalSessionString = getSessionString(client)
+
+    await prisma.telegramSession.update({
+      where: { channelAccountId },
+      data: {
+        sessionString: encryptSecret(finalSessionString),
+        status: "connected",
+        connectedUserId: user.id?.toString(),
+        connectedUsername: user.username,
+        connectedFirstName: user.firstName,
+      },
+    })
+
+    await prisma.channelAccount.update({
+      where: { id: channelAccountId },
+      data: {
+        status: "active",
+        name: user.firstName || user.username || "Telegram Account",
+        externalId: user.id?.toString(),
+        accessTokenEncrypted: encryptSecret(finalSessionString),
+        credentials: {
+          id: user.id?.toString(),
+          phone: telegramSession.phone,
+          username: user.username,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        },
+      },
+    })
+
+    await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+    await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+    try {
+      const activatedUser = await activateTelegramClient(channelAccountId)
+      if (activatedUser) {
+        user = {
+          id: activatedUser.id,
+          username: activatedUser.username,
+          firstName: activatedUser.firstName,
+          lastName: activatedUser.lastName,
+        }
+      }
+    } catch (activateError) {
+      logger.error({ error: activateError, channelAccountId }, "Failed to activate telegram client")
+    }
+
+    return {
+      success: true,
+      step: "connected",
+      user: {
+        id: user.id?.toString(),
+        username: user.username,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      },
+    }
+  } catch (error) {
+    logger.error({ error, channelAccountId }, "Telegram 2FA error")
+
+    const errorObj = error as TelegramError
+    let errorMessage = errorObj?.message || "2FA parolida xatolik"
+
+    if (errorObj?.message?.includes("PASSWORD_HASH_INVALID")) {
+      errorMessage = "Noto'g'ri 2FA paroli kiritildi."
+    } else if (errorObj?.message?.includes("AUTH_KEY_UNREGISTERED")) {
+      errorMessage = "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring."
+      await resetTelegramAuthState(channelAccountId)
+      return {
+        success: false,
+        error: errorMessage,
+        reset: true,
+        status: 400,
+      }
+    }
+
+    const waitSeconds = extractWaitSeconds(errorMessage)
+    const responseMessage = waitSeconds ? `Telegram limit. ${waitSeconds} soniya kuting.` : errorMessage
+
+    return {
+      success: false,
+      error: responseMessage,
+      waitSeconds,
+      status: 400,
+    }
+  }
+}

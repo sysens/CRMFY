@@ -5,23 +5,15 @@
 
 import { Redis } from "ioredis"
 import { logger } from "./logger"
+import { TelegramTimeoutError } from "./telegram/errors/telegram-errors"
 
-export class TelegramTimeoutError extends Error {
-  constructor(operation: string, timeoutMs: number) {
-    super(`Telegram ${operation} timed out after ${timeoutMs}ms`)
-    this.name = "TelegramTimeoutError"
-  }
-}
+export { TelegramTimeoutError }
 
-export interface TelegramResponseFilter<T = any> {
+export interface TelegramResponseFilter<T = unknown> {
   (data: T): boolean
 }
 
-/**
- * Wait for a response from Redis pub/sub with timeout
- * Generic utility to avoid code duplication
- */
-export async function waitForTelegramResponse<T = any>(
+export async function waitForTelegramResponse<T = unknown>(
   subscriber: Redis,
   channel: string,
   filter: TelegramResponseFilter<T>,
@@ -31,7 +23,7 @@ export async function waitForTelegramResponse<T = any>(
     let isResolved = false
     let handler: ((ch: string, message: string) => void) | null = null
     let timeoutId: NodeJS.Timeout | null = null
-    
+
     const cleanup = () => {
       if (timeoutId) {
         clearTimeout(timeoutId)
@@ -46,7 +38,7 @@ export async function waitForTelegramResponse<T = any>(
         }
       }
     }
-    
+
     timeoutId = setTimeout(() => {
       if (!isResolved) {
         isResolved = true
@@ -57,7 +49,7 @@ export async function waitForTelegramResponse<T = any>(
 
     handler = (ch: string, message: string) => {
       if (isResolved) return
-      
+
       if (ch === channel) {
         try {
           const data = JSON.parse(message) as T
@@ -78,15 +70,12 @@ export async function waitForTelegramResponse<T = any>(
       subscriber.on("message", handler)
     } catch (error) {
       cleanup()
-      reject(new Error(`Failed to set up message listener: ${error instanceof Error ? error.message : 'Unknown error'}`))
+      reject(new Error(`Failed to set up message listener: ${error instanceof Error ? error.message : "Unknown error"}`))
     }
   })
 }
 
-/**
- * Wait for response with nullable result (for health checks)
- */
-export async function waitForTelegramResponseNullable<T = any>(
+export async function waitForTelegramResponseNullable<T = unknown>(
   subscriber: Redis,
   channel: string,
   filter: TelegramResponseFilter<T>,

@@ -1,0 +1,212 @@
+import { prisma } from "@/lib/server/db"
+import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { logger } from "@/lib/server/logger"
+import {
+  createTelegramClient,
+  signInWithCode,
+  getSessionString,
+  activateTelegramClient,
+  type TelegramClientStub,
+} from "@/lib/server/telegram"
+import {
+  setRedisValue,
+  getRedisValue,
+  deleteRedisValue,
+  resetTelegramAuthState,
+  extractWaitSeconds,
+  REDIS_KEY_PREFIX,
+  REDIS_SESSION_ID_PREFIX,
+  type TelegramError,
+} from "./utils"
+
+interface VerifyCodeInput {
+  channelAccountId: string
+  code: string
+}
+
+interface VerifyCodeResult {
+  success: boolean
+  step?: string
+  channelAccountId?: string
+  message?: string
+  user?: {
+    id?: string
+    username?: string
+    firstName?: string
+    lastName?: string
+  }
+  error?: string
+  waitSeconds?: number | null
+  reset?: boolean
+  status?: number
+}
+
+export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCodeResult> {
+  const { channelAccountId, code } = input
+
+  const telegramSession = await prisma.telegramSession.findUnique({
+    where: { channelAccountId },
+  })
+
+  if (!telegramSession) {
+    return { success: false, error: "Session topilmadi", status: 404 }
+  }
+
+  if (telegramSession.status !== "pending_code" || !telegramSession.phoneCodeHash) {
+    await resetTelegramAuthState(channelAccountId)
+    return {
+      success: false,
+      error: "Sessiya eskirgan. Iltimos, kodni qaytadan yuboring.",
+      reset: true,
+      status: 400,
+    }
+  }
+
+  let client: TelegramClientStub | undefined
+  let storedSessionId: string | null = null
+
+  try {
+    let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+    if (!sessionString) {
+      sessionString = decryptSecret(telegramSession.sessionString)
+    }
+
+    storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+    const apiIdStr = decryptSecret(telegramSession.apiId)
+    const apiHash = decryptSecret(telegramSession.apiHash)
+
+    if (storedSessionId) {
+      client = {
+        sessionId: storedSessionId,
+        phone: telegramSession.phone,
+        sessionString,
+      }
+    } else {
+      client = await createTelegramClient({
+        apiId: parseInt(apiIdStr),
+        apiHash: apiHash,
+        phone: telegramSession.phone,
+      })
+    }
+
+    let user = await signInWithCode(client, telegramSession.phone, telegramSession.phoneCodeHash!, code)
+
+    const finalSessionString = getSessionString(client)
+
+    await prisma.telegramSession.update({
+      where: { channelAccountId },
+      data: {
+        sessionString: encryptSecret(finalSessionString),
+        status: "connected",
+        connectedUserId: user.id?.toString(),
+        connectedUsername: user.username,
+        connectedFirstName: user.firstName,
+      },
+    })
+
+    await prisma.channelAccount.update({
+      where: { id: channelAccountId },
+      data: {
+        status: "active",
+        name: user.firstName || user.username || "Telegram Account",
+        externalId: user.id?.toString(),
+        accessTokenEncrypted: encryptSecret(finalSessionString),
+        credentials: {
+          id: user.id?.toString(),
+          phone: telegramSession.phone,
+          username: user.username,
+          firstName: user.firstName,
+          lastName: user.lastName,
+        },
+      },
+    })
+
+    await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+    await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+    try {
+      const activatedUser = await activateTelegramClient(channelAccountId)
+      if (activatedUser) {
+        user = {
+          id: activatedUser.id,
+          username: activatedUser.username,
+          firstName: activatedUser.firstName,
+          lastName: activatedUser.lastName,
+        }
+      }
+    } catch (activateError) {
+      logger.error({ error: activateError, channelAccountId }, "Failed to activate telegram client")
+    }
+
+    return {
+      success: true,
+      step: "connected",
+      user: {
+        id: user.id?.toString(),
+        username: user.username,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      },
+    }
+  } catch (error) {
+    const errorObj = error as TelegramError
+    const currentSessionString = errorObj?.details?.sessionString || (client ? getSessionString(client) : "")
+
+    if (errorObj?.message?.includes("SESSION_PASSWORD_NEEDED") || errorObj?.errorMessage === "SESSION_PASSWORD_NEEDED") {
+      await prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: {
+          sessionString: encryptSecret(currentSessionString),
+          status: "pending_2fa",
+        },
+      })
+
+      await prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: { status: "pending_2fa" },
+      })
+
+      await setRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`, currentSessionString, 600)
+      if (storedSessionId) {
+        await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, storedSessionId, 600)
+      }
+
+      return {
+        success: true,
+        step: "need_2fa",
+        channelAccountId,
+        message: "Ikki bosqichli parol kerak",
+      }
+    }
+
+    logger.error({ error, channelAccountId }, "Telegram verify code error")
+
+    let errorMessage = errorObj?.message || "Kodni tekshirishda xatolik"
+    if (errorObj?.message?.includes("PHONE_CODE_EXPIRED")) {
+      errorMessage = "SMS kodi muddati tugagan. Iltimos, kodni qaytadan so'rang."
+    } else if (errorObj?.message?.includes("PHONE_CODE_INVALID")) {
+      errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
+    }
+
+    if (errorMessage.includes("AUTH_KEY_UNREGISTERED")) {
+      await resetTelegramAuthState(channelAccountId)
+      return {
+        success: false,
+        error: "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring.",
+        reset: true,
+        status: 400,
+      }
+    }
+
+    const waitSeconds = extractWaitSeconds(errorMessage)
+    const responseMessage = waitSeconds ? `Telegram limit. ${waitSeconds} soniya kuting.` : errorMessage
+
+    return {
+      success: false,
+      error: responseMessage,
+      waitSeconds,
+      status: 400,
+    }
+  }
+}
