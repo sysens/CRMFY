@@ -103,26 +103,25 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
         throw new Error(data.error || 'Tekshirishda xatolik')
       }
 
-        if (data.success) {
-          toast.success('Randevu tekshirildi!', { 
-            id: toastId,
-            description: data.randevuStatus?.status || 'Muvaffaqiyatli'
-          })
+      if (data.success) {
+        toast.success('Randevu tekshirildi!', { 
+          id: toastId,
+          description: data.randevuStatus?.status || 'Muvaffaqiyatli'
+        })
 
-          if (deal.contactId && data.randevuStatus) {
-            await fetch(`/api/contacts/${deal.contactId}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                randevuStatus: data.randevuStatus.status,
-                randevuPermitType: data.randevuStatus.permitType,
-                randevuDates: data.randevuStatus.dates,
-                randevuPttBarcode: data.randevuStatus.pttBarcode,
-                randevuLastCheck: new Date().toISOString(),
-              }),
-            })
-            onDealUpdate?.()
-          }
+        if (deal.contactId && data.randevuStatus) {
+          await fetch(`/api/contacts/${deal.contactId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              randevuStatus: data.randevuStatus.status,
+              randevuPermitType: data.randevuStatus.permitType,
+              randevuDates: data.randevuStatus.dates,
+              randevuPttBarcode: data.randevuStatus.pttBarcode,
+              randevuLastCheck: new Date().toISOString(),
+            }),
+          })
+          onDealUpdate?.()
         }
       } else {
         toast.error('Randevu tekshirilmadi', { 
