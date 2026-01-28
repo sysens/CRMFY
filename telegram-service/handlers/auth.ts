@@ -269,15 +269,18 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       }
 
       const attemptSignIn = async (clientToUse: TelegramClient) => {
+        logger.info(`[DEBUG] attemptSignIn called, calling signInWithPassword...`)
         await clientToUse.signInWithPassword(
           { apiId: API_ID, apiHash: API_HASH },
           {
             password: async () => password,
             onError: (err: Error) => {
+              logger.error(`[DEBUG] signInWithPassword onError: ${err.message}`)
               throw err
             },
           }
         )
+        logger.info(`[DEBUG] signInWithPassword completed`)
 
         const sessionString = (clientToUse.session as StringSession).save()
         if (!sessionString) {
@@ -288,6 +291,7 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       }
 
       try {
+        logger.info(`[DEBUG] Calling attemptSignIn...`)
         const sessionString = await attemptSignIn(client)
         // ✅ Encrypt session string
         const encryptedSession = encrypt(sessionString)
