@@ -38,10 +38,8 @@ export async function createTelegramClient(
     throw new TelegramConnectionError()
   }
 
-  // Generate unique session ID
   const sessionId = `auth-${config.phone}-${Date.now()}`
 
-  // Publish create-client request
   await pub.publish(
     telegramChannels.auth,
     JSON.stringify({
