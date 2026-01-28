@@ -70,9 +70,10 @@ export async function GET(req: NextRequest) {
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
-      isOnline = true
       const me = await getMe(account.id)
       if (me) {
+        // Real-time ma'lumotlar olindi - online
+        isOnline = true
         connectedUser = {
           id: me.id?.toString(),
           username: me.username,
@@ -80,13 +81,45 @@ export async function GET(req: NextRequest) {
           lastName: me.lastName,
           phone: me.phone,
         }
+
+        // DB'dagi ma'lumotlarni yangilash (real-time sync)
+        // Telegram API hujjatlariga ko'ra - sessiya ma'lumotlari har doim yangilanishi kerak
+        if (
+          me.username !== account.telegramSession.connectedUsername ||
+          me.firstName !== account.telegramSession.connectedFirstName
+        ) {
+          await prisma.telegramSession.update({
+            where: { channelAccountId: account.id },
+            data: {
+              connectedUserId: me.id?.toString(),
+              connectedUsername: me.username || null,
+              connectedFirstName: me.firstName || null,
+              lastSyncAt: new Date(),
+            },
+          })
+          logger.info({ accountId: account.id }, "Telegram session synced with real-time data")
+        }
       }
     } catch (error) {
       logger.error({ error, accountId: account.id }, "Error getting connected user info")
       const message = error instanceof Error ? error.message : ""
-      isOnline = false
+      const errorCode = (error as { code?: string })?.code || ""
 
-      if (message.includes("Client not found") || message.includes("AUTH_KEY_UNREGISTERED")) {
+      // Telegram API hujjatlariga ko'ra:
+      // 1. Timeout/Connection xatosi = vaqtinchalik muammo, sessiyani o'chirmaslik
+      // 2. Faqat AUTH xatolari = sessiya yaroqsiz, o'chirish kerak
+
+      // Auth xatolari - sessiya server tomonidan bekor qilingan
+      const isAuthError =
+        message.includes("AUTH_KEY_UNREGISTERED") ||
+        message.includes("SESSION_REVOKED") ||
+        message.includes("USER_DEACTIVATED") ||
+        message.includes("PHONE_NUMBER_INVALID")
+
+      if (isAuthError) {
+        // Sessiya yaroqsiz - to'liq tozalash
+        logger.warn({ accountId: account.id, error: message }, "Telegram session invalidated by server")
+
         await prisma.channelAccount.update({
           where: { id: account.id },
           data: { status: "disconnected" },
@@ -95,7 +128,12 @@ export async function GET(req: NextRequest) {
         if (account.telegramSession) {
           await prisma.telegramSession.update({
             where: { channelAccountId: account.id },
-            data: { status: "disconnected" },
+            data: {
+              status: "disconnected",
+              connectedUserId: null,
+              connectedUsername: null,
+              connectedFirstName: null,
+            },
           })
         }
 
@@ -108,6 +146,25 @@ export async function GET(req: NextRequest) {
           telegramSession: account.telegramSession
             ? { ...account.telegramSession, status: "disconnected" }
             : account.telegramSession,
+        }
+      } else {
+        // Timeout/Connection xatosi - vaqtinchalik muammo
+        // Telegram API: sessiyani saqlab qolish, DB'dagi mavjud ma'lumotlarni ko'rsatish
+        logger.warn(
+          { accountId: account.id, errorCode, message },
+          "Temporary connection issue - keeping session, showing cached data"
+        )
+
+        // isOnline = false (real-time ulanish yo'q)
+        // Lekin DB'dagi mavjud ma'lumotlarni fallback sifatida ishlatish
+        if (account.telegramSession) {
+          connectedUser = {
+            id: account.telegramSession.connectedUserId || undefined,
+            username: account.telegramSession.connectedUsername || undefined,
+            firstName: account.telegramSession.connectedFirstName || undefined,
+            lastName: undefined,
+            phone: account.telegramSession.phone,
+          }
         }
       }
     }

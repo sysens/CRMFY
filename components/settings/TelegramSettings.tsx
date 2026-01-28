@@ -391,10 +391,16 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
               <CheckCircle className="h-5 w-5 text-green-500" />
               <div className="flex-1 min-w-0">
                 <p className="font-medium text-foreground truncate">
-                  {connectedUser?.firstName || connectedUser?.username || account.name}
+                  {connectedUser?.firstName 
+                    || connectedUser?.username 
+                    || telegramSession?.connectedFirstName 
+                    || telegramSession?.connectedUsername 
+                    || account.name}
                 </p>
-                {connectedUser?.username && (
-                  <p className="text-sm text-muted-foreground">@{connectedUser.username}</p>
+                {(connectedUser?.username || telegramSession?.connectedUsername) && (
+                  <p className="text-sm text-muted-foreground">
+                    @{connectedUser?.username || telegramSession?.connectedUsername}
+                  </p>
                 )}
                 {telegramSession?.phone && (
                   <p className="text-xs text-muted-foreground mt-1">{telegramSession.phone}</p>

@@ -269,7 +269,7 @@ export function useLoginSubmit({
 
         await new Promise(resolve => setTimeout(resolve, SUCCESS_REDIRECT_DELAY_MS))
         
-        // Redirect with return URL support and error handling
+        // Redirect with return URL support va brauzer-level fallback
         try {
           // Always redirect to dashboard first for better UX
           // Admin can navigate to /administrator from there
@@ -281,8 +281,15 @@ export function useLoginSubmit({
             }
             return DEFAULT_RETURN_URL
           })()
-          router.push(safeReturnUrl)
-          router.refresh()
+
+          // Ba'zi environmentlarda client-side router.push ishlamay qolsa ham,
+          // foydalanuvchini aniq ko'chirish uchun hard redirect qo'llaymiz
+          if (typeof window !== 'undefined') {
+            window.location.href = safeReturnUrl
+          } else {
+            router.push(safeReturnUrl)
+            router.refresh()
+          }
         } catch (routerError) {
           // Fallback if router fails
           setError("Yo'naltirish xatosi. Sahifani yangilang.")
