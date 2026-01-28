@@ -6,10 +6,13 @@
 
 'use client'
 
-import { User } from 'lucide-react'
+import { useState } from 'react'
+import { User, CalendarSearch, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Deal } from '../types'
 import { getInitials } from '../utils/formatters'
-import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload'
+import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/RandevuPdfUpload'
+import { Button } from '@/components/ui/button'
 import { 
   LABEL_PEOPLE, 
   LABEL_CONTACT, 
@@ -21,17 +24,169 @@ import {
 
 interface DealPeopleSectionProps {
   deal: Deal
+  onDealUpdate?: () => void
 }
 
-export function DealPeopleSection({ deal }: DealPeopleSectionProps) {
+export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps) {
+  const [saving, setSaving] = useState(false)
+  const [checking, setChecking] = useState(false)
+
+  const handleDataExtracted = async (data: ExtractedData) => {
+    if (!deal.contactId) {
+      toast.error('Kontakt topilmadi')
+      return
+    }
+
+    setSaving(true)
+    const toastId = toast.loading('Ma\'lumotlar saqlanmoqda...')
+
+    try {
+      const res = await fetch(`/api/contacts/${deal.contactId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          randevuRegistrationNumber: data.registrationNumber,
+          randevuDocumentNumber: data.documentNumber,
+          randevuPhone: data.phone,
+          randevuEmail: data.email,
+        }),
+      })
+
+      if (!res.ok) {
+        const errorData = await res.json()
+        throw new Error(errorData.error || 'Saqlashda xatolik')
+      }
+
+      toast.success('Randevu ma\'lumotlari saqlandi', { id: toastId })
+      onDealUpdate?.()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi', { id: toastId })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleCheckRandevu = async () => {
+    if (!deal.contact) {
+      toast.error('Kontakt topilmadi')
+      return
+    }
+
+    const contact = deal.contact as { randevuRegistrationNumber?: string; randevuDocumentNumber?: string; randevuPhone?: string; randevuEmail?: string }
+    
+    if (!contact.randevuRegistrationNumber || !contact.randevuDocumentNumber) {
+      toast.error('Avval PDF yuklang va ma\'lumotlarni saqlang')
+      return
+    }
+
+    setChecking(true)
+    const toastId = toast.loading('Randevu tekshirilmoqda...', {
+      description: 'Bu bir necha soniya davom etishi mumkin'
+    })
+
+    try {
+      const res = await fetch('/api/randevu/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          registrationNumber: contact.randevuRegistrationNumber,
+          documentNumber: contact.randevuDocumentNumber,
+          phone: contact.randevuPhone,
+          email: contact.randevuEmail,
+          checkType: contact.randevuPhone ? 'phone' : 'email',
+        }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Tekshirishda xatolik')
+      }
+
+      if (data.success) {
+        toast.success('Randevu tekshirildi!', { 
+          id: toastId,
+          description: data.randevuStatus?.status || 'Muvaffaqiyatli'
+        })
+
+        if (deal.contactId && data.randevuStatus) {
+          await fetch(`/api/contacts/${deal.contactId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              randevuStatus: data.randevuStatus.status,
+              randevuLastCheck: new Date().toISOString(),
+            }),
+          })
+          onDealUpdate?.()
+        }
+      } else {
+        toast.error('Randevu tekshirilmadi', { 
+          id: toastId,
+          description: data.error || 'Xatolik yuz berdi'
+        })
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi', { id: toastId })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const contact = deal.contact as { randevuRegistrationNumber?: string; randevuDocumentNumber?: string; randevuPhone?: string; randevuEmail?: string; randevuStatus?: string } | undefined
+  const hasRandevuData = contact?.randevuRegistrationNumber && contact?.randevuDocumentNumber
+
   return (
     <div className="space-y-4">
       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
         {LABEL_PEOPLE}
       </h3>
       <div className="space-y-3">
-        {/* Randevu PDF Upload */}
-        <RandevuPdfUpload variant="full" />
+        <RandevuPdfUpload 
+          variant="full" 
+          onDataExtracted={handleDataExtracted}
+        />
+
+        {hasRandevuData && (
+          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] text-blue-600 dark:text-blue-400 uppercase font-bold">
+                Randevu ma'lumotlari
+              </p>
+              {contact?.randevuStatus && (
+                <span className="text-[10px] px-2 py-0.5 bg-green-500/20 text-green-700 dark:text-green-400 rounded-full">
+                  {contact.randevuStatus}
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-muted-foreground space-y-1">
+              <p><span className="font-medium">Ro'yxat:</span> {contact.randevuRegistrationNumber}</p>
+              <p><span className="font-medium">Hujjat:</span> {contact.randevuDocumentNumber}</p>
+              {contact.randevuPhone && <p><span className="font-medium">Tel:</span> {contact.randevuPhone}</p>}
+              {contact.randevuEmail && <p><span className="font-medium">Email:</span> {contact.randevuEmail}</p>}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full mt-2"
+              onClick={handleCheckRandevu}
+              disabled={checking}
+            >
+              {checking ? (
+                <>
+                  <Loader2 size={14} className="animate-spin mr-2" />
+                  Tekshirilmoqda...
+                </>
+              ) : (
+                <>
+                  <CalendarSearch size={14} className="mr-2" />
+                  Randevu tekshirish
+                </>
+              )}
+            </Button>
+          </div>
+        )}
         
         {deal.contact && (
           <div className="p-3 bg-primary/5 border border-primary/10 rounded-lg">

@@ -52,6 +52,12 @@ const updateSchema = z.object({
   leadSourceId: z.string().trim().min(1).optional(),
   identities: z.array(identitySchema).optional(),
   customFields: z.array(customFieldValueSchema).optional(),
+  randevuRegistrationNumber: z.string().optional(),
+  randevuDocumentNumber: z.string().optional(),
+  randevuPhone: z.string().optional(),
+  randevuEmail: z.string().optional(),
+  randevuStatus: z.string().optional(),
+  randevuLastCheck: z.string().optional(),
 })
 
 async function serializeContact(workspaceId: string, contactId: string) {
@@ -146,6 +152,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.archived === false) data.archivedAt = null
     if (leadSourceSlug !== undefined) data.leadSource = leadSourceSlug ? { connect: { id: leadSourceIdValue! } } : { disconnect: true }
     if (leadSourceIdValue !== undefined && !leadSourceSlug) data.leadSource = leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : { disconnect: true }
+    
+    if (body.randevuRegistrationNumber !== undefined) data.randevuRegistrationNumber = body.randevuRegistrationNumber
+    if (body.randevuDocumentNumber !== undefined) data.randevuDocumentNumber = body.randevuDocumentNumber
+    if (body.randevuPhone !== undefined) data.randevuPhone = body.randevuPhone
+    if (body.randevuEmail !== undefined) data.randevuEmail = body.randevuEmail
+    if (body.randevuStatus !== undefined) data.randevuStatus = body.randevuStatus
+    if (body.randevuLastCheck !== undefined) data.randevuLastCheck = new Date(body.randevuLastCheck)
 
     await assertNoIdentifierConflicts({
       workspaceId,

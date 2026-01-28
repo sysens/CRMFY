@@ -70,31 +70,37 @@ export function RandevuPdfUpload({
 
     try {
       if (fileType === 'randevu') {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('checkType', checkType);
+          const formData = new FormData();
+          formData.append('file', file);
 
-        const res = await fetch('/api/randevu/check-pdf', {
-          method: 'POST',
-          body: formData,
-        });
+          const res = await fetch('/api/randevu/parse-pdf', {
+            method: 'POST',
+            body: formData,
+          });
 
-        const data = await res.json();
+          const data = await res.json();
 
-        if (!res.ok) {
-          throw new Error(data.error || 'Xatolik yuz berdi');
-        }
-
-        setResult(data);
-        
-        if (data.success) {
-          if (onDataExtracted) {
-            onDataExtracted(data.extractedData);
+          if (!res.ok) {
+            throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
           }
-          if (onSuccess) {
-            onSuccess(data);
+
+          const mappedResult: RandevuCheckResult = {
+            success: data.success,
+            extractedData: data.data,
+            checkType,
+            error: data.errors?.join(', '),
+          };
+
+          setResult(mappedResult);
+          
+          if (data.success) {
+            if (onDataExtracted) {
+              onDataExtracted(data.data);
+            }
+            if (onSuccess) {
+              onSuccess(mappedResult);
+            }
           }
-        }
       } else {
         const formData = new FormData();
         formData.append('file', file);
