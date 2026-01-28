@@ -1,5 +1,6 @@
 import { injectable } from 'tsyringe';
 import * as Sentry from '@sentry/nextjs';
+import { logger } from '@/lib/server/logger';
 
 export interface TurkeyApplicationData {
   registrationNumber?: string; // 2026-11-0040386
@@ -13,7 +14,6 @@ export interface TurkeyApplicationData {
  */
 function extractTextFromPDF(buffer: Buffer): Promise<string> {
   return new Promise((resolve, reject) => {
-    // Dynamic import to avoid build issues
     const PDFParser = require('pdf2json');
     const pdfParser = new PDFParser();
 
@@ -23,7 +23,6 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
 
     pdfParser.on('pdfParser_dataReady', (pdfData: any) => {
       try {
-        // Extract text from all pages
         const textParts: string[] = [];
         
         if (pdfData.Pages) {
@@ -33,7 +32,6 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
                 if (text.R) {
                   for (const run of text.R) {
                     if (run.T) {
-                      // Decode URI component (pdf2json encodes text)
                       const decoded = decodeURIComponent(run.T);
                       textParts.push(decoded);
                     }
@@ -50,49 +48,61 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
       }
     });
 
-    // Parse buffer
     pdfParser.parseBuffer(buffer);
   });
 }
 
 @injectable()
 export class PDFParserService {
-  /**
-   * PDF'dan Turkiya ikamet arizasi ma'lumotlarini extract qilish
-   */
   async extractTurkeyApplicationData(pdfBuffer: Buffer): Promise<TurkeyApplicationData> {
     try {
-      // Extract text from PDF using pdf2json
       const text = await extractTextFromPDF(pdfBuffer);
+      
+      logger.info({ textLength: text.length, textSample: text.substring(0, 500) }, 'PDF text extracted');
 
-      // Ma'lumotlarni extract qilish
       const result: TurkeyApplicationData = {};
 
+      // Normalize text - replace Turkish special chars and clean whitespace
+      const normalizedText = text
+        .replace(/[\u0131]/g, 'i') // Turkish dotless i -> i
+        .replace(/[\u0130]/g, 'I') // Turkish dotted I -> I
+        .replace(/\s+/g, ' ');
+
       // 1. Registration Number (2026-11-0040386)
-      const regNumberMatch = text.match(/Registration\s+Number[:\s]*(\d{4}-\d{2}-\d{7})/i);
+      const regNumberMatch = normalizedText.match(/Registration\s*Number[:\s)]*(\d{4}-\d{2}-\d{7})/i) ||
+                             normalizedText.match(/Kayit\s*Numarasi[:\s)]*(\d{4}-\d{2}-\d{7})/i) ||
+                             normalizedText.match(/(\d{4}-\d{2}-\d{7})/);
       if (regNumberMatch) {
         result.registrationNumber = regNumberMatch[1];
       }
 
-      // 2. Number of Document (FA9081227)
-      const docNumberMatch = text.match(/Number\s+of\s+Document[:\s]*([A-Z0-9]+)/i);
+      // 2. Number of Document / Belge No (FA9081227)
+      const docNumberMatch = normalizedText.match(/Number\s+of\s+Document[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
+                             normalizedText.match(/Belge\s*No[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
+                             normalizedText.match(/Document[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
+                             normalizedText.match(/([A-Z]{2}\d{7})/);
       if (docNumberMatch) {
         result.documentNumber = docNumberMatch[1];
       }
 
       // 3. Phone 1 (5010088801)
-      // "Information on Main Address/Contact in Turkey" qismidan keyin
-      const phoneMatch = text.match(/Phone\s+1[:\s]*(\d{10})/i) ||
-                        text.match(/Phone[:\s]*(\d{10})/i);
+      const phoneMatch = normalizedText.match(/Phone\s*1[:\s)]*(\d{10,11})/i) ||
+                        normalizedText.match(/Telefon\s*1[:\s)]*(\d{10,11})/i) ||
+                        normalizedText.match(/Telefon[:\s)]*(\d{10,11})/i) ||
+                        normalizedText.match(/(\d{10,11})/);
       if (phoneMatch) {
-        result.phone = phoneMatch[1];
+        result.phone = phoneMatch[1].replace(/^0/, '');
       }
 
-      // 4. E-mail
-      const emailMatch = text.match(/E-mail[:\s]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+      // 4. E-mail / E Posta
+      const emailMatch = normalizedText.match(/E[-\s]?mail[:\s)]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i) ||
+                        normalizedText.match(/E[-\s]?Posta[:\s)]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i) ||
+                        normalizedText.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
       if (emailMatch) {
-        result.email = emailMatch[1];
+        result.email = emailMatch[1].toLowerCase();
       }
+
+      logger.info({ result }, 'PDF data extracted');
 
       Sentry.addBreadcrumb({
         category: 'pdf.parse',
@@ -108,6 +118,7 @@ export class PDFParserService {
 
       return result;
     } catch (error) {
+      logger.error({ error }, 'PDF parse error');
       Sentry.captureException(error, {
         tags: { service: 'pdf-parser' }
       });
@@ -115,9 +126,6 @@ export class PDFParserService {
     }
   }
 
-  /**
-   * Extracted data validation
-   */
   validateTurkeyApplicationData(data: TurkeyApplicationData): {
     isValid: boolean;
     errors: string[];
