@@ -1,0 +1,80 @@
+/**
+ * Randevu PDF Parse API
+ * 
+ * PDF'dan ma'lumot extract qilish (tekshirishsiz)
+ */
+
+import 'reflect-metadata';
+import { NextRequest, NextResponse } from 'next/server';
+import { withAuth } from '@/lib/server/api-handler';
+import { container } from '@/lib/server/di/container';
+import { PDFParserService } from '@/lib/services/pdf/pdf-parser.service';
+import { rateLimit, getIP } from '@/lib/server/rate-limit';
+import { scanFile } from '@/lib/server/scanner';
+import { logger } from '@/lib/server/logger';
+import { RANDEVU_CONFIG } from '@/lib/services/randevu/constants';
+
+const MAX_FILE_SIZE = RANDEVU_CONFIG.MAX_FILE_SIZE;
+
+export const POST = withAuth(async (req, auth) => {
+  const ip = getIP(req);
+  const limiter = await rateLimit({
+    key: `randevu-parse:${auth.user.id}:${ip}`,
+    limit: 30,
+    windowSeconds: 60,
+  });
+
+  if (!limiter.isAllowed) {
+    return NextResponse.json(
+      { error: `Juda ko'p urinish. ${limiter.reset} soniyadan keyin qayta urinib ko'ring.` },
+      { status: 429 }
+    );
+  }
+
+  try {
+    const formData = await req.formData();
+    const file = formData.get('file') as File | null;
+
+    if (!file) {
+      return NextResponse.json({ error: 'Fayl yuklanmadi' }, { status: 400 });
+    }
+
+    if (file.type !== 'application/pdf') {
+      return NextResponse.json({ error: 'Faqat PDF fayl qabul qilinadi' }, { status: 400 });
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json({ error: 'Fayl hajmi juda katta (max 10MB)' }, { status: 400 });
+    }
+
+    const bytes = await file.arrayBuffer();
+    const buffer = Buffer.from(bytes);
+
+    const scan = await scanFile(buffer, file.name);
+    if (!scan.safe) {
+      return NextResponse.json({ error: scan.error || 'Faylda xavf aniqlandi' }, { status: 400 });
+    }
+
+    const pdfParser = container.resolve(PDFParserService);
+    const extractedData = await pdfParser.extractTurkeyApplicationData(buffer);
+
+    const validation = pdfParser.validateTurkeyApplicationData(extractedData);
+
+    logger.info({ extractedData, validation }, 'PDF parsed');
+
+    return NextResponse.json({
+      success: validation.isValid,
+      data: {
+        registrationNumber: extractedData.registrationNumber,
+        documentNumber: extractedData.documentNumber,
+        phone: extractedData.phone,
+        email: extractedData.email,
+      },
+      errors: validation.errors.length > 0 ? validation.errors : undefined,
+    });
+  } catch (error: unknown) {
+    logger.error({ err: error }, 'PDF parse error');
+    const errorMessage = error instanceof Error ? error.message : 'Xatolik yuz berdi';
+    return NextResponse.json({ error: errorMessage }, { status: 500 });
+  }
+});
