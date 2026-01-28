@@ -57,6 +57,9 @@ const updateSchema = z.object({
   randevuPhone: z.string().optional(),
   randevuEmail: z.string().optional(),
   randevuStatus: z.string().optional(),
+  randevuPermitType: z.string().optional(),
+  randevuDates: z.string().optional(),
+  randevuPttBarcode: z.string().optional(),
   randevuLastCheck: z.string().optional(),
 })
 
@@ -158,6 +161,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.randevuPhone !== undefined) data.randevuPhone = body.randevuPhone
     if (body.randevuEmail !== undefined) data.randevuEmail = body.randevuEmail
     if (body.randevuStatus !== undefined) data.randevuStatus = body.randevuStatus
+    if (body.randevuPermitType !== undefined) data.randevuPermitType = body.randevuPermitType
+    if (body.randevuDates !== undefined) data.randevuDates = body.randevuDates
+    if (body.randevuPttBarcode !== undefined) data.randevuPttBarcode = body.randevuPttBarcode
     if (body.randevuLastCheck !== undefined) data.randevuLastCheck = new Date(body.randevuLastCheck)
 
     await assertNoIdentifierConflicts({
