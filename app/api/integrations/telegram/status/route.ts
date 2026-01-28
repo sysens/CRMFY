@@ -101,9 +101,21 @@ export async function GET(req: NextRequest) {
         }
       }
     } catch (error) {
-      logger.error({ error, accountId: account.id }, "Error getting connected user info")
       const message = error instanceof Error ? error.message : ""
       const errorCode = (error as { code?: string })?.code || ""
+      const name = error instanceof Error ? error.name : "UnknownError"
+
+      // Debug uchun batafsil log (Sentry / loglarni o'qiganda aniq ko'rish uchun)
+      logger.error(
+        {
+          accountId: account.id,
+          errorName: name,
+          errorCode,
+          message,
+          stack: error instanceof Error ? error.stack : undefined,
+        },
+        "Telegram getMe() failed in status route",
+      )
 
       // Telegram API hujjatlariga ko'ra:
       // 1. Timeout/Connection xatosi = vaqtinchalik muammo, sessiyani o'chirmaslik
@@ -117,55 +129,80 @@ export async function GET(req: NextRequest) {
         message.includes("PHONE_NUMBER_INVALID")
 
       if (isAuthError) {
-        // Sessiya yaroqsiz - to'liq tozalash
-        logger.warn({ accountId: account.id, error: message }, "Telegram session invalidated by server")
-
-        await prisma.channelAccount.update({
-          where: { id: account.id },
-          data: { status: "disconnected" },
-        })
+        // Sessiya yaroqsiz -> Telegram API bo'yicha bu client endi ishlamasligi kerak.
+        // Eski akkaunt ma'lumotlari UI'da ko'rinmasligi uchun DB va Redis'dan to'liq o'chiramiz.
+        logger.warn({ accountId: account.id, error: message }, "Telegram session invalidated by server - removing account")
 
         if (account.telegramSession) {
-          await prisma.telegramSession.update({
+          await prisma.telegramSession.deleteMany({
             where: { channelAccountId: account.id },
-            data: {
-              status: "disconnected",
-              connectedUserId: null,
-              connectedUsername: null,
-              connectedFirstName: null,
-            },
           })
         }
+
+        await prisma.channelAccount.delete({
+          where: { id: account.id },
+        })
 
         await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
         await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
-        account = {
-          ...account,
-          status: "disconnected",
-          telegramSession: account.telegramSession
-            ? { ...account.telegramSession, status: "disconnected" }
-            : account.telegramSession,
-        }
+        return NextResponse.json({
+          account: null,
+          telegramSession: null,
+          connectedUser: null,
+          isOnline: false,
+        })
       } else {
-        // Timeout/Connection xatosi - vaqtinchalik muammo
-        // Telegram API: sessiyani saqlab qolish, DB'dagi mavjud ma'lumotlarni ko'rsatish
-        logger.warn(
-          { accountId: account.id, errorCode, message },
-          "Temporary connection issue - keeping session, showing cached data"
-        )
+        // Timeout/Connection yoki boshqa vaqtinchalik muammolar:
+        // - Sessiyani DB/Redis'da saqlab qolamiz
+        // - Lekin fallback ma'lumotlarni UI'ga bermaymiz
+        // Faqat real-time `getMe` muvaffaqiyatli bo'lsa connectedUser to'ladi.
+        const lowerMessage = message.toLowerCase()
+        const isTimeoutLike =
+          lowerMessage.includes("timeout") ||
+          lowerMessage.includes("timed out") ||
+          name === "TelegramTimeoutError"
 
-        // isOnline = false (real-time ulanish yo'q)
-        // Lekin DB'dagi mavjud ma'lumotlarni fallback sifatida ishlatish
-        if (account.telegramSession) {
-          connectedUser = {
-            id: account.telegramSession.connectedUserId || undefined,
-            username: account.telegramSession.connectedUsername || undefined,
-            firstName: account.telegramSession.connectedFirstName || undefined,
-            lastName: undefined,
-            phone: account.telegramSession.phone,
-          }
+        // Timeout sababini taxminiy tahlil qilish (diagnostika uchun)
+        let timeoutReason = "unknown"
+        if (lowerMessage.includes("redis subscriber not available")) {
+          timeoutReason = "redis_subscriber_not_available"
+        } else if (lowerMessage.includes("failed to subscribe")) {
+          timeoutReason = "redis_subscribe_failed"
+        } else if (lowerMessage.includes("telegram service url not configured")) {
+          timeoutReason = "telegram_service_url_missing"
+        } else if (lowerMessage.includes("failed to reach telegram service")) {
+          timeoutReason = "telegram_service_unreachable"
+        } else if (lowerMessage.includes("timeout waiting for response")) {
+          timeoutReason = "no_response_from_telegram_service"
+        } else if (errorCode === "TELEGRAM_TIMEOUT") {
+          timeoutReason = "telegram_api_operation_timeout"
         }
+
+        const logContext = {
+          accountId: account.id,
+          errorName: name,
+          errorCode,
+          message,
+          isTimeoutLike,
+          timeoutReason,
+        }
+
+        // Log matnini ham aniqroq qilamiz:
+        // - Timeout bo'lsa: timeout sababi bilan
+        // - Boshqa xato bo'lsa: errorName va errorCode bilan
+        if (isTimeoutLike) {
+          logger.warn(
+            logContext,
+            `Telegram getMe() TIMEOUT/CONNECTION xatosi: reason=${timeoutReason || 'unknown'}`,
+          )
+        } else {
+          logger.warn(
+            logContext,
+            `Telegram getMe() xatosi: name=${name}, code=${errorCode || 'none'}`,
+          )
+        }
+        // isOnline = false, connectedUser = null bo'lib qoladi
       }
     }
   }

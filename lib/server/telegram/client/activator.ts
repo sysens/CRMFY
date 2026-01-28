@@ -32,7 +32,7 @@ export async function activateTelegramClient(
 
   // Generate unique request ID
   const requestId = `activate-${Date.now()}-${Math.random().toString(36).slice(2)}`
-
+  console.log(`requestId: ${requestId}`)
   // Publish activate-client request
   await pub.publish(
     telegramChannels.activateClient,
@@ -41,7 +41,6 @@ export async function activateTelegramClient(
       requestId,
     })
   )
-
   // Wait for response
   const response = await waitForResponse(
     telegramChannels.activateResponse,
@@ -49,7 +48,11 @@ export async function activateTelegramClient(
     TIMEOUT.AUTH
   )
 
+  console.log("response: " + response)
+
+
   if (!response.success) {
+    console.log("RESPONSE ERROR: "+ response)
     throw new TelegramAuthError(
       response.error || 'Failed to activate client',
       { channelAccountId, requestId }
