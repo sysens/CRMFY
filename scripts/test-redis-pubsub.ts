@@ -4,14 +4,20 @@ import * as dotenv from 'dotenv'
 
 dotenv.config()
 
+const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
+
 const subscriber = new Redis(process.env.REDIS_URL!, {
-  tls: process.env.REDIS_URL?.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+  tls: process.env.REDIS_URL?.startsWith('rediss://')
+    ? { rejectUnauthorized: !allowInsecureTls }
+    : undefined,
   maxRetriesPerRequest: 3,
   lazyConnect: true,
 })
 
 const publisher = new Redis(process.env.REDIS_URL!, {
-  tls: process.env.REDIS_URL?.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+  tls: process.env.REDIS_URL?.startsWith('rediss://')
+    ? { rejectUnauthorized: !allowInsecureTls }
+    : undefined,
   maxRetriesPerRequest: 3,
   lazyConnect: true,
 })

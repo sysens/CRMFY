@@ -4,9 +4,13 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = 'anonymed@duck.com';
-  const password = 'anonymed';
-  const name = 'Administrator';
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  const name = process.env.ADMIN_NAME || 'Administrator';
+
+  if (!email || !password) {
+    throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must be set')
+  }
 
   console.log('Creating admin user...');
 
@@ -59,7 +63,6 @@ async function main() {
 
   console.log('Admin user created/updated successfully!');
   console.log('Email:', email);
-  console.log('Password:', password);
 }
 
 main()

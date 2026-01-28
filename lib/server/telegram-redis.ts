@@ -26,9 +26,11 @@ export async function createTelegramSubscriber(
     throw new Error("Redis not configured")
   }
 
+  const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   const subscriber = new Redis(REDIS_URL, {
-    tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
-         REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+      ? { rejectUnauthorized: !allowInsecureTls }
+      : undefined,
     maxRetriesPerRequest: 3,
     retryStrategy: (times) => {
       if (times > 3) return null
@@ -77,9 +79,11 @@ export function createTelegramPublisher(): Redis {
     throw new Error("Redis not configured")
   }
 
+  const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   return new Redis(REDIS_URL, {
-    tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
-         REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+      ? { rejectUnauthorized: !allowInsecureTls }
+      : undefined,
     maxRetriesPerRequest: 3,
   })
 }
@@ -93,9 +97,11 @@ export function getRedisOptions() {
     throw new Error("Redis not configured")
   }
 
+  const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   return {
-    tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
-         REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+      ? { rejectUnauthorized: !allowInsecureTls }
+      : undefined,
     maxRetriesPerRequest: 3,
   }
 }

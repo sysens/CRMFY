@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/server/auth'
 import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
+import { logger } from '@/lib/server/logger'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
       { headers }
     )
   } catch (error) {
-    console.error('Session check error:', error)
+    logger.error({ err: error }, 'Session check error')
     return NextResponse.json(
       { authenticated: false },
       { headers }

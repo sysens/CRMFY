@@ -145,11 +145,8 @@ export function createQueue<T extends JobData>(name: string) {
           await redis.lpush(queueKey, jobStr)
         }
 
-        // Use RPOP + LPUSH as atomic alternative
+        // Pop first, parse safely, then move to processing
         const jobString = await redis.rpop(queueKey)
-        if (jobString) {
-          await redis.lpush(processingKey, jobString)
-        }
         if (!jobString) return false
 
         let job: QueueJob<T>
@@ -159,6 +156,8 @@ export function createQueue<T extends JobData>(name: string) {
           logger.error({ jobString }, "Failed to parse job from queue")
           return false
         }
+
+        await redis.lpush(processingKey, jobString)
 
         job.attempts++
         job.status = 'processing'
@@ -262,28 +261,13 @@ export function createWorker<T extends JobData>(
         
         // ✅ Use RPOP with timeout (polling approach for Upstash Redis)
         const jobString = await redis.rpop(`${QUEUE_PREFIX}${name}`)
-        
+
         if (!jobString) {
           // No jobs available, wait before retry
           await new Promise(resolve => setTimeout(resolve, 1000))
           continue
         }
-        
-        // Move to processing queue
-        await redis.lpush(`${QUEUE_PREFIX}${name}:processing`, jobString)
-        
-        // ✅ Check again after operation
-        if (!isRunning) {
-          // Put job back if we're shutting down
-          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
-          await redis.lpush(`${QUEUE_PREFIX}${name}`, jobString).catch(() => {})
-          break
-        }
-        
-        
-        // ✅ Reset error counter on success
-        consecutiveErrors = 0
-        
+
         let job: QueueJob<T>
         try {
           job = typeof jobString === 'string' ? JSON.parse(jobString) : jobString as QueueJob<T>
@@ -291,6 +275,20 @@ export function createWorker<T extends JobData>(
           logger.error({ jobString }, "Failed to parse job from queue")
           continue
         }
+
+        // Move to processing queue only after parse succeeds
+        await redis.lpush(`${QUEUE_PREFIX}${name}:processing`, jobString)
+
+        // ✅ Check again after operation
+        if (!isRunning) {
+          // Put job back if we're shutting down
+          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
+          await redis.lpush(`${QUEUE_PREFIX}${name}`, jobString).catch(() => {})
+          break
+        }
+
+        // ✅ Reset error counter on success
+        consecutiveErrors = 0
 
         job.attempts++
         job.status = 'processing'

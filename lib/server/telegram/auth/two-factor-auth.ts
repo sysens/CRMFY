@@ -4,12 +4,9 @@
  * 2FA (Two-Factor Authentication) uchun funksiyalar
  */
 
-import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
-import { telegramChannels } from '../config/channels'
-import { TIMEOUT } from '../config/constants'
-import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
+import { TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
+import { callTelegramAuthService } from './client-creator'
 
 /**
  * Sign In with 2FA Password
@@ -26,32 +23,17 @@ export async function signInWith2FA(
   client: TelegramClientStub,
   password: string
 ): Promise<TelegramUserInfo> {
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
-
-  // Publish sign-in-2fa request
-  await pub.publish(
-    telegramChannels.auth,
-    JSON.stringify({
-      action: 'sign-in-2fa',
-      sessionId: client.sessionId,
-      password,
-    })
-  )
-
-  // Wait for response - telegram-service 'signed-in' action yuboradi
-  const response = await waitForResponse(
-    telegramChannels.authResponse,
-    (data) => data.sessionId === client.sessionId && data.action === 'signed-in',
-    TIMEOUT.AUTH
-  )
+  const response = await callTelegramAuthService({
+    action: 'sign-in-2fa',
+    sessionId: client.sessionId,
+    password,
+    sessionString: client.sessionString,
+  })
 
   if (!response.success) {
     throw new TelegramAuthError(
       response.error || 'Failed to sign in with 2FA',
-      { sessionId: client.sessionId }
+      { sessionId: client.sessionId, details: response }
     )
   }
 

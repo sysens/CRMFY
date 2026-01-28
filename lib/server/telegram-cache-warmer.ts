@@ -1,6 +1,6 @@
 import { logger } from "./logger"
 import { prisma } from "./db"
-import { getMe, activateTelegramClient } from "./telegram"
+import { getMe } from "./telegram"
 import { userInfoCache, chatCache } from "./multi-level-cache"
 
 /**
@@ -10,6 +10,7 @@ import { userInfoCache, chatCache } from "./multi-level-cache"
 export class CacheWarmer {
   private warmupInterval: NodeJS.Timeout | null = null
   private isWarming = false
+  private warmupPromise: Promise<void> | null = null
   
   /**
    * Start cache warming on application startup
@@ -40,15 +41,15 @@ export class CacheWarmer {
    * Warm up cache with frequently accessed data
    */
   async warmup() {
-    if (this.isWarming) {
+    if (this.isWarming || this.warmupPromise) {
       logger.debug('Cache warmup already in progress, skipping')
-      return
+      return this.warmupPromise ?? undefined
     }
     
     this.isWarming = true
     const startTime = Date.now()
-    
-    try {
+
+    this.warmupPromise = (async () => {
       logger.info('Cache warmup started')
       
       // Warm user info cache
@@ -62,11 +63,13 @@ export class CacheWarmer {
       
       const duration = Date.now() - startTime
       logger.info({ duration }, 'Cache warmup completed')
-    } catch (error) {
+    })().catch((error) => {
       logger.error({ err: error }, 'Cache warmup failed')
-    } finally {
+    }).finally(() => {
       this.isWarming = false
-    }
+      this.warmupPromise = null
+    })
+    return this.warmupPromise
   }
   
   /**
@@ -89,16 +92,14 @@ export class CacheWarmer {
       logger.debug({ count: accounts.length }, 'Warming user info cache')
       
       let warmed = 0
-      for (const account of accounts) {
+      await this.runWithConcurrency(accounts, 5, async (account) => {
         try {
           const userInfo = await getMe(account.id)
-          if (userInfo) {
-            warmed++
-          }
+          if (userInfo) warmed++
         } catch (error) {
           logger.debug({ err: error, accountId: account.id }, 'Failed to warm user info')
         }
-      }
+      })
       
       logger.info({ warmed, total: accounts.length }, 'User info cache warmed')
     } catch (error) {
@@ -133,7 +134,7 @@ export class CacheWarmer {
       logger.debug({ count: conversations.length }, 'Warming chat cache')
       
       let warmed = 0
-      for (const conv of conversations) {
+      await this.runWithConcurrency(conversations, 10, async (conv) => {
         try {
           const cacheKey = `${conv.channelAccountId}:${conv.externalChatId}`
           await chatCache.set(cacheKey, {
@@ -145,7 +146,7 @@ export class CacheWarmer {
         } catch (error) {
           logger.debug({ err: error, chatId: conv.externalChatId }, 'Failed to warm chat')
         }
-      }
+      })
       
       logger.info({ warmed, total: conversations.length }, 'Chat cache warmed')
     } catch (error) {
@@ -178,9 +179,8 @@ export class CacheWarmer {
       logger.debug({ count: messages.length }, 'Warming media cache')
       
       let warmed = 0
-      for (const message of messages) {
-        if (!message.mediaUrl) continue
-        
+      await this.runWithConcurrency(messages, 10, async (message) => {
+        if (!message.mediaUrl) return
         try {
           // Extract file ID from URL
           const match = message.mediaUrl.match(/^tg:\/\/([^/]+)\/(.+)$/)
@@ -199,7 +199,7 @@ export class CacheWarmer {
         } catch (error) {
           logger.debug({ err: error, mediaUrl: message.mediaUrl }, 'Failed to warm media')
         }
-      }
+      })
       
       logger.info({ warmed, total: messages.length }, 'Media cache warmed')
     } catch (error) {
@@ -251,6 +251,24 @@ export class CacheWarmer {
       is_warming: this.isWarming,
       interval_active: !!this.warmupInterval
     }
+  }
+
+  private async runWithConcurrency<T>(
+    items: T[],
+    limit: number,
+    fn: (item: T) => Promise<void>
+  ) {
+    const executing = new Set<Promise<void>>()
+    for (const item of items) {
+      const p = fn(item)
+      executing.add(p)
+      const clean = () => executing.delete(p)
+      p.then(clean).catch(clean)
+      if (executing.size >= limit) {
+        await Promise.race(executing)
+      }
+    }
+    await Promise.allSettled(Array.from(executing))
   }
 }
 

@@ -6,6 +6,7 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { telegramMediaQueue } from "@/lib/server/queue"
 import type { TelegramMessage } from "./types"
 import { getMediaInfo } from "./media"
+import { logger } from "@/lib/server/logger"
 
 export function isDuplicateError(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
@@ -174,7 +175,7 @@ export async function saveIncomingMessage(params: {
         mediaType: mediaInfo.mediaType,
       })
     } catch (error) {
-      console.error("Failed to add media to queue:", error)
+      logger.error({ err: error }, "Failed to add media to queue")
     }
   }
 

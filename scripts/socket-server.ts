@@ -11,8 +11,9 @@ const io = new Server(httpServer, {
 })
 
 const redisUrl = process.env.REDIS_URL || "redis://localhost:6379"
+const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
 const redisOptions = redisUrl.startsWith('rediss://') ? {
-  tls: { rejectUnauthorized: false },
+  tls: { rejectUnauthorized: !allowInsecureTls },
   maxRetriesPerRequest: 3,
   retryStrategy: (times: number) => {
     if (times > 3) return null

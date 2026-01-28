@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import dns from "dns"
 import { promisify } from "util"
+import { logger } from "@/lib/server/logger"
 
 const dnsLookup = promisify(dns.lookup)
 
@@ -66,13 +67,13 @@ async function checkDNSRebinding(hostname: string): Promise<{ safe: boolean; res
     const { address } = await dnsLookup(hostname)
     
     if (isPrivateIP(address)) {
-      console.warn(`[Media Proxy] DNS rebinding attempt detected: ${hostname} resolved to private IP ${address}`)
+      logger.warn({ hostname, address }, "[Media Proxy] DNS rebinding attempt detected")
       return { safe: false, resolvedIP: address }
     }
     
     return { safe: true, resolvedIP: address }
   } catch (error) {
-    console.error(`[Media Proxy] DNS lookup failed for ${hostname}:`, error)
+    logger.error({ err: error, hostname }, "[Media Proxy] DNS lookup failed")
     return { safe: false }
   }
 }
@@ -117,7 +118,7 @@ export async function GET(req: NextRequest) {
 
   const urlCheck = await isAllowedUrl(url)
   if (!urlCheck.allowed) {
-    console.warn(`[Media Proxy] Blocked request from user ${auth.user.id}: ${url} - reason: ${urlCheck.reason}`)
+    logger.warn({ userId: auth.user.id, url, reason: urlCheck.reason }, "[Media Proxy] Blocked request")
     return NextResponse.json({ error: "Invalid or blocked media URL" }, { status: 400 })
   }
 
@@ -135,7 +136,7 @@ export async function GET(req: NextRequest) {
     clearTimeout(timeoutId)
     
     if (!response.ok) {
-      console.error(`Media fetch failed: ${response.status} ${response.statusText} for ${url}`)
+      logger.error({ url, status: response.status, statusText: response.statusText }, "Media fetch failed")
       return NextResponse.json({ error: "Failed to fetch media" }, { status: 502 })
     }
 
@@ -147,7 +148,7 @@ export async function GET(req: NextRequest) {
     let contentType = response.headers.get("content-type") || ""
     
     if (contentType && contentType !== "application/octet-stream" && !isAllowedContentType(contentType)) {
-      console.warn(`[Media Proxy] Blocked content-type: ${contentType} for ${url}`)
+      logger.warn({ url, contentType }, "[Media Proxy] Blocked content-type")
       return NextResponse.json({ error: "Invalid content type" }, { status: 415 })
     }
     
@@ -197,7 +198,7 @@ export async function GET(req: NextRequest) {
       totalSize += value.length
       if (totalSize > MAX_FILE_SIZE) {
         reader.cancel()
-        console.warn(`[Media Proxy] File size exceeded limit during streaming: ${totalSize} bytes for ${url}`)
+        logger.warn({ url, totalSize }, "[Media Proxy] File size exceeded limit during streaming")
         return NextResponse.json({ error: "File too large" }, { status: 413 })
       }
       
@@ -221,10 +222,10 @@ export async function GET(req: NextRequest) {
     })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      console.error(`[Media Proxy] Request timeout for ${url}`)
+      logger.error({ url }, "[Media Proxy] Request timeout")
       return NextResponse.json({ error: "Request timeout" }, { status: 504 })
     }
-    console.error('[Media Proxy] Error:', error)
+    logger.error({ err: error }, "[Media Proxy] Error")
     return NextResponse.json({ error: "Internal server error while proxying media" }, { status: 500 })
   }
 }

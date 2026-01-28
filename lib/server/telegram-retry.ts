@@ -1,5 +1,5 @@
 import { logger } from "./logger"
-import { telegramCircuitBreaker } from "./circuit-breaker"
+import { telegramCircuitBreaker, CircuitState } from "./circuit-breaker"
 
 interface RetryOptions {
   maxRetries?: number
@@ -44,13 +44,19 @@ export async function retryWithBackoff<T>(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
+      if (telegramCircuitBreaker.getState() === CircuitState.OPEN) {
+        throw new Error("Circuit breaker is OPEN for telegram-api")
+      }
       return await telegramCircuitBreaker.execute(fn)
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error))
       
       if (attempt === maxRetries) throw lastError
       
-      if (!isRetryableError(error, retryableErrors)) {
+      if (
+        lastError.message.toLowerCase().includes('circuit breaker is open') ||
+        !isRetryableError(error, retryableErrors)
+      ) {
         logger.warn({ error: lastError.message }, "Non-retryable error")
         throw lastError
       }

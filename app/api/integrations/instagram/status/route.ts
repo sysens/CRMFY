@@ -3,6 +3,7 @@ import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { Provider, Role } from "@prisma/client"
 import { requireRole } from "@/lib/server/tenant"
+import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   try {
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("Instagram status error:", err)
+    logger.error({ err }, "Instagram status error")
     return NextResponse.json({ error: "Serverda xatolik" }, { status: 500 })
   }
 }
@@ -68,7 +69,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ success: true })
   } catch (err) {
-    console.error("Instagram disconnect error:", err)
+    logger.error({ err }, "Instagram disconnect error")
     return NextResponse.json({ error: "Serverda xatolik" }, { status: 500 })
   }
 }

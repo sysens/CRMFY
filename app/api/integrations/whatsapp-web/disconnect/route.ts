@@ -5,6 +5,7 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { disconnectClient } from "@/lib/server/whatsapp-client"
+import { logger } from "@/lib/server/logger"
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
         message: "WhatsApp uzildi va sessiya o'chirildi",
       })
     } catch (error) {
-      console.error("WhatsApp disconnect error:", error)
+      logger.error({ err: error }, "WhatsApp disconnect error")
       const message = error instanceof Error ? error.message : "Uzishda xatolik"
       return NextResponse.json(
         { error: message },

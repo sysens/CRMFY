@@ -2,13 +2,42 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
 
-export async function OPTIONS() {
+const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
+  const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
+  const allowed = raw
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean)
+  const appUrl = process.env.APP_URL
+  const fallback = appUrl ? new URL(appUrl).origin : null
+  const origin = req.headers.get("origin")
+  const allowlistConfigured = allowed.length > 0 || !!fallback
+
+  if (origin) {
+    if (allowed.length > 0 && !allowed.includes(origin)) {
+      return { origin: null, allowlistConfigured }
+    }
+    return { origin, allowlistConfigured }
+  }
+  if (allowed.length > 0) return { origin: allowed[0], allowlistConfigured }
+  return { origin: fallback, allowlistConfigured }
+}
+
+export async function OPTIONS(req: NextRequest) {
+  const { origin, allowlistConfigured } = getAllowedOrigin(req)
+  if (!origin) {
+    return NextResponse.json(
+      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
+      { status: allowlistConfigured ? 403 : 500 }
+    )
+  }
   return new NextResponse(null, {
     status: 200,
     headers: {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "GET, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Vary": "Origin",
     },
   })
 }
@@ -18,6 +47,13 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
+  const { origin, allowlistConfigured } = getAllowedOrigin(_req)
+  if (!origin) {
+    return NextResponse.json(
+      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
+      { status: allowlistConfigured ? 403 : 500 }
+    )
+  }
 
   const webform = await prisma.webform.findUnique({
     where: { id },
@@ -34,7 +70,7 @@ export async function GET(
       { error: "Webform not found or disabled" },
       { 
         status: 404,
-        headers: { "Access-Control-Allow-Origin": "*" }
+        headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
       }
     )
   }
@@ -42,7 +78,7 @@ export async function GET(
   return NextResponse.json(
     { webform },
     {
-      headers: { "Access-Control-Allow-Origin": "*" }
+      headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
     }
   )
 }

@@ -16,12 +16,30 @@ export interface ActivateClientData {
   requestId?: string
 }
 
+const activatingClients = new Set<string>()
+
 export async function handleActivateClient(publisher: Redis | null, data: ActivateClientData) {
   const { channelAccountId, requestId } = data
+  const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
 
   logger.info(`Activating client for channelAccountId: ${channelAccountId}`)
 
   try {
+    if (activatingClients.has(channelAccountId)) {
+      await safeRedisPublish(
+        publisher,
+        telegramChannels.activateResponse,
+        JSON.stringify({
+          requestId,
+          channelAccountId,
+          success: false,
+          error: 'Activation already in progress',
+        })
+      )
+      return
+    }
+    activatingClients.add(channelAccountId)
+
     if (activeClients.has(channelAccountId)) {
       logger.info(`Client ${channelAccountId} already active`)
       await safeRedisPublish(
@@ -127,7 +145,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             await terminateSession('auth_error_healthcheck')
           }
         }
-      }, 30 * 1000)
+      }, healthCheckIntervalMs)
 
       healthCheckIntervals.set(channelAccountId, healthCheckInterval)
 
@@ -208,5 +226,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         error: errorMessage,
       })
     )
+  } finally {
+    activatingClients.delete(channelAccountId)
   }
 }

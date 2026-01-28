@@ -8,6 +8,8 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { decryptSecret } from "@/lib/server/crypto"
+import { verifyMetaSignature } from "@/lib/server/webhook-verification"
+import { logger } from "@/lib/server/logger"
 
 const messageSchema = z.object({
   id: z.string(),
@@ -113,7 +115,7 @@ async function fetchWhatsappMedia(mediaId: string, accessToken?: string | null):
 
     return { url: dataUrl, type: mimeType }
   } catch (error) {
-    console.error("[whatsapp] failed to fetch media", error)
+    logger.warn({ err: error }, "[whatsapp] failed to fetch media")
     return null
   }
 }
@@ -133,13 +135,29 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const parsed = webhookSchema.safeParse(await req.json().catch(() => null))
+  const rawBody = await req.text()
+  const signature = req.headers.get("x-hub-signature-256") || ""
+  const appSecret = process.env.WHATSAPP_APP_SECRET || process.env.FACEBOOK_APP_SECRET
+
+  if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
+    logger.warn("[whatsapp webhook] invalid signature")
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
+  }
+
+  let rawPayload: unknown = null
+  try {
+    rawPayload = JSON.parse(rawBody)
+  } catch {
+    return NextResponse.json({ ok: true })
+  }
+
+  const parsed = webhookSchema.safeParse(rawPayload)
   if (!parsed.success) {
     return NextResponse.json({ ok: true })
   }
 
-  const body = parsed.data
-  if (!body.entry?.length) {
+  const payload = parsed.data
+  if (!payload.entry?.length) {
     return NextResponse.json({ ok: true })
   }
 
@@ -159,7 +177,7 @@ export async function POST(req: NextRequest) {
     accessToken = account.accessTokenEncrypted
   }
 
-  for (const entry of body.entry) {
+  for (const entry of payload.entry) {
     if (!entry.changes) continue
     for (const change of entry.changes) {
       const messages = change.value.messages ?? []
@@ -193,7 +211,7 @@ export async function POST(req: NextRequest) {
         }
 
         const waId = msg.from
-        const contactProfile = contacts.find((c) => c.wa_id === waId) ?? contacts[0]
+        const contactProfile = contacts.find((contact) => contact.wa_id === waId) ?? contacts[0]
         const contactName = contactProfile?.profile?.name || `WhatsApp ${waId}`
         const messageAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date()
 

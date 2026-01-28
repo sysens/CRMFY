@@ -51,7 +51,7 @@ export async function getMe(
   }
 
   // Generate unique request ID
-  const requestId = `req-${Date.now()}`
+  const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
   // Publish get-me request
   await pub.publish(

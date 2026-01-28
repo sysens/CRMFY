@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { createResetToken } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 
 const schema = z.object({
@@ -10,6 +11,10 @@ const schema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  const csrf = validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   // Rate limiting: 3 requests per hour per IP
   const ip = getIP(req)
   const limiter = await rateLimit({

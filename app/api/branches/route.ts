@@ -5,7 +5,6 @@ import { requireRole } from "@/lib/server/tenant"
 import { Role } from "@prisma/client"
 
 export async function GET(req: NextRequest) {
-  console.log("DEBUG: Available prisma models:", Object.keys(prisma).filter(k => !k.startsWith("$")))
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })

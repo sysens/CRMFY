@@ -4,6 +4,7 @@ import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
+import { logger } from "@/lib/server/logger"
 
 type WebformField = {
   key: string
@@ -15,13 +16,42 @@ type WebformField = {
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 
-export async function OPTIONS() {
+const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
+  const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
+  const allowed = raw
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean)
+  const appUrl = process.env.APP_URL
+  const fallback = appUrl ? new URL(appUrl).origin : null
+  const origin = req.headers.get("origin")
+  const allowlistConfigured = allowed.length > 0 || !!fallback
+
+  if (origin) {
+    if (allowed.length > 0 && !allowed.includes(origin)) {
+      return { origin: null, allowlistConfigured }
+    }
+    return { origin, allowlistConfigured }
+  }
+  if (allowed.length > 0) return { origin: allowed[0], allowlistConfigured }
+  return { origin: fallback, allowlistConfigured }
+}
+
+export async function OPTIONS(req: NextRequest) {
+  const { origin, allowlistConfigured } = getAllowedOrigin(req)
+  if (!origin) {
+    return NextResponse.json(
+      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
+      { status: allowlistConfigured ? 403 : 500 }
+    )
+  }
   return new NextResponse(null, {
     status: 200,
     headers: {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Vary": "Origin",
     },
   })
 }
@@ -31,11 +61,19 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
     const { id } = await params
+    const { origin, allowlistConfigured } = getAllowedOrigin(req)
+    if (!origin) {
+      return NextResponse.json(
+        { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
+        { status: allowlistConfigured ? 403 : 500 }
+      )
+    }
 
     const corsHeaders = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
+      "Vary": "Origin",
     }
 
     // Rate Limiting: 5 requests per 10 minutes per IP
@@ -76,7 +114,7 @@ export async function POST(
 
     // Xavfsizlik: Honeypot maydonini tekshirish (Spam himoyasi)
     if (body["_hp_"] && body["_hp_"].length > 0) {
-      console.warn(`Spam submission detected for webform ${id}`)
+      logger.warn({ webformId: id }, "Spam submission detected for webform")
       return NextResponse.json(
         { success: true, message: "Submission received" }, // Botni chalg'itish uchun "success" qaytaramiz
         { status: 200, headers: corsHeaders }
@@ -196,7 +234,7 @@ export async function POST(
       )
 
   } catch (error) {
-    console.error("Webform submission error:", error)
+    logger.error({ err: error, webformId: id }, "Webform submission error")
     return NextResponse.json(
       { error: "Submission failed. Please try again." },
       { status: 500, headers: corsHeaders }

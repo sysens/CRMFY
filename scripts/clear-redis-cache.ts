@@ -8,25 +8,38 @@ const redis = new Redis(process.env.REDIS_URL!, {
   maxRetriesPerRequest: 3,
   lazyConnect: true,
   tls: process.env.REDIS_URL?.startsWith('rediss://') ? {
-    rejectUnauthorized: false
+    rejectUnauthorized: process.env.REDIS_TLS_INSECURE === 'true' ? false : true
   } : undefined
 })
 
 async function main() {
+  if (!process.argv.includes('--yes')) {
+    console.error('Refusing to clear Redis cache without --yes flag')
+    process.exit(1)
+  }
+
   console.log('🧹 Clearing Redis cache...\n')
 
   try {
     await redis.connect()
     console.log('✓ Connected to Redis')
 
-    // Get all keys
-    const keys = await redis.keys('*')
-    console.log(`Found ${keys.length} keys in cache`)
+    let cursor = '0'
+    let totalDeleted = 0
 
-    if (keys.length > 0) {
-      // Delete all keys
-      await redis.del(...keys)
-      console.log(`✓ Deleted ${keys.length} keys`)
+    do {
+      const result = await redis.scan(cursor, 'MATCH', '*', 'COUNT', 500)
+      cursor = result[0]
+      const keys = result[1]
+
+      if (keys.length > 0) {
+        await redis.del(...keys)
+        totalDeleted += keys.length
+      }
+    } while (cursor !== '0')
+
+    if (totalDeleted > 0) {
+      console.log(`✓ Deleted ${totalDeleted} keys`)
     } else {
       console.log('Cache is already empty')
     }

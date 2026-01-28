@@ -7,6 +7,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
+import { logger } from "@/lib/server/logger"
 
 const connectSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
     }
 
     createWhatsAppClient(account.id, workspaceId).catch((err) => {
-      console.error("[whatsapp] createWhatsAppClient error (async):", err)
+      logger.error({ err }, "[whatsapp] createWhatsAppClient error (async)")
     })
 
     return NextResponse.json({
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest) {
       message: "QR kod tayyorlanmoqda...",
     })
     } catch (error) {
-      console.error("WhatsApp QR connect error:", error)
+      logger.error({ err: error }, "WhatsApp QR connect error")
       const message = error instanceof Error ? error.message : "Ulashda xatolik"
       return NextResponse.json({ error: message }, { status: 400 })
     }

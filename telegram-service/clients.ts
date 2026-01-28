@@ -34,6 +34,7 @@ export function startTempClientCleanup() {
 }
 
 export async function initializeTelegramClients(publisher: Redis | null) {
+  const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
   const channels = await prisma.channelAccount.findMany({
     where: {
       provider: 'telegram',
@@ -190,7 +191,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   await terminateSession('auth_error_healthcheck')
                 }
               }
-            }, 30 * 1000)
+            }, healthCheckIntervalMs)
 
             healthCheckIntervals.set(channel.id, healthCheckInterval)
 

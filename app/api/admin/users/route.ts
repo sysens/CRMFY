@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
       }
     })
 
-    const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '')
+    const appUrl = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, '')
     const magicLink = `${appUrl}/setup-password?token=${token}`
 
     const emailResult = await sendEmail({

@@ -72,6 +72,7 @@ async function processTelegramMedia(data: {
   
   await redis.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId: data.channelAccountId,
+    workspaceId: data.workspaceId,
     fileId: data.fileId,
     requestId,
   }))
@@ -84,9 +85,11 @@ async function processTelegramMedia(data: {
     if (response && typeof response === "string") {
       interface MediaResponse {
         success: boolean
+        url?: string
         buffer?: string
         fileName?: string
         mimeType?: string
+        fileSize?: number
         error?: string
       }
       
@@ -97,6 +100,16 @@ async function processTelegramMedia(data: {
         throw new Error(result.error || "Failed to download media")
       }
       
+      if (result.url) {
+        await prisma.message.update({
+          where: { id: data.messageId },
+          data: { mediaUrl: result.url },
+        })
+        
+        logger.info({ messageId: data.messageId, url: result.url }, "Telegram media processed")
+        return
+      }
+
       if (result.buffer) {
         const buffer = Buffer.from(result.buffer, "base64")
         const fileName = result.fileName || data.fileName
@@ -111,6 +124,8 @@ async function processTelegramMedia(data: {
         logger.info({ messageId: data.messageId, fileName }, "Telegram media processed")
         return
       }
+
+      throw new Error("Telegram media response missing url or buffer")
     }
     
     await new Promise(resolve => setTimeout(resolve, 500))

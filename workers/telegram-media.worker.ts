@@ -2,13 +2,12 @@ import { createWorker } from "@/lib/server/queue"
 import { logger } from "@/lib/server/logger"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
-import { uploadFile } from "@/lib/server/storage"
+import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 const telegramChannels = {
   downloadMedia: withTelegramPrefix("telegram:download-media"),
-  mediaResponse: (requestId: string) => withTelegramPrefix(`telegram:media-response:${requestId}`),
 }
 
 export type TelegramMediaJobData = {
@@ -35,51 +34,28 @@ export function getTelegramMediaWorker() {
 
           await redis.publish(telegramChannels.downloadMedia, JSON.stringify({
             channelAccountId: data.channelAccountId,
+            workspaceId: data.workspaceId,
             fileId: data.fileId,
             requestId,
           }))
 
-          const timeout = 30000
-          const startTime = Date.now()
-          
-          while (Date.now() - startTime < timeout) {
-            const response = await redis.get(telegramChannels.mediaResponse(requestId))
-            if (response && typeof response === "string") {
-              interface MediaResponse {
-                success: boolean
-                buffer?: string
-                fileName?: string
-                mimeType?: string
-                error?: string
-              }
-              
-              const result = JSON.parse(response) as MediaResponse
-              await redis.del(telegramChannels.mediaResponse(requestId))
-              
-              if (!result.success) {
-                throw new Error(result.error || "Failed to download media")
-              }
-              
-              if (result.buffer) {
-                const buffer = Buffer.from(result.buffer, "base64")
-                const fileName = result.fileName || data.fileName
-                const mediaType = result.mimeType || data.mediaType
-                const publicUrl = await uploadFile(buffer, fileName, mediaType)
-                
-                await prisma.message.update({
-                  where: { id: data.messageId },
-                  data: { mediaUrl: publicUrl },
-                })
-                
-                logger.info({ messageId: data.messageId, fileName: data.fileName }, "Telegram media processed successfully")
-                return
-              }
-            }
-            
-            await new Promise(resolve => setTimeout(resolve, 500))
+          const result = await waitForMediaResponse(requestId, 30000)
+
+          if (!result.success) {
+            throw new Error(result.error || "Failed to download media")
           }
           
-          throw new Error("Telegram media download timeout")
+          if (result.url) {
+            await prisma.message.update({
+              where: { id: data.messageId },
+              data: { mediaUrl: result.url },
+            })
+            
+            logger.info({ messageId: data.messageId, url: result.url }, "Telegram media processed successfully")
+            return
+          }
+
+          throw new Error("Telegram media response missing url")
         } catch (error) {
           logger.error({ err: error, data }, "Failed to process telegram media")
           throw error

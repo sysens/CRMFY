@@ -2,15 +2,127 @@ import * as http from 'http'
 import type { Redis } from 'ioredis'
 import { logger } from './utils/logger'
 import { activeClients, tempClients } from './state'
+import { performAuthAction } from './handlers/auth'
+import { toSafeError } from './utils/error-handler'
 
 interface HttpServerContext {
   subscriber: Redis | null
   publisher: Redis | null
 }
 
+const MAX_BODY_BYTES = 1_000_000
+const AUTH_RATE_LIMIT_WINDOW_MS = 60_000
+const AUTH_RATE_LIMIT_MAX = 30
+const authRateLimit = new Map<string, { count: number; windowStart: number }>()
+
+function isAuthorized(req: http.IncomingMessage): boolean {
+  const apiKey = req.headers['x-telegram-service-key']
+  const expected = process.env.TELEGRAM_SERVICE_API_KEY
+  if (!expected) {
+    logger.error('TELEGRAM_SERVICE_API_KEY not configured')
+    return false
+  }
+  return typeof apiKey === 'string' && apiKey === expected
+}
+
+function getClientIp(req: http.IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-for']
+  if (typeof forwarded === 'string' && forwarded.length > 0) {
+    return forwarded.split(',')[0]?.trim() || 'unknown'
+  }
+  return req.socket.remoteAddress || 'unknown'
+}
+
+function rateLimitAuth(ip: string): boolean {
+  const now = Date.now()
+  const entry = authRateLimit.get(ip)
+  if (!entry || now - entry.windowStart > AUTH_RATE_LIMIT_WINDOW_MS) {
+    authRateLimit.set(ip, { count: 1, windowStart: now })
+    return true
+  }
+  if (entry.count >= AUTH_RATE_LIMIT_MAX) return false
+  entry.count += 1
+  return true
+}
+
 export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
-  const server = http.createServer((req: http.IncomingMessage, res: http.ServerResponse) => {
+  const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
+    if (req.method === 'POST' && req.url === '/auth') {
+      try {
+        if (!isAuthorized(req)) {
+          res.writeHead(401, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Unauthorized' }))
+          return
+        }
+
+        const contentType = req.headers['content-type']
+        if (!contentType || !contentType.toString().includes('application/json')) {
+          res.writeHead(415, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Invalid Content-Type' }))
+          return
+        }
+
+        const ip = getClientIp(req)
+        if (!rateLimitAuth(ip)) {
+          res.writeHead(429, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Too many requests' }))
+          return
+        }
+
+        const body = await new Promise<string>((resolve, reject) => {
+          let data = ''
+          req.on('data', (chunk) => {
+            data += chunk
+            if (data.length > MAX_BODY_BYTES) {
+              reject(new Error('Payload too large'))
+              req.destroy()
+            }
+          })
+          req.on('end', () => resolve(data))
+          req.on('error', reject)
+        })
+
+        const payload = body ? JSON.parse(body) : null
+        if (!payload || !payload.action || !payload.sessionId) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Invalid auth payload' }))
+          return
+        }
+
+        if (
+          typeof payload.sessionId !== 'string' ||
+          payload.sessionId.length > 128 ||
+          !/^[a-zA-Z0-9_-]+$/.test(payload.sessionId)
+        ) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Invalid sessionId' }))
+          return
+        }
+
+        const response = await performAuthAction(payload)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(response))
+        return
+      } catch (error) {
+        if (error instanceof Error && error.message === 'Payload too large') {
+          res.writeHead(413, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Payload too large' }))
+          return
+        }
+        const safe = toSafeError(error)
+        const status = safe.code === 'NETWORK_ERROR' ? 503 : 500
+        res.writeHead(status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: false, error: safe.message, code: safe.code }))
+        return
+      }
+    }
+
     if (req.url === '/health') {
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Unauthorized' }))
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
@@ -22,6 +134,11 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
         })
       )
     } else if (req.url === '/stats') {
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Unauthorized' }))
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({

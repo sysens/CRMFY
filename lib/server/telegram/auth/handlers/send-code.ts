@@ -24,21 +24,14 @@ interface SendCodeResult {
 export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResult> {
   const { phone, name, workspaceId } = input
 
-  const apiId = process.env.TELEGRAM_API_ID
-  const apiHash = process.env.TELEGRAM_API_HASH
-
-  if (!apiId || !apiHash) {
-    return {
-      success: false,
-      error: "Telegram API credentials not configured. Please set TELEGRAM_API_ID and TELEGRAM_API_HASH in .env",
-      status: 500,
-    }
-  }
+  const apiId = process.env.TELEGRAM_API_ID ?? ""
+  const apiHash = process.env.TELEGRAM_API_HASH ?? ""
 
   try {
+    if (!apiId || !apiHash) {
+      throw new Error("Telegram API credentials not configured")
+    }
     const client = await createTelegramClient({
-      apiId: parseInt(apiId),
-      apiHash,
       phone,
     })
 

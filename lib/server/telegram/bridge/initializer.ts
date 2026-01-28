@@ -5,11 +5,12 @@
  */
 
 import { logger } from '../../logger'
-import { ensureSubscriber, subscribeToChannels } from '../redis/subscriber'
+import { ensureSubscriber, subscribeToChannels, closeSubscriber } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { startMessageSubscriber } from './subscriber'
 import { sessionManager } from '../../telegram-session-manager'
 import { cacheWarmer } from '../../telegram-cache-warmer'
+import { stopMessageSubscriber } from './subscriber'
 
 /**
  * Start Telegram Bridge
@@ -21,6 +22,10 @@ import { cacheWarmer } from '../../telegram-cache-warmer'
  * - Cache warmer
  */
 export async function startTelegramBridge(): Promise<void> {
+  if ((globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted) {
+    logger.debug('Telegram bridge already started')
+    return
+  }
   try {
     // Initialize Redis subscriber
     const subscriber = await ensureSubscriber()
@@ -44,10 +49,24 @@ export async function startTelegramBridge(): Promise<void> {
       await cacheWarmer.start()
 
       logger.info('Telegram bridge initialized with session manager and cache warmer')
+      ;(globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted = true
     } else {
       logger.warn('Telegram bridge not initialized: Redis not configured')
     }
   } catch (error) {
     logger.warn({ err: error }, 'Telegram bridge initialization failed (Redis unavailable)')
   }
+}
+
+export async function stopTelegramBridge(): Promise<void> {
+  if (!(globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted) {
+    return
+  }
+
+  await stopMessageSubscriber().catch(() => {})
+  await closeSubscriber().catch(() => {})
+  sessionManager.stop()
+  cacheWarmer.stop()
+  ;(globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted = false
+  logger.info('Telegram bridge stopped')
 }

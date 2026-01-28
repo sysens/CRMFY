@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateCsrfToken, setCsrfCookie } from '@/lib/server/csrf'
+import { generateCsrfToken, setCsrfCookieOnResponse } from '@/lib/server/csrf'
 import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
 
 export async function GET(req: NextRequest) {
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   }
 
   const token = generateCsrfToken()
-  await setCsrfCookie(token)
-  
-  return NextResponse.json({ csrfToken: token }, { headers })
+  const res = NextResponse.json({ csrfToken: token }, { headers })
+  setCsrfCookieOnResponse(res, token)
+  return res
 }

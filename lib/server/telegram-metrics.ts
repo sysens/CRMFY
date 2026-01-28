@@ -11,12 +11,6 @@
 
 import { logger } from "./logger"
 
-interface MetricValue {
-  value: number
-  labels?: Record<string, string>
-  timestamp: number
-}
-
 interface Histogram {
   sum: number
   count: number
@@ -27,40 +21,56 @@ class TelegramMetrics {
   private counters: Map<string, Map<string, number>> = new Map()
   private histograms: Map<string, Map<string, Histogram>> = new Map()
   private gauges: Map<string, Map<string, number>> = new Map()
+  private metricTouchedAt: Map<string, number> = new Map()
+  private cleanupInterval: NodeJS.Timeout | null = null
+
+  private readonly METRIC_TTL_MS = 24 * 60 * 60 * 1000
+  private readonly METRIC_CLEANUP_INTERVAL_MS = 10 * 60 * 1000
+  private readonly MAX_METRIC_KEYS = 5000
+
+  constructor() {
+    this.cleanupInterval = setInterval(() => this.cleanupStale(), this.METRIC_CLEANUP_INTERVAL_MS)
+    this.cleanupInterval.unref?.()
+  }
 
   // Counter: Increment only
   incrementCounter(name: string, labels: Record<string, string> = {}, value: number = 1) {
+    const safeName = this.sanitizeMetricName(name)
     const key = this.getLabelKey(labels)
     
-    if (!this.counters.has(name)) {
-      this.counters.set(name, new Map())
+    if (!this.counters.has(safeName)) {
+      this.counters.set(safeName, new Map())
     }
     
-    const counter = this.counters.get(name)!
+    const counter = this.counters.get(safeName)!
     const current = counter.get(key) || 0
     counter.set(key, current + value)
+    this.touchMetric(safeName, key)
   }
 
   // Gauge: Set to specific value
   setGauge(name: string, value: number, labels: Record<string, string> = {}) {
+    const safeName = this.sanitizeMetricName(name)
     const key = this.getLabelKey(labels)
     
-    if (!this.gauges.has(name)) {
-      this.gauges.set(name, new Map())
+    if (!this.gauges.has(safeName)) {
+      this.gauges.set(safeName, new Map())
     }
     
-    this.gauges.get(name)!.set(key, value)
+    this.gauges.get(safeName)!.set(key, value)
+    this.touchMetric(safeName, key)
   }
 
   // Histogram: Track distribution of values
   observeHistogram(name: string, value: number, labels: Record<string, string> = {}) {
+    const safeName = this.sanitizeMetricName(name)
     const key = this.getLabelKey(labels)
     
-    if (!this.histograms.has(name)) {
-      this.histograms.set(name, new Map())
+    if (!this.histograms.has(safeName)) {
+      this.histograms.set(safeName, new Map())
     }
     
-    const histograms = this.histograms.get(name)!
+    const histograms = this.histograms.get(safeName)!
     let histogram = histograms.get(key)
     
     if (!histogram) {
@@ -85,6 +95,7 @@ class TelegramMetrics {
         histogram.buckets.set(bucket, (histogram.buckets.get(bucket) || 0) + 1)
       }
     }
+    this.touchMetric(safeName, key)
   }
 
   // Get metrics in Prometheus format
@@ -169,12 +180,14 @@ class TelegramMetrics {
     this.counters.clear()
     this.gauges.clear()
     this.histograms.clear()
+    this.metricTouchedAt.clear()
   }
 
   private getLabelKey(labels: Record<string, string>): string {
-    if (Object.keys(labels).length === 0) return '{}'
+    const safeLabels = this.sanitizeLabels(labels)
+    if (Object.keys(safeLabels).length === 0) return '{}'
     
-    const sorted = Object.entries(labels)
+    const sorted = Object.entries(safeLabels)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => `${k}="${v}"`)
       .join(',')
@@ -184,11 +197,67 @@ class TelegramMetrics {
 
   private addLabel(existingLabels: string, key: string, value: string): string {
     if (existingLabels === '{}') {
-      return `{${key}="${value}"}`
+      return `{${this.sanitizeLabelKey(key)}="${this.sanitizeLabelValue(value)}"}`
     }
     
     // Remove closing brace, add new label, add closing brace
-    return existingLabels.slice(0, -1) + `,${key}="${value}"}`
+    return (
+      existingLabels.slice(0, -1) +
+      `,${this.sanitizeLabelKey(key)}="${this.sanitizeLabelValue(value)}"}`
+    )
+  }
+
+  private sanitizeMetricName(name: string): string {
+    return name.replace(/[^a-zA-Z0-9_]/g, '_')
+  }
+
+  private sanitizeLabelKey(key: string): string {
+    return key.replace(/[^a-zA-Z0-9_]/g, '_')
+  }
+
+  private sanitizeLabelValue(value: string): string {
+    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  }
+
+  private sanitizeLabels(labels: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(labels).map(([k, v]) => [this.sanitizeLabelKey(k), this.sanitizeLabelValue(v)])
+    )
+  }
+
+  private touchMetric(name: string, labelKey: string) {
+    const key = `${name}|${labelKey}`
+    this.metricTouchedAt.set(key, Date.now())
+    if (this.metricTouchedAt.size > this.MAX_METRIC_KEYS) {
+      this.cleanupStale(true)
+    }
+  }
+
+  private cleanupStale(force: boolean = false) {
+    const now = Date.now()
+    for (const [key, touchedAt] of this.metricTouchedAt.entries()) {
+      if (force || now - touchedAt > this.METRIC_TTL_MS) {
+        this.metricTouchedAt.delete(key)
+        const [name, labelKey] = key.split('|')
+        this.counters.get(name)?.delete(labelKey)
+        this.gauges.get(name)?.delete(labelKey)
+        this.histograms.get(name)?.delete(labelKey)
+      }
+    }
+    if (this.metricTouchedAt.size > this.MAX_METRIC_KEYS) {
+      const entries = Array.from(this.metricTouchedAt.entries()).sort((a, b) => a[1] - b[1])
+      const toRemove = this.metricTouchedAt.size - this.MAX_METRIC_KEYS
+      for (let i = 0; i < toRemove; i++) {
+        const key = entries[i]?.[0]
+        if (key) {
+          this.metricTouchedAt.delete(key)
+          const [name, labelKey] = key.split('|')
+          this.counters.get(name)?.delete(labelKey)
+          this.gauges.get(name)?.delete(labelKey)
+          this.histograms.get(name)?.delete(labelKey)
+        }
+      }
+    }
   }
 }
 

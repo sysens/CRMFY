@@ -30,9 +30,10 @@ interface DealPeopleSectionProps {
 export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps) {
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
+  const contactId = deal.contact?.id
 
   const handleDataExtracted = async (data: ExtractedData) => {
-    if (!deal.contactId) {
+    if (!contactId) {
       toast.error('Kontakt topilmadi')
       return
     }
@@ -41,7 +42,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     const toastId = toast.loading('Ma\'lumotlar saqlanmoqda...')
 
     try {
-      const res = await fetch(`/api/contacts/${deal.contactId}`, {
+      const res = await fetch(`/api/contacts/${contactId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -109,8 +110,8 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
           description: data.randevuStatus?.status || 'Muvaffaqiyatli'
         })
 
-        if (deal.contactId && data.randevuStatus) {
-          await fetch(`/api/contacts/${deal.contactId}`, {
+        if (contactId && data.randevuStatus) {
+          await fetch(`/api/contacts/${contactId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

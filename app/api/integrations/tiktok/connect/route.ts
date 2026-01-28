@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
+import crypto from "crypto"
+import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -19,12 +21,22 @@ export async function GET(req: NextRequest) {
   const host = req.headers.get("host")
   const redirectUri = `${protocol}://${host}/api/integrations/tiktok/callback`
   
-  const state = JSON.stringify({
+  const stateSecret = process.env.TIKTOK_STATE_SECRET || process.env.SESSION_SECRET
+  if (!stateSecret) {
+    logger.error("TIKTOK_STATE_SECRET or SESSION_SECRET not configured")
+    return NextResponse.json({ error: "State secret not configured" }, { status: 500 })
+  }
+
+  const payload = {
     workspaceId: session.workspaceId,
     userId: session.userId,
-  })
+    ts: Date.now(),
+  }
+  const payloadJson = JSON.stringify(payload)
+  const sig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
+  const state = Buffer.from(JSON.stringify({ payload, sig })).toString("base64")
 
-  const { url: authUrl, codeVerifier } = await buildTikTokOAuthUrl(clientKey, redirectUri, btoa(state))
+  const { url: authUrl, codeVerifier } = await buildTikTokOAuthUrl(clientKey, redirectUri, state)
 
   const response = NextResponse.redirect(authUrl)
   

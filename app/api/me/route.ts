@@ -76,7 +76,8 @@ export async function PATCH(req: NextRequest) {
         }
       })
 
-      const verifyLink = `${process.env.APP_URL || 'http://localhost:3000'}/api/auth/verify-email?token=${token}`
+      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      const verifyLink = `${appUrl}/api/auth/verify-email?token=${token}`
 
       await sendEmail({
         to: normalizedEmail,

@@ -33,7 +33,7 @@ vi.mock('../server/redis', () => ({
     get: vi.fn(),
     set: vi.fn(),
     del: vi.fn(),
-    keys: vi.fn(),
+    scan: vi.fn(),
     sadd: vi.fn(),
     smembers: vi.fn(),
   },
@@ -53,7 +53,7 @@ import { redis } from '../server/redis'
 const mockRedisGet = redis.get as unknown as MockFunction<string | null>
 const mockRedisSet = redis.set as unknown as MockFunction<string | 'OK' | null>
 const mockRedisDel = redis.del as unknown as MockFunction<number>
-const mockRedisKeys = redis.keys as unknown as MockFunction<string[]>
+const mockRedisScan = redis.scan as unknown as MockFunction<[string, string[]]>
 const mockRedisSadd = redis.sadd as unknown as MockFunction<number>
 const mockRedisSmembers = redis.smembers as unknown as MockFunction<string[]>
 
@@ -186,18 +186,18 @@ describe('Cache', () => {
   describe('invalidateByPattern', () => {
     it('should delete keys matching pattern', async () => {
       const keys = ['key1', 'key2', 'key3']
-      mockRedisKeys.mockResolvedValue(keys)
+      mockRedisScan.mockResolvedValue(['0', keys])
       mockRedisDel.mockResolvedValue(3)
 
       const result = await invalidateByPattern('test:*')
 
-      expect(redis.keys).toHaveBeenCalledWith('test:*')
+      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'test:*', count: 200 })
       expect(redis.del).toHaveBeenCalledWith(...keys)
       expect(result).toBe(3)
     })
 
     it('should return 0 when no keys found', async () => {
-      mockRedisKeys.mockResolvedValue([])
+      mockRedisScan.mockResolvedValue(['0', []])
 
       const result = await invalidateByPattern('test:*')
 
@@ -206,7 +206,7 @@ describe('Cache', () => {
     })
 
     it('should handle Redis errors gracefully', async () => {
-      mockRedisKeys.mockRejectedValue(new Error('Redis error'))
+      mockRedisScan.mockRejectedValue(new Error('Redis error'))
 
       const result = await invalidateByPattern('test:*')
 
@@ -248,10 +248,16 @@ describe('Cache', () => {
 
   describe('invalidateWorkspaceCache', () => {
     it('should invalidate all workspace-related cache', async () => {
+      mockRedisScan
+        .mockResolvedValueOnce(['0', ['dashboard:stats:ws-123:1']])
+        .mockResolvedValueOnce(['0', ['pipelines:ws-123:1']])
+
       await invalidateWorkspaceCache('ws-123')
 
-      expect(redis.keys).toHaveBeenCalledWith('dashboard:stats:ws-123:*')
-      expect(redis.keys).toHaveBeenCalledWith('pipelines:ws-123:*')
+      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'dashboard:stats:ws-123:*', count: 200 })
+      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'pipelines:ws-123:*', count: 200 })
+      expect(redis.del).toHaveBeenCalledWith('dashboard:stats:ws-123:1')
+      expect(redis.del).toHaveBeenCalledWith('pipelines:ws-123:1')
       expect(redis.del).toHaveBeenCalledWith('workspace:ws-123')
     })
   })
@@ -266,12 +272,13 @@ describe('Cache', () => {
 
   describe('invalidateDealCache', () => {
     it('should invalidate deal cache and related data', async () => {
-      mockRedisKeys.mockResolvedValue(['deal:deal-123'])
+      mockRedisScan.mockResolvedValueOnce(['0', ['dashboard:stats:ws-456:1']])
 
       await invalidateDealCache('deal-123', 'ws-456')
 
       expect(redis.del).toHaveBeenCalledWith('deal:deal-123')
-      expect(redis.keys).toHaveBeenCalledWith('dashboard:stats:ws-456:*')
+      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'dashboard:stats:ws-456:*', count: 200 })
+      expect(redis.del).toHaveBeenCalledWith('dashboard:stats:ws-456:1')
     })
   })
 

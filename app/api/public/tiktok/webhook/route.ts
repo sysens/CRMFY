@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { processTikTokWebhook } from "@/lib/server/tiktok-client"
+import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -24,12 +25,12 @@ export async function POST(req: NextRequest) {
     const clientSecret = process.env.TIKTOK_CLIENT_SECRET
 
     if (clientSecret && !verifyTikTokSignature(rawBody, signature, clientSecret)) {
-      console.warn("[tiktok webhook] invalid signature")
+      logger.warn("[tiktok webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
 
     const payload = JSON.parse(rawBody)
-    console.log("[tiktok webhook payload]", JSON.stringify(payload, null, 2))
+    logger.debug({ event: payload.event }, "[tiktok webhook payload]")
 
     // 1. Handle TikTok ping event (verification)
     if (payload.event === "tiktok.ping") {
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
       payload.open_id
 
     if (!openId) {
-      console.warn("[tiktok webhook] No openId found in payload")
+      logger.warn("[tiktok webhook] No openId found in payload")
       return NextResponse.json({ error: "No openId found" }, { status: 400 })
     }
 
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
     })
 
     if (!channelAccount) {
-      console.warn("[tiktok webhook] ChannelAccount not found for openId:", openId)
+      logger.warn({ openId }, "[tiktok webhook] ChannelAccount not found for openId")
       return NextResponse.json({ error: "Channel not found" }, { status: 404 })
     }
 
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true })
   } catch (error) {
-    console.error("[tiktok webhook error]", error)
+    logger.error({ err: error }, "[tiktok webhook error]")
     return NextResponse.json({ error: "Internal Error" }, { status: 500 })
   }
 }
