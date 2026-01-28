@@ -2,7 +2,11 @@ import { logger } from "./logger"
 import { prisma } from "./db"
 import { activateTelegramClient } from "./telegram"
 import { userInfoCache } from "./multi-level-cache"
-import { TelegramTimeoutError } from "./telegram/errors/telegram-errors"
+import {
+  TelegramAuthError,
+  TelegramConnectionError,
+  TelegramTimeoutError,
+} from "./telegram/errors/telegram-errors"
 
 interface SessionInfo {
   channelAccountId: string
@@ -17,6 +21,25 @@ const SESSION_CHECK_INTERVAL = 300000 // 5 minutes
 const SESSION_REFRESH_THRESHOLD = 3600000 // 1 hour
 const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
 const SESSION_CACHE_MAX = 1000
+
+const SHOULD_DISCONNECT_PATTERNS = [
+  /SESSION_REVOKED/i,
+  /AUTH_KEY_UNREGISTERED/i,
+  /AUTH_KEY_DUPLICATED/i,
+  /USER_DEACTIVATED/i,
+  /PHONE_NUMBER_INVALID/i,
+  /Session not authorized/i,
+]
+
+function shouldForceDisconnect(error: unknown): boolean {
+  if (error instanceof TelegramAuthError) {
+    return SHOULD_DISCONNECT_PATTERNS.some((pattern) => pattern.test(error.message))
+  }
+  if (error instanceof Error) {
+    return SHOULD_DISCONNECT_PATTERNS.some((pattern) => pattern.test(error.message))
+  }
+  return false
+}
 
 /**
  * Session Auto-Refresh Manager
@@ -75,8 +98,8 @@ export class SessionManager {
     if (pending) return pending
 
     const work = (async () => {
-    const cached = sessionCache.get(channelAccountId)
-    const now = Date.now()
+      const cached = sessionCache.get(channelAccountId)
+      const now = Date.now()
     
     // Use cached result if recent
       if (cached && (now - cached.lastCheck) < SESSION_CHECK_INTERVAL) {
@@ -104,7 +127,7 @@ export class SessionManager {
     } catch (error) {
       logger.error({ err: error, channelAccountId }, 'Session check failed')
 
-      if (error instanceof TelegramTimeoutError) {
+      if (error instanceof TelegramTimeoutError || error instanceof TelegramConnectionError) {
         sessionCache.set(channelAccountId, {
           channelAccountId,
           lastCheck: now,
@@ -113,15 +136,25 @@ export class SessionManager {
         sessionCacheTouchedAt.set(channelAccountId, now)
         return true
       }
-      
+
+      if (!shouldForceDisconnect(error)) {
+        sessionCache.set(channelAccountId, {
+          channelAccountId,
+          lastCheck: now,
+          isValid: true,
+        })
+        sessionCacheTouchedAt.set(channelAccountId, now)
+        return true
+      }
+
       sessionCache.set(channelAccountId, {
         channelAccountId,
         lastCheck: now,
-        isValid: false
+        isValid: false,
       })
       sessionCacheTouchedAt.set(channelAccountId, now)
-      
-      // Mark as disconnected
+
+      // Mark as disconnected only for explicit auth revoke cases
       await this.markDisconnected(channelAccountId)
       return false
     }
@@ -168,7 +201,7 @@ export class SessionManager {
     } catch (error) {
       logger.error({ err: error, channelAccountId }, 'Session refresh failed')
 
-      if (error instanceof TelegramTimeoutError) {
+      if (error instanceof TelegramTimeoutError || error instanceof TelegramConnectionError) {
         logger.warn({ channelAccountId }, 'Session refresh timed out; keeping session active')
         return
       }
@@ -176,6 +209,11 @@ export class SessionManager {
       const message = error instanceof Error ? error.message : ''
       if (/TELEGRAM_TIMEOUT|Timeout|timed out/i.test(message)) {
         logger.warn({ channelAccountId }, 'Session refresh timeout; keeping session active')
+        return
+      }
+
+      if (!shouldForceDisconnect(error)) {
+        logger.warn({ channelAccountId }, 'Session refresh failed; keeping session active')
         return
       }
 
