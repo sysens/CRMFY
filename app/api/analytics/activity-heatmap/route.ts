@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/server/db";
 import { getAuth } from "@/lib/server/auth";
+import { logger } from "@/lib/server/logger";
 
 export async function GET(req: NextRequest) {
   try {
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(formattedData);
   } catch (error) {
-    console.error("Faollik xaritasi xatosi:", error);
+    logger.error({ err: error }, "Faollik xaritasi xatosi");
     return NextResponse.json({ error: "Server xatosi" }, { status: 500 });
   }
 }

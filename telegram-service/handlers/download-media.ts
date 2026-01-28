@@ -11,6 +11,20 @@ import type { Redis } from 'ioredis'
 
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {
   const { channelAccountId, fileId, requestId, workspaceId } = data
+  if (!workspaceId || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspaceId)) {
+    const error = new Error('Invalid workspaceId')
+    const safeError = toSafeError(error)
+    if (publisher) {
+      const payload = JSON.stringify({
+        success: false,
+        error: safeError.message,
+        code: safeError.code,
+      })
+      await publisher.setex(withTelegramPrefix(`telegram:media-response:${requestId}`), 120, payload)
+      await publisher.publish(withTelegramPrefix(`telegram:media-response:${requestId}`), payload)
+    }
+    return
+  }
 
   const MAX_RETRIES = 3
   let lastError: Error | null = null
@@ -159,14 +173,12 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
   trackMediaDownload(false)
   
   if (publisher) {
-    await publisher.setex(
-      withTelegramPrefix(`telegram:media-response:${requestId}`),
-      120,
-      JSON.stringify({
-        success: false,
-        error: safeError.message,
-        code: safeError.code,
-      })
-    )
+    const payload = JSON.stringify({
+      success: false,
+      error: safeError.message,
+      code: safeError.code,
+    })
+    await publisher.setex(withTelegramPrefix(`telegram:media-response:${requestId}`), 120, payload)
+    await publisher.publish(withTelegramPrefix(`telegram:media-response:${requestId}`), payload)
   }
 }

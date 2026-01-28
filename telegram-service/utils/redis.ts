@@ -36,11 +36,10 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     throw new Error('REDIS_URL environment variable is not set')
   }
 
+  const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const redis = new Redis(redisUrl, {
-    tls: redisUrl.includes('upstash.io')
-      ? { rejectUnauthorized: false }
-      : redisUrl.startsWith('rediss://')
-      ? { rejectUnauthorized: false }
+    tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+      ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
     retryStrategy(times) {

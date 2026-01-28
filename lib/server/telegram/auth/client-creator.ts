@@ -4,20 +4,73 @@
  * Yangi Telegram client yaratish uchun Redis bridge
  */
 
-import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
-import { telegramChannels } from '../config/channels'
-import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
-import type { TelegramClientStub } from '../types'
+import type { TelegramClientStub, TelegramUserInfo } from '../types'
 
 /**
  * Create Telegram Client Configuration
  */
 export interface CreateTelegramClientConfig {
-  apiId: number
-  apiHash: string
+  apiId?: number
+  apiHash?: string
   phone: string
+}
+
+interface TelegramServiceAuthResponse {
+  success: boolean
+  action: string
+  sessionId?: string
+  phoneCodeHash?: string
+  sessionString?: string
+  need2FA?: boolean
+  user?: TelegramUserInfo
+  error?: string
+  code?: string
+  retryable?: boolean
+}
+
+function getTelegramServiceUrl() {
+  const isDev = process.env.NODE_ENV !== "production"
+  return process.env.TELEGRAM_SERVICE_URL || (isDev ? "http://localhost:3002" : "")
+}
+
+export async function callTelegramAuthService(
+  payload: Record<string, unknown>
+): Promise<TelegramServiceAuthResponse> {
+  const baseUrl = getTelegramServiceUrl()
+  if (!baseUrl) {
+    throw new TelegramConnectionError('Telegram service URL not configured')
+  }
+  const serviceKey = process.env.TELEGRAM_SERVICE_API_KEY
+  if (!serviceKey) {
+    throw new TelegramConnectionError('Telegram service API key not configured')
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${baseUrl}/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Service-Key': serviceKey },
+      body: JSON.stringify(payload),
+    })
+  } catch (error) {
+    throw new TelegramConnectionError(
+      error instanceof Error ? error.message : 'Failed to reach Telegram service'
+    )
+  }
+
+  let data: TelegramServiceAuthResponse
+  try {
+    data = (await response.json()) as TelegramServiceAuthResponse
+  } catch (error) {
+    throw new TelegramConnectionError('Invalid response from Telegram service')
+  }
+
+  if (!response.ok) {
+    throw new TelegramConnectionError(data.error || `Telegram service error (${response.status})`)
+  }
+
+  return data
 }
 
 /**
@@ -33,28 +86,13 @@ export interface CreateTelegramClientConfig {
 export async function createTelegramClient(
   config: CreateTelegramClientConfig
 ): Promise<TelegramClientStub> {
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
-
   const sessionId = `auth-${config.phone}-${Date.now()}`
 
-  await pub.publish(
-    telegramChannels.auth,
-    JSON.stringify({
-      action: 'create-client',
-      sessionId,
-      phone: config.phone,
-    })
-  )
-
-  // Wait for response
-  const response = await waitForResponse(
-    telegramChannels.authResponse,
-    (data) => data.sessionId === sessionId && data.action === 'client-created',
-    TIMEOUT.AUTH
-  )
+  const response = await callTelegramAuthService({
+    action: 'create-client',
+    sessionId,
+    phone: config.phone,
+  })
 
   if (!response.success) {
     throw new TelegramAuthError(
@@ -66,6 +104,6 @@ export async function createTelegramClient(
   return {
     sessionId,
     phone: config.phone,
-    sessionString: '',
+    sessionString: response.sessionString ?? '',
   }
 }

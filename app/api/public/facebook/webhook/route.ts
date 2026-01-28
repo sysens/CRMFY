@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@prisma/client"
 import { processFacebookWebhook } from "@/lib/server/meta-client"
+import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   const verifyToken = process.env.FACEBOOK_VERIFY_TOKEN
 
   if (mode === "subscribe" && token === verifyToken) {
-    console.log("[facebook webhook] verified")
+    logger.info("[facebook webhook] verified")
     return new NextResponse(challenge, { status: 200 })
   }
 
@@ -28,13 +29,13 @@ export async function POST(req: NextRequest) {
     const appSecret = process.env.FACEBOOK_APP_SECRET
 
     if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
-      console.warn("[facebook webhook] invalid signature")
+      logger.warn("[facebook webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
 
     const body = JSON.parse(rawBody)
 
-    console.log("[facebook webhook] received:", JSON.stringify(body, null, 2))
+    logger.debug({ object: body.object }, "[facebook webhook] received")
 
     if (body.object !== "page") {
       return NextResponse.json({ status: "ignored" }, { status: 200 })
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       })
 
       if (!channelAccount) {
-        console.log("[facebook webhook] no channel account for page:", pageId)
+        logger.warn({ pageId }, "[facebook webhook] no channel account for page")
         continue
       }
 
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ status: "ok" }, { status: 200 })
   } catch (error) {
-    console.error("[facebook webhook] error:", error)
+    logger.error({ err: error }, "[facebook webhook] error")
     return NextResponse.json({ status: "error" }, { status: 200 })
   }
 }

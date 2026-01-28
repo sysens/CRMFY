@@ -13,6 +13,10 @@ import type { Redis } from 'ioredis'
 const ongoingAuthRequests = new Set<string>()
 const AUTH_REQUEST_TIMEOUT = 120000
 const authRequestTimestamps = new Map<string, number>()
+const phoneSendCodeTimestamps = new Map<string, number[]>()
+const PHONE_CODE_WINDOW_MS = 10 * 60 * 1000
+const MAX_CODES_PER_WINDOW = 3
+const MIN_CODE_INTERVAL_MS = 30 * 1000
 
 setInterval(() => {
   const now = Date.now()
@@ -23,9 +27,36 @@ setInterval(() => {
       logger.warn(`Cleaned up stale auth request: ${key}`)
     }
   }
+
+  for (const [phone, timestamps] of phoneSendCodeTimestamps.entries()) {
+    const filtered = timestamps.filter((ts) => now - ts <= PHONE_CODE_WINDOW_MS)
+    if (filtered.length === 0) {
+      phoneSendCodeTimestamps.delete(phone)
+    } else {
+      phoneSendCodeTimestamps.set(phone, filtered)
+    }
+  }
 }, 60000)
 
-async function publishAuthResponse(publisher: Redis | null, data: Record<string, unknown>) {
+export interface AuthResponse {
+  sessionId: string
+  success: boolean
+  action: string
+  phoneCodeHash?: string
+  sessionString?: string
+  need2FA?: boolean
+  user?: {
+    id?: string
+    username?: string
+    firstName?: string
+    lastName?: string
+  }
+  error?: string
+  code?: string
+  retryable?: boolean
+}
+
+async function publishAuthResponse(publisher: Redis | null, data: AuthResponse) {
   await safeRedisPublish(publisher, telegramChannels.authResponse, JSON.stringify(data))
 }
 
@@ -53,7 +84,7 @@ async function checkAuthorization(client: TelegramClient): Promise<boolean> {
   }
 }
 
-async function handleCreateClient(publisher: Redis | null, sessionId: string) {
+async function handleCreateClient(sessionId: string): Promise<AuthResponse> {
   const session = new StringSession('')
   const client = new TelegramClient(session, API_ID, API_HASH, {
     connectionRetries: 5,
@@ -65,14 +96,14 @@ async function handleCreateClient(publisher: Redis | null, sessionId: string) {
 
   logger.info(`Client created for session ${sessionId}`)
 
-  await publishAuthResponse(publisher, {
+  return {
     sessionId,
     success: true,
     action: 'client-created',
-  })
+  }
 }
 
-async function handleSendCode(publisher: Redis | null, sessionId: string, phone: string) {
+async function handleSendCode(sessionId: string, phone: string): Promise<AuthResponse> {
   const client = tempClients.get(sessionId)
   if (!client) {
     throw new Error(`Client not found for session: ${sessionId}`)
@@ -80,6 +111,21 @@ async function handleSendCode(publisher: Redis | null, sessionId: string, phone:
   if (!phone) {
     throw new Error('Phone number is required')
   }
+
+  const now = Date.now()
+  const timestamps = phoneSendCodeTimestamps.get(phone) || []
+  const recent = timestamps.filter((ts) => now - ts <= PHONE_CODE_WINDOW_MS)
+
+  if (recent.length > 0 && now - recent[recent.length - 1] < MIN_CODE_INTERVAL_MS) {
+    throw new Error('TOO_MANY_REQUESTS_WAIT')
+  }
+
+  if (recent.length >= MAX_CODES_PER_WINDOW) {
+    throw new Error('TOO_MANY_REQUESTS')
+  }
+
+  recent.push(now)
+  phoneSendCodeTimestamps.set(phone, recent)
 
   const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
   const phoneCodeHash = result.phoneCodeHash
@@ -90,31 +136,29 @@ async function handleSendCode(publisher: Redis | null, sessionId: string, phone:
 
   logger.info(`Code sent successfully for session ${sessionId}`)
 
-  await publishAuthResponse(publisher, {
+  return {
     sessionId,
     success: true,
     action: 'code-sent',
     phoneCodeHash,
-  })
+  }
 }
 
 async function handleSignIn(
-  publisher: Redis | null,
   sessionId: string,
   phone: string,
   code: string,
   phoneCodeHash: string
-) {
+): Promise<AuthResponse> {
   const client = tempClients.get(sessionId)
 
   if (!client) {
-    await publishAuthResponse(publisher, {
+    return {
       sessionId,
       success: false,
       action: 'signed-in',
       error: 'SESSION_EXPIRED',
-    })
-    return
+    }
   }
 
   if (!phone || !code || !phoneCodeHash) {
@@ -140,7 +184,10 @@ async function handleSignIn(
     const encryptedSession = encrypt(sessionString)
     trackAuthAttempt(true)
 
-    await publishAuthResponse(publisher, {
+    tempClients.delete(sessionId)
+    tempClientTimestamps.delete(sessionId)
+
+    return {
       sessionId,
       success: true,
       action: 'signed-in',
@@ -151,24 +198,20 @@ async function handleSignIn(
         firstName: me.firstName,
         lastName: me.lastName,
       },
-    })
-
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
+    }
   } catch (error) {
     const telegramError = error as TelegramError
 
     if (telegramError?.message?.includes('SESSION_PASSWORD_NEEDED')) {
       const sessionString = (client.session as StringSession).save()
       const encryptedSession = encrypt(sessionString)
-      await publishAuthResponse(publisher, {
+      return {
         sessionId,
         success: true,
         action: 'signed-in',
         need2FA: true,
         sessionString: encryptedSession,
-      })
-      return
+      }
     }
 
     throw error
@@ -176,11 +219,10 @@ async function handleSignIn(
 }
 
 async function handleSignIn2FA(
-  publisher: Redis | null,
   sessionId: string,
   password: string,
   sessionString?: string
-) {
+): Promise<AuthResponse> {
   if (!password) {
     throw new Error('Password is required')
   }
@@ -214,7 +256,10 @@ async function handleSignIn2FA(
     const me = await client.getMe()
     trackAuthAttempt(true)
 
-    await publishAuthResponse(publisher, {
+    tempClients.delete(sessionId)
+    tempClientTimestamps.delete(sessionId)
+
+    return {
       sessionId,
       success: true,
       action: 'signed-in',
@@ -225,10 +270,7 @@ async function handleSignIn2FA(
         firstName: me.firstName,
         lastName: me.lastName,
       },
-    })
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
-    return
+    }
   }
 
   const attemptSignIn = async (clientToUse: TelegramClient): Promise<string> => {
@@ -255,7 +297,10 @@ async function handleSignIn2FA(
     const me = await client.getMe()
     trackAuthAttempt(true)
 
-    await publishAuthResponse(publisher, {
+    tempClients.delete(sessionId)
+    tempClientTimestamps.delete(sessionId)
+
+    return {
       sessionId,
       success: true,
       action: 'signed-in',
@@ -266,10 +311,7 @@ async function handleSignIn2FA(
         firstName: me.firstName,
         lastName: me.lastName,
       },
-    })
-
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
+    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Invalid 2FA password'
 
@@ -283,36 +325,17 @@ async function handleSignIn2FA(
       await retryClient.connect()
 
       try {
-          const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
-          if (retryAuthorized) {
-            const savedSession = (retryClient.session as StringSession).save()
-            const encryptedSession = encrypt(savedSession)
-            const me = await retryClient.getMe()
-            trackAuthAttempt(true)
-
-            await publishAuthResponse(publisher, {
-              sessionId,
-              success: true,
-              action: 'signed-in',
-              sessionString: encryptedSession,
-              user: {
-                id: me.id?.toString(),
-                username: me.username,
-                firstName: me.firstName,
-                lastName: me.lastName,
-              },
-            })
-            tempClients.delete(sessionId)
-            tempClientTimestamps.delete(sessionId)
-            return
-          }
-
-          const savedSession = await attemptSignIn(retryClient)
+        const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
+        if (retryAuthorized) {
+          const savedSession = (retryClient.session as StringSession).save()
           const encryptedSession = encrypt(savedSession)
           const me = await retryClient.getMe()
           trackAuthAttempt(true)
 
-          await publishAuthResponse(publisher, {
+          tempClients.delete(sessionId)
+          tempClientTimestamps.delete(sessionId)
+
+          return {
             sessionId,
             success: true,
             action: 'signed-in',
@@ -323,11 +346,30 @@ async function handleSignIn2FA(
               firstName: me.firstName,
               lastName: me.lastName,
             },
-          })
-          tempClients.delete(sessionId)
-          tempClientTimestamps.delete(sessionId)
-          return
-        } catch (retryError) {
+          }
+        }
+
+        const savedSession = await attemptSignIn(retryClient)
+        const encryptedSession = encrypt(savedSession)
+        const me = await retryClient.getMe()
+        trackAuthAttempt(true)
+
+        tempClients.delete(sessionId)
+        tempClientTimestamps.delete(sessionId)
+
+        return {
+          sessionId,
+          success: true,
+          action: 'signed-in',
+          sessionString: encryptedSession,
+          user: {
+            id: me.id?.toString(),
+            username: me.username,
+            firstName: me.firstName,
+            lastName: me.lastName,
+          },
+        }
+      } catch (retryError) {
         logger.error(`Retry 2FA sign in failed for ${sessionId}`)
         throw retryError
       } finally {
@@ -339,8 +381,29 @@ async function handleSignIn2FA(
   }
 }
 
-export async function handleAuthRequest(publisher: Redis | null, data: AuthRequestData) {
+export async function performAuthAction(data: AuthRequestData): Promise<AuthResponse> {
   const { action, sessionId, phone, code, password } = data
+
+  switch (action) {
+    case 'create-client':
+      return handleCreateClient(sessionId)
+
+    case 'send-code':
+      return handleSendCode(sessionId, phone!)
+
+    case 'sign-in':
+      return handleSignIn(sessionId, phone!, code!, data.phoneCodeHash!)
+
+    case 'sign-in-2fa':
+      return handleSignIn2FA(sessionId, password!, data.sessionString)
+
+    default:
+      throw new Error(`Unknown action: ${action}`)
+  }
+}
+
+export async function handleAuthRequest(publisher: Redis | null, data: AuthRequestData) {
+  const { action, sessionId } = data
 
   const requestKey = `${sessionId}:${action}`
   if (ongoingAuthRequests.has(requestKey)) {
@@ -353,26 +416,8 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
   logger.info(`Auth request: ${action} for session ${sessionId}`)
 
   try {
-    switch (action) {
-      case 'create-client':
-        await handleCreateClient(publisher, sessionId)
-        break
-
-      case 'send-code':
-        await handleSendCode(publisher, sessionId, phone!)
-        break
-
-      case 'sign-in':
-        await handleSignIn(publisher, sessionId, phone!, code!, data.phoneCodeHash!)
-        break
-
-      case 'sign-in-2fa':
-        await handleSignIn2FA(publisher, sessionId, password!, data.sessionString)
-        break
-
-      default:
-        throw new Error(`Unknown action: ${action}`)
-    }
+    const response = await performAuthAction(data)
+    await publishAuthResponse(publisher, response)
   } catch (error) {
     logger.error(`Auth request error for ${sessionId} (${action}):`, error)
 

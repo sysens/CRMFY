@@ -3,6 +3,8 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { hashPassword, hashToken, createSession, setSessionCookie } from "@/lib/server/auth"
 import { validatePassword } from "@/lib/server/password-policy"
+import { logger } from "@/lib/server/logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const setupPasswordSchema = z.object({
   token: z.string().min(1, "Token majburiy"),
@@ -10,6 +12,10 @@ const setupPasswordSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  const csrf = validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   const body = await req.json().catch(() => null)
   
   const parsed = setupPasswordSchema.safeParse(body)
@@ -91,7 +97,7 @@ export async function POST(req: NextRequest) {
     return res
   } catch (err) {
     const error = err as Error
-    console.error("Session creation failed during setup-password:", error)
+    logger.error({ err: error }, "Session creation failed during setup-password")
     return NextResponse.json({ 
       error: "Sessiya yaratishda xatolik yuz berdi", 
       details: error.message 

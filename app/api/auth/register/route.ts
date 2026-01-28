@@ -8,6 +8,7 @@ import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { validatePassword } from "@/lib/server/password-policy"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),
@@ -17,6 +18,10 @@ const schema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  const csrf = validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   const ip = getIP(req)
   const limiter = await rateLimit({
     key: `register:${ip}`,
@@ -24,20 +29,11 @@ export async function POST(req: NextRequest) {
     windowSeconds: 3600
   })
 
-  // #region agent log
-  fetch('http://127.0.0.1:7242/ingest/48c89eed-fbb4-40db-a5db-46eab41a839c',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'app/api/auth/register/route.ts:27',message:'Rate limit check',data:{isAllowed:limiter.isAllowed,reset:limiter.reset},timestamp:Date.now(),sessionId:'debug-session',runId:'rate-limit-debug',hypothesisId:'rate-limit-header'})}).catch(()=>{})
-  // #endregion
-
   if (!limiter.isAllowed) {
     const response = NextResponse.json(
       { error: `Too many registration attempts. Please try again in ${Math.ceil(limiter.reset / 60)} minutes.` },
       { status: 429, headers: { 'Retry-After': limiter.reset.toString() } }
     )
-
-    // #region agent log
-    fetch('http://127.0.0.1:7242/ingest/48c89eed-fbb4-40db-a5db-46eab41a839c',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'app/api/auth/register/route.ts:30',message:'Rate limit exceeded response',data:{status:response.status,headers:Object.fromEntries(response.headers.entries())},timestamp:Date.now(),sessionId:'debug-session',runId:'rate-limit-debug',hypothesisId:'rate-limit-header'})}).catch(()=>{})
-    // #endregion
-
     return response
   }
 
@@ -52,10 +48,6 @@ export async function POST(req: NextRequest) {
   const cleanWorkspaceName = workspaceName?.trim()
 
   const passwordValidation = validatePassword(password)
-
-  // #region agent log
-  fetch('http://127.0.0.1:7242/ingest/48c89eed-fbb4-40db-a5db-46eab41a839c',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'app/api/auth/register/route.ts:44',message:'Password validation result',data:{passwordValidation,password},timestamp:Date.now(),sessionId:'debug-session',runId:'password-validation-debug',hypothesisId:'password-validation-undefined'})}).catch(()=>{})
-  // #endregion
 
   if (!passwordValidation.valid) {
     return NextResponse.json({ error: passwordValidation.error }, { status: 400 })

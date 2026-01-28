@@ -4,8 +4,13 @@ import bcrypt from 'bcryptjs'
 const prisma = new PrismaClient()
 
 async function main() {
-  const email = 'anonymed@duck.com'
-  const password = 'anonymed'
+  const email = process.env.ADMIN_EMAIL
+  const password = process.env.ADMIN_PASSWORD
+  const name = process.env.ADMIN_NAME || 'Admin User'
+
+  if (!email || !password) {
+    throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must be set')
+  }
   
   const passwordHash = await bcrypt.hash(password, 10)
   
@@ -20,7 +25,7 @@ async function main() {
     create: {
       email,
       passwordHash,
-      name: 'Anonymed Admin',
+      name,
       isAdmin: true,
     }
   })
@@ -94,7 +99,6 @@ async function main() {
   console.log('Admin user created/updated successfully!')
   console.log('================================')
   console.log('Email:', email)
-  console.log('Password:', password)
   console.log('Workspace:', workspace.name)
   console.log('================================')
 }

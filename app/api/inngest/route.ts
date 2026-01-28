@@ -1,10 +1,11 @@
 import { serve } from "inngest/next"
 import { inngest, allFunctions, cronFunctions } from "@/lib/server/inngest"
+import { logger } from "@/lib/server/logger"
 
 const isDev = process.env.NODE_ENV !== "production"
 const allInngestFunctions = [...allFunctions, ...cronFunctions]
 
-console.log("[Inngest Route] Environment:", {
+logger.debug({
   isDev,
   nodeEnv: process.env.NODE_ENV,
   hasSigningKey: !!process.env.INNGEST_SIGNING_KEY,
@@ -13,7 +14,7 @@ console.log("[Inngest Route] Environment:", {
   cronFunctionsCount: cronFunctions.length,
   totalFunctions: allInngestFunctions.length,
   signingKeyLength: process.env.INNGEST_SIGNING_KEY?.length,
-})
+}, "[Inngest Route] Environment")
 
 // For local development with Inngest Dev Server, we need to disable signing key verification
 export const { GET, POST, PUT } = serve({

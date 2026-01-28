@@ -10,8 +10,12 @@ interface SessionInfo {
 }
 
 const sessionCache = new Map<string, SessionInfo>()
+const sessionCacheTouchedAt = new Map<string, number>()
+const pendingChecks = new Map<string, Promise<boolean>>()
 const SESSION_CHECK_INTERVAL = 300000 // 5 minutes
 const SESSION_REFRESH_THRESHOLD = 3600000 // 1 hour
+const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
+const SESSION_CACHE_MAX = 1000
 
 /**
  * Session Auto-Refresh Manager
@@ -37,11 +41,13 @@ export class SessionManager {
       this.checkInterval = null
     }
     sessionCache.clear()
+    sessionCacheTouchedAt.clear()
     logger.info('Session manager stopped')
   }
   
   private async checkAllSessions() {
     try {
+      this.cleanupCache()
       const accounts = await prisma.channelAccount.findMany({
         where: {
           provider: 'telegram',
@@ -64,13 +70,17 @@ export class SessionManager {
   }
   
   async checkSession(channelAccountId: string, workspaceId: string): Promise<boolean> {
+    const pending = pendingChecks.get(channelAccountId)
+    if (pending) return pending
+
+    const work = (async () => {
     const cached = sessionCache.get(channelAccountId)
     const now = Date.now()
     
     // Use cached result if recent
-    if (cached && (now - cached.lastCheck) < SESSION_CHECK_INTERVAL) {
-      return cached.isValid
-    }
+      if (cached && (now - cached.lastCheck) < SESSION_CHECK_INTERVAL) {
+        return cached.isValid
+      }
     
     try {
       // Try to get user info (tests session validity)
@@ -82,6 +92,7 @@ export class SessionManager {
           lastCheck: now,
           isValid: true
         })
+        sessionCacheTouchedAt.set(channelAccountId, now)
         return true
       }
       
@@ -97,10 +108,19 @@ export class SessionManager {
         lastCheck: now,
         isValid: false
       })
+      sessionCacheTouchedAt.set(channelAccountId, now)
       
       // Mark as disconnected
       await this.markDisconnected(channelAccountId)
       return false
+    }
+    })()
+
+    pendingChecks.set(channelAccountId, work)
+    try {
+      return await work
+    } finally {
+      pendingChecks.delete(channelAccountId)
     }
   }
   
@@ -130,6 +150,7 @@ export class SessionManager {
           lastCheck: Date.now(),
           isValid: true
         })
+        sessionCacheTouchedAt.set(channelAccountId, Date.now())
       } else {
         throw new Error('Failed to refresh session')
       }
@@ -180,6 +201,27 @@ export class SessionManager {
       valid_sessions: validSessions,
       invalid_sessions: totalSessions - validSessions,
       validity_rate: totalSessions > 0 ? (validSessions / totalSessions * 100).toFixed(2) + '%' : '0%'
+    }
+  }
+
+  private cleanupCache() {
+    const now = Date.now()
+    for (const [key, touchedAt] of sessionCacheTouchedAt.entries()) {
+      if (now - touchedAt > SESSION_CACHE_TTL_MS) {
+        sessionCache.delete(key)
+        sessionCacheTouchedAt.delete(key)
+      }
+    }
+    if (sessionCache.size > SESSION_CACHE_MAX) {
+      const entries = Array.from(sessionCacheTouchedAt.entries()).sort((a, b) => a[1] - b[1])
+      const toRemove = sessionCache.size - SESSION_CACHE_MAX
+      for (let i = 0; i < toRemove; i++) {
+        const key = entries[i]?.[0]
+        if (key) {
+          sessionCache.delete(key)
+          sessionCacheTouchedAt.delete(key)
+        }
+      }
     }
   }
 }

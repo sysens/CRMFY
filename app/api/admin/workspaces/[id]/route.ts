@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { logger } from "@/lib/server/logger"
 
 const updateWorkspaceSchema = z.object({
   isPaid: z.boolean().optional(),
@@ -88,7 +89,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
           await prisma.workspace.deleteMany({
             where: { id: { in: orphanWorkspaceIds } }
           }).catch(() => {
-            console.log(`Some workspaces could not be deleted, might have other relations.`)
+            logger.warn("Some workspaces could not be deleted, might have other relations.")
           })
         }
       }
@@ -134,7 +135,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       return NextResponse.json({ success: true })
     }
   } catch (err) {
-    console.error("Delete failed:", err)
+    logger.error({ err }, "Delete failed")
     return NextResponse.json({ error: "Delete failed: " + (err instanceof Error ? err.message : String(err)) }, { status: 500 })
   }
 }

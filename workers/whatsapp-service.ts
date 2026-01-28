@@ -7,8 +7,15 @@ import { logger } from "../lib/server/logger"
 
 const app = express()
 const PORT = process.env.PORT || 3001
-const WEBHOOK_BASE_URL = process.env.WEBHOOK_BASE_URL || "http://localhost:3000"
-const INTERNAL_SECRET = process.env.INTERNAL_SECRET || "internal-secret"
+const isDev = process.env.NODE_ENV !== "production"
+const WEBHOOK_BASE_URL = process.env.WEBHOOK_BASE_URL || (isDev ? "http://localhost:3000" : "")
+if (!WEBHOOK_BASE_URL) {
+  throw new Error("WEBHOOK_BASE_URL must be set for WhatsApp service")
+}
+const INTERNAL_SECRET = process.env.INTERNAL_SECRET
+if (!INTERNAL_SECRET) {
+  throw new Error("INTERNAL_SECRET must be set for WhatsApp service")
+}
 
 app.use(cors())
 app.use(express.json())

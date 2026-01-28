@@ -104,7 +104,8 @@ export async function POST(req: NextRequest) {
         }
       })
 
-      setupLink = `${process.env.APP_URL || 'http://localhost:3000'}/setup-password?token=${token}`
+      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      setupLink = `${appUrl}/setup-password?token=${token}`
 
       // Send email
       try {

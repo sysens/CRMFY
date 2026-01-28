@@ -4,6 +4,7 @@ import { redis } from "./redis"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+const FAIL_OPEN = process.env.TELEGRAM_CHAT_VALIDATION_FAIL_OPEN === "true"
 
 interface ChatValidationResult {
   valid: boolean
@@ -86,9 +87,8 @@ export class ChatValidator {
       const response = await this.waitForValidationResponse(requestId)
       return response
     } catch (error) {
-      logger.warn({ err: error, chatId }, 'Service validation failed, assuming valid')
-      // Assume valid if service unavailable (fail-open)
-      return { valid: true }
+      logger.warn({ err: error, chatId }, 'Service validation failed')
+      return FAIL_OPEN ? { valid: true } : { valid: false, error: 'Validation unavailable' }
     }
   }
   
@@ -109,8 +109,7 @@ export class ChatValidator {
       
       timeoutId = setTimeout(async () => {
         await cleanup()
-        // Timeout - assume valid (fail-open)
-        resolve({ valid: true })
+        resolve(FAIL_OPEN ? { valid: true } : { valid: false, error: 'Validation timeout' })
       }, timeout)
       
       // Check Redis for response

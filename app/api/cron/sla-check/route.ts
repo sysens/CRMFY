@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { logger } from "@/lib/server/logger"
 import { prisma } from "@/lib/server/db"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ processed: breached.length })
   } catch (error) {
-    console.error("SLA check error:", error)
+    logger.error({ err: error }, "SLA check error")
     return NextResponse.json({ error: "Internal error" }, { status: 500 })
   }
 }

@@ -40,9 +40,9 @@ export function createRedisConnection(
   } = options
 
   // TLS configuration
-  const tlsConfig = url.includes('upstash.io') || url.startsWith('rediss://')
-    ? { rejectUnauthorized: false }
-    : undefined
+  const useTls = url.includes('upstash.io') || url.startsWith('rediss://')
+  const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
+  const tlsConfig = useTls ? { rejectUnauthorized: !allowInsecureTls } : undefined
 
   // Retry strategy
   const retryStrategyFn = retryStrategy

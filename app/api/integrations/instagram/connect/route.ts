@@ -12,6 +12,7 @@ import {
 } from "@/lib/server/meta-client"
 import { encryptSecret } from "@/lib/server/crypto"
 import * as crypto from "crypto"
+import { logger } from "@/lib/server/logger"
 
 const initiateSchema = z.object({
   step: z.literal("initiate"),
@@ -56,7 +57,10 @@ export async function POST(req: NextRequest) {
 
   const clientId = process.env.INSTAGRAM_APP_ID
   const clientSecret = process.env.INSTAGRAM_APP_SECRET
-  const appUrl = process.env.APP_URL || "http://localhost:3000"
+  const appUrl = process.env.APP_URL || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  if (!appUrl) {
+    return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
+  }
   const redirectUri = `${appUrl}/api/integrations/instagram/callback`
 
   if (parsed.data.step === "initiate") {
@@ -141,7 +145,7 @@ export async function POST(req: NextRequest) {
         expiresIn: longLivedToken.expires_in,
       })
       } catch (error) {
-        console.error("Instagram OAuth error:", error)
+        logger.error({ err: error }, "Instagram OAuth error")
         const message = error instanceof Error ? error.message : "OAuth xatosi"
         return NextResponse.json({ error: message }, { status: 400 })
       }
@@ -214,7 +218,7 @@ export async function POST(req: NextRequest) {
         },
       })
       } catch (error) {
-        console.error("Instagram account save error:", error)
+        logger.error({ err: error }, "Instagram account save error")
         const message = error instanceof Error ? error.message : "Saqlashda xatolik"
         return NextResponse.json({ error: message }, { status: 400 })
       }

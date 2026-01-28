@@ -7,6 +7,7 @@ import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { logger } from "@/lib/server/logger"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
     const appSecret = process.env.FACEBOOK_APP_SECRET || process.env.INSTAGRAM_APP_SECRET
 
     if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
-      console.warn("[instagram webhook] invalid signature")
+      logger.warn("[instagram webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
 
@@ -311,7 +312,7 @@ export async function POST(req: NextRequest) {
       }
     }
   } catch (err) {
-    console.error("[instagram webhook] global error", err)
+    logger.error({ err }, "[instagram webhook] global error")
   }
 
   return NextResponse.json({ ok: true })

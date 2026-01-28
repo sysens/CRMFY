@@ -28,6 +28,12 @@ if (ENCRYPTION_KEY.length !== 64) {
   process.exit(1)
 }
 
+const SERVICE_API_KEY = process.env.TELEGRAM_SERVICE_API_KEY
+if (!SERVICE_API_KEY) {
+  logger.error('TELEGRAM_SERVICE_API_KEY is not set!')
+  process.exit(1)
+}
+
 // ✅ Validate R2 configuration
 const R2_ACCOUNT_ID = process.env.R2_ACCOUNT_ID
 const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID

@@ -356,6 +356,15 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        randevuRegistrationNumber: null,
+        randevuDocumentNumber: null,
+        randevuPhone: null,
+        randevuEmail: null,
+        randevuLastCheck: null,
+        randevuStatus: null,
+        randevuPermitType: null,
+        randevuDates: null,
+        randevuPttBarcode: null,
       }
 
       const mockDeal = {

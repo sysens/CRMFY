@@ -4,12 +4,9 @@
  * Phone number bilan authentication uchun funksiyalar
  */
 
-import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
-import { telegramChannels } from '../config/channels'
-import { TIMEOUT } from '../config/constants'
-import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
+import { TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
+import { callTelegramAuthService } from './client-creator'
 
 /**
  * Send Phone Verification Code
@@ -26,26 +23,11 @@ export async function sendPhoneCode(
   client: TelegramClientStub,
   phone: string
 ): Promise<{ phoneCodeHash: string }> {
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
-
-  await pub.publish(
-    telegramChannels.auth,
-    JSON.stringify({
-      action: 'send-code',
-      sessionId: client.sessionId,
-      phone,
-    })
-  )
-
-  // Wait for response
-  const response = await waitForResponse(
-    telegramChannels.authResponse,
-    (data) => data.sessionId === client.sessionId && data.action === 'code-sent',
-    TIMEOUT.AUTH
-  )
+  const response = await callTelegramAuthService({
+    action: 'send-code',
+    sessionId: client.sessionId,
+    phone,
+  })
 
   if (!response.success) {
     throw new TelegramAuthError(
@@ -82,34 +64,18 @@ export async function signInWithCode(
   phoneCodeHash: string,
   code: string
 ): Promise<TelegramUserInfo> {
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
-
-  // Publish sign-in request
-  await pub.publish(
-    telegramChannels.auth,
-    JSON.stringify({
-      action: 'sign-in',
-      sessionId: client.sessionId,
-      phone,
-      phoneCodeHash,
-      code,
-    })
-  )
-
-  // Wait for response
-  const response = await waitForResponse(
-    telegramChannels.authResponse,
-    (data) => data.sessionId === client.sessionId && data.action === 'signed-in',
-    TIMEOUT.AUTH
-  )
+  const response = await callTelegramAuthService({
+    action: 'sign-in',
+    sessionId: client.sessionId,
+    phone,
+    phoneCodeHash,
+    code,
+  })
 
   if (!response.success) {
     throw new TelegramAuthError(
       response.error || 'Failed to sign in',
-      { sessionId: client.sessionId, phone }
+      { sessionId: client.sessionId, phone, details: response }
     )
   }
 

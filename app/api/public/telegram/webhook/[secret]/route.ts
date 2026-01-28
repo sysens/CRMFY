@@ -72,15 +72,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   })
 
   let account
-  if (existingIdentity?.contact?.workspace?.channelAccounts?.[0]) {
-    account = existingIdentity.contact.workspace.channelAccounts[0]
-  } else {
+  if (existingIdentity?.workspaceId) {
     account = await prisma.channelAccount.findFirst({
-      where: { 
-        provider: Provider.telegram, 
+      where: {
+        workspaceId: existingIdentity.workspaceId,
+        provider: Provider.telegram,
         status: { in: ["connected", "active"] },
       },
     })
+  } else {
+    const accounts = await prisma.channelAccount.findMany({
+      where: { provider: Provider.telegram, status: { in: ["connected", "active"] } },
+      select: { id: true, workspaceId: true },
+      take: 2,
+    })
+    if (accounts.length !== 1) {
+      return NextResponse.json({ ok: true })
+    }
+    account = await prisma.channelAccount.findUnique({ where: { id: accounts[0].id } })
   }
 
   if (!account) {

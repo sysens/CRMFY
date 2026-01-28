@@ -27,9 +27,11 @@ function getSharedSubscriber(): Redis {
       throw new Error("Redis not configured")
     }
     
+    const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     sharedSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
-           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+        ? { rejectUnauthorized: !allowInsecureTls }
+        : undefined,
       lazyConnect: true,
       enableOfflineQueue: false,
     })
@@ -91,6 +93,7 @@ export async function waitForMediaResponse(
     let subscriber: Redis | null = null
     let timeoutId: NodeJS.Timeout | null = null
     const channel = withTelegramPrefix(`telegram:media-response:${requestId}`)
+    let messageHandler: ((ch: string, message: string) => void) | null = null
     
     const cleanup = async () => {
       if (timeoutId) {
@@ -100,6 +103,10 @@ export async function waitForMediaResponse(
       
       if (subscriber) {
         try {
+          if (messageHandler) {
+            subscriber.removeListener("message", messageHandler)
+            messageHandler = null
+          }
           await subscriber.unsubscribe(channel)
           releaseSharedSubscriber()
           subscriber = null
@@ -132,7 +139,7 @@ export async function waitForMediaResponse(
       })
       
       // ✅ Proper error handling
-      const messageHandler = async (ch: string, message: string) => {
+      messageHandler = async (ch: string, message: string) => {
         if (isResolved || ch !== channel) return
         
         try {

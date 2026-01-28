@@ -13,6 +13,7 @@ import {
 import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob } from "../lib/server/outbound"
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
 import { captureError } from "../lib/server/monitoring"
+import { logger } from "../lib/server/logger"
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
@@ -41,26 +42,26 @@ const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QU
 
 const inboundWorker = createWorker<InboundMessageJob & { [key: string]: unknown }>(INBOUND_MESSAGE_QUEUE, async (data) => {
   try {
-    console.log(`[inbound] processing job for workspace ${data.workspaceId}`)
+    logger.info({ workspaceId: data.workspaceId }, "[inbound] processing job")
     await processInboundMessage(data as InboundMessageJob)
   } catch (err) {
-    console.error(`[inbound] job failed`, { err })
+    logger.error({ err }, "[inbound] job failed")
     throw err
   }
 })
 
 const webhookWorker = createWorker<WebhookDeliveryPayload & { [key: string]: unknown }>(WEBHOOK_DELIVERY_QUEUE, async (data) => {
   const delivery = data as WebhookDeliveryPayload
-  console.log(`[webhooks] delivering to ${delivery.url} (attempt ${delivery.attempt}/${delivery.maxAttempts})`)
+  logger.info({ url: delivery.url, attempt: delivery.attempt, maxAttempts: delivery.maxAttempts }, "[webhooks] delivering")
 
   const result = await deliverWebhook(delivery)
 
   if (result.success) {
-    console.log(`[webhooks] delivered successfully to ${delivery.url}`)
+    logger.info({ url: delivery.url }, "[webhooks] delivered successfully")
     return
   }
 
-  console.warn(`[webhooks] delivery failed: ${result.error}`)
+  logger.warn({ url: delivery.url, error: result.error }, "[webhooks] delivery failed")
   await scheduleRetry(delivery)
 })
 
@@ -72,7 +73,7 @@ const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknow
   try {
     await processOutboundMessage(data as OutboundMessageJob)
   } catch (err) {
-    console.error(`[outbound] job failed`, { err })
+    logger.error({ err }, "[outbound] job failed")
     throw err
   }
 })
@@ -83,11 +84,11 @@ webhookWorker.start()
 timeBasedWorker.start()
 outboundWorker.start()
 
-console.log(`[worker] listening on queue: ${APP_EVENTS_QUEUE}`)
-console.log(`[inbound] listening on queue: ${INBOUND_MESSAGE_QUEUE}`)
-console.log(`[webhooks] listening on queue: ${WEBHOOK_DELIVERY_QUEUE}`)
-console.log(`[outbound] listening on queue: ${OUTBOUND_MESSAGE_QUEUE}`)
-console.log(`[automation-time-based] listening on queue: ${TIME_BASED_AUTOMATION_QUEUE}`)
+logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
+logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
+logger.info({ queue: WEBHOOK_DELIVERY_QUEUE }, "[webhooks] listening on queue")
+logger.info({ queue: OUTBOUND_MESSAGE_QUEUE }, "[outbound] listening on queue")
+logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] listening on queue")
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -102,10 +103,10 @@ setInterval(async () => {
   try {
     const count = await processTaskReminders()
     if (count > 0) {
-      console.log(`[tasks] Processed ${count} task reminders`)
+      logger.info({ count }, "[tasks] Processed task reminders")
     }
   } catch (err) {
-    console.error(`[tasks] Failed to process task reminders`, err)
+    logger.error({ err }, "[tasks] Failed to process task reminders")
   }
 }, 60 * 1000)
 
@@ -113,10 +114,10 @@ setInterval(async () => {
   try {
     const count = await purgeOldTrash()
     if (count > 0) {
-      console.log(`[cleanup] Purged ${count} old trash items`)
+      logger.info({ count }, "[cleanup] Purged old trash items")
     }
   } catch (err) {
-    console.error(`[cleanup] Failed to purge old trash`, err)
+    logger.error({ err }, "[cleanup] Failed to purge old trash")
   }
 }, 24 * 60 * 60 * 1000)
 

@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { clearSessionCookie, hashPassword, hashToken, invalidateAllUserSessions } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const schema = z.object({
   token: z.string().min(1),
@@ -10,6 +11,10 @@ const schema = z.object({
 })
 
 export async function POST(req: NextRequest) {
+  const csrf = validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })

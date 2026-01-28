@@ -20,9 +20,11 @@ let exitHandlerRegistered = false
 
 function getPublisher() {
   if (!publisherInitialized && REDIS_URL) {
+    const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     publisher = new Redis(REDIS_URL, {
-      tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
-           REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+        ? { rejectUnauthorized: !allowInsecureTls }
+        : undefined,
       maxRetriesPerRequest: 3,
       lazyConnect: true,
       enableOfflineQueue: false,
@@ -84,17 +86,34 @@ export async function GET(req: NextRequest) {
 
   const url = req.nextUrl.searchParams.get("url")
   if (!url) {
-    return NextResponse.json({ error: "Missing url parameter" }, { status: 400 })
+    return NextResponse.json(
+      { error: "Missing url parameter" },
+      { status: 400, headers: rateLimitHeaders }
+    )
   }
 
   if (url.startsWith("tg://")) {
     return handleMTProtoMedia(url, workspaceId, rateLimitHeaders)
   }
 
-  const isValidUrl = url.includes("cdn-telegram.org") ||
-                     url.includes("telegram.org/file")
-  if (!isValidUrl) {
-    return NextResponse.json({ error: "Invalid telegram file URL" }, { status: 400 })
+  let parsedUrl: URL
+  try {
+    parsedUrl = new URL(url)
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid telegram file URL" },
+      { status: 400, headers: rateLimitHeaders }
+    )
+  }
+
+  const hostAllowed =
+    parsedUrl.hostname === "cdn-telegram.org" ||
+    (parsedUrl.hostname === "telegram.org" && parsedUrl.pathname.startsWith("/file/"))
+  if (!hostAllowed) {
+    return NextResponse.json(
+      { error: "Invalid telegram file URL" },
+      { status: 400, headers: rateLimitHeaders }
+    )
   }
 
   try {
@@ -108,14 +127,20 @@ export async function GET(req: NextRequest) {
     
     if (!response.ok) {
       logger.error({ url, status: response.status }, "Failed to fetch media from Telegram")
-      return NextResponse.json({ error: "Failed to fetch media from Telegram" }, { status: 502 })
+      return NextResponse.json(
+        { error: "Failed to fetch media from Telegram" },
+        { status: 502, headers: rateLimitHeaders }
+      )
     }
 
     // ✅ Check content length before downloading
     const contentLength = response.headers.get("content-length")
     if (contentLength && parseInt(contentLength) > MAX_FILE_SIZE) {
       logger.warn({ url, size: contentLength }, "Media file too large")
-      return NextResponse.json({ error: "File too large (max 100MB)" }, { status: 413 })
+      return NextResponse.json(
+        { error: "File too large (max 100MB)" },
+        { status: 413, headers: rateLimitHeaders }
+      )
     }
 
     let contentType = response.headers.get("content-type")
@@ -155,7 +180,10 @@ export async function GET(req: NextRequest) {
     // ✅ Validate actual size after download
     if (buffer.byteLength > MAX_FILE_SIZE) {
       logger.warn({ url, size: buffer.byteLength }, "Downloaded media file too large")
-      return NextResponse.json({ error: "File too large (max 100MB)" }, { status: 413 })
+      return NextResponse.json(
+        { error: "File too large (max 100MB)" },
+        { status: 413, headers: rateLimitHeaders }
+      )
     }
 
     logger.debug({ url, size: buffer.byteLength, contentType }, "Media fetched successfully")
@@ -171,18 +199,27 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       logger.error({ url }, "Media fetch timeout")
-      return NextResponse.json({ error: "Request timeout" }, { status: 504 })
+      return NextResponse.json(
+        { error: "Request timeout" },
+        { status: 504, headers: rateLimitHeaders }
+      )
     }
     
     logger.error({ err: error, url }, "Internal server error while proxying media")
-    return NextResponse.json({ error: "Internal server error while proxying media" }, { status: 500 })
+    return NextResponse.json(
+      { error: "Internal server error while proxying media" },
+      { status: 500, headers: rateLimitHeaders }
+    )
   }
 }
 
 async function handleMTProtoMedia(url: string, workspaceId: string, rateLimitHeaders: Record<string, string>) {
   const match = url.match(/^tg:\/\/([^/]+)\/(.+)$/)
   if (!match) {
-    return NextResponse.json({ error: "Invalid tg:// URL format" }, { status: 400 })
+    return NextResponse.json(
+      { error: "Invalid tg:// URL format" },
+      { status: 400, headers: rateLimitHeaders }
+    )
   }
 
   const [, channelAccountId, fileId] = match
@@ -190,7 +227,10 @@ async function handleMTProtoMedia(url: string, workspaceId: string, rateLimitHea
 
   const pub = getPublisher()
   if (!pub) {
-    return NextResponse.json({ error: "Redis not configured" }, { status: 500 })
+    return NextResponse.json(
+      { error: "Redis not configured" },
+      { status: 500, headers: rateLimitHeaders }
+    )
   }
 
   await pub.publish(telegramChannels.downloadMedia, JSON.stringify({

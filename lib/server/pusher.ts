@@ -1,4 +1,5 @@
 import Pusher from "pusher"
+import { logger } from "./logger"
 
 export const pusher = new Pusher({
   appId: process.env.PUSHER_APP_ID!,
@@ -25,7 +26,7 @@ export async function broadcastToWorkspace(
   try {
     await pusher.trigger(`workspace-${workspaceId}`, event, data)
   } catch (error) {
-    console.error("Failed to broadcast to workspace:", error)
+    logger.error({ err: error, workspaceId, event }, "Failed to broadcast to workspace")
   }
 }
 

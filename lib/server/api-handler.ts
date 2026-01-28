@@ -82,14 +82,20 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
 
       const requireCsrf = options?.requireCsrf ?? true
       if (requireCsrf && isMutatingMethod(req.method)) {
-        if (!validateCsrfToken(req)) {
+        const csrf = validateCsrfToken(req)
+        if (!csrf.valid) {
           logger.warn({ userId: auth.user.id, path: req.nextUrl.pathname }, "CSRF validation failed")
           response = forbidden("Invalid CSRF token")
           return response
         }
       }
 
-      if (options?.requiredPermission && auth.membership) {
+      if (!auth.membership) {
+        response = forbidden("Missing workspace membership")
+        return response
+      }
+
+      if (options?.requiredPermission) {
         if (!hasPermission(auth.membership.role, options.requiredPermission)) {
           logger.warn({
             userId: auth.user.id,
@@ -117,15 +123,6 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
       return response
     } finally {
       const duration = Math.round(performance.now() - start)
-      // Log request via imported logRequest function (we need to import it properly if not already)
-      // But api-handler imports `logger` object, not `logRequest`. 
-      // We need to import `logRequest` from "./logger".
-      // Since I cannot change imports in this block easily without replacing whole file or multi-replace,
-      // I will assume explicit logRequest import is added or I use logger.info manually here matching logRequest signature.
-      // Actually logRequest is exported from logger.ts. I should check imports first. 
-      // Step 880 showed `import { logger } from "./logger"`. using logger.info is safer if I don't update imports.
-      // But logRequest logic is: { type: "http_request", method, path, statusCode, durationMs, userId }
-
       logger.info({
         type: "http_request",
         method: req.method,
@@ -173,8 +170,9 @@ export function withPublic(handler: PublicRouteHandler, options?: { rateLimit?: 
 
     try {
       if (options?.rateLimit) {
+        const ip = getIP(req)
         const rl = await rateLimit({
-          key: `public:${req.nextUrl.pathname}`,
+          key: `public:${req.nextUrl.pathname}:${ip}`,
           ...options.rateLimit
         })
         if (!rl.isAllowed) {

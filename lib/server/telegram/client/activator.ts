@@ -30,7 +30,7 @@ export async function activateTelegramClient(
   }
 
   // Generate unique request ID
-  const requestId = `activate-${Date.now()}`
+  const requestId = `activate-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
   // Publish activate-client request
   await pub.publish(

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { logger } from "@/lib/server/logger"
 import { prisma } from "@/lib/server/db"
 import { hashToken } from "@/lib/server/auth"
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.redirect(new URL("/dashboard/settings?success=Email tasdiqlandi", req.url))
   } catch (error) {
-    console.error("Email verification error:", error)
+    logger.error({ err: error }, "Email verification error")
     return NextResponse.redirect(new URL("/login?error=Verification failed", req.url))
   }
 }

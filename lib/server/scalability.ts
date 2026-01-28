@@ -74,7 +74,7 @@ export interface TelegramSessionState {
 
 export async function getAllTelegramSessions(): Promise<Array<TelegramSessionState & { channelAccountId: string }>> {
   const pattern = `${TELEGRAM_SESSION_PREFIX}*`
-  const keys = await redis.keys(pattern)
+  const keys = await scanKeys(pattern)
   
   if (keys.length === 0) return []
 
@@ -166,7 +166,7 @@ export async function getWorkspacePartition(workspaceId: string): Promise<Worksp
 
 export async function getWorkspacesInPartition(shardKey: number): Promise<string[]> {
   const pattern = `${WORKSPACE_PARTITION_PREFIX}*`
-  const keys = await redis.keys(pattern)
+  const keys = await scanKeys(pattern)
   
   if (keys.length === 0) return []
 
@@ -174,6 +174,21 @@ export async function getWorkspacesInPartition(shardKey: number): Promise<string
   return values
     .filter((v): v is WorkspacePartition => v !== null && v.shardKey === shardKey)
     .map((v) => v.workspaceId)
+}
+
+async function scanKeys(pattern: string): Promise<string[]> {
+  const keys: string[] = []
+  let cursor = "0"
+
+  do {
+    const [nextCursor, batch] = await redis.scan(cursor, { match: pattern, count: 200 })
+    if (batch?.length) {
+      keys.push(...batch)
+    }
+    cursor = nextCursor
+  } while (cursor !== "0")
+
+  return keys
 }
 
 export interface CursorPaginationResult<T> {

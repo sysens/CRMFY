@@ -89,7 +89,7 @@ export async function invalidateCache(key: string): Promise<void> {
 
 export async function invalidateByPattern(pattern: string): Promise<number> {
   try {
-    const keys = await redis.keys(pattern)
+    const keys = await scanKeys(pattern)
     if (keys.length === 0) return 0
     
     await redis.del(...keys)
@@ -98,6 +98,21 @@ export async function invalidateByPattern(pattern: string): Promise<number> {
     logger.error({ err: e, pattern }, "Cache invalidate by pattern error")
     return 0
   }
+}
+
+async function scanKeys(pattern: string): Promise<string[]> {
+  const keys: string[] = []
+  let cursor = "0"
+
+  do {
+    const [nextCursor, batch] = await redis.scan(cursor, { match: pattern, count: 200 })
+    if (batch?.length) {
+      keys.push(...batch)
+    }
+    cursor = nextCursor
+  } while (cursor !== "0")
+
+  return keys
 }
 
 export async function invalidateByTag(tag: string): Promise<number> {

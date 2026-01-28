@@ -13,13 +13,16 @@ const telegramChannels = {
 
 let healthCheckInterval: NodeJS.Timeout | null = null
 let healthCheckSubscriber: Redis | null = null
+const activeHealthChecks = new Map<string, Promise<TelegramHealthResponse | null>>()
 
 async function getHealthCheckSubscriber(): Promise<Redis> {
   if (!healthCheckSubscriber) {
     const redisUrl = process.env.REDIS_URL!
+    const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     healthCheckSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
-           redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
+      tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+        ? { rejectUnauthorized: !allowInsecureTls }
+        : undefined,
     })
     await healthCheckSubscriber.subscribe(telegramChannels.userInfo)
   }
@@ -123,18 +126,31 @@ interface TelegramHealthResponse {
 }
 
 async function waitForResponse(requestId: string, timeout: number): Promise<TelegramHealthResponse | null> {
-  return new Promise(async (resolve) => {
+  const existing = activeHealthChecks.get(requestId)
+  if (existing) return existing
+
+  const promise = new Promise<TelegramHealthResponse | null>(async (resolve) => {
     let isResolved = false
     const subscriber = await getHealthCheckSubscriber()
-    
+    let handler: ((channel: string, message: string) => void) | null = null
+
+    const cleanup = () => {
+      if (handler) {
+        subscriber.removeListener("message", handler)
+        handler = null
+      }
+      activeHealthChecks.delete(requestId)
+    }
+
     const timeoutId = setTimeout(() => {
       if (!isResolved) {
         isResolved = true
+        cleanup()
         resolve(null)
       }
     }, timeout)
 
-    const handler = (channel: string, message: string) => {
+    handler = (channel: string, message: string) => {
       if (isResolved) return
       
       if (channel === telegramChannels.userInfo) {
@@ -143,10 +159,10 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
           if (data.requestId === requestId) {
             isResolved = true
             clearTimeout(timeoutId)
-            subscriber.removeListener("message", handler)
+            cleanup()
             resolve(data)
           }
-        } catch (error) {
+        } catch {
           // Ignore parse errors
         }
       }
@@ -154,4 +170,7 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
 
     subscriber.on("message", handler)
   })
+
+  activeHealthChecks.set(requestId, promise)
+  return promise
 }

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@prisma/client"
-import { exchangeTikTokCodeForToken, getTikTokBusinessUserInfo } from "@/lib/server/tiktok-client"
+import { exchangeTikTokCodeForToken } from "@/lib/server/tiktok-client"
+import crypto from "crypto"
+import { encryptSecret } from "@/lib/server/crypto"
+import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -20,8 +23,28 @@ export async function GET(req: NextRequest) {
   }
 
     try {
-      const state = JSON.parse(atob(stateB64))
-      const { workspaceId, userId } = state
+      const stateSecret = process.env.TIKTOK_STATE_SECRET || process.env.SESSION_SECRET
+      if (!stateSecret) {
+        throw new Error("State secret not configured")
+      }
+
+      const stateJson = Buffer.from(stateB64, "base64").toString("utf8")
+      const decoded = JSON.parse(stateJson) as { payload?: { workspaceId: string; userId: string; ts?: number }, sig?: string }
+
+      if (!decoded.payload || !decoded.sig) {
+        return NextResponse.json({ error: "State format invalid" }, { status: 400 })
+      }
+
+      const payloadJson = JSON.stringify(decoded.payload)
+      const expectedSig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
+      if (expectedSig.length !== decoded.sig.length) {
+        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+      }
+      if (!crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(decoded.sig))) {
+        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+      }
+
+      const { workspaceId, userId } = decoded.payload
 
       const clientKey = process.env.TIKTOK_CLIENT_KEY
       const clientSecret = process.env.TIKTOK_CLIENT_SECRET
@@ -38,7 +61,7 @@ export async function GET(req: NextRequest) {
     const tokenData = await exchangeTikTokCodeForToken(code, clientKey, clientSecret, redirectUri, codeVerifier)
     const { access_token } = tokenData
     
-    console.log("[tiktok callback] Token data:", JSON.stringify(tokenData, null, 2))
+    logger.debug({ openId: tokenData.open_id }, "[tiktok callback] Token exchange ok")
 
     // 2. Get user info (Login Kit v2) - xatolik bo'lsa ham davom etamiz
     const { getTikTokUserInfo } = await import("@/lib/server/tiktok-client")
@@ -53,7 +76,7 @@ export async function GET(req: NextRequest) {
         openId = userInfo.open_id
       }
     } catch (userInfoError) {
-      console.warn("[tiktok callback] User info olishda xatolik, davom etamiz:", userInfoError)
+      logger.warn({ err: userInfoError }, "[tiktok callback] User info olishda xatolik, davom etamiz")
     }
 
     // open_id majburiy
@@ -73,7 +96,7 @@ export async function GET(req: NextRequest) {
       await prisma.channelAccount.update({
         where: { id: existingAccount.id },
         data: {
-          accessTokenEncrypted: access_token,
+          accessTokenEncrypted: encryptSecret(access_token),
           status: "active",
           name: displayName,
           workspaceId,
@@ -88,7 +111,7 @@ export async function GET(req: NextRequest) {
           provider: Provider.tiktok,
           externalId: openId,
           name: displayName,
-          accessTokenEncrypted: access_token,
+          accessTokenEncrypted: encryptSecret(access_token),
           status: "active",
         },
       })
@@ -99,7 +122,7 @@ export async function GET(req: NextRequest) {
     response.cookies.delete("tiktok_code_verifier")
     return response
   } catch (error) {
-    console.error("[tiktok callback error]", error)
+    logger.error({ err: error }, "[tiktok callback error]")
     const protocol = req.headers.get("x-forwarded-proto") || "http"
     const host = req.headers.get("host")
     const message = error instanceof Error ? error.message : "Xatolik yuz berdi"

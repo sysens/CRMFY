@@ -11,7 +11,9 @@ import {
   getFacebookPages,
 } from "@/lib/server/meta-client"
 import { encryptSecret } from "@/lib/server/crypto"
+import { deleteRedisValue, getRedisValue, setRedisValue } from "@/lib/server/redis"
 import * as crypto from "crypto"
+import { logger } from "@/lib/server/logger"
 
 const initiateSchema = z.object({
   step: z.literal("initiate"),
@@ -25,9 +27,10 @@ const callbackSchema = z.object({
 
 const selectPageSchema = z.object({
   step: z.literal("select_page"),
+  state: z.string(),
   pageId: z.string(),
-  pageName: z.string(),
-  pageAccessToken: z.string(),
+  pageName: z.string().optional(),
+  pageAccessToken: z.string().optional(),
 })
 
 const connectSchema = z.discriminatedUnion("step", [
@@ -36,7 +39,9 @@ const connectSchema = z.discriminatedUnion("step", [
   selectPageSchema,
 ])
 
-const pendingStates = new Map<string, { workspaceId: string; userId: string; expiresAt: number }>()
+const STATE_TTL_SECONDS = 10 * 60
+const stateKey = (state: string) => `oauth:facebook:state:${state}`
+const pagesKey = (state: string) => `oauth:facebook:pages:${state}`
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
@@ -55,7 +60,10 @@ export async function POST(req: NextRequest) {
 
   const clientId = process.env.FACEBOOK_APP_ID
   const clientSecret = process.env.FACEBOOK_APP_SECRET
-  const appUrl = process.env.APP_URL || "http://localhost:3000"
+  const appUrl = process.env.APP_URL || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  if (!appUrl) {
+    return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
+  }
   const redirectUri = `${appUrl}/api/integrations/facebook/callback`
 
   if (parsed.data.step === "initiate") {
@@ -71,11 +79,11 @@ export async function POST(req: NextRequest) {
     }
 
     const state = crypto.randomBytes(32).toString("hex")
-    pendingStates.set(state, {
-      workspaceId,
-      userId,
-      expiresAt: Date.now() + 10 * 60 * 1000,
-    })
+    await setRedisValue(
+      stateKey(state),
+      { workspaceId, userId, expiresAt: Date.now() + STATE_TTL_SECONDS * 1000 },
+      STATE_TTL_SECONDS
+    )
 
     const oauthUrl = buildFacebookOAuthUrl(clientId, redirectUri, state)
 
@@ -90,9 +98,11 @@ export async function POST(req: NextRequest) {
   if (parsed.data.step === "callback") {
     const { code, state } = parsed.data
 
-    const pending = pendingStates.get(state)
-    if (!pending || pending.expiresAt < Date.now()) {
-      pendingStates.delete(state)
+      const pending = await getRedisValue<{ workspaceId: string; userId: string; expiresAt: number }>(
+        stateKey(state)
+      )
+      if (!pending || pending.expiresAt < Date.now()) {
+      await deleteRedisValue(stateKey(state))
       return NextResponse.json({ error: "Invalid or expired state" }, { status: 400 })
     }
 
@@ -100,7 +110,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "State mismatch" }, { status: 400 })
     }
 
-    pendingStates.delete(state)
+    await deleteRedisValue(stateKey(state))
 
     if (!clientId || !clientSecret) {
       return NextResponse.json({ error: "Facebook API sozlanmagan" }, { status: 400 })
@@ -131,28 +141,59 @@ export async function POST(req: NextRequest) {
         })
       }
 
+      await setRedisValue(
+        pagesKey(state),
+        {
+          userAccessToken: longLivedToken.access_token,
+          pages: pages.map(p => ({ id: p.id, name: p.name, accessToken: p.access_token })),
+          expiresAt: Date.now() + STATE_TTL_SECONDS * 1000,
+        },
+        STATE_TTL_SECONDS
+      )
+
       return NextResponse.json({
         success: true,
         step: "select_page",
         pages: pages.map(p => ({
           id: p.id,
           name: p.name,
-          accessToken: p.access_token,
         })),
-        userAccessToken: longLivedToken.access_token,
-        expiresIn: longLivedToken.expires_in,
+        state,
       })
       } catch (error) {
-        console.error("Facebook OAuth error:", error)
+        logger.error({ err: error }, "Facebook OAuth error")
         const message = error instanceof Error ? error.message : "OAuth xatosi"
         return NextResponse.json({ error: message }, { status: 400 })
       }
   }
 
   if (parsed.data.step === "select_page") {
-    const { pageId, pageName, pageAccessToken } = parsed.data
+    const { pageId, pageName, pageAccessToken, state } = parsed.data
 
     try {
+      const stored = await getRedisValue<{
+        pages: Array<{ id: string; name: string; accessToken: string }>
+        expiresAt: number
+      }>(pagesKey(state))
+
+      if (!stored || stored.expiresAt < Date.now()) {
+        await deleteRedisValue(pagesKey(state))
+        return NextResponse.json({ error: "Invalid or expired state" }, { status: 400 })
+      }
+
+      const page = stored.pages.find((p) => p.id === pageId)
+      if (!page) {
+        return NextResponse.json({ error: "Page not found for state" }, { status: 400 })
+      }
+
+      const resolvedPageName = pageName || page.name
+      const resolvedPageToken = page.accessToken || pageAccessToken
+      if (!resolvedPageToken) {
+        return NextResponse.json({ error: "Page access token not available" }, { status: 400 })
+      }
+
+      await deleteRedisValue(pagesKey(state))
+
       const existingAccount = await prisma.channelAccount.findFirst({
         where: {
           workspaceId,
@@ -166,11 +207,11 @@ export async function POST(req: NextRequest) {
           where: { id: existingAccount.id },
           data: {
             userId,
-            accessTokenEncrypted: pageAccessToken,
+            accessTokenEncrypted: encryptSecret(resolvedPageToken),
             status: "connected",
             credentials: {
               pageId,
-              pageName,
+              pageName: resolvedPageName,
             },
           },
         })
@@ -182,7 +223,7 @@ export async function POST(req: NextRequest) {
             id: updated.id,
             name: updated.name,
             status: updated.status,
-            pageName,
+            pageName: resolvedPageName,
           },
         })
       }
@@ -192,13 +233,13 @@ export async function POST(req: NextRequest) {
           workspaceId,
           userId,
           provider: Provider.facebook,
-          name: `Facebook: ${pageName}`,
+          name: `Facebook: ${resolvedPageName}`,
           externalId: pageId,
-          accessTokenEncrypted: pageAccessToken,
+          accessTokenEncrypted: encryptSecret(resolvedPageToken),
           status: "connected",
           credentials: {
             pageId,
-            pageName,
+            pageName: resolvedPageName,
           },
         },
       })
@@ -210,11 +251,11 @@ export async function POST(req: NextRequest) {
           id: account.id,
           name: account.name,
           status: account.status,
-          pageName,
+            pageName: resolvedPageName,
         },
       })
       } catch (error) {
-        console.error("Facebook page save error:", error)
+        logger.error({ err: error }, "Facebook page save error")
         const message = error instanceof Error ? error.message : "Saqlashda xatolik"
         return NextResponse.json({ error: message }, { status: 400 })
       }

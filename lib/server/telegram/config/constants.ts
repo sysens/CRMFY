@@ -40,8 +40,8 @@ export const TIMEOUT = {
  * Lock Configuration
  */
 export const LOCK = {
-  /** Message processing lock TTL - 10 seconds */
-  MESSAGE_PROCESSING_TTL: 10,
+  /** Message processing lock TTL - 30 seconds */
+  MESSAGE_PROCESSING_TTL: 30,
   
   /** Auth request lock TTL - 2 minutes (milliseconds) */
   AUTH_REQUEST_TTL: 120000,

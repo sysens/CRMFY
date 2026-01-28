@@ -4,10 +4,18 @@ import { Redis } from 'ioredis'
 
 const prisma = new PrismaClient()
 
-const redis = new Redis(process.env.REDIS_URL!, {
-  tls: {
-    rejectUnauthorized: false
-  }
+const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
+const REDIS_URL = process.env.REDIS_URL
+if (!REDIS_URL) {
+  throw new Error("REDIS_URL is required")
+}
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+
+const redis = new Redis(REDIS_URL, {
+  tls: REDIS_URL.startsWith("rediss://")
+    ? { rejectUnauthorized: !allowInsecureTls }
+    : undefined
 })
 
 async function main() {
@@ -34,12 +42,12 @@ async function main() {
     
     const responsePromise = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
-        subscriber.unsubscribe('telegram:user-info')
+        subscriber.unsubscribe(withTelegramPrefix('telegram:user-info'))
         subscriber.quit()
         reject(new Error('Timeout - no response from telegram-service'))
       }, 15000)
 
-      subscriber.subscribe('telegram:user-info', (err) => {
+      subscriber.subscribe(withTelegramPrefix('telegram:user-info'), (err) => {
         if (err) {
           clearTimeout(timeout)
           reject(err)
@@ -47,12 +55,12 @@ async function main() {
       })
 
       subscriber.on('message', (channel, message) => {
-        if (channel === 'telegram:user-info') {
+        if (channel === withTelegramPrefix('telegram:user-info')) {
           try {
             const data = JSON.parse(message)
             if (data.requestId === requestId) {
               clearTimeout(timeout)
-              subscriber.unsubscribe('telegram:user-info')
+              subscriber.unsubscribe(withTelegramPrefix('telegram:user-info'))
               subscriber.quit()
               resolve(data)
             }
@@ -64,7 +72,7 @@ async function main() {
     })
 
     // Request user info
-    await redis.publish('telegram:get-me', JSON.stringify({
+    await redis.publish(withTelegramPrefix('telegram:get-me'), JSON.stringify({
       channelAccountId: session.channelAccountId,
       requestId
     }))

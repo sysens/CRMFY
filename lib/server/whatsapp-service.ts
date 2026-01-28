@@ -1,13 +1,18 @@
 import { logger } from "./logger"
 
-const WHATSAPP_SERVICE_URL = process.env.WHATSAPP_SERVICE_URL || "http://localhost:3001"
-const INTERNAL_SECRET = process.env.INTERNAL_SECRET || "internal-secret"
+const WHATSAPP_SERVICE_URL =
+  process.env.WHATSAPP_SERVICE_URL ||
+  (process.env.NODE_ENV !== "production" ? "http://localhost:3001" : "")
+const INTERNAL_SECRET = process.env.INTERNAL_SECRET
 
 async function callWhatsAppService<T>(
   endpoint: string,
   method: "GET" | "POST" = "POST",
   body?: Record<string, unknown>
 ): Promise<T> {
+  if (!INTERNAL_SECRET) {
+    throw new Error("INTERNAL_SECRET must be set for WhatsApp service")
+  }
   const url = `${WHATSAPP_SERVICE_URL}${endpoint}`
   
   const response = await fetch(url, {

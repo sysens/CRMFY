@@ -5,6 +5,7 @@ import { Facebook, CheckCircle2, ExternalLink, Loader2, AlertCircle, Unplug } fr
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { t } from "@/lib/i18n/uz"
 
 interface FacebookPage {
   id: string
@@ -79,14 +80,14 @@ export function FacebookSettings() {
   return (
     <div className={cn(
       "group relative overflow-hidden rounded-2xl border transition-all duration-300",
-      "bg-gradient-to-br from-white to-gray-50/50 dark:from-gray-900 dark:to-gray-900/50",
+      "bg-linear-to-br from-white to-gray-50/50 dark:from-gray-900 dark:to-gray-900/50",
       isConnected 
         ? "border-blue-200 dark:border-blue-900/50 shadow-lg shadow-blue-500/5" 
         : "border-gray-200 dark:border-gray-800 hover:border-blue-300 dark:hover:border-blue-800"
     )}>
       <div className={cn(
         "absolute inset-0 opacity-0 transition-opacity duration-300",
-        "bg-gradient-to-br from-blue-500/5 to-blue-600/5",
+        "bg-linear-to-br from-blue-500/5 to-blue-600/5",
         !isConnected && "group-hover:opacity-100"
       )} />
       
@@ -95,7 +96,7 @@ export function FacebookSettings() {
           <div className="flex items-center gap-4">
             <div className={cn(
               "flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-300",
-              "bg-gradient-to-br from-blue-500 to-blue-600",
+              "bg-linear-to-br from-blue-500 to-blue-600",
               "shadow-lg shadow-blue-500/25"
             )}>
               <Facebook className="h-7 w-7 text-white" />
@@ -112,7 +113,7 @@ export function FacebookSettings() {
                 )}
               </div>
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                Facebook Messenger xabarlarni qabul qiling
+                {t("settings.facebook.description")}
               </p>
             </div>
           </div>
@@ -134,20 +135,20 @@ export function FacebookSettings() {
               ) : (
                 <Unplug className="mr-2 h-4 w-4" />
               )}
-              Uzish
+              {t("settings.facebook.disconnect")}
             </Button>
           ) : (
             <Button
               onClick={handleConnect}
               disabled={connecting}
-              className="bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-lg shadow-blue-500/25 transition-all hover:shadow-xl hover:shadow-blue-500/30"
+              className="bg-linear-to-r from-blue-500 to-blue-600 text-white shadow-lg shadow-blue-500/25 transition-all hover:shadow-xl hover:shadow-blue-500/30"
             >
               {connecting ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <ExternalLink className="mr-2 h-4 w-4" />
               )}
-              Ulash
+              {t("settings.facebook.connect")}
             </Button>
           )}
         </div>
@@ -155,7 +156,7 @@ export function FacebookSettings() {
         {isConnected && status.page && (
           <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50/50 p-4 dark:border-blue-900/30 dark:bg-blue-900/10">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-600 text-sm font-medium text-white">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-linear-to-br from-blue-500 to-blue-600 text-sm font-medium text-white">
                 {status.page.name.charAt(0).toUpperCase()}
               </div>
               <div>
@@ -163,7 +164,9 @@ export function FacebookSettings() {
                   {status.page.name}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {new Date(status.page.connectedAt).toLocaleDateString("uz-UZ")} dan beri ulangan
+                  {t("settings.facebook.connectedSince", {
+                    date: new Date(status.page.connectedAt).toLocaleDateString("uz-UZ")
+                  })}
                 </p>
               </div>
             </div>
@@ -172,13 +175,13 @@ export function FacebookSettings() {
 
         {!isConnected && !loading && (
           <div className="mt-6 flex items-start gap-3 rounded-xl border border-gray-100 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-gray-800/50">
-            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-gray-400" />
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-gray-400" />
             <div className="space-y-1">
               <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Facebook sahifangizni ulang
+                {t("settings.facebook.ctaTitle")}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Messenger xabarlarini CRM'ga avtomatik qabul qilish uchun Facebook Business sahifangizni ulang.
+                {t("settings.facebook.ctaDescription")}
               </p>
             </div>
           </div>
