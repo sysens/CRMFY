@@ -99,12 +99,21 @@ export async function waitForResponse(
 
   logger.debug({ channel, timeoutMs }, '[DEBUG] Waiting for response on channel')
 
+  // Subscribe to channel first (critical!)
+  try {
+    await sub.subscribe(channel)
+    logger.info({ channel }, '[DEBUG] Subscribed to channel for response')
+  } catch (error) {
+    logger.error({ err: error, channel }, '[DEBUG] Failed to subscribe to channel')
+    throw new TelegramConnectionError(`Failed to subscribe to ${channel}`)
+  }
+
   return new Promise((resolve, reject) => {
     let isResolved = false
     let handler: ((ch: string, message: string) => void) | null = null
     let timeoutId: NodeJS.Timeout | null = null
 
-    const cleanup = () => {
+    const cleanup = async () => {
       if (timeoutId) {
         clearTimeout(timeoutId)
         timeoutId = null
@@ -117,13 +126,19 @@ export async function waitForResponse(
           logger.warn({ err: error }, 'Failed to remove listener')
         }
       }
+      // Unsubscribe after we're done
+      try {
+        await sub.unsubscribe(channel)
+      } catch (error) {
+        logger.warn({ err: error, channel }, 'Failed to unsubscribe from channel')
+      }
     }
 
     // Timeout handler
-    timeoutId = setTimeout(() => {
+    timeoutId = setTimeout(async () => {
       if (!isResolved) {
         isResolved = true
-        cleanup()
+        await cleanup()
         logger.error({ channel, timeoutMs }, '[DEBUG] Timeout waiting for response - telegram-service ishlamayotgan bo\'lishi mumkin!')
         reject(new TelegramTimeoutError(channel, timeoutMs))
       }
@@ -131,12 +146,13 @@ export async function waitForResponse(
 
     // Message handler
     handler = (ch: string, message: string) => {
+      logger.debug({ ch, channel, messageLength: message.length }, '[DEBUG] Received message on channel')
       if (isResolved) return
 
       if (ch === channel) {
         try {
           const data = JSON.parse(message) as TelegramResponse
-          logger.debug({ channel, data }, 'Received Telegram response')
+          logger.info({ channel, data }, '[DEBUG] Parsed Telegram response')
 
           if (filter(data)) {
             logger.info(
@@ -146,6 +162,8 @@ export async function waitForResponse(
             isResolved = true
             cleanup()
             resolve(data)
+          } else {
+            logger.debug({ channel, data }, '[DEBUG] Filter not matched')
           }
         } catch (error) {
           logger.warn({ err: error, channel }, 'Failed to parse Telegram response')
