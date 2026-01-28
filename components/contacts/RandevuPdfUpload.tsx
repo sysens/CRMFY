@@ -72,9 +72,8 @@ export function RandevuPdfUpload({ onDataExtracted }: RandevuPdfUploadProps) {
 
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('checkType', checkType);
 
-    const res = await fetch('/api/randevu/check-pdf', {
+    const res = await fetch('/api/randevu/parse-pdf', {
       method: 'POST',
       body: formData,
     });
@@ -82,14 +81,20 @@ export function RandevuPdfUpload({ onDataExtracted }: RandevuPdfUploadProps) {
     const data = await res.json();
 
     if (!res.ok) {
-      throw new Error(data.error || 'Xatolik yuz berdi');
+      throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
     }
 
-    setResult(data);
+    const mappedResult: RandevuCheckResult = {
+      success: data.success,
+      extractedData: data.data,
+      checkType,
+      error: data.errors?.join(', '),
+    };
 
-    // Ma'lumotlarni parent component'ga yuborish
+    setResult(mappedResult);
+
     if (data.success && onDataExtracted) {
-      onDataExtracted(data.extractedData);
+      onDataExtracted(data.data);
     }
   };
 

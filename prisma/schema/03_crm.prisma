@@ -20,6 +20,14 @@ model Contact {
   utmCampaign   String?
   utmTerm       String?
   utmContent    String?
+  
+  // Randevu (Turkey e-ikamet) fields
+  randevuRegistrationNumber String?  // 2026-11-0040386
+  randevuDocumentNumber     String?  // FA9081227
+  randevuPhone              String?  // 5010088801
+  randevuEmail              String?  // informer@gmail.com
+  randevuLastCheck          DateTime?
+  randevuStatus             String?  // "Onaylandi", "Beklemede", etc.
 
   leadSource    LeadSource?       @relation("ContactLeadSource", fields: [leadSourceId], references: [id])
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])

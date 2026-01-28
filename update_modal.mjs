@@ -1,0 +1,1 @@
+const fs = require(\"fs\"); let content = fs.readFileSync(\"components/deals/DealDetailModal.tsx\", \"utf8\"); content = content.replace(\"<DealPeopleSection deal={deal} />\", \"<DealPeopleSection deal={deal} onDealUpdate={fetchDeal} />\"); fs.writeFileSync(\"components/deals/DealDetailModal.tsx\", content); console.log(\"Done\");  
