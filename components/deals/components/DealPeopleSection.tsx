@@ -103,22 +103,26 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
         throw new Error(data.error || 'Tekshirishda xatolik')
       }
 
-      if (data.success) {
-        toast.success('Randevu tekshirildi!', { 
-          id: toastId,
-          description: data.randevuStatus?.status || 'Muvaffaqiyatli'
-        })
-
-        if (deal.contactId && data.randevuStatus) {
-          await fetch(`/api/contacts/${deal.contactId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              randevuStatus: data.randevuStatus.status,
-              randevuLastCheck: new Date().toISOString(),
-            }),
+        if (data.success) {
+          toast.success('Randevu tekshirildi!', { 
+            id: toastId,
+            description: data.randevuStatus?.status || 'Muvaffaqiyatli'
           })
-          onDealUpdate?.()
+
+          if (deal.contactId && data.randevuStatus) {
+            await fetch(`/api/contacts/${deal.contactId}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                randevuStatus: data.randevuStatus.status,
+                randevuPermitType: data.randevuStatus.permitType,
+                randevuDates: data.randevuStatus.dates,
+                randevuPttBarcode: data.randevuStatus.pttBarcode,
+                randevuLastCheck: new Date().toISOString(),
+              }),
+            })
+            onDealUpdate?.()
+          }
         }
       } else {
         toast.error('Randevu tekshirilmadi', { 
@@ -133,7 +137,16 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     }
   }
 
-  const contact = deal.contact as { randevuRegistrationNumber?: string; randevuDocumentNumber?: string; randevuPhone?: string; randevuEmail?: string; randevuStatus?: string } | undefined
+  const contact = deal.contact as { 
+    randevuRegistrationNumber?: string; 
+    randevuDocumentNumber?: string; 
+    randevuPhone?: string; 
+    randevuEmail?: string; 
+    randevuStatus?: string;
+    randevuPermitType?: string;
+    randevuDates?: string;
+    randevuPttBarcode?: string;
+  } | undefined
   const hasRandevuData = contact?.randevuRegistrationNumber && contact?.randevuDocumentNumber
 
   return (
@@ -164,6 +177,9 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
               <p><span className="font-medium">Hujjat:</span> {contact.randevuDocumentNumber}</p>
               {contact.randevuPhone && <p><span className="font-medium">Tel:</span> {contact.randevuPhone}</p>}
               {contact.randevuEmail && <p><span className="font-medium">Email:</span> {contact.randevuEmail}</p>}
+              {contact.randevuPermitType && <p><span className="font-medium">Tur:</span> {contact.randevuPermitType}</p>}
+              {contact.randevuDates && <p><span className="font-medium">Muddat:</span> {contact.randevuDates}</p>}
+              {contact.randevuPttBarcode && <p><span className="font-medium">PTT Barkod:</span> {contact.randevuPttBarcode}</p>}
             </div>
             <Button
               type="button"

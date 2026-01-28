@@ -28,6 +28,9 @@ model Contact {
   randevuEmail              String?  // informer@gmail.com
   randevuLastCheck          DateTime?
   randevuStatus             String?  // "Onaylandi", "Beklemede", etc.
+  randevuPermitType         String?  // "Öğrenci", "Kısa Dönem" etc.
+  randevuDates              String?  // "15.01.2026 - 1.07.2026"
+  randevuPttBarcode         String?  // "2652174804380"
 
   leadSource    LeadSource?       @relation("ContactLeadSource", fields: [leadSourceId], references: [id])
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
