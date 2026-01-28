@@ -158,13 +158,29 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           logger.error(`Failed to get chat for message ${message.id}:`, error)
           return null
         })
-        if (!chat) {
-          logger.warn(`Could not get chat for message ${message.id}`)
+
+        const peerType = (message.peerId as { className?: string } | undefined)?.className
+        const isUserPeer = peerType === 'PeerUser'
+        const isUserChat = chat?.className === 'User' || isUserPeer
+        if (!isUserChat) {
+          const typeLabel = chat?.className ?? peerType ?? 'unknown'
+          logger.debug(`Ignoring non-user chat: ${typeLabel}`)
           return
         }
 
-        if (chat.className !== 'User') {
-          logger.debug(`Ignoring non-user chat: ${chat.className}`)
+        const chatIdValue =
+          message.chatId?.toString() ??
+          (isUserPeer ? (message.peerId as { userId?: number } | undefined)?.userId?.toString() : undefined)
+
+        if (!chatIdValue) {
+          logger.warn(
+            {
+              messageId: message.id,
+              peerType,
+              peerId: message.peerId,
+            },
+            'Could not resolve chatId for incoming message'
+          )
           return
         }
 
@@ -177,7 +193,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           JSON.stringify({
             channelAccountId: channelAccountId,
             workspaceId: channel.workspaceId,
-            chatId: message.chatId?.toString(),
+            chatId: chatIdValue,
             messageId: message.id,
             text: message.text || '',
             fromId: senderId,

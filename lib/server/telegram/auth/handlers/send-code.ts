@@ -1,7 +1,9 @@
 import { Prisma, Provider } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
+import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
+import { broadcastRealtime } from "@/lib/server/realtime"
 import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
 import { setRedisValue, REDIS_KEY_PREFIX, REDIS_SESSION_ID_PREFIX, extractWaitSeconds } from "./utils"
 
@@ -64,7 +66,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
         apiId: encryptSecret(apiId),
         apiHash: encryptSecret(apiHash),
         phoneCodeHash,
-        sessionString: encryptSecret(sessionString),
+        sessionString: encryptTelegramSession(sessionString),
         status: "pending_code",
       },
       create: {
@@ -74,13 +76,21 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
         apiId: encryptSecret(apiId),
         apiHash: encryptSecret(apiHash),
         phoneCodeHash,
-        sessionString: encryptSecret(sessionString),
+        sessionString: encryptTelegramSession(sessionString),
         status: "pending_code",
       },
     })
 
     await setRedisValue(`${REDIS_KEY_PREFIX}${account.id}`, sessionString, 600)
     await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${account.id}`, client.sessionId, 600)
+
+    await broadcastRealtime(workspaceId, {
+      type: "telegram.auth_code_sent",
+      payload: {
+        channelAccountId: account.id,
+        phone,
+      },
+    })
 
     return {
       success: true,

@@ -2,6 +2,7 @@ import { logger } from "./logger"
 import { prisma } from "./db"
 import { activateTelegramClient } from "./telegram"
 import { userInfoCache } from "./multi-level-cache"
+import { TelegramTimeoutError } from "./telegram/errors/telegram-errors"
 
 interface SessionInfo {
   channelAccountId: string
@@ -102,6 +103,16 @@ export class SessionManager {
       return false
     } catch (error) {
       logger.error({ err: error, channelAccountId }, 'Session check failed')
+
+      if (error instanceof TelegramTimeoutError) {
+        sessionCache.set(channelAccountId, {
+          channelAccountId,
+          lastCheck: now,
+          isValid: true,
+        })
+        sessionCacheTouchedAt.set(channelAccountId, now)
+        return true
+      }
       
       sessionCache.set(channelAccountId, {
         channelAccountId,
@@ -156,6 +167,18 @@ export class SessionManager {
       }
     } catch (error) {
       logger.error({ err: error, channelAccountId }, 'Session refresh failed')
+
+      if (error instanceof TelegramTimeoutError) {
+        logger.warn({ channelAccountId }, 'Session refresh timed out; keeping session active')
+        return
+      }
+
+      const message = error instanceof Error ? error.message : ''
+      if (/TELEGRAM_TIMEOUT|Timeout|timed out/i.test(message)) {
+        logger.warn({ channelAccountId }, 'Session refresh timeout; keeping session active')
+        return
+      }
+
       await this.markDisconnected(channelAccountId)
     }
   }

@@ -88,22 +88,36 @@ async function checkTelegramSessions() {
       const response = await waitForResponse(requestId, 10000)
       
       if (!response || !response.success) {
-        logger.warn({ 
-          channelAccountId: session.channelAccountId,
-          error: response?.error 
-        }, "Telegram session appears invalid")
-        
-        // Mark as disconnected
+        const errorMessage = response?.error ?? "No response"
+        logger.warn(
+          {
+            channelAccountId: session.channelAccountId,
+            error: errorMessage,
+          },
+          "Telegram session appears invalid"
+        )
+
+        // Fail-open for health check timeouts/unknown errors to avoid false disconnects.
+        const shouldDisconnect =
+          typeof errorMessage === "string" &&
+          /SESSION_REVOKED|AUTH_KEY_UNREGISTERED|AUTH_KEY_DUPLICATED|USER_DEACTIVATED|PHONE_NUMBER_INVALID/i.test(
+            errorMessage
+          )
+
+        if (!shouldDisconnect) {
+          continue
+        }
+
         await prisma.channelAccount.update({
           where: { id: session.channelAccountId },
-          data: { status: "disconnected" }
+          data: { status: "disconnected" },
         })
-        
+
         await prisma.telegramSession.update({
           where: { channelAccountId: session.channelAccountId },
-          data: { status: "disconnected" }
+          data: { status: "disconnected" },
         })
-        
+
         logger.info({ channelAccountId: session.channelAccountId }, "Marked Telegram session as disconnected")
       }
     } catch (error) {

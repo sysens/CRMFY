@@ -51,6 +51,12 @@ const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit, ti
   }
 }
 
+const fetchTelegramStatus = async () => {
+  const res = await fetch("/api/integrations/telegram/status")
+  const body = await res.json().catch(() => ({}))
+  return { res, body }
+}
+
 const resolveErrorMessage = (err: unknown, fallback: string) => {
   const maybeError = err as { name?: string; message?: string }
   if (maybeError?.name === "AbortError") {
@@ -105,9 +111,21 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       }
     }
 
+    const handleCodeSent = (event: CustomEvent<{ channelAccountId: string; phone?: string }>) => {
+      if (!event.detail?.channelAccountId) return
+      setChannelAccountId(event.detail.channelAccountId)
+      if (event.detail.phone) {
+        setPhone(event.detail.phone)
+      }
+      setStep("enter_code")
+      setError(null)
+    }
+
     window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+    window.addEventListener("telegram.auth_code_sent" as never, handleCodeSent as EventListener)
     return () => {
       window.removeEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+      window.removeEventListener("telegram.auth_code_sent" as never, handleCodeSent as EventListener)
     }
   }, [workspaceId, handleSessionTerminated])
 
@@ -126,8 +144,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const loadStatus = async () => {
     setError(null)
     try {
-      const res = await fetch("/api/integrations/telegram/status")
-      const body = await res.json().catch(() => ({}))
+      const { res, body } = await fetchTelegramStatus()
       if (res.status === 404) {
         setAccount(null)
         setTelegramSession(null)
@@ -178,7 +195,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           phone: phone.trim(),
           name: name.trim() || "Telegram Account",
         }),
-      })
+      }, 30000)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         const wait = typeof body.waitSeconds === "number" && body.waitSeconds > 0 ? body.waitSeconds : null
@@ -194,6 +211,25 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
     } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        try {
+          const { res: statusRes, body: statusBody } = await fetchTelegramStatus()
+          if (statusRes.ok && statusBody.account?.status === "pending_code") {
+            setChannelAccountId(statusBody.account.id)
+            setStep("enter_code")
+            setError("Kod yuborilgan bo'lishi mumkin. SMS kodni kiriting.")
+            return
+          }
+          if (statusRes.ok && statusBody.account?.status === "pending_2fa") {
+            setChannelAccountId(statusBody.account.id)
+            setStep("enter_2fa")
+            setError("2FA parolini kiriting.")
+            return
+          }
+        } catch {
+          // ignore and fallback to generic error
+        }
+      }
       setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
     } finally {
       setConnecting(false)
@@ -216,7 +252,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           channelAccountId,
           code: code.trim(),
         }),
-      })
+      }, 30000)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (body.reset) {
@@ -257,7 +293,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           channelAccountId,
           password: password.trim(),
         }),
-      })
+      }, 30000)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (body.reset) {
@@ -311,12 +347,12 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
   return (
     <div className="group relative overflow-hidden rounded-2xl border border-border bg-card p-6 transition-all hover:shadow-lg hover:shadow-blue-500/5 dark:hover:shadow-blue-500/10">
-      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
+      <div className="absolute inset-0 bg-linear-to-br from-blue-500/5 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
       
       <div className="relative space-y-4">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/20">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-linear-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/20">
               <Send className="h-6 w-6 text-white" />
             </div>
             <div>
@@ -452,7 +488,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
               <Button 
                 onClick={() => void handleSendCode()} 
                 disabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
-                className="w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+                className="w-full bg-linear-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
               >
                 {connecting ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

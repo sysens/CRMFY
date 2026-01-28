@@ -47,6 +47,7 @@ export const Sidebar = ({
   const [inboxUnread, setInboxUnread] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
 
     useHotkeys('d', () => onNavigate('deals'), { preventDefault: true });
     useHotkeys('u', () => onNavigate('leads'), { preventDefault: true });
@@ -74,6 +75,16 @@ export const Sidebar = ({
     onMessage: handleMessageReceived,
     enabled: !!workspaceId,
   });
+
+  useEffect(() => {
+    const updateIsMobile = () => {
+      setIsMobile(window.innerWidth < 1024);
+    };
+
+    updateIsMobile();
+    window.addEventListener('resize', updateIsMobile);
+    return () => window.removeEventListener('resize', updateIsMobile);
+  }, []);
 
   useEffect(() => {
     const fetchMe = async () => {
@@ -141,7 +152,7 @@ export const Sidebar = ({
       {/* Sidebar Content */}
       <motion.div 
         initial={false}
-        animate={{ x: isOpen ? 0 : (typeof window !== 'undefined' && window.innerWidth < 1024 ? -80 : 0) }}
+        animate={{ x: isOpen ? 0 : (isMobile ? -80 : 0) }}
         className={cn(
           "fixed inset-y-0 left-0 z-30 w-14 bg-card border-none flex flex-col items-center py-4",
           !isOpen && "hidden lg:flex"
@@ -152,7 +163,7 @@ export const Sidebar = ({
             whileTap={{ scale: 0.9 }}
             className="mb-8 p-2 rounded-full bg-sidebar-accent/50"
           >
-             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-lg shadow-blue-500/30">
+             <div className="w-8 h-8 rounded-full bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-lg shadow-blue-500/30">
                Edu
              </div>
           </motion.div>

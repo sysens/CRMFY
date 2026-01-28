@@ -9,6 +9,7 @@ import { waitForResponse } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
+import { getMe } from './info'
 import type { TelegramUserInfo } from '../types'
 
 /**
@@ -45,7 +46,7 @@ export async function activateTelegramClient(
   const response = await waitForResponse(
     telegramChannels.activateResponse,
     (data) => data.requestId === requestId,
-    TIMEOUT.DEFAULT
+    TIMEOUT.AUTH
   )
 
   if (!response.success) {
@@ -55,5 +56,9 @@ export async function activateTelegramClient(
     )
   }
 
-  return response.user ?? null
+  if (response.user) {
+    return response.user
+  }
+
+  return await getMe(channelAccountId)
 }

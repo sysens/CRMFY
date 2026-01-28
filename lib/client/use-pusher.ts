@@ -204,6 +204,10 @@ export function usePusher({
       channel.bind("telegram.session_terminated", (data: PusherEventData) => {
         window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
       })
+
+    channel.bind("telegram.auth_code_sent", (data: PusherEventData) => {
+      window.dispatchEvent(new CustomEvent("telegram.auth_code_sent", { detail: data }))
+    })
     }, [workspaceId, enabled])
 
   const scheduleReconnect = useCallback(() => {

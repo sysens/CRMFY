@@ -31,10 +31,15 @@ export async function GET(req: NextRequest) {
   }
 
   if (account.status === "pending_code" || account.status === "pending_2fa") {
+    const pendingTtlMs = 10 * 60 * 1000
+    const pendingUpdatedAt = account.telegramSession?.updatedAt
     const redisSession = await redis.get(`${REDIS_KEY_PREFIX}${account.id}`)
     const redisSessionId = await redis.get(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
-    if (!redisSession && !redisSessionId) {
+    const isStalePending =
+      pendingUpdatedAt ? Date.now() - new Date(pendingUpdatedAt).getTime() > pendingTtlMs : false
+
+    if ((!redisSession && !redisSessionId) || isStalePending) {
       await prisma.channelAccount.update({
         where: { id: account.id },
         data: { status: "disconnected" },
@@ -46,6 +51,9 @@ export async function GET(req: NextRequest) {
           data: { status: "disconnected" },
         })
       }
+
+      await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
+      await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
       account = {
         ...account,

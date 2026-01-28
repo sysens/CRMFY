@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
+import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 
 export const REDIS_KEY_PREFIX = "tg_client:"
 export const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
@@ -53,7 +54,7 @@ export async function resetTelegramAuthState(channelAccountId: string) {
     where: { channelAccountId },
     data: {
       status: "disconnected",
-      sessionString: encryptSecret(""),
+      sessionString: encryptTelegramSession(""),
       phoneCodeHash: null,
       twoFactorPassword: null,
       connectedUserId: null,

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/server/db"
 import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import {
   createTelegramClient,
@@ -68,7 +69,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
   try {
     let sessionString = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${channelAccountId}`)
     if (!sessionString) {
-      sessionString = decryptSecret(telegramSession.sessionString)
+      sessionString = decryptTelegramSession(telegramSession.sessionString)
     }
 
     storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
@@ -97,7 +98,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
     await prisma.telegramSession.update({
       where: { channelAccountId },
       data: {
-        sessionString: encryptSecret(finalSessionString),
+        sessionString: encryptTelegramSession(finalSessionString),
         status: "connected",
         connectedUserId: user.id?.toString(),
         connectedUsername: user.username,
@@ -157,7 +158,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       await prisma.telegramSession.update({
         where: { channelAccountId },
         data: {
-          sessionString: encryptSecret(currentSessionString),
+          sessionString: encryptTelegramSession(currentSessionString),
           status: "pending_2fa",
         },
       })

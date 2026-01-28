@@ -86,7 +86,8 @@ export async function callTelegramAuthService(
 export async function createTelegramClient(
   config: CreateTelegramClientConfig
 ): Promise<TelegramClientStub> {
-  const sessionId = `auth-${config.phone}-${Date.now()}`
+  const safePhone = config.phone.replace(/[^a-zA-Z0-9_-]/g, "")
+  const sessionId = `auth-${safePhone}-${Date.now()}`
 
   const response = await callTelegramAuthService({
     action: 'create-client',

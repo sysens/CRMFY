@@ -7,6 +7,7 @@
 import { TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
 import { callTelegramAuthService } from './client-creator'
+import { decryptTelegramSession } from "@/lib/server/telegram/crypto"
 
 /**
  * Sign In with 2FA Password
@@ -50,7 +51,7 @@ export async function signInWith2FA(
   }
 
   // Update client with session string
-  client.sessionString = response.sessionString
+  client.sessionString = decryptTelegramSession(response.sessionString)
 
   return response.user
 }

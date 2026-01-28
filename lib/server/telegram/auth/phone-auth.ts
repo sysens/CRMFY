@@ -7,6 +7,7 @@
 import { TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
 import { callTelegramAuthService } from './client-creator'
+import { decryptTelegramSession } from "@/lib/server/telegram/crypto"
 
 /**
  * Send Phone Verification Code
@@ -81,11 +82,14 @@ export async function signInWithCode(
 
   // Handle 2FA requirement
   if (response.need2FA) {
-    client.sessionString = response.sessionString
+    const decryptedSession = response.sessionString
+      ? decryptTelegramSession(response.sessionString)
+      : ""
+    client.sessionString = decryptedSession
     const error = new TelegramAuthError('SESSION_PASSWORD_NEEDED', {
       sessionId: client.sessionId,
       need2FA: true,
-      sessionString: response.sessionString,
+      sessionString: decryptedSession,
     })
     throw error
   }
@@ -103,7 +107,7 @@ export async function signInWithCode(
   }
 
   // Update client with session string
-  client.sessionString = response.sessionString
+  client.sessionString = decryptTelegramSession(response.sessionString)
 
   return response.user
 }

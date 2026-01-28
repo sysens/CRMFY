@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/server/db"
-import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { encryptSecret } from "@/lib/server/crypto"
+import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import {
   signInWith2FA,
@@ -64,7 +65,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
     logger.debug({ channelAccountId, hasSession: !!sessionString }, "Retrieved session from Redis")
 
     if (!sessionString) {
-      sessionString = decryptSecret(telegramSession.sessionString)
+      sessionString = decryptTelegramSession(telegramSession.sessionString)
       logger.debug({ channelAccountId }, "Decrypted session from database")
     }
 
@@ -105,7 +106,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
     await prisma.telegramSession.update({
       where: { channelAccountId },
       data: {
-        sessionString: encryptSecret(finalSessionString),
+        sessionString: encryptTelegramSession(finalSessionString),
         status: "connected",
         connectedUserId: user.id?.toString(),
         connectedUsername: user.username,
