@@ -61,45 +61,48 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
           action: 'client-created',
         })
       )
-    } else if (action === 'send-code') {
-      logger.info(
-        `Looking for client with sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`
-      )
+      } else if (action === 'send-code') {
+        logger.info(
+          `[DEBUG] send-code action received. sessionId: ${sessionId}, available sessions: ${Array.from(tempClients.keys()).join(', ')}`
+        )
 
-      const client = tempClients.get(sessionId)
-      if (!client) {
-        throw new Error(`Client not found for session: ${sessionId}`)
-      }
-      if (!phone) {
-        throw new Error('Phone number is required')
-      }
-
-      try {
-        logger.info(`Sending code to phone: ${phone}`)
-        const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
-        const phoneCodeHash = result.phoneCodeHash
-
-        if (!phoneCodeHash) {
-          throw new Error('phoneCodeHash not received from Telegram')
+        const client = tempClients.get(sessionId)
+        if (!client) {
+          logger.error(`[DEBUG] Client NOT found for session: ${sessionId}`)
+          throw new Error(`Client not found for session: ${sessionId}`)
+        }
+        if (!phone) {
+          throw new Error('Phone number is required')
         }
 
-        logger.info(`Code sent successfully, phoneCodeHash received`)
+        try {
+          logger.info(`[DEBUG] Sending code to phone: ${phone}`)
+          const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
+          const phoneCodeHash = result.phoneCodeHash
 
-        await safeRedisPublish(
-          publisher,
-          telegramChannels.authResponse,
-          JSON.stringify({
-            sessionId,
-            success: true,
-            action: 'code-sent',
-            phoneCodeHash,
-          })
-        )
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
-        logger.error(`Send code error for ${sessionId}:`, errorMessage)
-        throw error
-      }
+          if (!phoneCodeHash) {
+            throw new Error('phoneCodeHash not received from Telegram')
+          }
+
+          logger.info(`[DEBUG] Code sent successfully, publishing response to ${telegramChannels.authResponse}`)
+
+          await safeRedisPublish(
+            publisher,
+            telegramChannels.authResponse,
+            JSON.stringify({
+              sessionId,
+              success: true,
+              action: 'code-sent',
+              phoneCodeHash,
+            })
+          )
+          
+          logger.info(`[DEBUG] Response published for send-code`)
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : 'Failed to send code'
+          logger.error(`[DEBUG] Send code error for ${sessionId}:`, errorMessage)
+          throw error
+        }
     } else if (action === 'sign-in') {
       const client = tempClients.get(sessionId)
       if (!client) {
