@@ -44,7 +44,8 @@ export class CaptchaService {
   private readonly USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/121.0';
   private static failedKeyIndices: Set<number> = new Set();
   private static lastResetTime: number = 0;
-  private static readonly RESET_INTERVAL_MS = 60 * 60 * 1000;
+  private static readonly RESET_INTERVAL_MS = 10 * 60 * 1000;
+  private static lastApiKeysHash: string = '';
 
   constructor() {}
 
@@ -58,6 +59,16 @@ export class CaptchaService {
 
   private resetFailedKeysIfNeeded(): void {
     const now = Date.now();
+    const currentKeysHash = process.env.OPENROUTER_API_KEYS || '';
+    
+    if (currentKeysHash !== CaptchaService.lastApiKeysHash) {
+      CaptchaService.failedKeyIndices.clear();
+      CaptchaService.lastApiKeysHash = currentKeysHash;
+      CaptchaService.lastResetTime = now;
+      logger.info('API keys changed - resetting all failed keys');
+      return;
+    }
+    
     if (now - CaptchaService.lastResetTime > CaptchaService.RESET_INTERVAL_MS) {
       CaptchaService.failedKeyIndices.clear();
       CaptchaService.lastResetTime = now;
