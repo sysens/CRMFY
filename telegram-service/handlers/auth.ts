@@ -219,22 +219,31 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
       }
 
       if (!client.connected) {
+        logger.info(`[DEBUG] Connecting client for 2FA...`)
         await client.connect()
+        logger.info(`[DEBUG] Client connected for 2FA`)
       }
 
+      logger.info(`[DEBUG] Checking authorization status...`)
       const checkAuthorization = async (c: TelegramClient) => {
         try {
+          logger.info(`[DEBUG] Checking isUserAuthorized...`)
           const isAuthorized = await c.isUserAuthorized()
+          logger.info(`[DEBUG] isUserAuthorized result: ${isAuthorized}`)
           if (isAuthorized) return true
 
+          logger.info(`[DEBUG] Getting me...`)
           const me = await c.getMe().catch(() => null)
+          logger.info(`[DEBUG] getMe result: ${!!me}`)
           return !!me
-        } catch {
+        } catch (err) {
+          logger.error(`[DEBUG] checkAuthorization error: ${err}`)
           return false
         }
       }
 
       const isAuthorized = await checkAuthorization(client)
+      logger.info(`[DEBUG] Authorization check result: ${isAuthorized}`)
       if (isAuthorized) {
         logger.info(`Session ${sessionId} already authorized, skipping sign in`)
         const sessionString = (client.session as StringSession).save()
