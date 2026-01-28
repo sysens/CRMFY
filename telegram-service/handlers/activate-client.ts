@@ -173,14 +173,11 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           (isUserPeer ? (message.peerId as { userId?: number } | undefined)?.userId?.toString() : undefined)
 
         if (!chatIdValue) {
-          logger.warn(
-            {
-              messageId: message.id,
-              peerType,
-              peerId: message.peerId,
-            },
-            'Could not resolve chatId for incoming message'
-          )
+          logger.warn('Could not resolve chatId for incoming message', {
+            messageId: message.id,
+            peerType,
+            peerId: message.peerId,
+          })
           return
         }
 
