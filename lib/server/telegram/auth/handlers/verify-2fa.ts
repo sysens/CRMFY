@@ -134,29 +134,30 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
     await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
     await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
 
-    try {
-      const activatedUser = await activateTelegramClient(channelAccountId)
-      if (activatedUser) {
-        user = {
-          id: activatedUser.id,
-          username: activatedUser.username,
-          firstName: activatedUser.firstName,
-          lastName: activatedUser.lastName,
-        }
-      }
-    } catch (activateError) {
-      logger.error({ error: activateError, channelAccountId }, "Failed to activate telegram client")
+    // 2FA muvaffaqiyatli - darhol javob qaytarish
+    // activateTelegramClient background'da ishlaydi (timeout xatosi bo'lmasligi uchun)
+    const currentUser = {
+      id: user.id?.toString(),
+      username: user.username,
+      firstName: user.firstName,
+      lastName: user.lastName,
     }
+
+    // Background'da client'ni aktivlashtirish (await qilmasdan)
+    activateTelegramClient(channelAccountId)
+      .then((activatedUser) => {
+        if (activatedUser) {
+          logger.info({ channelAccountId, user: activatedUser }, "Telegram client activated in background")
+        }
+      })
+      .catch((activateError) => {
+        logger.warn({ error: activateError, channelAccountId }, "Background activation failed (non-blocking)")
+      })
 
     return {
       success: true,
       step: "connected",
-      user: {
-        id: user.id?.toString(),
-        username: user.username,
-        firstName: user.firstName,
-        lastName: user.lastName,
-      },
+      user: currentUser,
     }
   } catch (error) {
     logger.error({ error, channelAccountId }, "Telegram 2FA error")
