@@ -69,14 +69,19 @@ const timeBasedWorker = createWorker<TimeBasedAutomationJob>(TIME_BASED_AUTOMATI
   await processTimeBasedAutomation(data)
 })
 
-const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(OUTBOUND_MESSAGE_QUEUE, async (data) => {
-  try {
-    await processOutboundMessage(data as OutboundMessageJob)
-  } catch (err) {
-    logger.error({ err }, "[outbound] job failed")
-    throw err
-  }
-})
+// Real-time chiquvchi xabarlar uchun tezroq poll (300ms) – useBlocking: false va pollInterval: 300
+const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(
+  OUTBOUND_MESSAGE_QUEUE,
+  async (data) => {
+    try {
+      await processOutboundMessage(data as OutboundMessageJob)
+    } catch (err) {
+      logger.error({ err }, "[outbound] job failed")
+      throw err
+    }
+  },
+  { pollInterval: 300, useBlocking: false }
+)
 
 worker.start()
 inboundWorker.start()

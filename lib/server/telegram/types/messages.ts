@@ -18,8 +18,37 @@ export interface IncomingTelegramMessage {
     mimeType?: string
     fileName?: string
   }
+  /** Media album (guruhli rasm/video) uchun identifikator */
+  groupedId?: string
   timestamp: number
   isHistory?: boolean
+}
+
+/**
+ * User Status Update (online/offline)
+ */
+export interface UserStatusUpdate {
+  type: 'user_status'
+  channelAccountId: string
+  workspaceId: string
+  userId: string
+  isOnline: boolean
+  lastSeen?: number
+  timestamp: number
+}
+
+/**
+ * Read Receipt – mijoz bizning chiquvchi xabarlarimizni o'qiganida
+ */
+export interface ReadReceiptUpdate {
+  type: 'read_receipt'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  /** Shu ID gacha bo'lgan chiquvchi xabarlar o'qilgan */
+  maxId: number
+  timestamp: number
 }
 
 /**

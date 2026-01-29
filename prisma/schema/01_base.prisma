@@ -39,6 +39,7 @@ enum Direction {
 enum MessageStatus {
   pending
   sent
+  read   // Mijoz xabarni o'qiganida (read receipt)
   failed
 }
 

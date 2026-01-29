@@ -48,7 +48,7 @@ export interface Message {
   mediaUrl: string | null;
   mediaType: string | null;
   mediaGroupId: string | null;
-  status: 'pending' | 'sent' | 'failed';
+  status: 'pending' | 'sent' | 'read' | 'failed';
   createdAt: string;
   externalMessageId: string | null;
 }

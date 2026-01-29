@@ -129,7 +129,66 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
         client.addEventHandler(async (update: Api.TypeUpdate) => {
           try {
+            // User online/offline status o'zgarishi
             if (update instanceof Api.UpdateUserStatus) {
+              const userId = update.userId?.toString()
+              if (!userId) return
+
+              let isOnline = false
+              let lastSeen: number | undefined
+
+              if (update.status instanceof Api.UserStatusOnline) {
+                isOnline = true
+              } else if (update.status instanceof Api.UserStatusOffline) {
+                isOnline = false
+                lastSeen = update.status.wasOnline
+              } else if (update.status instanceof Api.UserStatusRecently) {
+                lastSeen = Math.floor(Date.now() / 1000) - 60 // ~1 daqiqa oldin
+              }
+
+              await safeRedisPublish(
+                publisher,
+                telegramChannels.message, // Yoki alohida channel: telegramChannels.userStatus
+                JSON.stringify({
+                  type: 'user_status',
+                  channelAccountId: channel.id,
+                  workspaceId: channel.workspaceId,
+                  userId,
+                  isOnline,
+                  lastSeen,
+                  timestamp: Date.now(),
+                })
+              )
+              return
+            }
+
+            // Read receipt – mijoz bizning chiquvchi xabarlarimizni o'qiganida
+            if (update.className === 'UpdateReadHistoryOutbox') {
+              const outboxUpdate = update as Api.UpdateReadHistoryOutbox
+              const peer = outboxUpdate.peer
+              let chatIdStr: string | undefined
+              if (peer instanceof Api.PeerUser) {
+                chatIdStr = peer.userId?.toString()
+              } else if (peer instanceof Api.PeerChat) {
+                chatIdStr = peer.chatId?.toString()
+              } else if (peer instanceof Api.PeerChannel) {
+                chatIdStr = peer.channelId?.toString()
+              }
+              if (chatIdStr && outboxUpdate.maxId != null) {
+                await safeRedisPublish(
+                  publisher,
+                  telegramChannels.message,
+                  JSON.stringify({
+                    type: 'read_receipt',
+                    channelAccountId: channel.id,
+                    workspaceId: channel.workspaceId,
+                    chatId: chatIdStr,
+                    maxId: outboxUpdate.maxId,
+                    timestamp: Date.now(),
+                  })
+                )
+                logger.debug(`Read receipt: chatId=${chatIdStr}, maxId=${outboxUpdate.maxId}`)
+              }
               return
             }
 
@@ -201,11 +260,17 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           const message = event.message
 
           const chat = await message.getChat().catch((error) => {
-            logger.warn(`getChat failed for message ${message.id}, publishing anyway:`, error?.message ?? error)
+            logger.warn(`getChat failed for message ${message.id}, skipping:`, error?.message ?? error)
             return null
           })
 
-          if (chat && chat.className !== 'User') {
+          // Faqat User chatlardan kelgan xabarlarni qabul qilish
+          if (!chat) {
+            logger.warn(`Could not get chat for message ${message.id}, skipping`)
+            return
+          }
+
+          if (chat.className !== 'User') {
             logger.debug(`Ignoring non-user chat: ${chat.className}`)
             return
           }
@@ -213,6 +278,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           const senderId = extractSenderId(message as Api.Message)
           const mediaInfo = extractMediaInfo(message as Api.Message)
           const chatIdStr = message.chatId?.toString()
+          // GramJS da groupedId BigInt bo'lishi mumkin
+          const groupedId = (message as Api.Message).groupedId?.toString()
 
           if (!chatIdStr) {
             logger.warn(`No chatId for message ${message.id}, skipping`)
@@ -231,6 +298,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               fromId: senderId,
               media: mediaInfo ? true : false,
               mediaInfo,
+              groupedId, // Media album uchun
               timestamp: Date.now(),
             })
           )

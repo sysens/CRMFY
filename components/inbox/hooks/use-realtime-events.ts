@@ -1,20 +1,24 @@
 import { usePusher } from '@/lib/client/use-pusher';
 
+interface RealtimeEventPayload {
+  messageId?: string;
+  messageIds?: string[];
+  status?: 'sent' | 'read' | 'failed';
+  conversationId?: string;
+}
+
 interface RealtimeEventData {
   type?: string;
-  payload?: {
-    messageId?: string;
-    status?: 'sent' | 'failed';
-    conversationId?: string;
-  };
+  payload?: RealtimeEventPayload;
   messageId?: string;
-  status?: 'sent' | 'failed';
+  messageIds?: string[];
+  status?: 'sent' | 'read' | 'failed';
   conversationId?: string;
 }
 
 interface UseRealtimeEventsOptions {
   onMessageReceived: (conversationId: string) => void;
-  onMessageSent: (messageId: string, status: 'sent' | 'failed') => void;
+  onMessageSent: (messageId: string, status: 'sent' | 'read' | 'failed') => void;
   selectedIdRef: React.MutableRefObject<string | null>;
   workspaceId: string | null;
 }
@@ -29,11 +33,18 @@ export function useRealtimeEvents({
     const type = data?.type;
     const payload = data?.payload || data;
 
-    if (type === 'message.sent' || data?.status) {
+    // Chiquvchi xabar yuborildi yoki o'qildi (read receipt)
+    if (type === 'message.sent' || type === 'message.read' || data?.status) {
       const messageId = payload?.messageId || data?.messageId;
       const status = payload?.status || data?.status;
       if (messageId && status) {
         onMessageSent(messageId, status);
+      }
+      // message.read da bir nechta xabar yangilanishi mumkin – conversation ni yangilash
+      const payloadMessageIds = (payload as RealtimeEventPayload | undefined)?.messageIds;
+      if (type === 'message.read' && payloadMessageIds?.length) {
+        const convId = (payload as RealtimeEventPayload)?.conversationId ?? data?.conversationId;
+        if (convId) onMessageReceived(convId);
       }
     }
 

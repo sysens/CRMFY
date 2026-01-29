@@ -10,6 +10,7 @@ import { startHttpServer } from './http-server'
 import { logger } from './utils/logger'
 import { initRedis, telegramChannels } from './utils/redis'
 import { handleDownloadMedia } from './handlers/download-media'
+import { handleDownloadProfilePhoto } from './handlers/download-profile-photo'
 import { handleSendMessage } from './handlers/send'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
@@ -69,6 +70,7 @@ if (subscriber) {
     channels.getMe,
     channels.disconnect,
     channels.downloadMedia,
+    channels.downloadProfilePhoto,
     channels.activateClient,
     (err) => {
       if (err) {
@@ -108,6 +110,9 @@ if (subscriber) {
             break
           case channels.downloadMedia:
             await handleDownloadMedia(publisher, data)
+            break
+          case channels.downloadProfilePhoto:
+            await handleDownloadProfilePhoto(publisher, data)
             break
           case channels.activateClient:
             await handleActivateClient(publisher, data)

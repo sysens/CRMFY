@@ -10,7 +10,9 @@ import { createRedisConnection, getRedisUrl } from '../redis/connection'
 import { telegramChannels } from '../config/channels'
 import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
-import type { IncomingTelegramMessage, SessionTerminatedEvent } from '../types'
+import { handleReadReceipt } from '../messaging/read-receipt'
+import { broadcastRealtime } from '../../realtime'
+import type { IncomingTelegramMessage, SessionTerminatedEvent, UserStatusUpdate, ReadReceiptUpdate } from '../types'
 
 let messageSubscriber: Redis | null = null
 
@@ -57,7 +59,31 @@ export async function startMessageSubscriber(): Promise<void> {
         }
 
         if (channel === telegramChannels.message) {
-          const data = JSON.parse(message) as IncomingTelegramMessage
+          const rawData = JSON.parse(message)
+          
+          // User status update (online/offline)
+          if (rawData.type === 'user_status') {
+            const statusData = rawData as UserStatusUpdate
+            broadcastRealtime(statusData.workspaceId, {
+              type: 'user.status',
+              payload: {
+                userId: statusData.userId,
+                isOnline: statusData.isOnline,
+                lastSeen: statusData.lastSeen,
+              },
+            })
+            return
+          }
+
+          // Read receipt – mijoz chiquvchi xabarlarni o'qiganida
+          if (rawData.type === 'read_receipt') {
+            const receiptData = rawData as ReadReceiptUpdate
+            await handleReadReceipt(receiptData)
+            return
+          }
+
+          // Regular incoming message
+          const data = rawData as IncomingTelegramMessage
           await handleIncomingTelegramMessage(data)
           return
         }

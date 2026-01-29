@@ -183,6 +183,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
         const senderId = extractSenderId(message as Api.Message)
         const mediaInfo = extractMediaInfo(message as Api.Message)
+        const groupedId = (message as Api.Message).groupedId?.toString()
 
         await safeRedisPublish(
           publisher,
@@ -196,6 +197,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             fromId: senderId,
             media: mediaInfo ? true : false,
             mediaInfo,
+            groupedId,
             timestamp: Date.now(),
           })
         )

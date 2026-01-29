@@ -107,7 +107,7 @@ export function InboxPage() {
     }
   }, [fetchConversations, fetchMessages]);
 
-  const handleMessageSent = useCallback((messageId: string, status: 'sent' | 'failed') => {
+  const handleMessageSent = useCallback((messageId: string, status: 'sent' | 'read' | 'failed') => {
     updateMessage(messageId, { status });
   }, [updateMessage]);
 

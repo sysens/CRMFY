@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Check, Loader2, X, FileText } from 'lucide-react';
+import { Check, CheckCheck, Loader2, X, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Message } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
@@ -165,8 +165,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           isSticker && !groupText && "bg-background/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
         )}>
           <span>{time}</span>
-          {isOutgoing && message.status === 'sent' && <Check size={12} />}
           {isOutgoing && message.status === 'pending' && <Loader2 size={12} className="animate-spin" />}
+          {isOutgoing && message.status === 'sent' && <Check size={12} />}
+          {isOutgoing && message.status === 'read' && (
+            <span title="O'qildi"><CheckCheck size={14} /></span>
+          )}
           {isOutgoing && message.status === 'failed' && <X size={12} className="text-red-300" />}
         </div>
       </div>

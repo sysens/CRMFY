@@ -6,6 +6,7 @@ import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { prisma } from "@/lib/server/db"
 import { uploadFile } from "@/lib/server/storage"
 import { redis } from "@/lib/server/redis"
+import { processOutboundMessage, type OutboundMessageJob } from "@/lib/server/outbound"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
@@ -143,7 +144,21 @@ export async function GET(req: NextRequest) {
     webhook: 0,
     automation: 0,
     telegramMedia: 0,
+    outbound: 0,
     errors: [] as string[],
+  }
+
+  // Chiquvchi xabarlar (Telegram/WhatsApp/...) – worker ishlamasa ham cron orqali ishlanadi
+  try {
+    results.outbound = await processQueueOnce(
+      "outbound-messages",
+      (data) => processOutboundMessage(data as OutboundMessageJob),
+      10
+    )
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`outbound: ${msg}`)
+    logger.error({ err }, "Failed to process outbound-messages queue")
   }
 
   try {
@@ -178,7 +193,7 @@ export async function GET(req: NextRequest) {
     logger.error({ err }, "Failed to process telegram media queue")
   }
 
-  const totalProcessed = results.email + results.webhook + results.automation + results.telegramMedia
+  const totalProcessed = results.email + results.webhook + results.automation + results.telegramMedia + results.outbound
   
   logger.info({ results }, "Queue processing completed")
 

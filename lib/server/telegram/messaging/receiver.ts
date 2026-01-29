@@ -38,6 +38,7 @@ export async function handleIncomingTelegramMessage(
     isHistory,
     media,
     mediaInfo,
+    groupedId,
   } = data
 
   // Acquire distributed lock to prevent duplicate processing
@@ -135,6 +136,7 @@ export async function handleIncomingTelegramMessage(
           text: text || '',
           mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
           mediaType: mediaInfo?.mimeType,
+          mediaGroupId: groupedId, // Media album uchun
           status: MessageStatus.sent,
           createdAt: messageAt,
         },

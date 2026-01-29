@@ -50,3 +50,10 @@ export interface MediaInfo {
   mimeType?: string
   fileName?: string
 }
+
+export interface DownloadProfilePhotoData {
+  channelAccountId: string
+  userId: string // Telegram user ID
+  requestId: string
+  workspaceId: string
+}

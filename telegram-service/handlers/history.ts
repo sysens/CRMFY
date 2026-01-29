@@ -39,6 +39,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
         if (message.message || message.media) {
           const senderId = extractSenderId(message as Api.Message)
           const mediaInfo = extractMediaInfo(message as Api.Message)
+          const groupedId = (message as Api.Message).groupedId?.toString()
 
           await safeRedisPublish(
             publisher,
@@ -52,6 +53,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
               fromId: senderId,
               media: message.media ? true : false,
               mediaInfo,
+              groupedId,
               timestamp: message.date * 1000,
               isHistory: true,
             })
