@@ -82,7 +82,7 @@ if (subscriber) {
   )
 
   messageHandler = async (channel: string, message: string) => {
-    // ✅ Track operation for graceful shutdown
+    logger.info(`[Telegram Redis] Kelgan xabar – channel=${channel} messageLength=${message.length} (prefix Railway va Render da bir xil bo‘lishi kerak)`)
     const operation = (async () => {
       try {
         const data = JSON.parse(message)

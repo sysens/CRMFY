@@ -72,12 +72,12 @@ export async function GET(req: NextRequest) {
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
       // Telegram API hujjatlariga ko'ra: real-time ma'lumotlar uchun cache'ni bypass qilish
-      // Status route'da har safar Telegram serverdan to'g'ridan-to'g'ri ma'lumot olish kerak
       await userInfoCache.delete(account.id)
-      
+
+      logger.info({ accountId: account.id }, '[getMe] Boshlandi – Redis orqali telegram-service dan javob kutilmoqda')
       const me = await getMe(account.id)
+      logger.info({ accountId: account.id, hasMe: !!me }, '[getMe] Muvaffaqiyat – real-time ma\'lumotlar olindi')
       if (me) {
-        // Real-time ma'lumotlar olindi - online
         isOnline = true
         connectedUser = {
           id: me.id?.toString(),
@@ -110,16 +110,23 @@ export async function GET(req: NextRequest) {
       const errorCode = (error as { code?: string })?.code || ""
       const name = error instanceof Error ? error.name : "UnknownError"
 
-      // Debug uchun batafsil log (Sentry / loglarni o'qiganda aniq ko'rish uchun)
+      // Debug: qaysi qismda nima sabab chiqmayotganini aniqlash uchun
+      const timeoutReason =
+        message.includes('redis subscriber not available') ? 'redis_subscriber_yuq' :
+        message.includes('Failed to subscribe') ? 'redis_subscribe_xato' :
+        message.includes('timeout') || message.includes('timed out') ? 'telegram_service_javob_bermadi_yoki_kechikdi' :
+        message.includes('Redis') ? 'redis_ulanish_yoki_prefix' :
+        'boshqa_xato'
       logger.error(
         {
           accountId: account.id,
           errorName: name,
           errorCode,
           message,
+          timeoutReason,
           stack: error instanceof Error ? error.stack : undefined,
         },
-        "Telegram getMe() failed in status route",
+        `[getMe] Xato – real-time kelmadi: reason=${timeoutReason}`,
       )
 
       // Telegram API hujjatlariga ko'ra:
