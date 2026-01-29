@@ -146,7 +146,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       leadSourceSlug = slugifyLeadSource(body.leadSource)
     }
 
-    const data: Prisma.ContactUpdateInput = {}
+    // Randevu maydonlari Prisma sxemasida bor; Prisma generatsiya qilingach ContactUpdateInput ularni o'z ichiga oladi
+    type ContactUpdateWithRandevu = Prisma.ContactUpdateInput & {
+      randevuRegistrationNumber?: string
+      randevuDocumentNumber?: string
+      randevuPhone?: string
+      randevuEmail?: string
+      randevuStatus?: string
+      randevuPermitType?: string
+      randevuDates?: string
+      randevuPttBarcode?: string
+      randevuLastCheck?: Date
+    }
+    const data: ContactUpdateWithRandevu = {}
     if (formattedName !== undefined) data.name = formattedName
     if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
     if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
@@ -175,7 +187,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
 
     if (Object.keys(data).length) {
-      await prisma.contact.update({ where: { id: contact.id }, data })
+      await prisma.contact.update({ where: { id: contact.id }, data: data as Prisma.ContactUpdateInput })
       await createAuditLog({
         action: AuditAction.UPDATE,
         entityType: "contact",
