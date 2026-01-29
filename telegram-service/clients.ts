@@ -268,25 +268,45 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           logger.debug(`Event received for ${channel.id}`)
           const message = event.message
 
-          const chat = await message.getChat().catch((error) => {
-            logger.warn(`getChat failed for message ${message.id}, skipping:`, error?.message ?? error)
+          let chat = await message.getChat().catch((error) => {
+            logger.warn(`getChat failed for message ${message.id}:`, error?.message ?? error)
             return null
           })
 
-          // Faqat User chatlardan kelgan xabarlarni qabul qilish
-          if (!chat) {
-            logger.warn(`Could not get chat for message ${message.id}, skipping`)
-            return
+          // GramJS getChat() entity cache ga tayanadi; yangi peer cache'da bo'lmasa undefined qaytadi.
+          // Avval getEntity(peerId) bilan cache ni to'ldirib, getChat() ni qayta urinib ko'ramiz.
+          if (!chat && message.peerId && client) {
+            try {
+              await client.getEntity(message.peerId)
+              chat = await message.getChat().catch(() => null)
+            } catch {
+              // getEntity ham muvaffaqiyatsiz (masalan cheklangan user); fallback ga o'tamiz
+            }
           }
 
-          if (chat.className !== 'User') {
+          // getChat() muvaffaqiyatsiz bo'lsa ham shaxsiy chat uchun peerId orqali davom etamiz
+          const isPrivateByPeer = message.peerId instanceof Api.PeerUser
+          const chatIdFromPeer =
+            isPrivateByPeer && message.chatId != null ? message.chatId.toString() : undefined
+
+          if (!chat) {
+            if (isPrivateByPeer && chatIdFromPeer) {
+              // Shaxsiy chat, lekin entity cache bo'sh – chatId message.peerId dan (GramJS chatId getter)
+              logger.debug(
+                `Using peerId fallback for message ${message.id} (chatId=${chatIdFromPeer})`
+              )
+            } else {
+              logger.warn(`Could not get chat for message ${message.id}, skipping`)
+              return
+            }
+          } else if (chat && chat.className !== 'User') {
             logger.debug(`Ignoring non-user chat: ${chat.className}`)
             return
           }
 
           const senderId = extractSenderId(message as Api.Message)
           const mediaInfo = extractMediaInfo(message as Api.Message)
-          const chatIdStr = message.chatId?.toString()
+          const chatIdStr = chatIdFromPeer ?? message.chatId?.toString()
           // GramJS da groupedId BigInt bo'lishi mumkin
           const groupedId = (message as Api.Message).groupedId?.toString()
 
