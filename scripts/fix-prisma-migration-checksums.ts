@@ -36,7 +36,12 @@ function sha256Hex(content: string): string {
 }
 
 async function main() {
-  const sql = neon(DATABASE_URL)
+  const url = DATABASE_URL
+  if (!url) {
+    console.error("Xato: .env da DATABASE_URL yoki DIRECT_URL bo'lishi kerak.")
+    process.exit(1)
+  }
+  const sql = neon(url)
 
   for (const migrationName of MIGRATIONS_TO_FIX) {
     const filePath = join(MIGRATIONS_DIR, migrationName, 'migration.sql')
