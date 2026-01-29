@@ -5,7 +5,7 @@ import { Raw } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
 import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
-import { safeRedisPublish } from './utils/redis'
+import { safeRedisPublish, telegramChannels } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
 import {
   activeClients,
@@ -201,29 +201,31 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           const message = event.message
 
           const chat = await message.getChat().catch((error) => {
-            logger.error(`Failed to get chat for message ${message.id}:`, error)
+            logger.warn(`getChat failed for message ${message.id}, publishing anyway:`, error?.message ?? error)
             return null
           })
-          if (!chat) {
-            logger.warn(`Could not get chat for message ${message.id}`)
-            return
-          }
 
-          if (chat.className !== 'User') {
+          if (chat && chat.className !== 'User') {
             logger.debug(`Ignoring non-user chat: ${chat.className}`)
             return
           }
 
           const senderId = extractSenderId(message as Api.Message)
           const mediaInfo = extractMediaInfo(message as Api.Message)
+          const chatIdStr = message.chatId?.toString()
+
+          if (!chatIdStr) {
+            logger.warn(`No chatId for message ${message.id}, skipping`)
+            return
+          }
 
           await safeRedisPublish(
             publisher,
-            'telegram:message',
+            telegramChannels.message,
             JSON.stringify({
               channelAccountId: channel.id,
               workspaceId: channel.workspaceId,
-              chatId: message.chatId?.toString(),
+              chatId: chatIdStr,
               messageId: message.id,
               text: message.text || '',
               fromId: senderId,
@@ -234,7 +236,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           )
 
           logger.debug(
-            `Message published to Redis: ${channel.id}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`
+            `Message published to Redis: ${channel.id}, chatId: ${chatIdStr}, text: ${message.text?.substring(0, 50)}`
           )
         } catch (error) {
           logger.error(`Error processing message event for ${channel.id}:`, error)
