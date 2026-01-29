@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
+import { logger } from "./logger"
 
 function timingSafeCompare(a: string, b: string): boolean {
   if (a.length !== b.length) {
@@ -10,8 +11,11 @@ function timingSafeCompare(a: string, b: string): boolean {
   return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 
+/**
+ * Cron endpoint uchun auth: Authorization Bearer yoki query ?cron_secret=.
+ * Tashqi cron (cron-job.org, UptimeRobot) va ichki trigger (inbox POST) ikkalasi ishlashi uchun.
+ */
 export function verifyCronAuth(req: NextRequest | Request): NextResponse | null {
-  const authHeader = req.headers.get("authorization")
   const cronSecret = process.env.CRON_SECRET
 
   if (!cronSecret) {
@@ -21,22 +25,36 @@ export function verifyCronAuth(req: NextRequest | Request): NextResponse | null 
     )
   }
 
-  if (!authHeader) {
+  let token: string | null = null
+
+  const authHeader = req.headers.get("authorization")
+  if (authHeader) {
+    const parts = authHeader.split(" ")
+    if (parts.length === 2 && parts[0] === "Bearer" && parts[1]) {
+      token = parts[1]
+    }
+  }
+
+  if (!token) {
+    try {
+      const url = new URL(req.url)
+      const querySecret = url.searchParams.get("cron_secret")
+      if (querySecret) token = querySecret
+    } catch (err) {
+      logger.debug(
+        { err: err instanceof Error ? err.message : err },
+        "[cron-auth] req.url parse failed, cron_secret query not available"
+      )
+    }
+  }
+
+  if (!token) {
     return NextResponse.json(
       { error: "Unauthorized" },
       { status: 401 }
     )
   }
 
-  const parts = authHeader.split(" ")
-  if (parts.length !== 2 || parts[0] !== "Bearer") {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401 }
-    )
-  }
-
-  const token = parts[1]
   if (!timingSafeCompare(token, cronSecret)) {
     return NextResponse.json(
       { error: "Unauthorized" },

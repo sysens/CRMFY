@@ -8,6 +8,7 @@ import { prisma } from "@/lib/server/db"
 import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { isAgent } from "@/lib/server/tenant"
+import { logger } from "@/lib/server/logger"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -155,15 +156,29 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     })
 
     // Chiquvchi xabar yuborilishi uchun navbatni darhol qayta ishlashni trigger qilamiz
-    // (tashqi cron bo‘lmasa ham xabar ketadi)
+    // (tashqi cron bo‘lmasa ham xabar ketadi). Header va query ikkalasi – proxy header o‘chirsa ham ishlashi uchun.
     const baseUrl = getAppUrlBase(req.nextUrl.origin)
     const cronSecret = process.env.CRON_SECRET
     if (baseUrl && cronSecret) {
-      const url = `${baseUrl}/api/cron/process-queues`
+      const url = `${baseUrl}/api/cron/process-queues?cron_secret=${encodeURIComponent(cronSecret)}`
       fetch(url, {
         method: 'GET',
         headers: { Authorization: `Bearer ${cronSecret}` },
-      }).catch(() => {})
+      })
+        .then((res) => {
+          if (!res.ok) {
+            logger.warn(
+              { status: res.status, statusText: res.statusText, messageId: message.id },
+              '[inbox/messages] process-queues returned non-OK; queue will be processed by cron or next trigger'
+            )
+          }
+        })
+        .catch((err) => {
+          logger.warn(
+            { err: err instanceof Error ? err.message : String(err), messageId: message.id },
+            '[inbox/messages] process-queues trigger failed; queue will be processed by cron or next trigger'
+          )
+        })
     }
 
     return NextResponse.json({ message })

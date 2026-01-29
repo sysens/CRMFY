@@ -13,12 +13,15 @@ describe('CRON Auth', () => {
     process.env = originalEnv
   })
 
-  function createRequest(authHeader?: string): NextRequest {
+  function createRequest(authHeader?: string, querySecret?: string): NextRequest {
     const headers = new Headers()
     if (authHeader) {
       headers.set('authorization', authHeader)
     }
-    return new NextRequest('http://localhost/api/cron/test', { headers })
+    const url = querySecret
+      ? `http://localhost/api/cron/test?cron_secret=${encodeURIComponent(querySecret)}`
+      : 'http://localhost/api/cron/test'
+    return new NextRequest(url, { headers })
   }
 
   describe('verifyCronAuth', () => {
@@ -82,6 +85,25 @@ describe('CRON Auth', () => {
       
       expect(result1).toBeNull()
       expect(result2).not.toBeNull()
+    })
+
+    it('should accept cron_secret query param when no Bearer header', () => {
+      process.env.CRON_SECRET = 'my-cron-secret'
+      
+      const req = createRequest(undefined, 'my-cron-secret')
+      const result = verifyCronAuth(req)
+      
+      expect(result).toBeNull()
+    })
+
+    it('should return 401 if query param secret is wrong', () => {
+      process.env.CRON_SECRET = 'my-cron-secret'
+      
+      const req = createRequest(undefined, 'wrong-secret')
+      const result = verifyCronAuth(req)
+      
+      expect(result).not.toBeNull()
+      expect(result?.status).toBe(401)
     })
   })
 })
