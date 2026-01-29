@@ -118,11 +118,22 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
     }
 
     if (req.url === '/health') {
-      if (!isAuthorized(req)) {
-        res.writeHead(401, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'Unauthorized' }))
+      const authorized = isAuthorized(req)
+
+      // UptimeRobot va shunga o'xshash monitoring servislar uchun
+      // minimal ochiq health javob (auth talab qilinmaydi)
+      if (!authorized) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            service: 'telegram',
+          })
+        )
         return
       }
+
+      // Ichki servislar (Next.js app va boshqalar) uchun to'liq health ma'lumot
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
