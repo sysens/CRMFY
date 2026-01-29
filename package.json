@@ -38,6 +38,7 @@
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:headed": "playwright test --headed",
+    "push": "bun run scripts/push.ts",
     "my-push": "bun run build && git push origin main"
   },
   "dependencies": {

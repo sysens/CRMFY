@@ -74,6 +74,14 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       connectionRetries: 5,
     })
 
+    client._errorHandler = async (err: Error) => {
+      if (err?.message === 'TIMEOUT') {
+        logger.warn(`Telegram update loop TIMEOUT (ping) for ${channelAccountId}, client will reconnect`)
+      } else {
+        logger.error(`Telegram client update error for ${channelAccountId}:`, err)
+      }
+    }
+
     await client.connect()
     logger.info(`Connected client for ${channelAccountId}`)
 

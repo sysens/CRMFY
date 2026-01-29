@@ -255,6 +255,12 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 
 process.on('unhandledRejection', (reason, promise) => {
+  const msg = reason instanceof Error ? reason.message : String(reason)
+  // TIMEOUT (GramJS update loop) – process o'chmasin, client reconnect qiladi
+  if (msg === 'TIMEOUT') {
+    logger.warn('Unhandled TIMEOUT (update loop), service continues')
+    return
+  }
   logger.error('Unhandled Rejection at:', promise, 'reason:', reason)
 })
 

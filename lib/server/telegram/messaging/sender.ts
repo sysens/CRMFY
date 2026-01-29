@@ -110,13 +110,12 @@ export async function sendTelegramMessage(
     } catch (error) {
       if (account) trackMessageSent(account.workspaceId, false)
 
-      // If timeout or error, still return the messageId for tracking
+      // Timeout yoki xato bo'lsa throw qilamiz – job qayta urinadi, xabar "sent" deb noto'g'ri belgilanmaydi
       logger.warn(
-        { err: error, messageId },
-        'Failed to get send confirmation, but message may have been sent'
+        { err: error, messageId, channelAccountId, chatId },
+        'Telegram-service javob bermadi yoki xabar yuborish muvaffaqiyatsiz'
       )
-
-      return { id: messageId }
+      throw error
     }
   })
 }

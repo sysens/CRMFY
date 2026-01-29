@@ -67,6 +67,15 @@ export async function initializeTelegramClients(publisher: Redis | null) {
         connectionRetries: 5,
       })
 
+      // TIMEOUT (ping javob bermasa) va boshqa update xatolarini ushlab, process o'chmasin; kutubxona reconnect qiladi
+      client._errorHandler = async (err: Error) => {
+        if (err?.message === 'TIMEOUT') {
+          logger.warn(`Telegram update loop TIMEOUT (ping) for ${channel.id}, client will reconnect`)
+        } else {
+          logger.error(`Telegram client update error for ${channel.id}:`, err)
+        }
+      }
+
       await client.connect()
       logger.info(`Connected: ${channel.id}`)
 
