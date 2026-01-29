@@ -26,6 +26,10 @@ Build (masalan `next build`) Railpack tomonidan `package.json` dan avtomatik oli
 
 Loyihadagi `nixpacks.toml` olib tashlangan; build endi **Railpack** va `railpack.json` orqali ishlaydi.
 
+## Build timeout ("Canceled: context canceled")
+
+Railway da build odatda **5 daqiqa** dan ortiq davom etsa **"failed to solve: Canceled: context canceled"** chiqadi. Playwright va Puppeteer production’da kerak emas (e2e faqat lokal/CI da), shuning uchun ular **devDependencies** ga ko‘chirilgan – `npm install --omit=dev` ularni o‘rnatmaydi, build tezlashadi va timeout kam bo‘ladi. Agar yana timeout bo‘lsa: **Redeploy** qiling (vaqtincha tarmoq/build muammosi bo‘lishi mumkin); yoki Railway **Settings** da build timeout oshiriladimi tekshiring.
+
 ## Chiquvchi xabarlar (Telegram/WhatsApp va boshqalar)
 
 CRMdan yozilgan xabarlar avval navbatga qo‘yiladi va `/api/cron/process-queues` orqali qayta ishlanadi. **Xabar yozilgach** process-queues avtomatik trigger qilinadi (agar `APP_URL` va `CRON_SECRET` o‘rnatilgan bo‘lsa), shuning uchun tashqi cron bo‘lmasa ham xabar odatda darhol ketadi.
