@@ -13,15 +13,11 @@ const nextBin = path.join(cwd, 'node_modules', 'next', 'dist', 'bin', 'next');
 const proc = spawn(
   process.execPath,
   [nextBin, 'start', '-p', port, '-H', host],
-  { stdio: 'inherit', env: process.env, cwd }
+  {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: process.env,
+    cwd
+  }
 );
-
-proc.on('error', (err) => {
-  console.error('Start error:', err);
-  process.exit(1);
-});
-
-proc.on('exit', (code, signal) => {
-  if (signal) process.exit(1);
-  process.exit(code ?? 0);
-});
+proc.stdout.on('data', d => console.log(d.toString()));
+proc.stderr.on('data', d => console.warn(d.toString()));

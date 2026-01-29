@@ -55,22 +55,35 @@ Should return: `{"status":"ok","service":"telegram"}`
 
 ## Free Plan Limitations
 
-- ⚠️ **Spins down after 15 minutes of inactivity**
+- ⚠️ **Spins down after 15 minutes of inactivity** – xizmat o‘chganda Telegram xabarlar kelmaydi va yuborilmaydi
 - ⚠️ **Cold start: 30-60 seconds**
 - ✅ 750 hours/month free
 - ✅ Automatic HTTPS
 - ✅ Automatic deploys from Git
 
-## Keep Alive (Optional)
+## Keep Alive (majburiy – xabarlar ishlashi uchun)
 
-To prevent spin down, add cron job in main app:
+Render free tier ~15 daqiqa (ba’zan tezroq) faoliyat bo‘lmasa xizmatni o‘chiradi. **Telegram xabarlar ishlashi uchun** xizmatni doim "tirik" saqlash kerak.
 
-```typescript
-// Vercel cron: every 10 minutes
-fetch('https://your-service.onrender.com/health')
+### UptimeRobot (tavsiya etiladi, bepul)
+
+1. https://uptimerobot.com ga kiring, hisob oching.
+2. **Add New Monitor**:
+   - Monitor Type: **HTTP(s)**
+   - Friendly Name: `EduCRM Telegram Service`
+   - URL: `https://educrm-vomi.onrender.com/health` (o‘zingizning Render URL)
+   - Monitoring Interval: **5 minutes**
+3. **Create Monitor** – har 5 daqiqada `/health` chaqiriladi, Render xizmatni o‘chirmaydi.
+
+### Yoki: asosiy ilova cron orqali
+
+Railway’dagi asosiy ilovada `TELEGRAM_SERVICE_URL` o‘rnatilgan bo‘lsa, tashqi cron (masalan cron-job.org) quyidagini har 5–10 daqiqada chaqirishi kerak:
+
+```
+GET https://YOUR-RAILWAY-APP.up.railway.app/api/cron/keep-alive
 ```
 
-Or use external service like UptimeRobot (free).
+Bu endpoint telegram-service `/health` ni o‘zi chaqiradi.
 
 ## Local Development
 
