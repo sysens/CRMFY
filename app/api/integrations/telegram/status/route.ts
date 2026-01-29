@@ -150,6 +150,8 @@ export async function GET(req: NextRequest) {
 
         await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
         await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+        await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
+        await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
         return NextResponse.json({
           account: null,
@@ -221,6 +223,12 @@ export async function GET(req: NextRequest) {
     },
     telegramSession: account.telegramSession
       ? {
+          phone: account.telegramSession.phone,
+          status: account.telegramSession.status,
+          connectedUsername: account.telegramSession.connectedUsername,
+          connectedFirstName: account.telegramSession.connectedFirstName,
+          lastSyncAt: account.telegramSession.lastSyncAt,
+        }
           phone: account.telegramSession.phone,
           status: account.telegramSession.status,
           connectedUsername: account.telegramSession.connectedUsername,
