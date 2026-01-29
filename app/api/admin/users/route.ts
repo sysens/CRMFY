@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, createResetToken, hashPassword } from "@/lib/server/auth"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
       }
     })
 
-    const appUrl = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, '')
+    const appUrl = getAppUrlBase(req.nextUrl.origin)
     const magicLink = `${appUrl}/setup-password?token=${token}`
 
     const emailResult = await sendEmail({

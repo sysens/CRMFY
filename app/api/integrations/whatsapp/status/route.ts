@@ -1,13 +1,14 @@
 import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 
 function buildWebhookUrl(req: NextRequest) {
-  const origin = process.env.APP_URL || new URL(req.url).origin
-  return `${origin.replace(/\/$/, "")}/api/public/whatsapp/webhook`
+  const origin = getAppUrlBase(new URL(req.url).origin)
+  return `${origin}/api/public/whatsapp/webhook`
 }
 
 export async function GET(req: NextRequest) {

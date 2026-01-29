@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, hashPassword, createResetToken } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
         }
       })
 
-      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      const appUrl = getAppUrlBase(req.nextUrl.origin)
       setupLink = `${appUrl}/setup-password?token=${token}`
 
       // Send email

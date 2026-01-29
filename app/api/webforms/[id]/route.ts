@@ -2,6 +2,7 @@ import { Prisma, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
@@ -136,11 +137,11 @@ export async function PUT(
   }
 
 function requireAppUrl() {
-  const raw = process.env.APP_URL?.trim()
-  if (!raw) {
+  const base = getAppUrlBase()
+  if (!base) {
     throw new Error("APP_URL must be configured to generate webform embed code")
   }
-  return raw.endsWith("/") ? raw.slice(0, -1) : raw
+  return base
 }
 
 function generateEmbedSnippet(webformId: string): string {

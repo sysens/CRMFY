@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 
 const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
@@ -8,7 +9,7 @@ const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistC
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean)
-  const appUrl = process.env.APP_URL
+  const appUrl = getAppUrlBase()
   const fallback = appUrl ? new URL(appUrl).origin : null
   const origin = req.headers.get("origin")
   const allowlistConfigured = allowed.length > 0 || !!fallback

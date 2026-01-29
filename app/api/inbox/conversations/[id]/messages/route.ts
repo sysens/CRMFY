@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
@@ -152,6 +153,18 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       conversationId: conversation.id,
       messageId: message.id,
     })
+
+    // Chiquvchi xabar yuborilishi uchun navbatni darhol qayta ishlashni trigger qilamiz
+    // (tashqi cron bo‘lmasa ham xabar ketadi)
+    const baseUrl = getAppUrlBase(req.nextUrl.origin)
+    const cronSecret = process.env.CRON_SECRET
+    if (baseUrl && cronSecret) {
+      const url = `${baseUrl}/api/cron/process-queues`
+      fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${cronSecret}` },
+      }).catch(() => {})
+    }
 
     return NextResponse.json({ message })
   }

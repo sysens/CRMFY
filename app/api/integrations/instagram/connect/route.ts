@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { Provider, Role } from "@prisma/client"
@@ -57,7 +58,8 @@ export async function POST(req: NextRequest) {
 
   const clientId = process.env.INSTAGRAM_APP_ID
   const clientSecret = process.env.INSTAGRAM_APP_SECRET
-  const appUrl = process.env.APP_URL || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  // fallback: dev da localhost, prod da "" — getAppUrlBase avval process.env.APP_URL ni oladi
+  const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
   if (!appUrl) {
     return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetToken } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
@@ -76,7 +77,7 @@ export async function PATCH(req: NextRequest) {
         }
       })
 
-      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      const appUrl = getAppUrlBase(req.nextUrl.origin)
       const verifyLink = `${appUrl}/api/auth/verify-email?token=${token}`
 
       await sendEmail({
