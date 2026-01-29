@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "node scripts/start-server.js",
+    "start": "next start",
     "lint": "next lint && echo Linting completed",
     "type-check": "tsc --noEmit",
     "create-admin": "bun run scripts/create-admin.ts",
