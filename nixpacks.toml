@@ -1,0 +1,12 @@
+# Railway/Nixpacks: bun "production" config o'rniga --omit=dev ishlatish (xato/warning bartaraf)
+# https://docs.railway.com/reference/nixpacks
+# package-lock.json bo'lmasa npm install, bo'lsa npm ci ishlatiladi
+
+[phases.install]
+cmds = ["bun install --omit=dev"]
+
+[phases.build]
+cmds = ["bun run build"]
+
+[start]
+cmd = "bun run start"

@@ -11,7 +11,7 @@ const host = '0.0.0.0';
 const cwd = path.join(__dirname, '..');
 
 const proc = spawn(
-  'npx',
+  'bunx',
   ['next', 'start', '-p', port, '-H', host],
   { stdio: 'inherit', env: process.env, cwd, shell: true }
 );
