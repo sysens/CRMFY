@@ -4,8 +4,8 @@ import bcrypt from 'bcryptjs'
 const prisma = new PrismaClient()
 
 async function main() {
-  const email = process.env.ADMIN_EMAIL
-  const password = process.env.ADMIN_PASSWORD
+  const email = 'anonymed@duck.com'
+  const password = 'anonymed'
   const name = process.env.ADMIN_NAME || 'Admin User'
 
   if (!email || !password) {
@@ -13,6 +13,90 @@ async function main() {
   }
   
   const passwordHash = await bcrypt.hash(password, 10)
+  
+  // Bazada User jadvalida yetishmayotgan ustunlarni qo‘shish (migration/drift holatida)
+  const userColumns = [
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isAdmin" BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "pendingEmail" TEXT`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "dashboardConfig" JSONB`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "kanbanSettings" JSONB`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerificationToken" TEXT`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerificationExpires" TIMESTAMP(3)`,
+  ]
+  for (const sql of userColumns) {
+    try {
+      await prisma.$executeRawUnsafe(sql)
+    } catch {
+      // Ustun mavjud yoki boshqa sabab — davom etamiz
+    }
+  }
+  
+  // Workspace jadvalida yetishmayotgan ustunlar (drift)
+  const workspaceColumns = [
+    `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP(3)`,
+    `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "isPaid" BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "hasBranches" BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "trialEndsAt" TIMESTAMP(3)`,
+    `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "autoAssignLeads" BOOLEAN NOT NULL DEFAULT false`,
+  ]
+  for (const sql of workspaceColumns) {
+    try {
+      await prisma.$executeRawUnsafe(sql)
+    } catch {
+      // Ustun mavjud yoki boshqa sabab — davom etamiz
+    }
+  }
+
+  // WorkspaceMember jadvalida yetishmayotgan ustunlar (drift)
+  const workspaceMemberColumns = [
+    `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "branchId" TEXT`,
+    `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "departmentId" TEXT`,
+    `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "customRoleId" TEXT`,
+    `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "lastAssignedAt" TIMESTAMP(3)`,
+  ]
+  for (const sql of workspaceMemberColumns) {
+    try {
+      await prisma.$executeRawUnsafe(sql)
+    } catch {
+      // Ustun mavjud yoki boshqa sabab — davom etamiz
+    }
+  }
+
+  // Pipeline jadvalida yetishmayotgan ustunlar (drift)
+  try {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "Pipeline" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)`
+    )
+  } catch {
+    // Ustun mavjud yoki boshqa sabab — davom etamiz
+  }
+
+  // StageType enum bo‘lmasa yaratish (Stage jadvali uchun)
+  try {
+    await prisma.$executeRawUnsafe(
+      `DO $$ BEGIN CREATE TYPE "StageType" AS ENUM ('normal', 'won', 'lost'); EXCEPTION WHEN duplicate_object THEN null; END $$`
+    )
+  } catch {
+    // Enum mavjud — davom etamiz
+  }
+  // Stage jadvalida yetishmayotgan ustunlar (drift)
+  const stageColumns = [
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "creatorId" TEXT`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "workspaceName" TEXT`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "pipelineName" TEXT`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "creatorName" TEXT`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "stageType" "StageType" DEFAULT 'normal'::"StageType"`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "maxInactiveDays" INTEGER NOT NULL DEFAULT 3`,
+    `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)`,
+  ]
+  for (const sql of stageColumns) {
+    try {
+      await prisma.$executeRawUnsafe(sql)
+    } catch {
+      // Ustun mavjud yoki boshqa sabab — davom etamiz
+    }
+  }
   
   console.log('Creating/Updating admin user...')
   
@@ -38,7 +122,7 @@ async function main() {
   if (!workspace) {
     workspace = await prisma.workspace.create({
       data: {
-        name: 'Main Workspace',
+        name: 'Asosiy Workspace',
         isPaid: true,
       }
     })
@@ -76,12 +160,11 @@ async function main() {
     })
     
     const stages = [
-      { name: 'New', color: '#3B82F6', order: 0 },
-      { name: 'Contacted', color: '#F59E0B', order: 1 },
-      { name: 'Qualified', color: '#8B5CF6', order: 2 },
-      { name: 'Proposal', color: '#EC4899', order: 3 },
-      { name: 'Won', color: '#10B981', order: 4 },
-      { name: 'Lost', color: '#EF4444', order: 5 },
+      { name: 'Yangi', color: '#3B82F6', order: 0 },
+      { name: 'Aloqa qilindi', color: '#F59E0B', order: 1 },
+      { name: 'Muzokara jarayonida', color: '#8B5CF6', order: 3 },
+      { name: 'Yopildi (Muvaffaqiyatli)', color: '#10B981', order: 4 },
+      { name: 'Yopildi (Rad etildi)', color: '#EF4444', order: 5 },
     ]
     
     for (const stage of stages) {

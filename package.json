@@ -2,6 +2,9 @@
   "name": "crm-dashboard",
   "private": true,
   "version": "0.0.0",
+  "prisma": {
+    "schema": "prisma/schema"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -18,6 +21,7 @@
     "test-redis": "bun run scripts/test-redis-pubsub.ts",
     "check-telegram": "bun run scripts/check-telegram-accounts.ts",
     "apply-message-status-read": "bun run scripts/apply-message-status-read.ts",
+    "fix-prisma-migration-checksums": "bun run scripts/fix-prisma-migration-checksums.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
