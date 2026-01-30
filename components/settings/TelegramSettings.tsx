@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState, useCallback, useRef } from "react"
 import { Loader2, Phone, Key, CheckCircle, Trash2, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -85,6 +85,9 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
 
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hasRetriedRealtimeRef = useRef(false)
+
   const handleSessionTerminated = useCallback(() => {
     setAccount(null)
     setTelegramSession(null)
@@ -130,8 +133,9 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }, [workspaceId, handleSessionTerminated])
 
   useEffect(() => {
-    void loadStatus()
-  }, [])
+    hasRetriedRealtimeRef.current = false
+    void loadStatus(false)
+  }, [workspaceId])
 
   useEffect(() => {
     if (!waitSeconds || waitSeconds <= 0) return
@@ -141,8 +145,11 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     return () => clearInterval(interval)
   }, [waitSeconds])
 
-  const loadStatus = async () => {
-    setError(null)
+  const loadStatus = useCallback(async (isRetry = false) => {
+    if (!isRetry) {
+      setError(null)
+      setLoading(true)
+    }
     try {
       const { res, body } = await fetchTelegramStatus()
       if (res.status === 404) {
@@ -151,6 +158,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setConnectedUser(null)
         setIsOnline(false)
         setStep("idle")
+        if (retryTimeoutRef.current) {
+          clearTimeout(retryTimeoutRef.current)
+          retryTimeoutRef.current = null
+        }
       } else if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       } else {
@@ -161,6 +172,18 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
         if (body.account?.status === "connected" || body.account?.status === "active") {
           setStep("connected")
+          const needsRealtime = !body.connectedUser || !body.isOnline
+          if (needsRealtime && !hasRetriedRealtimeRef.current) {
+            hasRetriedRealtimeRef.current = true
+            if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current)
+            retryTimeoutRef.current = setTimeout(() => {
+              retryTimeoutRef.current = null
+              void loadStatus(true)
+            }, 2500)
+          } else if (retryTimeoutRef.current) {
+            clearTimeout(retryTimeoutRef.current)
+            retryTimeoutRef.current = null
+          }
         } else if (body.account?.status === "pending_2fa") {
           setStep("enter_2fa")
           setChannelAccountId(body.account?.id)
@@ -174,9 +197,18 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
     } finally {
-      setLoading(false)
+      if (!isRetry) setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) {
+        clearTimeout(retryTimeoutRef.current)
+        retryTimeoutRef.current = null
+      }
+    }
+  }, [])
 
   const handleSendCode = async () => {
     if (!phone.trim()) {

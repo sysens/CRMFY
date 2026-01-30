@@ -155,13 +155,22 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     conversation.channelAccount.provider === Provider.instagram ||
     conversation.channelAccount.provider === Provider.tiktok
   ) {
-    await enqueueOutboundMessage({
+    const outboundJob: OutboundMessageJob = {
       workspaceId,
       conversationId: conversation.id,
       messageId: message.id,
+    }
+    await enqueueOutboundMessage(outboundJob)
+
+    // Yangi xabarni darhol yuborish (navbat FIFO bo'lgani uchun processQueueOnce eski jobni oladi)
+    void processOutboundMessage(outboundJob).catch((err) => {
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err), messageId: message.id },
+        '[inbox/messages] immediate processOutboundMessage failed; job remains in queue'
+      )
     })
 
-    // Bir xil serverda navbatdan bitta jobni darhol qayta ishlash (realtime yuborish uchun)
+    // Eski joblarni ham qayta ishlash (navbatni tozalash)
     void processQueueOnce(
       OUTBOUND_MESSAGE_QUEUE,
       (data) => processOutboundMessage(data as OutboundMessageJob),
@@ -176,7 +185,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       const url = `${baseUrl}/api/cron/process-queues?cron_secret=${encodeURIComponent(cronSecret)}`
       fetch(url, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${cronSecret}` },
+        headers: {
+          Authorization: `Bearer ${cronSecret}`,
+          'X-Cron-Secret': cronSecret,
+        },
       })
         .then((res) => {
           if (!res.ok) {
