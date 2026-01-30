@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
 import type { EditableCustomFieldValue } from './types'
+import { api } from '@/lib/client/api'
 import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
@@ -61,35 +62,26 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
     form.setLoading(true)
     try {
-      const res = await fetch('/api/deals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: form.title,
-          pipelineId,
-          stageId: form.stageId,
-          valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
-          currency: form.currency,
-          customFields: form.customFields
-            .filter(field => {
-              const cfValue = form.customFieldValues[field.id]
-              return cfValue !== undefined && cfValue !== '' && cfValue !== null
-            })
-            .map(field => ({
-              fieldId: field.id,
-              value: form.customFieldValues[field.id],
-            }))
-        }),
-      })
+      await api.deals.create({
+        title: form.title,
+        pipelineId,
+        stageId: form.stageId,
+        valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
+        currency: form.currency,
+        customFields: form.customFields
+          .filter(field => {
+            const cfValue = form.customFieldValues[field.id]
+            return cfValue !== undefined && cfValue !== '' && cfValue !== null
+          })
+          .map(field => ({
+            fieldId: field.id,
+            value: form.customFieldValues[field.id],
+          }))
+      } as any)
 
-      if (res.ok) {
-        toast.success(SUCCESS_DEAL_CREATED)
-        onCreated()
-        onClose()
-      } else {
-        const err = await res.json()
-        toast.error(err.error || ERROR_CREATE_DEAL)
-      }
+      toast.success(SUCCESS_DEAL_CREATED)
+      onCreated()
+      onClose()
     } catch (err) {
       Sentry.captureException(err, {
         tags: { component: 'CreateDealModal', action: 'create-deal' },

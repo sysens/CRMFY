@@ -38,7 +38,7 @@ vi.mock('@/lib/server/logger', () => ({
 vi.mock('@/lib/server/csrf', () => ({
   generateCsrfToken: vi.fn(() => 'test-csrf-token'),
   setCsrfCookieOnResponse: vi.fn(),
-  validateCsrfToken: vi.fn(() => ({ valid: true })),
+  validateCsrfToken: vi.fn(async () => ({ valid: true })),
 }))
 
 describe('POST /api/auth/login', () => {
@@ -48,7 +48,7 @@ describe('POST /api/auth/login', () => {
 
   it('should reject request without valid CSRF token', async () => {
     const { validateCsrfToken } = await import('@/lib/server/csrf')
-    vi.mocked(validateCsrfToken).mockReturnValue({ valid: false, reason: 'missing_header' })
+    vi.mocked(validateCsrfToken).mockResolvedValue({ valid: false, reason: 'missing_header' })
 
     const req = new NextRequest('http://localhost:3000/api/auth/login', {
       method: 'POST',

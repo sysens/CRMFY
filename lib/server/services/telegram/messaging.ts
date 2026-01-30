@@ -91,7 +91,7 @@ export async function findOrCreateContact(
     data: {
       workspaceId,
       contactId: contact.id,
-      title: `Telegram so'rovi: ${contactName}`,
+      title: `Telegram: ${contactName}`,
       name: contactName,
       leadSourceId: leadSource.id,
       utmSource: "telegram",

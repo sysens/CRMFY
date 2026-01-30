@@ -105,7 +105,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo }: ChatHeaderP
   const displayName = conversation.contact?.name || conversation.externalChatId;
   
   return (
-    <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background z-10 flex-shrink-0">
+    <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background relative z-20 flex-shrink-0">
       <div className="flex items-center gap-4">
         <Avatar className="h-10 w-10 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />

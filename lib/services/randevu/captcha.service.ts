@@ -168,21 +168,35 @@ export class CaptchaService {
 
         const data = await response.json() as OpenRouterResponse;
 
-        if (data.error) {
-          const errorMsg = data.error.message || JSON.stringify(data.error);
-          
-          if (errorMsg.includes('rate limit') ||
-              errorMsg.includes('Provider returned error') ||
-              errorMsg.includes('limit') ||
-              errorMsg.includes('quota') ||
-              errorMsg.includes('exceeded')) {
-            
-            logger.warn({ keyIndex, errorMsg }, 'API key limit reached, marking as failed');
+        const errorMsg = data.error?.message || '';
+        const statusCode = response.status;
+
+        if (!response.ok || data.error) {
+          const normalizedMsg = errorMsg.toLowerCase();
+          const isRateLimit =
+            statusCode === 429 ||
+            statusCode === 402 ||
+            statusCode === 403 ||
+            normalizedMsg.includes('rate limit') ||
+            normalizedMsg.includes('too many requests') ||
+            normalizedMsg.includes('quota') ||
+            normalizedMsg.includes('limit') ||
+            normalizedMsg.includes('exceeded') ||
+            normalizedMsg.includes('insufficient');
+
+          const isInvalidKey =
+            normalizedMsg.includes('invalid api key') ||
+            normalizedMsg.includes('invalid api-key') ||
+            normalizedMsg.includes('unauthorized') ||
+            normalizedMsg.includes('forbidden');
+
+          if (isRateLimit || isInvalidKey) {
+            logger.warn({ keyIndex, statusCode, errorMsg }, 'API key unavailable, marking as failed');
             CaptchaService.failedKeyIndices.add(keyIndex);
             continue;
           }
-          
-          logger.error({ keyIndex, errorMsg }, 'API error (not rate limit)');
+
+          logger.error({ keyIndex, statusCode, errorMsg }, 'API error (not rate limit)');
           continue;
         }
 

@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Upload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/client/api';
 import {
   FileTypeSelector,
   CheckTypeSelector,
@@ -42,7 +43,7 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
 
   const handleUpload = async () => {
     if (!file) return;
-
+    
     setUploading(true);
     setError('');
     setResult(null);
@@ -63,58 +64,176 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
   const handleRandevuUpload = async () => {
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'debug-session',
+          runId: 'pre-fix',
+          hypothesisId: 'H1',
+          location: 'RandevuPdfUpload.tsx:68',
+          message: 'Randevu upload started',
+          data: { hasFile: true, fileType },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+      // #endregion agent log
 
-    const res = await fetch('/api/randevu/parse-pdf', {
-      method: 'POST',
-      body: formData,
-    });
+      // Get file as buffer
+      const buffer = await file.arrayBuffer();
+      const blob = new Blob([buffer], { type: file.type });
+      
+      // Always refresh CSRF token before upload
+      await api.csrf.refresh();
+      const token = await api.getAuthToken();
+      
+      if (!token) {
+        // #region agent log
+        fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: 'debug-session',
+            runId: 'pre-fix',
+            hypothesisId: 'H2',
+            location: 'RandevuPdfUpload.tsx:86',
+            message: 'CSRF token missing after refresh',
+            data: { tokenPresent: false },
+            timestamp: Date.now(),
+          }),
+        }).catch(() => {});
+        // #endregion agent log
+        throw new Error('CSRF token olinmadi. Sahifani yangilang.');
+      }
 
-    const data = await res.json();
+      const formData = new FormData();
+      formData.append('file', blob, file.name);
+      // IMPORTANT: CSRF token FormData'ga ham qo'shamiz (backup)
+      formData.append('csrfToken', token);
 
-    if (!res.ok) {
-      throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
-    }
+      // Create headers object with CSRF token
+      const headers = new Headers();
+      headers.append('x-csrf-token', token);
 
-    const mappedResult: RandevuCheckResult = {
-      success: data.success,
-      extractedData: data.data,
-      checkType,
-      error: data.errors?.join(', '),
-    };
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'debug-session',
+          runId: 'pre-fix',
+          hypothesisId: 'H1',
+          location: 'RandevuPdfUpload.tsx:105',
+          message: 'Prepared CSRF + FormData',
+          data: {
+            tokenPresent: true,
+            tokenLength: token.length,
+            hasHeaderToken: headers.has('x-csrf-token'),
+            formDataKeys: Array.from(formData.keys()),
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+      // #endregion agent log
 
-    setResult(mappedResult);
+      const res = await fetch('/api/randevu/parse-pdf', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: formData,
+      });
 
-    if (data.success && onSuccess) {
-      onSuccess(mappedResult);
+      // #region agent log
+      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'debug-session',
+          runId: 'pre-fix',
+          hypothesisId: 'H3',
+          location: 'RandevuPdfUpload.tsx:121',
+          message: 'Randevu upload response',
+          data: { status: res.status, ok: res.ok },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+      // #endregion agent log
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
+      }
+
+      const mappedResult: RandevuCheckResult = {
+        success: data.success,
+        extractedData: data.data,
+        checkType,
+        error: data.errors?.join(', '),
+      };
+
+      setResult(mappedResult);
+
+      if (data.success && onSuccess) {
+        onSuccess(mappedResult);
+      }
+    } catch (err) {
+      console.error('[RandevuUpload] Xato:', err);
+      throw err;
     }
   };
 
   const handleRegularUpload = async () => {
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      // Get file as buffer
+      const buffer = await file.arrayBuffer();
+      const blob = new Blob([buffer], { type: file.type });
+      
+      // Always refresh CSRF token before upload
+      await api.csrf.refresh();
+      const token = await api.getAuthToken();
+      
+      if (!token) {
+        throw new Error('CSRF token olinmadi. Sahifani yangilang.');
+      }
 
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    });
+      const formData = new FormData();
+      formData.append('file', blob, file.name);
+      // IMPORTANT: CSRF token FormData'ga ham qo'shamiz (backup)
+      formData.append('csrfToken', token);
 
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || 'Yuklash xato');
+      // Create headers object with CSRF token
+      const headers = new Headers();
+      headers.append('x-csrf-token', token);
+
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Yuklash xato');
+      }
+
+      setResult({
+        success: true,
+        extractedData: {
+          registrationNumber: '',
+          documentNumber: '',
+        },
+        checkType: 'phone',
+      });
+    } catch (err) {
+      console.error('[RandevuUpload] Regular upload xato:', err);
+      throw err;
     }
-
-    setResult({
-      success: true,
-      extractedData: {
-        registrationNumber: '',
-        documentNumber: '',
-      },
-      checkType: 'phone',
-    });
   };
 
   const handleReset = () => {

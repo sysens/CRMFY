@@ -171,7 +171,7 @@ export function DealDetailModal({
                 />
 
                 {/* People Info */}
-                <DealPeopleSection deal={deal} />
+                <DealPeopleSection deal={deal} onDealUpdate={fetchDeal} />
               </div>
 
               {/* Custom Fields */}

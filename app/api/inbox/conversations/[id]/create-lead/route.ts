@@ -9,11 +9,15 @@ import { isAgent } from "@/lib/server/tenant"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
+const leadStatusSchema = z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'JUNK'])
+
 const createLeadSchema = z.object({
   contactName: z.string().min(1).optional(),
-  dealTitle: z.string().min(1),
-  pipelineId: z.string(),
-  stageId: z.string(),
+  dealTitle: z.string().min(1).optional(),
+  entityType: z.enum(['lead', 'deal']).default('deal'),
+  leadStatus: leadStatusSchema.optional(),
+  pipelineId: z.string().optional(),
+  stageId: z.string().optional(),
   valueCents: z.number().int().min(0).default(0),
 })
 
@@ -27,8 +31,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { contactName, dealTitle, pipelineId, stageId, valueCents } = parsed.data
+  const { contactName, dealTitle, entityType, leadStatus, pipelineId, stageId, valueCents } = parsed.data
   const workspaceId = auth.workspace.id
+
+  // Validate required fields based on entity type
+  if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
+    return NextResponse.json({ error: "dealTitle, pipelineId, and stageId are required for deal creation" }, { status: 400 })
+  }
 
   const conversation = await prisma.conversation.findFirst({
     where: { id, workspaceId },
@@ -49,12 +58,16 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const stage = await prisma.stage.findFirst({
-    where: { id: stageId, pipelineId, workspaceId },
-  })
+  // Validate stage only for deal creation
+  let stage = null
+  if (entityType === 'deal' && pipelineId && stageId) {
+    stage = await prisma.stage.findFirst({
+      where: { id: stageId, pipelineId, workspaceId },
+    })
 
-  if (!stage) {
-    return NextResponse.json({ error: "Stage not found" }, { status: 404 })
+    if (!stage) {
+      return NextResponse.json({ error: "Stage not found" }, { status: 404 })
+    }
   }
 
   const providerName = conversation.channelAccount.provider.charAt(0).toUpperCase() + conversation.channelAccount.provider.slice(1).toLowerCase()
@@ -114,40 +127,73 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       })
     }
 
-    const deal = await tx.deal.create({
-      data: {
-        workspaceId,
-        pipelineId,
-        stageId,
-        contactId: contact.id,
-        ownerId: auth.user.id,
-        title: dealTitle,
-        valueCents,
-        leadSource: leadSource.slug,
-        leadSourceId: leadSource.id,
-      },
-    })
+    // Create lead or deal based on entityType
+    if (entityType === 'lead') {
+      // Create only lead
+      const lead = await tx.lead.create({
+        data: {
+          workspaceId,
+          contactId: contact.id,
+          title: dealTitle || `${providerName}: ${contact.name}`,
+          name: contact.name,
+          leadSourceId: leadSource.id,
+          utmSource: conversation.channelAccount.provider.toLowerCase(),
+          status: leadStatus ?? 'NEW',
+        },
+      })
 
-    await tx.conversation.update({
-      where: { id },
-      data: { contactId: contact.id, dealId: deal.id },
-    })
+      await tx.conversation.update({
+        where: { id },
+        data: { contactId: contact.id },
+      })
 
-    await tx.timelineEvent.create({
-      data: {
-        workspaceId,
-        entityType: "deal",
-        entityId: deal.id,
-        type: "deal_created",
-        payloadJson: { source: "telegram", conversationId: id },
-      },
-    })
+      return { contact, lead, deal: null }
+    } else {
+      // Create deal (existing logic)
+      const deal = await tx.deal.create({
+        data: {
+          workspaceId,
+          pipelineId: pipelineId!,
+          stageId: stageId!,
+          contactId: contact.id,
+          ownerId: auth.user.id,
+          title: dealTitle!,
+          valueCents,
+          leadSource: leadSource.slug,
+          leadSourceId: leadSource.id,
+        },
+      })
 
-    return { contact, deal }
+      await tx.conversation.update({
+        where: { id },
+        data: { contactId: contact.id, dealId: deal.id },
+      })
+
+      await tx.timelineEvent.create({
+        data: {
+          workspaceId,
+          entityType: "deal",
+          entityId: deal.id,
+          type: "deal_created",
+          payloadJson: { source: "telegram", conversationId: id },
+        },
+      })
+
+      return { contact, deal, lead: null }
+    }
   })
 
-  return NextResponse.json({
-    contact: { id: result.contact.id, name: result.contact.name },
-    deal: { id: result.deal.id, title: result.deal.title },
-  })
+  if (entityType === 'lead' && result.lead) {
+    return NextResponse.json({
+      contact: { id: result.contact.id, name: result.contact.name },
+      lead: { id: result.lead.id, title: result.lead.title },
+    })
+  } else if (result.deal) {
+    return NextResponse.json({
+      contact: { id: result.contact.id, name: result.contact.name },
+      deal: { id: result.deal.id, title: result.deal.title },
+    })
+  }
+  
+  return NextResponse.json({ error: "Failed to create entity" }, { status: 500 })
 }

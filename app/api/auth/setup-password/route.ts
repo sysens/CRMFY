@@ -12,7 +12,7 @@ const setupPasswordSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const csrf = validateCsrfToken(req)
+  const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }

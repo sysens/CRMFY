@@ -91,9 +91,10 @@ export async function GET(req: NextRequest) {
       { status: 400, headers: rateLimitHeaders }
     )
   }
+  const range = req.headers.get('range')
 
   if (url.startsWith("tg://")) {
-    return handleMTProtoMedia(url, workspaceId, rateLimitHeaders)
+    return handleMTProtoMedia(url, workspaceId, rateLimitHeaders, range)
   }
 
   let parsedUrl: URL
@@ -122,7 +123,10 @@ export async function GET(req: NextRequest) {
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT)
     
     const response = await fetch(url, { 
-      signal: controller.signal 
+      signal: controller.signal,
+      headers: {
+        ...(range ? { Range: range } : {}),
+      },
     }).finally(() => clearTimeout(timeoutId))
     
     if (!response.ok) {
@@ -175,6 +179,27 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (range) {
+      const contentRange = response.headers.get("content-range")
+      if (!response.body) {
+        return NextResponse.json(
+          { error: "Failed to fetch media from Telegram" },
+          { status: 502, headers: rateLimitHeaders }
+        )
+      }
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: {
+          "Content-Type": contentType || "application/octet-stream",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Accept-Ranges": "bytes",
+          ...(contentRange ? { "Content-Range": contentRange } : {}),
+          ...(contentLength ? { "Content-Length": contentLength } : {}),
+          ...rateLimitHeaders,
+        },
+      })
+    }
+
     const buffer = await response.arrayBuffer()
     
     // ✅ Validate actual size after download
@@ -213,7 +238,12 @@ export async function GET(req: NextRequest) {
   }
 }
 
-async function handleMTProtoMedia(url: string, workspaceId: string, rateLimitHeaders: Record<string, string>) {
+async function handleMTProtoMedia(
+  url: string,
+  workspaceId: string,
+  rateLimitHeaders: Record<string, string>,
+  range: string | null
+) {
   const match = url.match(/^tg:\/\/([^/]+)\/(.+)$/)
   if (!match) {
     return NextResponse.json(
@@ -254,6 +284,36 @@ async function handleMTProtoMedia(url: string, workspaceId: string, rateLimitHea
 
     // ✅ Return R2 URL - redirect to it
     if (result.url) {
+      if (range) {
+        const response = await fetch(result.url, {
+          headers: { Range: range },
+        })
+
+        if (!response.ok || !response.body) {
+          logger.error({ requestId, url: result.url, status: response.status }, "Failed to fetch R2 media with range")
+          return NextResponse.json(
+            { error: "Failed to fetch media from storage" },
+            { status: 502, headers: rateLimitHeaders }
+          )
+        }
+
+        const contentType = response.headers.get("content-type") || "application/octet-stream"
+        const contentRange = response.headers.get("content-range")
+        const contentLength = response.headers.get("content-length")
+
+        return new NextResponse(response.body, {
+          status: response.status,
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Accept-Ranges": "bytes",
+            ...(contentRange ? { "Content-Range": contentRange } : {}),
+            ...(contentLength ? { "Content-Length": contentLength } : {}),
+            ...rateLimitHeaders,
+          },
+        })
+      }
+
       logger.debug({ requestId, url: result.url }, "Media download successful, redirecting to R2")
       return NextResponse.redirect(result.url, { headers: rateLimitHeaders })
     }

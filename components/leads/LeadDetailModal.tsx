@@ -22,6 +22,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { api } from '@/lib/client/api'
 
 interface LeadDetailModalProps {
   leadId: string
@@ -109,18 +110,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const handleUpdateLead = async (updates: Partial<Lead>) => {
     setIsSaving(true)
     try {
-      const res = await fetch(`/api/leads/${leadId}`, {
+      const updated = await api.request<Lead>(`/api/leads/${leadId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       })
-      if (!res.ok) throw new Error()
-      const updated = await res.json()
       setLead(updated)
       onUpdated()
       toast.success('Maʼlumotlar saqlandi')
     } catch (err) {
       toast.error('Xatolik yuz berdi')
+      console.error('[LeadDetailModal] Lead yangilashda xatolik:', err)
     } finally {
       setIsSaving(false)
     }
@@ -130,17 +129,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     if (!selectedPipelineId || !selectedStageId) return
     setIsConverting(true)
     try {
-      const res = await fetch(`/api/leads/${leadId}/convert`, {
+      await api.request(`/api/leads/${leadId}/convert`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pipelineId: selectedPipelineId, stageId: selectedStageId })
       })
-      if (!res.ok) throw new Error()
       toast.success('Lid muvaffaqiyatli bitimga aylantirildi')
       onUpdated()
       onClose()
     } catch (err) {
       toast.error('Konvertatsiya qilishda xatolik')
+      console.error('[LeadDetailModal] Konvertatsiya xatolik:', err)
     } finally {
       setIsConverting(false)
     }
@@ -149,18 +147,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const handleAddNote = async () => {
     if (!newNote.trim()) return
     try {
-      const res = await fetch(`/api/leads/${leadId}/notes`, {
+      await api.request(`/api/leads/${leadId}/notes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body: newNote })
       })
-      if (res.ok) {
-        setNewNote('')
-        fetchLead()
-        toast.success('Eslatma qoʻshildi')
-      }
+      setNewNote('')
+      fetchLead()
+      toast.success('Eslatma qoʻshildi')
     } catch (err) {
       toast.error('Eslatma qoʻshishda xatolik')
+      console.error('[LeadDetailModal] Eslatma qo\'shishda xatolik:', err)
     }
   }
 

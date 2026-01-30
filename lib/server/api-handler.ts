@@ -82,7 +82,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
 
       const requireCsrf = options?.requireCsrf ?? true
       if (requireCsrf && isMutatingMethod(req.method)) {
-        const csrf = validateCsrfToken(req)
+        const csrf = await validateCsrfToken(req)
         if (!csrf.valid) {
           logger.warn({ userId: auth.user.id, path: req.nextUrl.pathname }, "CSRF validation failed")
           response = forbidden("Invalid CSRF token")

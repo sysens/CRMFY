@@ -82,8 +82,11 @@ export async function checkPermission(
   permission: Permission, 
   options?: CheckPermissionOptions
 ) {
-  if (!options?.skipCsrf && isMutatingMethod(req.method) && !validateCsrfToken(req)) {
-    return { error: "Invalid CSRF token", status: 403 }
+  if (!options?.skipCsrf && isMutatingMethod(req.method)) {
+    const csrfValid = await validateCsrfToken(req)
+    if (!csrfValid.valid) {
+      return { error: "Invalid CSRF token", status: 403 }
+    }
   }
 
   const auth = await getAuth(req)

@@ -50,7 +50,7 @@ const CHANGE_FIELDS = [
   { value: 'leadSource', label: 'Lid manbasi' },
   { value: 'status', label: 'Holat' },
   { value: 'stageId', label: 'Bosqich' },
-  { value: 'valueCents', label: 'Qiymat (tiyinda)' },
+  { value: 'valueCents', label: 'Narxi ($)' },
 ] as const
 
 interface Stage {

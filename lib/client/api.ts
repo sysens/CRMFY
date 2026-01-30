@@ -66,6 +66,10 @@ async function getCsrfToken(): Promise<string | null> {
   return fetchCsrfToken()
 }
 
+export async function getAuthToken(): Promise<string | null> {
+  return getCsrfToken()
+}
+
 export function clearCsrfToken(): void {
   csrfToken = null
 }
@@ -302,6 +306,10 @@ export const api = {
   csrf: {
     refresh: () => fetchCsrfToken(),
   },
+
+  // Utility methods
+  request: <T>(url: string, options?: RequestInit) => request<T>(url, options),
+  getAuthToken: () => getAuthToken(),
 }
 
 export { ApiError }

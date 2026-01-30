@@ -232,7 +232,7 @@ export function InboxPage() {
   };
 
   return (
-    <div className="fixed inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-[40]">
+    <div className="fixed top-16! inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-40">
       <TooltipProvider delayDuration={0}>
         <div className="flex-1 flex flex-row min-h-0 w-full">
           <ConversationsSidebar

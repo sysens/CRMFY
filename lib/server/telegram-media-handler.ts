@@ -88,6 +88,16 @@ export async function waitForMediaResponse(
   requestId: string,
   timeout: number = 30000
 ): Promise<MediaResponse> {
+  const preConnectedSubscriber = getSharedSubscriber()
+  if (preConnectedSubscriber.status !== 'ready') {
+    try {
+      await preConnectedSubscriber.connect()
+    } catch (error) {
+      logger.error({ error }, "Failed to connect shared media subscriber")
+      throw error
+    }
+  }
+
   return new Promise((resolve, reject) => {
     let isResolved = false
     let subscriber: Redis | null = null
@@ -125,7 +135,7 @@ export async function waitForMediaResponse(
     }, timeout)
     
     try {
-      subscriber = getSharedSubscriber()
+      subscriber = preConnectedSubscriber
       
       subscriber.subscribe(channel, (err) => {
         if (err) {

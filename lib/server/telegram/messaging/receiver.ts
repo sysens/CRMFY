@@ -389,7 +389,7 @@ async function getOrCreateContact(
       data: {
         workspaceId,
         contactId: contact.id,
-        title: `Telegram so'rovi`,
+        title: `Telegram: ${contactName}`,
         name: contactName,
         leadSourceId: leadSource.id,
         utmSource: 'telegram',

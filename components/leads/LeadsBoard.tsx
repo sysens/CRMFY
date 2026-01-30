@@ -34,6 +34,7 @@ import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
+import { api } from '@/lib/client/api'
 
 interface Lead {
   id: string
@@ -230,14 +231,13 @@ const LeadsBoardInner = () => {
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
       try {
-        const res = await fetch(`/api/leads/${activeId}`, {
+        await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: overColumnId })
         })
-        if (!res.ok) throw new Error('Failed to update status')
         toast.success('Lid holati yangilandi')
       } catch (err) {
+        console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         toast.error('Xatolik yuz berdi')
         await fetchBoard()
       }

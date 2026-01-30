@@ -20,7 +20,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   // ✅ Validate CSRF token first
-  const csrfValidation = validateCsrfToken(req)
+  const csrfValidation = await validateCsrfToken(req)
   if (!csrfValidation.valid) {
     logger.warn({ reason: csrfValidation.reason }, "CSRF validation failed on login")
     return NextResponse.json(
