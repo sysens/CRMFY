@@ -11,6 +11,7 @@ model Contact {
   name          String?
   phone         String?
   email         String?
+  avatarUrl     String?
   leadSourceId  String?
   archivedAt    DateTime?
   deletedAt     DateTime?

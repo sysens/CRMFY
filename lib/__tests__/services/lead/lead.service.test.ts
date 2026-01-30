@@ -347,6 +347,7 @@ describe("Lead Service", () => {
         name: "John Doe",
         email: "john@example.com",
         phone: "+998901234567",
+        avatarUrl: null,
         leadSourceId: null,
         archivedAt: null,
         deletedAt: null,

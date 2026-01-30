@@ -27,6 +27,8 @@ export type { CreateTelegramClientConfig } from './auth/client-creator'
 
 // Client
 export { activateTelegramClient, getMe } from './client'
+export { downloadProfilePhoto } from './client/profile-photo'
+export type { ProfilePhotoResult } from './client/profile-photo'
 
 // Messaging
 export { sendTelegramMessage, handleIncomingTelegramMessage } from './messaging'

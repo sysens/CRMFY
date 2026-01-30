@@ -1,0 +1,111 @@
+/**
+ * Telegram Profile Photo
+ * 
+ * User profile photo'sini olish funksiyalari
+ */
+
+import { getPublisher } from '../redis/publisher'
+import { redis } from '../../redis'
+import { telegramChannels } from '../config/channels'
+import { TIMEOUT, CACHE_TTL } from '../config/constants'
+import { TelegramConnectionError, TelegramTimeoutError } from '../errors/telegram-errors'
+import { logger } from '../../logger'
+
+const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ''
+const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
+
+export interface ProfilePhotoResult {
+  url?: string
+  error?: string
+}
+
+/**
+ * Download Profile Photo
+ * 
+ * Telegram user'ning profile photo'sini oladi
+ * 
+ * @param channelAccountId - Channel account ID
+ * @param userId - Telegram user ID
+ * @returns Profile photo URL yoki error
+ */
+export async function downloadProfilePhoto(
+  channelAccountId: string,
+  userId: string
+): Promise<ProfilePhotoResult> {
+  const pub = getPublisher()
+  if (!pub) {
+    throw new TelegramConnectionError('Redis publisher not available')
+  }
+
+  // Check cache first
+  const cacheKey = withTelegramPrefix(`telegram:profile-photo:${userId}`)
+  try {
+    const cached = await redis.get(cacheKey)
+    if (cached && typeof cached === 'string') {
+      const data = JSON.parse(cached) as ProfilePhotoResult
+      logger.debug({ userId }, 'Profile photo cache hit')
+      return data
+    }
+  } catch (error) {
+    logger.warn({ err: error, userId }, 'Failed to read profile photo cache')
+  }
+
+  // Generate unique request ID
+  const requestId = `photo-${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+  // Publish download request
+  await pub.publish(
+    withTelegramPrefix('telegram:download-profile-photo'),
+    JSON.stringify({
+      channelAccountId,
+      userId,
+      requestId,
+    })
+  )
+
+  // Wait for response
+  const responseKey = withTelegramPrefix(`telegram:profile-photo-response:${requestId}`)
+  
+  try {
+    // Poll for response (Redis string, not pub/sub)
+    const startTime = Date.now()
+    while (Date.now() - startTime < TIMEOUT.DEFAULT) {
+      const response = await redis.get(responseKey)
+      if (response && typeof response === 'string') {
+        const data = JSON.parse(response) as ProfilePhotoResult & { success?: boolean }
+        
+        // Cache result
+        try {
+          await redis.setex(cacheKey, CACHE_TTL.USER_INFO, JSON.stringify(data))
+        } catch (error) {
+          logger.warn({ err: error, userId }, 'Failed to cache profile photo')
+        }
+
+        // Delete response key
+        await redis.del(responseKey)
+
+        if (data.success && data.url) {
+          return { url: data.url }
+        } else {
+          return { error: data.error || 'No profile photo' }
+        }
+      }
+
+      // Wait 500ms before next poll
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+
+    throw new TelegramTimeoutError('profile-photo', TIMEOUT.DEFAULT)
+  } catch (error) {
+    logger.warn({ err: error, userId }, 'Failed to download profile photo')
+    
+    // Cleanup response key
+    await redis.del(responseKey).catch(() => {})
+
+    if (error instanceof TelegramTimeoutError) {
+      return { error: 'Timeout waiting for profile photo' }
+    }
+
+    return { error: 'Failed to download profile photo' }
+  }
+}

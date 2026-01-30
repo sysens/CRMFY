@@ -74,6 +74,17 @@ export async function sendTelegramMessage(
       select: { workspaceId: true },
     })
 
+    // CRITICAL: Subscribe to response channel BEFORE publishing request
+    // to avoid race condition where telegram-service responds before we subscribe
+    const responsePromise = waitForResponse(
+      telegramChannels.sent,
+      (data) => data.messageId === messageId,
+      TIMEOUT.MESSAGE_SEND
+    )
+
+    // Small delay to ensure subscription is active (Redis pub/sub timing)
+    await new Promise(resolve => setTimeout(resolve, 100))
+
     // Publish send message request
     await pub.publish(
       telegramChannels.send,
@@ -87,11 +98,7 @@ export async function sendTelegramMessage(
 
     // Wait for response from telegram-service
     try {
-      const response = await waitForResponse(
-        telegramChannels.sent,
-        (data) => data.messageId === messageId,
-        TIMEOUT.MESSAGE_SEND
-      )
+      const response = await responsePromise
 
       if (!response.success) {
         if (account) trackMessageSent(account.workspaceId, false)

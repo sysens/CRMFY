@@ -12,6 +12,14 @@ export interface IncomingTelegramMessage {
   messageId: number
   text: string
   fromId?: string
+  /** User'ning ismi (agar mavjud bo'lsa) */
+  firstName?: string
+  /** User'ning familiyasi (agar mavjud bo'lsa) */
+  lastName?: string
+  /** User'ning username'i (agar mavjud bo'lsa) */
+  username?: string
+  /** User'ning avatar URL'i (agar mavjud bo'lsa) */
+  avatarUrl?: string
   media?: boolean
   mediaInfo?: {
     fileId: string

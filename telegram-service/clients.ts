@@ -5,7 +5,7 @@ import { Raw } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
 import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
-import { safeRedisPublish, telegramChannels } from './utils/redis'
+import { safeRedisPublish, telegramChannels, withTelegramPrefix } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
 import {
   activeClients,
@@ -315,6 +315,57 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             return
           }
 
+          // User ma'lumotlarini olish (ism, familiya, username)
+          let firstName: string | undefined
+          let lastName: string | undefined
+          let username: string | undefined
+          let avatarUrl: string | undefined
+
+          if (senderId && client) {
+            try {
+              const userEntity = await client.getEntity(senderId)
+              if (userEntity && 'firstName' in userEntity) {
+                firstName = (userEntity as Api.User).firstName
+                lastName = (userEntity as Api.User).lastName || undefined
+                username = (userEntity as Api.User).username || undefined
+
+                // Profile photo'ni cache'dan olish yoki background'da yuklash
+                const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
+                try {
+                  const cachedAvatar = await publisher?.get(avatarCacheKey)
+                  if (cachedAvatar) {
+                    avatarUrl = cachedAvatar
+                  } else {
+                    // Background'da avatar yuklash (await qilmasdan)
+                    void (async () => {
+                      try {
+                        const { uploadToR2 } = await import('./utils/r2-storage')
+                        const buffer = await client.downloadProfilePhoto(senderId) as Buffer
+                        
+                        if (buffer && buffer.length > 0) {
+                          const fileName = `profile_${senderId}_${Date.now()}.jpg`
+                          const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
+                          const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
+                          
+                          // Cache'ga saqlash (30 kun)
+                          await publisher?.setex(avatarCacheKey, 2592000, url)
+                          
+                          logger.info(`Profile photo cached for user ${senderId}: ${url}`)
+                        }
+                      } catch (error) {
+                        logger.debug(`Could not download profile photo for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+                      }
+                    })()
+                  }
+                } catch (error) {
+                  logger.debug(`Avatar cache check failed for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+                }
+              }
+            } catch (error) {
+              logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+            }
+          }
+
           await safeRedisPublish(
             publisher,
             telegramChannels.message,
@@ -325,6 +376,10 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               messageId: message.id,
               text: message.text || '',
               fromId: senderId,
+              firstName, // Yangi
+              lastName, // Yangi
+              username, // Yangi
+              avatarUrl, // Yangi
               media: mediaInfo ? true : false,
               mediaInfo,
               groupedId, // Media album uchun

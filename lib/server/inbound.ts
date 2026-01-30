@@ -21,7 +21,10 @@ export type InboundMessageJob = {
   mediaUrl?: string
   mediaType?: string
   contactName?: string
+  firstName?: string // Telegram user'ning ismi
+  lastName?: string // Telegram user'ning familiyasi
   username?: string
+  avatarUrl?: string // User'ning profile photo URL'i
   phone?: string
   email?: string
   timestamp?: number
@@ -55,7 +58,13 @@ export function startInboundWorker() {
 }
 
 export async function processInboundMessage(job: InboundMessageJob) {
-  const { workspaceId, channelAccountId, provider, externalChatId, mediaGroupId, text, mediaUrl, mediaType, contactName, username, timestamp } = job
+  const { workspaceId, channelAccountId, provider, externalChatId, mediaGroupId, text, mediaUrl, mediaType, contactName, firstName, lastName, username, avatarUrl, timestamp } = job
+
+  // Telegram uchun contactName ni firstName va lastName dan yasash
+  const effectiveContactName = contactName || 
+    (firstName && lastName ? `${firstName} ${lastName}` : firstName || lastName) ||
+    (username ? `@${username}` : undefined) ||
+    `${provider.charAt(0).toUpperCase() + provider.slice(1)} ${externalChatId}`
 
   // Use a more granular lock for media groups to allow simultaneous processing
   // while still preventing duplicate conversation creation.
@@ -114,9 +123,10 @@ export async function processInboundMessage(job: InboundMessageJob) {
           const contact = await tx.contact.create({
             data: {
               workspaceId,
-              name: contactName || "Unknown",
+              name: effectiveContactName || "Unknown",
               phone: job.phone,
               email: job.email,
+              avatarUrl: avatarUrl, // Avatar URL qo'shildi
               leadSourceId: leadSource.id,
             },
           })
@@ -133,6 +143,47 @@ export async function processInboundMessage(job: InboundMessageJob) {
             phone: job.phone,
           },
         })
+      } else {
+        // Agar identity mavjud bo'lsa va yangi user ma'lumotlari kelsa, contact'ni yangilaymiz
+        const shouldUpdateContact = (firstName || lastName || avatarUrl)
+        
+        if (shouldUpdateContact) {
+          const contact = await tx.contact.findUnique({
+            where: { id: contactId },
+            select: { name: true, avatarUrl: true },
+          })
+
+          if (contact) {
+            const updateData: { name?: string; avatarUrl?: string } = {}
+
+            // Name yangilash (agar contact name raqam yoki "Telegram 123456" formatida bo'lsa)
+            if ((firstName || lastName) && effectiveContactName && effectiveContactName !== `${provider.charAt(0).toUpperCase() + provider.slice(1)} ${externalChatId}`) {
+              if (
+                contact.name && (
+                  contact.name.includes(externalChatId) || 
+                  contact.name.startsWith('Telegram ') ||
+                  contact.name.startsWith('WhatsApp ') ||
+                  contact.name === 'Unknown'
+                )
+              ) {
+                updateData.name = effectiveContactName
+              }
+            }
+
+            // Avatar yangilash (agar contact'da avatar yo'q bo'lsa yoki yangi avatar kelsa)
+            if (avatarUrl && !contact.avatarUrl) {
+              updateData.avatarUrl = avatarUrl
+            }
+
+            // Agar yangilanishi kerak bo'lsa
+            if (Object.keys(updateData).length > 0) {
+              await tx.contact.update({
+                where: { id: contactId },
+                data: updateData,
+              })
+            }
+          }
+        }
       }
 
         const conversation = await tx.conversation.upsert({
