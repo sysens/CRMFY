@@ -98,10 +98,21 @@ export async function waitForMediaResponse(
     }
   }
 
+  const responseKey = withTelegramPrefix(`telegram:media-response:${requestId}`)
+  const cached = await redis.get(responseKey)
+  if (typeof cached === 'string' && cached.length > 0) {
+    try {
+      return JSON.parse(cached) as MediaResponse
+    } catch {
+      // ignore parse error, continue to wait
+    }
+  }
+
   return new Promise((resolve, reject) => {
     let isResolved = false
     let subscriber: Redis | null = null
     let timeoutId: NodeJS.Timeout | null = null
+    let pollInterval: NodeJS.Timeout | null = null
     const channel = withTelegramPrefix(`telegram:media-response:${requestId}`)
     let messageHandler: ((ch: string, message: string) => void) | null = null
     
@@ -109,6 +120,10 @@ export async function waitForMediaResponse(
       if (timeoutId) {
         clearTimeout(timeoutId)
         timeoutId = null
+      }
+      if (pollInterval) {
+        clearInterval(pollInterval)
+        pollInterval = null
       }
       
       if (subscriber) {
@@ -133,6 +148,20 @@ export async function waitForMediaResponse(
         reject(new Error("Media download timed out"))
       }
     }, timeout)
+
+    pollInterval = setInterval(async () => {
+      if (isResolved) return
+      try {
+        const payload = await redis.get(responseKey)
+        if (typeof payload !== 'string' || payload.length === 0) return
+        const result = JSON.parse(payload) as MediaResponse
+        isResolved = true
+        await cleanup()
+        resolve(result)
+      } catch {
+        // ignore polling errors
+      }
+    }, 1000)
     
     try {
       subscriber = preConnectedSubscriber

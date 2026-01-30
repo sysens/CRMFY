@@ -78,8 +78,8 @@ export function AdministratorPage() {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">System Control Panel</h1>
-          <p className="text-muted-foreground text-sm mt-1">Foydalanuvchilarni va workspace'larni boshqarish</p>
+          <h1 className="text-2xl font-bold text-foreground">Administrator Panel</h1>
+          <p className="text-muted-foreground text-sm mt-1">Kompaniyalarni va workspace'larni boshqarish</p>
         </div>
         <button 
           onClick={() => mutate()}

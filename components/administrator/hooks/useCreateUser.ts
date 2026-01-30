@@ -36,7 +36,7 @@ export function useCreateUser(onSuccess: () => void) {
         magicLink: responseData.magicLink, 
         warning: responseData.warning 
       })
-      toast.success('Foydalanuvchi muvaffaqiyatli yaratildi!')
+      toast.success('Kompaniya muvaffaqiyatli yaratildi!')
       onSuccess()
       
       return responseData

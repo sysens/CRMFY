@@ -25,7 +25,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
     e.preventDefault()
     
     if (!newUserName.trim() || newUserName.length < 2) {
-      toast.error('Ism kamida 2 ta belgidan iborat bo\'lishi kerak')
+      toast.error('Kompaniya nomi kamida 2 ta belgidan iborat bo\'lishi kerak')
       return
     }
     
@@ -52,7 +52,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
 
   return (
     <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-      <h2 className="text-lg font-semibold text-card-foreground mb-4">Yangi foydalanuvchi qo'shish</h2>
+      <h2 className="text-lg font-semibold text-card-foreground mb-4">Yangi kompaniya qo'shish</h2>
       
       {!smtpConfigured && (
         <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl flex items-start gap-3 mb-4">
@@ -68,10 +68,10 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
-          <label className="block text-sm font-medium text-muted-foreground mb-1">Ism</label>
+          <label className="block text-sm font-medium text-muted-foreground mb-1">Kompaniya nomi</label>
           <input
             type="text"
-            placeholder="Foydalanuvchi ismi"
+            placeholder="Kompaniya nomi"
             value={newUserName}
             onChange={(e) => setNewUserName(e.target.value)}
             className="w-full px-4 py-2.5 bg-background border border-input rounded-lg outline-none focus:ring-2 focus:ring-primary focus:border-primary text-foreground placeholder:text-muted-foreground/50"
@@ -126,7 +126,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-emerald-500">Muvaffaqiyatli yaratildi!</p>
+              <p className="font-semibold text-emerald-500">Kompaniya muvaffaqiyatli yaratildi!</p>
               {creationResult.warning && (
                 <p className="text-sm text-amber-500 mt-1">{creationResult.warning}</p>
               )}
