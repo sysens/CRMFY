@@ -5,7 +5,13 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
-import { enqueueOutboundMessage } from "@/lib/server/outbound"
+import {
+  OUTBOUND_MESSAGE_QUEUE,
+  enqueueOutboundMessage,
+  processOutboundMessage,
+  type OutboundMessageJob,
+} from "@/lib/server/outbound"
+import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { isAgent } from "@/lib/server/tenant"
 import { logger } from "@/lib/server/logger"
@@ -154,6 +160,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       conversationId: conversation.id,
       messageId: message.id,
     })
+
+    // Bir xil serverda navbatdan bitta jobni darhol qayta ishlash (realtime yuborish uchun)
+    void processQueueOnce(
+      OUTBOUND_MESSAGE_QUEUE,
+      (data) => processOutboundMessage(data as OutboundMessageJob),
+      1
+    )
 
     // Chiquvchi xabar yuborilishi uchun navbatni darhol qayta ishlashni trigger qilamiz
     // (tashqi cron bo‘lmasa ham xabar ketadi). Header va query ikkalasi – proxy header o‘chirsa ham ishlashi uchun.
