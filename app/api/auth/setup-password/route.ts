@@ -12,10 +12,6 @@ const setupPasswordSchema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
   const body = await req.json().catch(() => null)
   
   const parsed = setupPasswordSchema.safeParse(body)
@@ -24,6 +20,13 @@ export async function POST(req: NextRequest) {
   }
   
   const { token, password } = parsed.data
+
+  // Magic link orqali keladigan so'rovda CSRF cookie bo'lmasligi mumkin.
+  // Token borligi endpointni himoya qiladi, shuning uchun CSRF bo'lmasa bloklamaymiz.
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid && csrf.reason !== 'missing_header' && csrf.reason !== 'missing_cookie') {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
 
   const passwordValidation = validatePassword(password)
   if (!passwordValidation.valid) {

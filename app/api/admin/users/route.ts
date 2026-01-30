@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
 
     const workspace = await prisma.workspace.create({
       data: {
-        name: name || "My Workspace",
+        name: name ? `${name}'s Workspace` : "My Workspace",
         hasBranches: !!hasBranches,
         trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       }
