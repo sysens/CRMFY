@@ -324,10 +324,19 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           if (senderId && client) {
             try {
               const userEntity = await client.getEntity(senderId)
+              console.log('🔍 [Telegram] User entity keldi:', {
+                senderId,
+                hasFirstName: 'firstName' in userEntity,
+                firstName: (userEntity as any).firstName,
+                lastName: (userEntity as any).lastName,
+                username: (userEntity as any).username,
+                className: (userEntity as any).className,
+              })
               if (userEntity && 'firstName' in userEntity) {
                 firstName = (userEntity as Api.User).firstName
                 lastName = (userEntity as Api.User).lastName || undefined
                 username = (userEntity as Api.User).username || undefined
+                console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username })
 
                 // Profile photo'ni cache'dan olish yoki background'da yuklash
                 const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
@@ -366,25 +375,37 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             }
           }
 
+          const messageData = {
+            channelAccountId: channel.id,
+            workspaceId: channel.workspaceId,
+            chatId: chatIdStr,
+            messageId: message.id,
+            text: message.text || '',
+            fromId: senderId,
+            firstName, // Yangi
+            lastName, // Yangi
+            username, // Yangi
+            avatarUrl, // Yangi
+            media: mediaInfo ? true : false,
+            mediaInfo,
+            groupedId, // Media album uchun
+            timestamp: Date.now(),
+          }
+          
+          console.log('📤 [Telegram] Redis\'ga xabar jo\'natilmoqda:', {
+            chatId: chatIdStr,
+            messageId: message.id,
+            text: message.text?.substring(0, 50),
+            firstName,
+            lastName,
+            username,
+            avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
+          })
+          
           await safeRedisPublish(
             publisher,
             telegramChannels.message,
-            JSON.stringify({
-              channelAccountId: channel.id,
-              workspaceId: channel.workspaceId,
-              chatId: chatIdStr,
-              messageId: message.id,
-              text: message.text || '',
-              fromId: senderId,
-              firstName, // Yangi
-              lastName, // Yangi
-              username, // Yangi
-              avatarUrl, // Yangi
-              media: mediaInfo ? true : false,
-              mediaInfo,
-              groupedId, // Media album uchun
-              timestamp: Date.now(),
-            })
+            JSON.stringify(messageData)
           )
 
           logger.debug(

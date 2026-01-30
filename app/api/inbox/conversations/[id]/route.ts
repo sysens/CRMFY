@@ -21,7 +21,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       unreadCount: true,
       lastMessageAt: true,
       assignedUserId: true,
-      contact: { select: { id: true, name: true, phone: true, email: true } },
+      contact: { select: { id: true, name: true, phone: true, email: true, avatarUrl: true } },
       deal: { select: { id: true, title: true, stageId: true } },
       channelAccount: { select: { id: true, name: true, provider: true } },
     },

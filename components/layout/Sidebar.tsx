@@ -162,6 +162,7 @@ export const Sidebar = ({
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="mb-8 p-2 rounded-full bg-sidebar-accent/50"
+            suppressHydrationWarning
           >
              <div className="w-8 h-8 rounded-full bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-lg shadow-blue-500/30">
                Edu
