@@ -1,18 +1,18 @@
 export function validatePassword(password: string): { valid: boolean; error?: string } {
   if (password.length < 8) {
-    return { valid: false, error: "Password must be at least 8 characters long" };
+    return { valid: false, error: "Parol kamida 8 ta belgidan iborat bo'lishi kerak" };
   }
   if (!/[A-Z]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one uppercase letter" };
+    return { valid: false, error: "Parolda kamida bitta katta harf bo'lishi kerak" };
   }
   if (!/[a-z]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one lowercase letter" };
+    return { valid: false, error: "Parolda kamida bitta kichik harf bo'lishi kerak" };
   }
   if (!/[0-9]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one number" };
+    return { valid: false, error: "Parolda kamida bitta raqam bo'lishi kerak" };
   }
   if (!/[^A-Za-z0-9]/.test(password)) {
-    return { valid: false, error: "Password must contain at least one special character" };
+    return { valid: false, error: "Parolda kamida bitta maxsus belgi bo'lishi kerak" };
   }
   return { valid: true };
 }

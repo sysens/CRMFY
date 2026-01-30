@@ -100,12 +100,14 @@ const SettingsPage = () => {
 
   const isAdmin = userRole === 'admin'
 
-      const tabs = [
+  const tabs = [
           { id: 'workspace', label: 'Ish maydoni', icon: Building2 },
           { id: 'pipelines', label: 'Voronkalar', icon: GitFork },
           { id: 'reminders', label: 'Eslatmalar', icon: Bell },
-          { id: 'branches', label: 'Filiallar', icon: MapPin },
-          { id: 'departments', label: 'Bo\'limlar', icon: Layers },
+          ...(hasBranches ? [
+            { id: 'branches', label: 'Filiallar', icon: MapPin },
+            { id: 'departments', label: 'Bo\'limlar', icon: Layers },
+          ] : []),
           { id: 'members', label: 'Xodimlar', icon: Users },
           { id: 'roles', label: 'Rollar', icon: Shield },
           { id: 'integrations', label: 'Messengerlar', icon: MessageSquare },
@@ -131,9 +133,9 @@ const SettingsPage = () => {
       case 'reminders':
         return <AutomationsSettings />
       case 'branches':
-        return <BranchesSettings defaultView="branches" />
+        return hasBranches ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-muted-foreground">Filiallar yoqilgan emas.</div>
       case 'departments':
-        return <BranchesSettings defaultView="departments" />
+        return hasBranches ? <BranchesSettings defaultView="departments" /> : <div className="p-8 text-center text-muted-foreground">Bo'limlar uchun avval filiallarni yoqing.</div>
       case 'members':
         return <MembersSettings />
       case 'integrations':
