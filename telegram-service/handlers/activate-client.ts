@@ -5,7 +5,7 @@ import { Api } from 'telegram'
 import { API_HASH, API_ID, prisma } from '../config'
 import { decrypt } from '../utils/crypto'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, telegramChannels } from '../utils/redis'
+import { safeRedisPublish, telegramChannels, withTelegramPrefix } from '../utils/redis'
 import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
@@ -218,6 +218,35 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             lastName = fallbackUser.lastName || undefined
             username = fallbackUser.username || undefined
             phone = (fallbackUser as Api.User).phone || undefined
+          }
+          // Avatar: cache yoki yuklab payload'ga qo'shish (CRM uchun)
+          const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
+          try {
+            const cachedAvatar = await publisher?.get(avatarCacheKey)
+            if (cachedAvatar) {
+              avatarUrl = cachedAvatar
+            } else {
+              try {
+                const { uploadToR2 } = await import('../utils/r2-storage')
+                const buffer = await client.downloadProfilePhoto(senderId) as Buffer
+                if (buffer && buffer.length > 0) {
+                  const fileName = `profile_${senderId}_${Date.now()}.jpg`
+                  const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
+                  const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
+                  avatarUrl = url
+                  await publisher?.setex(avatarCacheKey, 2592000, url)
+                  logger.info(`Profile photo uploaded for user ${senderId}: ${url}`)
+                }
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err)
+                logger.debug(`Could not download profile photo for ${senderId}: ${msg}`)
+                avatarUrl = `[Avatar xato] ${msg}`
+              }
+            }
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error)
+            logger.debug(`Avatar cache check failed for ${senderId}: ${msg}`)
+            avatarUrl = `[Avatar xato] ${msg}`
           }
         } else if (fallbackUser) {
           firstName = fallbackUser.firstName

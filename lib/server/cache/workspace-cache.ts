@@ -269,6 +269,7 @@ async function fetchConversations(
           name: true,
           phone: true,
           email: true,
+          avatarUrl: true,
           identities: {
             select: { provider: true, username: true, phone: true, firstName: true, lastName: true },
           },

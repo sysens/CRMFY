@@ -109,12 +109,14 @@ export function InboxPage() {
     const lastName = telegramIdentity?.lastName || null;
     const username = telegramIdentity?.username || null;
     const phone = telegramIdentity?.phone || selectedConversation.contact?.phone || null;
+    const avatarUrl = selectedConversation.contact?.avatarUrl || null;
 
     console.log('[InboxPage] Telegram user info:', {
       firstName,
       lastName,
       username,
       phone,
+      avatarUrl,
     });
   }, [selectedConversation?.id, selectedConversation?.channel?.provider, selectedConversation?.contact]);
 
