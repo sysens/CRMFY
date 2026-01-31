@@ -68,9 +68,13 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       const workspaceIds = user.memberships.map(m => m.workspaceId)
 
       await prisma.$transaction([
+        prisma.auditLog.updateMany({ where: { userId: id }, data: { userId: null } }),
+        prisma.channelAccount.updateMany({ where: { userId: id }, data: { userId: null } }),
         prisma.onboardingToken.deleteMany({ where: { userId: id } }),
         prisma.passwordResetToken.deleteMany({ where: { userId: id } }),
+        prisma.refreshToken.deleteMany({ where: { userId: id } }),
         prisma.session.deleteMany({ where: { userId: id } }),
+        prisma.workspaceMember.deleteMany({ where: { userId: id } }),
         prisma.user.delete({ where: { id } })
       ])
 

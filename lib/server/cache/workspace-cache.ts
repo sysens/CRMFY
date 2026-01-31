@@ -263,7 +263,17 @@ async function fetchConversations(
     cursor: cursor ? { id: cursor } : undefined,
     orderBy: { lastMessageAt: "desc" },
     include: {
-      contact: { select: { id: true, name: true, phone: true, email: true } },
+      contact: {
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          identities: {
+            select: { provider: true, username: true, phone: true, firstName: true, lastName: true },
+          },
+        },
+      },
       deal: { select: { id: true, title: true } },
       channelAccount: { select: { id: true, name: true, provider: true } },
       messages: {

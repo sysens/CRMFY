@@ -474,10 +474,12 @@ describe("Inbox Service", () => {
         externalId: "whatsapp_123",
         username: null,
         phone: null,
+        firstName: null,
+        lastName: null,
         createdAt: new Date(),
       }
       
-      vi.mocked(prisma.contactIdentity.create).mockResolvedValue(newIdentity)
+      vi.mocked(prisma.contactIdentity.create).mockResolvedValue(newIdentity as Awaited<ReturnType<typeof prisma.contactIdentity.create>>)
 
       const existingIdentity = await prisma.contactIdentity.findFirst({
         where: { provider: Provider.whatsapp, externalId: "whatsapp_123" },

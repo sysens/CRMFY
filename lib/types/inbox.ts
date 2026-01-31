@@ -11,6 +11,13 @@ export interface ConversationContact {
   email: string | null;
   avatarUrl?: string | null;
   photoUrl?: string | null;
+  identities?: {
+    provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | string;
+    username: string | null;
+    phone: string | null;
+    firstName: string | null;
+    lastName: string | null;
+  }[];
 }
 
 export interface ConversationDeal {

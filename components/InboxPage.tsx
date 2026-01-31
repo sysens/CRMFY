@@ -98,6 +98,26 @@ export function InboxPage() {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
 
+  useEffect(() => {
+    if (!selectedConversation || selectedConversation.channel?.provider !== 'telegram') return;
+
+    const identities = selectedConversation.contact?.identities ?? [];
+    const telegramIdentity = identities.find(i => i.provider === 'telegram');
+    
+    // Haqiqiy Telegram ma'lumotlari - identity'dan olinadi
+    const firstName = telegramIdentity?.firstName || null;
+    const lastName = telegramIdentity?.lastName || null;
+    const username = telegramIdentity?.username || null;
+    const phone = telegramIdentity?.phone || selectedConversation.contact?.phone || null;
+
+    console.log('[InboxPage] Telegram user info:', {
+      firstName,
+      lastName,
+      username,
+      phone,
+    });
+  }, [selectedConversation?.id, selectedConversation?.channel?.provider, selectedConversation?.contact]);
+
   // Realtime event handlers
   const handleMessageReceived = useCallback((conversationId: string) => {
     fetchConversations({ silent: true });

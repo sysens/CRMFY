@@ -315,11 +315,13 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             return
           }
 
-          // User ma'lumotlarini olish (ism, familiya, username)
+          // User ma'lumotlarini olish (ism, familiya, username, phone)
           let firstName: string | undefined
           let lastName: string | undefined
           let username: string | undefined
+          let phone: string | undefined
           let avatarUrl: string | undefined
+          const fallbackUser = chat && 'firstName' in chat ? (chat as Api.User) : null
 
           if (senderId && client) {
             try {
@@ -336,7 +338,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 firstName = (userEntity as Api.User).firstName
                 lastName = (userEntity as Api.User).lastName || undefined
                 username = (userEntity as Api.User).username || undefined
-                console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username })
+                phone = (userEntity as Api.User).phone || undefined
+                console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username, phone })
 
                 // Profile photo'ni cache'dan olish yoki background'da yuklash
                 const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
@@ -373,6 +376,19 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             } catch (error) {
               logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
             }
+            if (!firstName && fallbackUser) {
+              firstName = fallbackUser.firstName
+              lastName = fallbackUser.lastName || undefined
+              username = fallbackUser.username || undefined
+              phone = (fallbackUser as Api.User).phone || undefined
+              console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
+            }
+          } else if (fallbackUser) {
+            firstName = fallbackUser.firstName
+            lastName = fallbackUser.lastName || undefined
+            username = fallbackUser.username || undefined
+            phone = (fallbackUser as Api.User).phone || undefined
+            console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
           }
 
           const messageData = {
@@ -385,6 +401,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             firstName, // Yangi
             lastName, // Yangi
             username, // Yangi
+            phone, // Yangi
             avatarUrl, // Yangi
             media: mediaInfo ? true : false,
             mediaInfo,
@@ -399,6 +416,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             firstName,
             lastName,
             username,
+            phone,
             avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
           })
           

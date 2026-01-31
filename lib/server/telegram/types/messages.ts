@@ -18,6 +18,8 @@ export interface IncomingTelegramMessage {
   lastName?: string
   /** User'ning username'i (agar mavjud bo'lsa) */
   username?: string
+  /** User'ning telefoni (agar mavjud bo'lsa) */
+  phone?: string
   /** User'ning avatar URL'i (agar mavjud bo'lsa) */
   avatarUrl?: string
   media?: boolean

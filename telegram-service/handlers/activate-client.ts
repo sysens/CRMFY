@@ -193,6 +193,39 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         const mediaInfo = extractMediaInfo(message as Api.Message)
         const groupedId = (message as Api.Message).groupedId?.toString()
 
+        // User ma'lumotlarini olish (ism, familiya, username, phone)
+        let firstName: string | undefined
+        let lastName: string | undefined
+        let username: string | undefined
+        let phone: string | undefined
+        let avatarUrl: string | undefined
+        const fallbackUser = chat && 'firstName' in chat ? (chat as Api.User) : null
+
+        if (senderId) {
+          try {
+            const userEntity = await client.getEntity(senderId)
+            if (userEntity && 'firstName' in userEntity) {
+              firstName = (userEntity as Api.User).firstName
+              lastName = (userEntity as Api.User).lastName || undefined
+              username = (userEntity as Api.User).username || undefined
+              phone = (userEntity as Api.User).phone || undefined
+            }
+          } catch (error) {
+            logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+          }
+          if (!firstName && fallbackUser) {
+            firstName = fallbackUser.firstName
+            lastName = fallbackUser.lastName || undefined
+            username = fallbackUser.username || undefined
+            phone = (fallbackUser as Api.User).phone || undefined
+          }
+        } else if (fallbackUser) {
+          firstName = fallbackUser.firstName
+          lastName = fallbackUser.lastName || undefined
+          username = fallbackUser.username || undefined
+          phone = (fallbackUser as Api.User).phone || undefined
+        }
+
         await safeRedisPublish(
           publisher,
           telegramChannels.message,
@@ -203,6 +236,11 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             messageId: message.id,
             text: message.text || '',
             fromId: senderId,
+            firstName,
+            lastName,
+            username,
+            phone,
+            avatarUrl,
             media: mediaInfo ? true : false,
             mediaInfo,
             groupedId,

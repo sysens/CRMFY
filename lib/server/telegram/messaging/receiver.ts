@@ -37,6 +37,7 @@ export async function handleIncomingTelegramMessage(
     firstName,
     lastName,
     username,
+    phone,
     avatarUrl,
     timestamp,
     isHistory,
@@ -53,6 +54,7 @@ export async function handleIncomingTelegramMessage(
     firstName,
     lastName,
     username,
+    phone,
     avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
   })
 
@@ -113,6 +115,7 @@ export async function handleIncomingTelegramMessage(
       firstName,
       lastName,
       username,
+    phone,
       avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
     })
     
@@ -123,6 +126,7 @@ export async function handleIncomingTelegramMessage(
         firstName,
         lastName,
         username,
+        phone,
         avatarUrl,
       },
       isHistory
@@ -254,6 +258,7 @@ type TelegramContactInfo = {
   firstName?: string
   lastName?: string
   username?: string
+  phone?: string
   avatarUrl?: string
 }
 
@@ -290,7 +295,7 @@ async function getOrCreateContact(
   if (existingIdentity?.contactId) {
     const contact = await prisma.contact.findUnique({
       where: { id: existingIdentity.contactId },
-      select: { name: true, avatarUrl: true },
+      select: { name: true, avatarUrl: true, phone: true },
     })
 
     console.log('🔄 [CRM] Mavjud contact topildi:', {
@@ -300,7 +305,7 @@ async function getOrCreateContact(
     })
 
     const nextName = buildTelegramContactName(chatId, info)
-    const updateData: { name?: string; avatarUrl?: string } = {}
+    const updateData: { name?: string; avatarUrl?: string; phone?: string } = {}
 
     if (contact?.name) {
       const shouldReplaceName =
@@ -321,6 +326,16 @@ async function getOrCreateContact(
       console.log('📷 [CRM] Avatar yangilanadi:', info.avatarUrl)
     }
 
+    if (info.phone && contact && !contact.phone) {
+      const phoneOwner = await prisma.contact.findFirst({
+        where: { workspaceId, phone: info.phone },
+        select: { id: true },
+      })
+      if (!phoneOwner || phoneOwner.id === existingIdentity.contactId) {
+        updateData.phone = info.phone
+      }
+    }
+
     if (Object.keys(updateData).length > 0) {
       console.log('💾 [CRM] Contact yangilanmoqda:', updateData)
       await prisma.contact.update({
@@ -332,10 +347,36 @@ async function getOrCreateContact(
       console.log('ℹ️ [CRM] Contact yangilash kerak emas')
     }
 
+    const identityUpdate: { username?: string; phone?: string; firstName?: string; lastName?: string } = {}
     if (info.username && (!existingIdentity.username || existingIdentity.username !== info.username)) {
+      identityUpdate.username = info.username
+    }
+    const existingFirst = (existingIdentity as { firstName?: string | null }).firstName
+    const existingLast = (existingIdentity as { lastName?: string | null }).lastName
+    if (info.firstName && existingFirst !== info.firstName) {
+      identityUpdate.firstName = info.firstName
+    }
+    if (info.lastName && existingLast !== info.lastName) {
+      identityUpdate.lastName = info.lastName
+    }
+    if (info.phone && (!existingIdentity.phone || existingIdentity.phone !== info.phone)) {
+      const phoneIdentity = await prisma.contactIdentity.findFirst({
+        where: {
+          workspaceId,
+          provider: Provider.telegram,
+          phone: info.phone,
+          NOT: { id: existingIdentity.id },
+        },
+        select: { id: true },
+      })
+      if (!phoneIdentity) {
+        identityUpdate.phone = info.phone
+      }
+    }
+    if (Object.keys(identityUpdate).length > 0) {
       await prisma.contactIdentity.update({
         where: { id: existingIdentity.id },
-        data: { username: info.username },
+        data: identityUpdate,
       })
     }
 
@@ -353,14 +394,24 @@ async function getOrCreateContact(
     firstName: info.firstName,
     lastName: info.lastName,
     username: info.username,
+    phone: info.phone,
     avatarUrl: info.avatarUrl ? 'mavjud' : 'yo\'q',
   })
+
+  const phoneOwner = info.phone
+    ? await prisma.contact.findFirst({
+        where: { workspaceId, phone: info.phone },
+        select: { id: true },
+      })
+    : null
+  const safePhone = info.phone && !phoneOwner ? info.phone : undefined
   
   const contact = await prisma.contact.create({
     data: {
       workspaceId,
       name: contactName,
       avatarUrl: info.avatarUrl,
+      phone: safePhone,
       leadSourceId: leadSource.id,
       utmSource: 'telegram',
     },
@@ -373,14 +424,24 @@ async function getOrCreateContact(
   })
 
   // Create contact identity
+  const identityPhone = info.phone
+    ? await prisma.contactIdentity.findFirst({
+        where: { workspaceId, provider: Provider.telegram, phone: info.phone },
+        select: { id: true },
+      })
+    : null
+
   await prisma.contactIdentity.create({
-      data: {
+    data: {
       workspaceId,
       contactId: contact.id,
       provider: Provider.telegram,
       externalId: chatId,
-        username: info.username,
-    },
+      username: info.username,
+      phone: identityPhone ? undefined : info.phone,
+      firstName: info.firstName,
+      lastName: info.lastName,
+    } as Parameters<typeof prisma.contactIdentity.create>[0]['data'],
   })
 
   // Create lead for new contacts (only for non-history messages)

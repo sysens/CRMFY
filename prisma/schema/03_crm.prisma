@@ -67,6 +67,8 @@ model ContactIdentity {
   externalId  String
   username    String?
   phone       String?
+  firstName   String?
+  lastName    String?
   createdAt   DateTime  @default(now())
   contact     Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
