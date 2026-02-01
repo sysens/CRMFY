@@ -162,13 +162,26 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
     await enqueueOutboundMessage(outboundJob)
 
-    // Yangi xabarni darhol yuborish (navbat FIFO bo'lgani uchun processQueueOnce eski jobni oladi)
-    void processOutboundMessage(outboundJob).catch((err) => {
-      logger.warn(
-        { err: err instanceof Error ? err.message : String(err), messageId: message.id },
-        '[inbox/messages] immediate processOutboundMessage failed; job remains in queue'
-      )
-    })
+    const OUTBOUND_AWAIT_MS = 8000
+    const sentPromise = processOutboundMessage(outboundJob)
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('outbound_timeout')), OUTBOUND_AWAIT_MS)
+    )
+    try {
+      await Promise.race([sentPromise, timeoutPromise])
+      const updated = await prisma.message.findUnique({
+        where: { id: message.id },
+        select: { id: true, direction: true, text: true, status: true, createdAt: true },
+      })
+      if (updated) return NextResponse.json({ message: updated })
+    } catch (err) {
+      if ((err as Error)?.message !== 'outbound_timeout') {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err), messageId: message.id },
+          '[inbox/messages] processOutboundMessage failed; realtime will update status'
+        )
+      }
+    }
 
     // Eski joblarni ham qayta ishlash (navbatni tozalash)
     void processQueueOnce(

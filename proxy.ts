@@ -92,15 +92,11 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/health' ||
     pathname.startsWith('/monitoring')
 
-  // If user is logged in and trying to access login page, redirect to dashboard
-  if (pathname === '/login' && sessionId) {
-    const dashboardResponse = NextResponse.redirect(new URL('/dashboard', request.url))
-    // Copy security headers to redirect response
-    response.headers.forEach((value, key) => {
-      dashboardResponse.headers.set(key, value)
-    })
-    return dashboardResponse
-  }
+  // Login sahifasida sessionId bor bo'lsa ham redirect qilmaymiz – sessiya Redis'da
+  // tugagan bo'lishi mumkin (cookie eski qolgan). Layout/getSession tekshiradi.
+  // Bu yerdan /login → /dashboard qilsak, layout sessiya yo'q deb /login ga qaytaradi
+  // va ERR_TOO_MANY_REDIRECTS loop bo'ladi. Login sahifasi /api/auth/session orqali
+  // tekshiradi va haqiqiy sessiya bo'lsa client-side dashboard ga yo'naltiradi.
 
   // If not a public path and no session cookie, redirect to login
   if (!isPublicPath && !sessionId) {

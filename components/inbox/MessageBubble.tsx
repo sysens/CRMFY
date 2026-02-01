@@ -10,13 +10,23 @@ interface MessageBubbleProps {
   message: Message & { items?: Message[] };
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
-  const isOutgoing = message.direction === 'out';
-  const time = new Date(message.createdAt).toLocaleTimeString('uz-UZ', {
+/** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish (server UTC yoki ISO yuboradi). */
+function getLocalTimeString(createdAt: string): string {
+  const raw = createdAt.trim();
+  const hasOffset = /[Z+-]\d{2}:?\d{2}$/.test(raw) || raw.endsWith('Z');
+  const date = new Date(hasOffset ? raw : raw + 'Z');
+  const tz = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+  return date.toLocaleTimeString('uz-UZ', {
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false
+    hour12: false,
+    ...(tz ? { timeZone: tz } : {}),
   });
+}
+
+export function MessageBubble({ message }: MessageBubbleProps) {
+  const isOutgoing = message.direction === 'out';
+  const time = getLocalTimeString(message.createdAt);
 
   const renderMedia = (msg: Message) => {
     const isImage = msg.mediaType?.startsWith('image/');
@@ -154,7 +164,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           renderMedia(message)
         )}
 
-        {groupText && <p className="whitespace-pre-wrap break-words">{groupText}</p>}
+        {groupText && <p className="whitespace-pre-wrap wrap-break-word">{groupText}</p>}
 
         {!groupText && !message.mediaUrl && !hasItems && (
           <p className="italic text-xs opacity-50">Media xabar keldi</p>

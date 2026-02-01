@@ -10,6 +10,7 @@ import { logger } from '../../logger'
 import { ensureLeadSource } from '../../lead-sources'
 import { emitEvent, recordTimelineEvent } from '../../events'
 import { broadcastRealtime } from '../../realtime'
+import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
 import { getPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
@@ -162,33 +163,48 @@ export async function handleIncomingTelegramMessage(
       },
     })
 
+    const ensureListUpdate = () => {
+      if (isHistory) return
+      void invalidateConversationsCache(workspaceId)
+      broadcastRealtime(workspaceId, {
+        type: 'message.received',
+        payload: { conversationId: conversation.id },
+      })
+    }
+
     // Save message
-    const savedMessage = await prisma.message
-      .create({
-        data: {
-          workspaceId,
-          conversationId: conversation.id,
-          direction: Direction.in,
-          externalMessageId: String(messageId),
-          text: text || '',
-          mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-          mediaType: mediaInfo?.mimeType,
-          mediaGroupId: groupedId, // Media album uchun
-          status: MessageStatus.sent,
-          createdAt: messageAt,
-        },
-      })
-      .catch((error) => {
-        // Handle duplicate error gracefully
-        if (error.code === 'P2002') {
-          logger.debug({ messageId }, 'Message already exists (caught by unique constraint)')
-          return null
-        }
-        throw error
-      })
+    let savedMessage: Awaited<ReturnType<typeof prisma.message.create>> | null = null
+    try {
+      savedMessage = await prisma.message
+        .create({
+          data: {
+            workspaceId,
+            conversationId: conversation.id,
+            direction: Direction.in,
+            externalMessageId: String(messageId),
+            text: text || '',
+            mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+            mediaType: mediaInfo?.mimeType,
+            mediaGroupId: groupedId, // Media album uchun
+            status: MessageStatus.sent,
+            createdAt: messageAt,
+          },
+        })
+        .catch((error: { code?: string }) => {
+          if (error.code === 'P2002') {
+            logger.debug({ messageId }, 'Message already exists (caught by unique constraint)')
+            return null
+          }
+          throw error
+        })
+    } catch (err) {
+      logger.error({ err, messageId, chatId, conversationId: conversation.id }, 'Message create failed; ensuring conversation appears in list')
+      ensureListUpdate()
+      throw err
+    }
 
     if (!savedMessage) {
-      // Message was duplicate, skip further processing
+      if (!isHistory) ensureListUpdate()
       return
     }
 
@@ -222,7 +238,7 @@ export async function handleIncomingTelegramMessage(
         },
       })
 
-      broadcastRealtime(workspaceId, {
+      await broadcastRealtime(workspaceId, {
         type: 'message.received',
         payload: {
           conversationId: conversation.id,
@@ -230,6 +246,7 @@ export async function handleIncomingTelegramMessage(
           message: savedMessage,
         },
       })
+      void invalidateConversationsCache(workspaceId)
     }
 
     logger.info(

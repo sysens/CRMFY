@@ -102,6 +102,7 @@ const LeadsBoardInner = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
+  const [dndKey, setDndKey] = useState(0)
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -236,6 +237,7 @@ const LeadsBoardInner = () => {
           body: JSON.stringify({ status: overColumnId })
         })
         toast.success('Lid holati yangilandi')
+        setDndKey((k) => k + 1)
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         toast.error('Xatolik yuz berdi')
@@ -298,7 +300,7 @@ const LeadsBoardInner = () => {
         </div>
       </div>
 
-      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
+      <DndContext key={dndKey} sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
         <div className="flex-1 flex overflow-hidden bg-muted/30">
           <div className="flex-1 overflow-x-auto">
             <div className="flex h-full min-w-max p-4 gap-4">

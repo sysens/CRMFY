@@ -341,35 +341,37 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 phone = (userEntity as Api.User).phone || undefined
                 console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username, phone })
 
-                // Profile photo'ni cache'dan olish yoki yuklab payload'ga qo'shish (CRM uchun)
+                // Faqat cache'dan avatar – tez yetkazish uchun xabar avval Redis'ga, avatar keyin
                 const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
                 try {
                   const cachedAvatar = await publisher?.get(avatarCacheKey)
-                  if (cachedAvatar) {
-                    avatarUrl = cachedAvatar
-                  } else {
-                    // Avatar cache'da yo'q – yuklab, payload'da yuboramiz (firstName kabi)
-                    try {
-                      const { uploadToR2 } = await import('./utils/r2-storage')
-                      const buffer = await client.downloadProfilePhoto(senderId) as Buffer
-                      if (buffer && buffer.length > 0) {
-                        const fileName = `profile_${senderId}_${Date.now()}.jpg`
-                        const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
-                        const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
-                        avatarUrl = url
-                        await publisher?.setex(avatarCacheKey, 2592000, url)
-                        logger.info(`Profile photo uploaded for user ${senderId}: ${url}`)
-                      }
-                    } catch (err) {
-                      const msg = err instanceof Error ? err.message : String(err)
-                      logger.debug(`Could not download profile photo for ${senderId}: ${msg}`)
-                      avatarUrl = `[Avatar xato] ${msg}`
-                    }
-                  }
-                } catch (error) {
-                  const msg = error instanceof Error ? error.message : String(error)
-                  logger.debug(`Avatar cache check failed for ${senderId}: ${msg}`)
-                  avatarUrl = `[Avatar xato] ${msg}`
+                  if (cachedAvatar) avatarUrl = cachedAvatar
+                  // Cache'da yo'q bo'lsa avatarUrl undefined qoladi; xabar darhol yuboriladi, avatar keyinroq background'da
+                } catch {
+                  // ignore
+                }
+                // Avatar cache'da yo'q bo'lsa – background'da yuklab, keyingi xabarlar uchun cache'ga yozamiz
+                if (!avatarUrl && client && publisher) {
+                  setImmediate(() => {
+                    publisher.get(avatarCacheKey).then((cached) => {
+                      if (cached) return
+                      return (async () => {
+                        try {
+                          const { uploadToR2 } = await import('./utils/r2-storage')
+                          const buffer = await client.downloadProfilePhoto(senderId) as Buffer
+                          if (buffer && buffer.length > 0) {
+                            const fileName = `profile_${senderId}_${Date.now()}.jpg`
+                            const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
+                            const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
+                            await publisher.setex(avatarCacheKey, 2592000, url)
+                            logger.info(`Profile photo uploaded (background) for user ${senderId}: ${url}`)
+                          }
+                        } catch (err) {
+                          logger.debug(`Could not download profile photo for ${senderId}: ${err instanceof Error ? err.message : err}`)
+                        }
+                      })()
+                    }).catch(() => {})
+                  })
                 }
               }
             } catch (error) {

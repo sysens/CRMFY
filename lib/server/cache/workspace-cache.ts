@@ -1,6 +1,7 @@
 import { redis } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
+import type { Prisma } from "@prisma/client"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
@@ -232,7 +233,7 @@ export async function getCachedConversations(
   if (cached) return cached
 
   const conversations = await fetchConversations(workspaceId, filters, cursor, limit)
-  await setCached(cacheKey, conversations, { ttl: 30 })
+  await setCached(cacheKey, conversations, { ttl: 15 })
 
   return conversations
 }
@@ -271,7 +272,13 @@ async function fetchConversations(
           email: true,
           avatarUrl: true,
           identities: {
-            select: { provider: true, username: true, phone: true, firstName: true, lastName: true },
+            select: {
+              provider: true,
+              username: true,
+              phone: true,
+              firstName: true,
+              lastName: true,
+            } satisfies Prisma.ContactIdentitySelect,
           },
         },
       },
