@@ -205,13 +205,31 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           try {
             const userEntity = await client.getEntity(senderId)
             if (userEntity && 'firstName' in userEntity) {
-              firstName = (userEntity as Api.User).firstName
-              lastName = (userEntity as Api.User).lastName || undefined
-              username = (userEntity as Api.User).username || undefined
-              phone = (userEntity as Api.User).phone || undefined
+              const user = userEntity as Api.User
+              if (user.bot) {
+                logger.debug(`Skipping message from bot: ${senderId}`)
+                return
+              }
+              firstName = user.firstName
+              lastName = user.lastName || undefined
+              username = user.username || undefined
+              phone = user.phone || undefined
             }
           } catch (error) {
             logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+            if (!firstName && chatIdValue && client) {
+              try {
+                const peerEntity = await client.getEntity(chatIdValue)
+                if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+                  firstName = (peerEntity as Api.User).firstName
+                  lastName = (peerEntity as Api.User).lastName || undefined
+                  username = (peerEntity as Api.User).username || undefined
+                  phone = (peerEntity as Api.User).phone || undefined
+                }
+              } catch {
+                // ignore
+              }
+            }
           }
           if (!firstName && fallbackUser) {
             firstName = fallbackUser.firstName
@@ -249,6 +267,10 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             avatarUrl = `[Avatar xato] ${msg}`
           }
         } else if (fallbackUser) {
+          if ((fallbackUser as Api.User).bot) {
+            logger.debug(`Skipping message from bot (fallback): ${chatIdValue}`)
+            return
+          }
           firstName = fallbackUser.firstName
           lastName = fallbackUser.lastName || undefined
           username = fallbackUser.username || undefined

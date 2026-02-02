@@ -389,12 +389,16 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           if (senderId && client) {
             try {
               const userEntity = await client.getEntity(senderId)
-               
               if (userEntity && 'firstName' in userEntity) {
-                firstName = (userEntity as Api.User).firstName
-                lastName = (userEntity as Api.User).lastName || undefined
-                username = (userEntity as Api.User).username || undefined
-                phone = (userEntity as Api.User).phone || undefined
+                const user = userEntity as Api.User
+                if (user.bot) {
+                  logger.debug(`Skipping message from bot: ${senderId}`)
+                  return
+                }
+                firstName = user.firstName
+                lastName = user.lastName || undefined
+                username = user.username || undefined
+                phone = user.phone || undefined
                 console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username, phone })
 
                 // Faqat cache'dan avatar – tez yetkazish uchun xabar avval Redis'ga, avatar keyin
@@ -432,6 +436,21 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               }
             } catch (error) {
               logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
+              // Shaxsiy chatda getEntity(senderId) muvaffaqiyatsiz bo'lsa, chatId = boshqa user – fallback
+              if (!firstName && chatIdStr && client && isPrivateByPeer) {
+                try {
+                  const peerEntity = await client.getEntity(chatIdStr)
+                  if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+                    firstName = (peerEntity as Api.User).firstName
+                    lastName = (peerEntity as Api.User).lastName || undefined
+                    username = (peerEntity as Api.User).username || undefined
+                    phone = (peerEntity as Api.User).phone || undefined
+                    logger.debug(`User info from chatId fallback: ${firstName} ${lastName ?? ''}`)
+                  }
+                } catch {
+                  // ignore
+                }
+              }
             }
             if (!firstName && fallbackUser) {
               firstName = fallbackUser.firstName
@@ -441,6 +460,10 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
             }
           } else if (fallbackUser) {
+            if ((fallbackUser as Api.User).bot) {
+              logger.debug(`Skipping message from bot (fallback): ${chatIdStr}`)
+              return
+            }
             firstName = fallbackUser.firstName
             lastName = fallbackUser.lastName || undefined
             username = fallbackUser.username || undefined

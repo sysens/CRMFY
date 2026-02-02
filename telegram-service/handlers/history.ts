@@ -40,6 +40,40 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
           const senderId = extractSenderId(message as Api.Message)
           const mediaInfo = extractMediaInfo(message as Api.Message)
           const groupedId = (message as Api.Message).groupedId?.toString()
+          const chatIdStr = message.chatId?.toString()
+
+          let firstName: string | undefined
+          let lastName: string | undefined
+          let username: string | undefined
+          let phone: string | undefined
+
+          if (senderId) {
+            try {
+              const userEntity = await client.getEntity(senderId)
+              if (userEntity && 'firstName' in userEntity) {
+                const user = userEntity as Api.User
+                if (user.bot) continue
+                firstName = user.firstName
+                lastName = user.lastName || undefined
+                username = user.username || undefined
+                phone = user.phone || undefined
+              }
+            } catch {
+              if (chatIdStr) {
+                try {
+                  const peerEntity = await client.getEntity(chatIdStr)
+                  if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+                    firstName = (peerEntity as Api.User).firstName
+                    lastName = (peerEntity as Api.User).lastName || undefined
+                    username = (peerEntity as Api.User).username || undefined
+                    phone = (peerEntity as Api.User).phone || undefined
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
 
           await safeRedisPublish(
             publisher,
@@ -47,10 +81,14 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
             JSON.stringify({
               channelAccountId,
               workspaceId,
-              chatId: message.chatId?.toString(),
+              chatId: chatIdStr,
               messageId: message.id,
               text: message.message || '',
               fromId: senderId,
+              firstName,
+              lastName,
+              username,
+              phone,
               media: message.media ? true : false,
               mediaInfo,
               groupedId,
