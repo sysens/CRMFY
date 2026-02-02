@@ -228,6 +228,8 @@ describe("Inbox Service", () => {
           mediaType: null,
           deletedAt: null,
           createdAt: new Date(),
+          callType: null,
+          callDurationSeconds: null,
         },
         {
           id: "msg-2",
@@ -242,6 +244,8 @@ describe("Inbox Service", () => {
           mediaType: null,
           deletedAt: null,
           createdAt: new Date(),
+          callType: null,
+          callDurationSeconds: null,
         },
       ]
 
@@ -270,6 +274,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       mockPrismaMessageCreate.mockResolvedValue(newMessage)
@@ -515,6 +521,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(sentMessage)
@@ -541,6 +549,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(failedMessage)
@@ -567,6 +577,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(pendingMessage)

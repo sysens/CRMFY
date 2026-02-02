@@ -5,6 +5,11 @@ import { Loader2, MessageCircle } from 'lucide-react'
 import { ConversationItem, ConversationListHeader, ConversationSearchBar, ConversationFilterTabs } from '@/components/inbox'
 import type { Conversation } from '@/lib/types/inbox'
 
+export interface ContactStatusMap {
+  isOnline: boolean
+  lastSeenAt?: string
+}
+
 export interface ConversationsSidebarProps {
   conversations: Conversation[]
   selectedId: string | null
@@ -16,6 +21,8 @@ export interface ConversationsSidebarProps {
   onToggleUnread: (value: boolean) => void
   onRefresh: () => void
   onAction: (id: string, action: 'archive' | 'delete' | 'block') => void
+  /** Real-time status by externalChatId (Telegram user id) */
+  contactStatusByExternalId?: Record<string, ContactStatusMap>
 }
 
 export function ConversationsSidebar({
@@ -29,6 +36,7 @@ export function ConversationsSidebar({
   onToggleUnread,
   onRefresh,
   onAction,
+  contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
     <div className="w-[320px] lg:w-[380px] flex flex-col border-r border-border bg-background flex-shrink-0">
@@ -51,6 +59,7 @@ export function ConversationsSidebar({
               isActive={conv.id === selectedId}
               onClick={() => onSelectConversation(conv.id)}
               onAction={onAction}
+              contactStatusOverride={contactStatusByExternalId?.[conv.externalChatId]}
             />
           ))
         )}

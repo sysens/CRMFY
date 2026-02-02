@@ -12,6 +12,7 @@ import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
 import { handleReadReceipt } from '../messaging/read-receipt'
 import { broadcastRealtime } from '../../realtime'
+import { saveTelegramUserStatus } from '../contact-status'
 import type { IncomingTelegramMessage, SessionTerminatedEvent, UserStatusUpdate, ReadReceiptUpdate } from '../types'
 
 let messageSubscriber: Redis | null = null
@@ -64,10 +65,17 @@ export async function startMessageSubscriber(): Promise<void> {
           // User status update (online/offline)
           if (rawData.type === 'user_status') {
             const statusData = rawData as UserStatusUpdate
+            await saveTelegramUserStatus(
+              statusData.workspaceId,
+              statusData.channelAccountId,
+              statusData.userId,
+              { isOnline: statusData.isOnline, lastSeen: statusData.lastSeen }
+            )
             broadcastRealtime(statusData.workspaceId, {
               type: 'user.status',
               payload: {
                 userId: statusData.userId,
+                channelAccountId: statusData.channelAccountId,
                 isOnline: statusData.isOnline,
                 lastSeen: statusData.lastSeen,
               },

@@ -32,6 +32,10 @@ export interface IncomingTelegramMessage {
   groupedId?: string
   timestamp: number
   isHistory?: boolean
+  /** Qo'ng'iroq xabari: outgoing, incoming, missed, declined, canceled */
+  callType?: string
+  /** Qo'ng'iroq davomiyligi (sekund) */
+  callDurationSeconds?: number
 }
 
 /**

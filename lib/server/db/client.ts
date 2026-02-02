@@ -30,6 +30,7 @@
  */
 
 import { PrismaClient, Prisma } from "@prisma/client"
+import { withOptimize } from "@prisma/extension-optimize"
 import { logger } from "../logger"
 
 declare global {
@@ -256,7 +257,7 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
 const createPrismaClient = (isReadReplica = false): PrismaClient => {
   const connectionUrl = buildConnectionUrl(isReadReplica)
 
-  const client: PrismaClient = new PrismaClient({
+  const baseClient = new PrismaClient({
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
@@ -269,7 +270,11 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
     },
   })
 
-  client
+  const client = process.env.OPTIMIZE_API_KEY
+    ? baseClient.$extends(withOptimize({ apiKey: process.env.OPTIMIZE_API_KEY })) as PrismaClient
+    : baseClient
+
+  baseClient
     .$connect()
     .then(() => {
       logger.info({
@@ -277,7 +282,7 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
         poolSize: POOL_CONFIG.connectionLimit,
         isServerless: IS_SERVERLESS,
       }, `Database ${isReadReplica ? "(read replica) " : ""}connected successfully`)
-      if (!isReadReplica) warmupConnection(client)
+      if (!isReadReplica) warmupConnection(baseClient)
     })
     .catch((err: Error) => {
       logger.error({ err }, `Failed to connect to database${isReadReplica ? " (read replica)" : ""}`)

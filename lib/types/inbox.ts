@@ -32,6 +32,11 @@ export interface ConversationLastMessage {
   createdAt: string;
 }
 
+export interface ConversationContactStatus {
+  isOnline: boolean;
+  lastSeenAt?: string;
+}
+
 export interface Conversation {
   id: string;
   externalChatId: string;
@@ -41,12 +46,17 @@ export interface Conversation {
   deal: ConversationDeal | null;
   channel: ConversationChannel | null;
   lastMessage: ConversationLastMessage | null;
+  /** Telegram: kontaktning onlayn / oxirgi ko‘rinishi */
+  contactStatus?: ConversationContactStatus;
 }
 
 export interface ConversationsResponse {
   conversations: Conversation[];
   nextCursor: string | null;
 }
+
+/** Telegram qo'ng'iroq turi */
+export type MessageCallType = 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled';
 
 export interface Message {
   id: string;
@@ -58,6 +68,10 @@ export interface Message {
   status: 'pending' | 'sent' | 'read' | 'failed';
   createdAt: string;
   externalMessageId: string | null;
+  /** Qo'ng'iroq xabari turi (Telegram) */
+  callType?: MessageCallType | null;
+  /** Qo'ng'iroq davomiyligi (sekund) */
+  callDurationSeconds?: number | null;
 }
 
 export interface MessagesResponse {

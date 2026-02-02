@@ -11,6 +11,7 @@ import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
 import type { EditableCustomFieldValue } from './types'
 import { api } from '@/lib/client/api'
+import type { DealCreateInput } from '@/lib/validations/schemas'
 import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
@@ -62,7 +63,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
     form.setLoading(true)
     try {
-      await api.deals.create({
+      const payload: DealCreateInput = {
         title: form.title,
         pipelineId,
         stageId: form.stageId,
@@ -76,8 +77,9 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
           .map(field => ({
             fieldId: field.id,
             value: form.customFieldValues[field.id],
-          }))
-      } as any)
+          })),
+      }
+      await api.deals.create(payload)
 
       toast.success(SUCCESS_DEAL_CREATED)
       onCreated()

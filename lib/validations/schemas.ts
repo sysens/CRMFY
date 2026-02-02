@@ -120,6 +120,8 @@ export const dealCreateSchema = z.object({
   utmContent: z.string().optional(),
 })
 
+export type DealCreateInput = z.infer<typeof dealCreateSchema>
+
 export const paginationSchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(200).default(50),

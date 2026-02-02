@@ -55,6 +55,14 @@ export interface ConversationUpdatedEvent {
   }
 }
 
+// Telegram user status (online / last seen)
+export interface UserStatusEvent {
+  userId: string
+  channelAccountId?: string
+  isOnline: boolean
+  lastSeen?: number
+}
+
 // Contact Event
 export interface ContactChangedEvent {
   contactId: string

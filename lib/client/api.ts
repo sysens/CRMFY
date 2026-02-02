@@ -174,7 +174,7 @@ export const api = {
       return request<DealsListResponse>(`/api/deals?${searchParams}`)
     },
     get: (id: string) => request<Deal>(`/api/deals/${id}`),
-    create: (data: Partial<Deal>) =>
+    create: (data: import("@/lib/validations/schemas").DealCreateInput) =>
       request<Deal>("/api/deals", { method: "POST", body: JSON.stringify(data) }),
     update: (id: string, data: Partial<Deal>) =>
       request<Deal>(`/api/deals/${id}`, { method: "PATCH", body: JSON.stringify(data) }),

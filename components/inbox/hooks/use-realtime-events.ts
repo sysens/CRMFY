@@ -1,4 +1,5 @@
 import { usePusher } from '@/lib/client/use-pusher';
+import type { UserStatusEvent } from '@/lib/types/pusher';
 
 interface RealtimeEventPayload {
   messageId?: string;
@@ -19,6 +20,7 @@ interface RealtimeEventData {
 interface UseRealtimeEventsOptions {
   onMessageReceived: (conversationId: string) => void;
   onMessageSent: (messageId: string, status: 'sent' | 'read' | 'failed') => void;
+  onUserStatus?: (data: UserStatusEvent) => void;
   selectedIdRef: React.MutableRefObject<string | null>;
   workspaceId: string | null;
 }
@@ -26,6 +28,7 @@ interface UseRealtimeEventsOptions {
 export function useRealtimeEvents({
   onMessageReceived,
   onMessageSent,
+  onUserStatus,
   selectedIdRef,
   workspaceId,
 }: UseRealtimeEventsOptions) {
@@ -57,6 +60,7 @@ export function useRealtimeEvents({
   usePusher({
     workspaceId,
     onMessage: handleMessage,
+    onUserStatus,
     enabled: !!workspaceId,
   });
 }

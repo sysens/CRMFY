@@ -315,6 +315,69 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             return
           }
 
+          // Qo'ng'iroq xabari (MessageService + MessageActionPhoneCall)
+          const isMessageService = 'action' in message && message.action != null
+          if (isMessageService && message.action instanceof Api.MessageActionPhoneCall) {
+            const action = message.action as Api.MessageActionPhoneCall
+            const out = Boolean((message as Api.Message).out)
+            const durationSec = action.duration ?? 0
+            const reason = action.reason
+            let callType: 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled'
+            let text: string
+            if (reason instanceof Api.PhoneCallDiscardReasonMissed) {
+              callType = out ? 'canceled' : 'missed'
+              text = out ? 'Canceled call' : 'Missed call'
+            } else if (reason instanceof Api.PhoneCallDiscardReasonBusy) {
+              callType = 'declined'
+              text = 'Declined call'
+            } else {
+              callType = out ? 'outgoing' : 'incoming'
+              text = out ? 'Outgoing call' : 'Incoming call'
+            }
+            let firstName: string | undefined
+            let lastName: string | undefined
+            let username: string | undefined
+            let phone: string | undefined
+            try {
+              const me = await client.getMe()
+              const myUserId = me?.id?.toString()
+              const fromId = out ? myUserId : chatIdStr
+              const peerId = out ? chatIdStr : myUserId
+              if (peerId && client) {
+                const userEntity = await client.getEntity(peerId)
+                if (userEntity && 'firstName' in userEntity) {
+                  firstName = (userEntity as Api.User).firstName
+                  lastName = (userEntity as Api.User).lastName || undefined
+                  username = (userEntity as Api.User).username || undefined
+                  phone = (userEntity as Api.User).phone || undefined
+                }
+              }
+              await safeRedisPublish(
+                publisher,
+                telegramChannels.message,
+                JSON.stringify({
+                  channelAccountId: channel.id,
+                  workspaceId: channel.workspaceId,
+                  chatId: chatIdStr,
+                  messageId: message.id,
+                  text,
+                  fromId,
+                  firstName,
+                  lastName,
+                  username,
+                  phone,
+                  timestamp: Date.now(),
+                  callType,
+                  callDurationSeconds: durationSec > 0 ? durationSec : undefined,
+                })
+              )
+              logger.debug(`Call message published: ${callType}, duration=${durationSec}s`)
+            } catch (err) {
+              logger.error(`Failed to publish call message for ${channel.id}:`, err)
+            }
+            return
+          }
+
           // User ma'lumotlarini olish (ism, familiya, username, phone)
           let firstName: string | undefined
           let lastName: string | undefined
@@ -326,14 +389,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           if (senderId && client) {
             try {
               const userEntity = await client.getEntity(senderId)
-              console.log('🔍 [Telegram] User entity keldi:', {
-                senderId,
-                hasFirstName: 'firstName' in userEntity,
-                firstName: (userEntity as any).firstName,
-                lastName: (userEntity as any).lastName,
-                username: (userEntity as any).username,
-                className: (userEntity as any).className,
-              })
+               
               if (userEntity && 'firstName' in userEntity) {
                 firstName = (userEntity as Api.User).firstName
                 lastName = (userEntity as Api.User).lastName || undefined

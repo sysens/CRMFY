@@ -104,20 +104,27 @@ export const Sidebar = ({
     fetchMe();
   }, []);
 
-  useEffect(() => {
-    const fetchUnread = async () => {
-      try {
-        const res = await fetch('/api/inbox/unread-count');
-        if (res.ok) {
-          const data = await res.json();
-          setInboxUnread(data.totalUnread ?? 0);
-        }
-      } catch (err) {
-        console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
+  const fetchUnread = useCallback(async () => {
+    try {
+      const res = await fetch('/api/inbox/unread-count');
+      if (res.ok) {
+        const data = await res.json();
+        setInboxUnread(data.totalUnread ?? 0);
       }
-    };
-    fetchUnread();
+    } catch (err) {
+      console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchUnread();
+  }, [fetchUnread]);
+
+  useEffect(() => {
+    const onUnreadChanged = () => fetchUnread();
+    window.addEventListener('inbox:unread-changed', onUnreadChanged);
+    return () => window.removeEventListener('inbox:unread-changed', onUnreadChanged);
+  }, [fetchUnread]);
 
     const menuItems: { icon: React.ElementType; label: string; id?: View; badge?: number }[] = [
         { icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' },

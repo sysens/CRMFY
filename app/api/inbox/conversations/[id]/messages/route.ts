@@ -55,6 +55,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         status: true,
         createdAt: true,
         externalMessageId: true,
+        callType: true,
+        callDurationSeconds: true,
       },
     })
 

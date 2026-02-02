@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
-import { hasSmtpConfig } from "@/lib/server/email"
+import { hasResendConfig } from "@/lib/server/email"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -27,6 +27,6 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     users,
-    smtpConfigured: hasSmtpConfig()
+    smtpConfigured: hasResendConfig()
   })
 }

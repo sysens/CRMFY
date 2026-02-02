@@ -2,7 +2,7 @@ import { Direction, TaskType, TimelineEntityType, type AutomationAction } from "
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
 import { enqueueWebhookDelivery } from "../webhooks"
-import { hasSmtpConfig, sendEmail } from "../email"
+import { hasResendConfig, sendEmail } from "../email"
 import { enqueueOutboundMessage } from "../outbound"
 import { broadcastToWorkspace } from "../realtime"
 import { logger } from "../logger"
@@ -253,11 +253,11 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
     return
   }
 
-  if (!hasSmtpConfig()) {
+  if (!hasResendConfig()) {
     await recordTimelineEvent({
       workspaceId: ctx.workspaceId, entityType: TimelineEntityType.deal, entityId: deal.id,
       type: "automation.email_failed",
-      payload: { to: recipient, subject: config.subject, preview: config.body.slice(0, 120), delivered: false, reason: "SMTP not configured", via: "automation" },
+      payload: { to: recipient, subject: config.subject, preview: config.body.slice(0, 120), delivered: false, reason: "Resend not configured", via: "automation" },
     })
     return
   }

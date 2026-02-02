@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { Role, type WorkspaceMember, type Workspace } from '@prisma/client'
 import { NextRequest } from 'next/server'
 import { POST } from '../route'
 
@@ -170,29 +171,28 @@ describe('POST /api/auth/login', () => {
 
     vi.mocked(verifyPassword).mockResolvedValue(true)
 
-    vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([
-      {
-        id: 'member-1',
-        userId: 'user-1',
-        workspaceId: 'workspace-1',
-        role: 'MEMBER' as any,
+    const membership: WorkspaceMember & { workspace: Workspace } = {
+      id: 'member-1',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+      role: Role.agent,
+      createdAt: new Date(),
+      branchId: null,
+      departmentId: null,
+      customRoleId: null,
+      lastAssignedAt: null,
+      workspace: {
+        id: 'workspace-1',
+        name: 'Test Workspace',
         createdAt: new Date(),
-        branchId: null,
-        departmentId: null,
-        customRoleId: null,
-        lastAssignedAt: null,
-        workspace: {
-          id: 'workspace-1',
-          name: 'Test Workspace',
-          createdAt: new Date(),
-          expiresAt: null,
-          isPaid: false,
-          hasBranches: false,
-          trialEndsAt: null,
-          autoAssignLeads: false,
-        },
-      } as any,
-    ])
+        expiresAt: null,
+        isPaid: false,
+        hasBranches: false,
+        trialEndsAt: null,
+        autoAssignLeads: false,
+      },
+    }
+    vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([membership])
 
     vi.mocked(createSession).mockResolvedValue({
       session: {

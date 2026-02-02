@@ -8,6 +8,7 @@ import type {
   DealUpdatedEvent,
   NotificationEvent,
   ConversationUpdatedEvent,
+  UserStatusEvent,
 } from "@/lib/types/pusher"
 
 // Generic event data type for Pusher events (used for raw channel data)
@@ -19,6 +20,7 @@ interface UsePusherOptions {
   onDealUpdate?: (data: DealUpdatedEvent) => void
   onNotification?: (data: NotificationEvent) => void
   onConversationUpdate?: (data: ConversationUpdatedEvent) => void
+  onUserStatus?: (data: UserStatusEvent) => void
   enabled?: boolean
 }
 
@@ -121,6 +123,7 @@ export function usePusher({
   onDealUpdate,
   onNotification,
   onConversationUpdate,
+  onUserStatus,
   enabled = true,
 }: UsePusherOptions) {
   const channelRef = useRef<Channel | null>(null)
@@ -136,10 +139,22 @@ export function usePusher({
     }
   }, [])
 
-  const handlersRef = useRef({ onMessage, onDealUpdate, onNotification, onConversationUpdate })
+  const handlersRef = useRef({
+    onMessage,
+    onDealUpdate,
+    onNotification,
+    onConversationUpdate,
+    onUserStatus,
+  })
   useEffect(() => {
-    handlersRef.current = { onMessage, onDealUpdate, onNotification, onConversationUpdate }
-  }, [onMessage, onDealUpdate, onNotification, onConversationUpdate])
+    handlersRef.current = {
+      onMessage,
+      onDealUpdate,
+      onNotification,
+      onConversationUpdate,
+      onUserStatus,
+    }
+  }, [onMessage, onDealUpdate, onNotification, onConversationUpdate, onUserStatus])
 
   const subscribe = useCallback(() => {
     if (!workspaceId || !enabled) return
@@ -195,6 +210,11 @@ export function usePusher({
 
     channel.bind("conversation.updated", (data: PusherEventData) => {
       handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+    })
+
+    channel.bind("user.status", (data: PusherEventData) => {
+      const payload = (data?.payload ?? data) as UserStatusEvent
+      if (payload?.userId != null) handlersRef.current.onUserStatus?.(payload)
     })
 
     channel.bind("contact:change", (data: PusherEventData) => {

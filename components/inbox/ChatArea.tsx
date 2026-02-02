@@ -22,6 +22,8 @@ export interface ChatAreaProps {
   onDelete: () => void
   onArchive: () => void
   onBlock: () => void
+  /** Real-time contact status (Pusher) */
+  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
 }
 
 export function ChatArea({
@@ -41,6 +43,7 @@ export function ChatArea({
   onDelete,
   onArchive,
   onBlock,
+  contactStatusOverride,
 }: ChatAreaProps) {
   if (!conversation) {
     return <EmptyChatArea />
@@ -52,6 +55,7 @@ export function ChatArea({
         conversation={conversation}
         showInfo={showInfo}
         onToggleInfo={onToggleInfo}
+        contactStatusOverride={contactStatusOverride}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">

@@ -32,6 +32,7 @@ export function InboxPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showInfo, setShowInfo] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [userStatusMap, setUserStatusMap] = useState<Record<string, { isOnline: boolean; lastSeenAt?: string }>>({});
 
   const selectedIdRef = useRef<string | null>(null);
 
@@ -140,11 +141,14 @@ export function InboxPage() {
     workspaceId,
   });
 
-  // Fetch messages when conversation changes
+  // Fetch messages when conversation changes (backend GET messages sets unreadCount: 0)
   useEffect(() => {
     if (selectedId) {
-      fetchMessages(selectedId);
-      updateConversation(selectedId, { unreadCount: 0 });
+      const convId = selectedId;
+      fetchMessages(convId).then(() => {
+        updateConversation(convId, { unreadCount: 0 });
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
+      });
     } else {
       clearMessages();
     }
@@ -268,6 +272,7 @@ export function InboxPage() {
             onToggleUnread={setUnreadOnly}
             onRefresh={() => fetchConversations()}
             onAction={handleConversationAction}
+            contactStatusByExternalId={userStatusMap}
           />
 
           <ChatArea
@@ -287,6 +292,7 @@ export function InboxPage() {
             onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
             onArchive={() => selectedId && handleConversationAction(selectedId, 'archive')}
             onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
+            contactStatusOverride={selectedConversation ? userStatusMap[selectedConversation.externalChatId] : undefined}
           />
         </div>
 

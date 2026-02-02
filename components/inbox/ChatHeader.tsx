@@ -11,6 +11,8 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { uz } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -23,6 +25,18 @@ import {
 import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
 import { PlatformIcon, getMediaUrl } from './shared';
+
+function formatLastSeen(lastSeenAt: string): string {
+  try {
+    const date = new Date(lastSeenAt);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    if (diffMs < 60 * 1000) return 'Hozirgina';
+    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
+  } catch {
+    return '—';
+  }
+}
 
 interface ConversationHeaderProps {
   onRefresh: () => void;
@@ -99,11 +113,21 @@ interface ChatHeaderProps {
   conversation: Conversation;
   showInfo: boolean;
   onToggleInfo: () => void;
+  /** Real-time status override (Pusher dan) */
+  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
 }
 
-export function ChatHeader({ conversation, showInfo, onToggleInfo }: ChatHeaderProps) {
+export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatusOverride }: ChatHeaderProps) {
   const displayName = conversation.contact?.name || conversation.externalChatId;
-  
+  const status = contactStatusOverride ?? conversation.contactStatus;
+  const isOnline = status?.isOnline ?? false;
+  const lastSeenAt = status?.lastSeenAt;
+  const statusText = isOnline
+    ? 'Onlayn'
+    : lastSeenAt
+      ? formatLastSeen(lastSeenAt)
+      : '—';
+
   return (
     <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background relative z-20 flex-shrink-0">
       <div className="flex items-center gap-4">
@@ -121,9 +145,14 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo }: ChatHeaderP
             )}
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-              {conversation.channel?.name || "Onlayn"}
+            <span
+              className={cn(
+                'w-2 h-2 rounded-full flex-shrink-0',
+                isOnline ? 'bg-green-500 animate-pulse' : 'bg-muted-foreground/50'
+              )}
+            />
+            <span className="text-[11px] font-medium text-muted-foreground truncate">
+              {statusText}
             </span>
           </div>
         </div>

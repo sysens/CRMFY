@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
+import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { isAgent } from "@/lib/server/tenant"
 
 export async function GET(req: NextRequest) {
@@ -31,17 +32,32 @@ export async function GET(req: NextRequest) {
     limit
   )
 
+  const withStatus = await Promise.all(
+    conversations.map(async (c) => {
+      let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
+      if (c.channelAccount?.provider === "telegram" && c.channelAccount?.id) {
+        contactStatus = await getTelegramUserStatus(
+          workspaceId,
+          c.channelAccount.id,
+          c.externalChatId
+        )
+      }
+      return {
+        id: c.id,
+        externalChatId: c.externalChatId,
+        unreadCount: c.unreadCount,
+        lastMessageAt: c.lastMessageAt,
+        contact: c.contact,
+        deal: c.deal,
+        channel: c.channelAccount,
+        lastMessage: c.messages[0] ?? null,
+        contactStatus: contactStatus ?? undefined,
+      }
+    })
+  )
+
   return NextResponse.json({
-    conversations: conversations.map((c) => ({
-      id: c.id,
-      externalChatId: c.externalChatId,
-      unreadCount: c.unreadCount,
-      lastMessageAt: c.lastMessageAt,
-      contact: c.contact,
-      deal: c.deal,
-      channel: c.channelAccount,
-      lastMessage: c.messages[0] ?? null,
-    })),
+    conversations: withStatus,
     nextCursor,
   })
 }

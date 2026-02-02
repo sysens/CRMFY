@@ -45,6 +45,8 @@ export async function handleIncomingTelegramMessage(
     media,
     mediaInfo,
     groupedId,
+    callType,
+    callDurationSeconds,
   } = data
 
   console.log('📥 [CRM] Telegram xabar qabul qilindi:', {
@@ -102,24 +104,66 @@ export async function handleIncomingTelegramMessage(
 
     // Parse credentials safely
     const credentials = parseTelegramCredentials(account.credentials)
-    const myUserId = credentials?.id
+    const myUserId = credentials?.id ? String(credentials.id) : undefined
+    const fromIdStr = fromId != null ? String(fromId) : undefined
+    const isOutgoing = Boolean(fromIdStr && myUserId && fromIdStr === myUserId)
 
-    // Ignore outgoing messages from self
-    if (fromId && myUserId && fromId === myUserId) {
-      logger.debug({ messageId }, 'Ignoring outgoing message from self')
+    // Chiquvchi xabar (ulangan akkaunt o'zi yuborgan) – contactni yangilamasdan, direction 'out' bilan saqlash
+    if (isOutgoing) {
+      const messageAt = new Date(timestamp)
+      const existing = await prisma.conversation.findUnique({
+        where: {
+          workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+        },
+        select: { id: true, contactId: true },
+      })
+      if (!existing) {
+        logger.debug({ messageId, chatId }, 'Outgoing message: conversation not found, skipping')
+        return
+      }
+      const saved = await prisma.message.create({
+        data: {
+          workspaceId,
+          conversationId: existing.id,
+          direction: Direction.out,
+          externalMessageId: String(messageId),
+          text: text || '',
+          mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+          mediaType: mediaInfo?.mimeType,
+          mediaGroupId: groupedId,
+          status: MessageStatus.sent,
+          createdAt: messageAt,
+          callType: callType ?? undefined,
+          callDurationSeconds: callDurationSeconds ?? undefined,
+        },
+      }).catch((err: { code?: string }) => {
+        if (err.code === 'P2002') return null
+        throw err
+      })
+      if (saved && !isHistory) {
+        await prisma.conversation.update({
+          where: { id: existing.id },
+          data: { lastMessageAt: messageAt },
+        })
+        void invalidateConversationsCache(workspaceId)
+        broadcastRealtime(workspaceId, {
+          type: 'message.received',
+          payload: { conversationId: existing.id, messageId: saved.id, message: saved },
+        })
+      }
       return
     }
 
-    // Get or create contact
+    // Kiruvchi xabar – contact = yuboruvchi (Nazokat), direction 'in'
     console.log('👤 [CRM] Contact yaratish/yangilash:', {
       chatId,
       firstName,
       lastName,
       username,
-    phone,
+      phone,
       avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
     })
-    
+
     const contactId = await getOrCreateContact(
       workspaceId,
       chatId,
@@ -133,7 +177,6 @@ export async function handleIncomingTelegramMessage(
       isHistory
     )
 
-    // Create or update conversation
     const messageAt = new Date(timestamp)
     const slaBreachAt = new Date(Date.now() + SLA.BREACH_THRESHOLD)
 
@@ -188,6 +231,8 @@ export async function handleIncomingTelegramMessage(
             mediaGroupId: groupedId, // Media album uchun
             status: MessageStatus.sent,
             createdAt: messageAt,
+            callType: callType ?? undefined,
+            callDurationSeconds: callDurationSeconds ?? undefined,
           },
         })
         .catch((error: { code?: string }) => {
