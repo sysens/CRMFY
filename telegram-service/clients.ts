@@ -464,6 +464,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             mediaInfo,
             groupedId, // Media album uchun
             timestamp: Date.now(),
+            // GramJS message.out – shu akkaunt yuborgan-xabarlari
+            isOutgoing: Boolean((message as Api.Message).out),
           }
           
           console.log('📤 [Telegram] Redis\'ga xabar jo\'natilmoqda:', {

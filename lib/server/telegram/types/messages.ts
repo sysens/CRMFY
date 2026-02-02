@@ -32,6 +32,8 @@ export interface IncomingTelegramMessage {
   groupedId?: string
   timestamp: number
   isHistory?: boolean
+  /** Xabar hozirgi akkaunt tomonidan yuborilganmi (GramJS message.out) */
+  isOutgoing?: boolean
   /** Qo'ng'iroq xabari: outgoing, incoming, missed, declined, canceled */
   callType?: string
   /** Qo'ng'iroq davomiyligi (sekund) */

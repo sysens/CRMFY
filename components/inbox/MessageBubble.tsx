@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
 import 'yet-another-react-lightbox/styles.css';
-import Image from 'next/image';
 
 const Lightbox = dynamic(
   () => import('yet-another-react-lightbox').then((mod) => mod.default),
@@ -223,7 +222,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
           className="block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
         >
-          <Image
+          <img
             src={getMediaUrl(msg.mediaUrl) as string}
             alt="Media"
             className={cn(

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import QRCode from "qrcode"
+import Image from "next/image"
 
 interface WhatsAppStatus {
   connected: boolean
@@ -222,7 +223,10 @@ export function WhatsAppWebSettings() {
           <div className="mt-6 space-y-4">
             <div className="flex flex-col items-center rounded-xl border border-green-100 bg-white p-6 dark:border-green-900/30 dark:bg-gray-800">
               {qrCode ? (
-                <img src={qrCode} alt="WhatsApp QR" className="h-48 w-48 rounded-lg" />
+                <Image src={qrCode} alt="WhatsApp QR" className="h-48 w-48 rounded-lg"
+                  width={192}
+                  height={192}
+                />
               ) : (
                 <div className="flex h-48 w-48 items-center justify-center">
                   <Loader2 className="h-8 w-8 animate-spin text-green-500" />

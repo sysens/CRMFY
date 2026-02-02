@@ -45,6 +45,7 @@ export async function handleIncomingTelegramMessage(
     media,
     mediaInfo,
     groupedId,
+    isOutgoing: payloadIsOutgoing,
     callType,
     callDurationSeconds,
   } = data
@@ -106,7 +107,10 @@ export async function handleIncomingTelegramMessage(
     const credentials = parseTelegramCredentials(account.credentials)
     const myUserId = credentials?.id ? String(credentials.id) : undefined
     const fromIdStr = fromId != null ? String(fromId) : undefined
-    const isOutgoing = Boolean(fromIdStr && myUserId && fromIdStr === myUserId)
+    const isOutgoing =
+      typeof payloadIsOutgoing === 'boolean'
+        ? payloadIsOutgoing
+        : Boolean(fromIdStr && myUserId && fromIdStr === myUserId)
 
     // Chiquvchi xabar (ulangan akkaunt o'zi yuborgan) – contactni yangilamasdan, direction 'out' bilan saqlash
     if (isOutgoing) {

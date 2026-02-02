@@ -32,8 +32,10 @@ function getSharedSubscriber(): Redis {
       tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
+      // Lazily connect; allow offline queue so subscribe/publish
+      // can be queued safely until the connection is established.
       lazyConnect: true,
-      enableOfflineQueue: false,
+      enableOfflineQueue: true,
     })
     
     sharedSubscriber.on('error', (err) => {

@@ -26,8 +26,9 @@ function getPublisher() {
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
       maxRetriesPerRequest: 3,
+      // Lazily connect, but allow command queueing until the connection is ready
       lazyConnect: true,
-      enableOfflineQueue: false,
+      enableOfflineQueue: true,
     })
     
     publisher.on('error', (err) => {
