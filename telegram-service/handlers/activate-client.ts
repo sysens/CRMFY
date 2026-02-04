@@ -1,6 +1,7 @@
 import { TelegramClient } from 'telegram'
 import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
+import { Raw } from 'telegram/events'
 import { Api } from 'telegram'
 import { API_HASH, API_ID, prisma } from '../config'
 import { decrypt } from '../utils/crypto'
@@ -9,6 +10,7 @@ import { safeRedisPublish, telegramChannels, withTelegramPrefix } from '../utils
 import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
+import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -190,6 +192,10 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         }
 
         const senderId = extractSenderId(message as Api.Message)
+        const out = Boolean((message as Api.Message).out)
+        // Shaxsiy chatda conversation doim "boshqa" user (kontakt) ID: kiruvchida = yuboruvchi, chiquvchida = peer
+        const effectiveChatId = out ? chatIdValue : (senderId ?? chatIdValue)
+
         const mediaInfo = extractMediaInfo(message as Api.Message)
         const groupedId = (message as Api.Message).groupedId?.toString()
 
@@ -200,6 +206,26 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         let phone: string | undefined
         let avatarUrl: string | undefined
         const fallbackUser = chat && 'firstName' in chat ? (chat as Api.User) : null
+
+        // 1) message.getSender() – cache’dan (tez)
+        if (client && (senderId || chatIdValue)) {
+          try {
+            const sender = await message.getSender()
+            if (sender && 'firstName' in sender) {
+              const u = sender as Api.User
+              if (u.bot) {
+                logger.debug(`Skipping message from bot (getSender): ${senderId ?? chatIdValue}`)
+                return
+              }
+              firstName = u.firstName
+              lastName = u.lastName || undefined
+              username = u.username || undefined
+              phone = u.phone || undefined
+            }
+          } catch {
+            // ignore
+          }
+        }
 
         if (senderId) {
           try {
@@ -217,9 +243,9 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             }
           } catch (error) {
             logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
-            if (!firstName && chatIdValue && client) {
+            if (!firstName && effectiveChatId && client) {
               try {
-                const peerEntity = await client.getEntity(chatIdValue)
+                const peerEntity = await client.getEntity(effectiveChatId)
                 if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
                   firstName = (peerEntity as Api.User).firstName
                   lastName = (peerEntity as Api.User).lastName || undefined
@@ -229,6 +255,25 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               } catch {
                 // ignore
               }
+            }
+          }
+          // 3) getDialogs orqali – ro‘yxatda bor bo‘lsa ism olinadi
+          if (!firstName && effectiveChatId && client) {
+            try {
+              for await (const dialog of client.iterDialogs({ limit: 100 })) {
+                if (!dialog.entity || dialog.id?.toString() !== effectiveChatId) continue
+                if (dialog.entity.className === 'User' && 'firstName' in dialog.entity) {
+                  const u = dialog.entity as Api.User
+                  if (u.bot) break
+                  firstName = u.firstName
+                  lastName = u.lastName || undefined
+                  username = u.username || undefined
+                  phone = u.phone || undefined
+                  break
+                }
+              }
+            } catch {
+              // ignore
             }
           }
           if (!firstName && fallbackUser) {
@@ -268,7 +313,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           }
         } else if (fallbackUser) {
           if ((fallbackUser as Api.User).bot) {
-            logger.debug(`Skipping message from bot (fallback): ${chatIdValue}`)
+            logger.debug(`Skipping message from bot (fallback): ${effectiveChatId}`)
             return
           }
           firstName = fallbackUser.firstName
@@ -277,15 +322,17 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           phone = (fallbackUser as Api.User).phone || undefined
         }
 
+        const rawText = message.message ?? message.text ?? ''
+        const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
         await safeRedisPublish(
           publisher,
           telegramChannels.message,
           JSON.stringify({
             channelAccountId: channelAccountId,
             workspaceId: channel.workspaceId,
-            chatId: chatIdValue,
+            chatId: effectiveChatId,
             messageId: message.id,
-            text: message.text || '',
+            text,
             fromId: senderId,
             firstName,
             lastName,
@@ -300,12 +347,92 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         )
 
         logger.debug(
-          `Message published to Redis: ${channelAccountId}, chatId: ${message.chatId}, text: ${message.text?.substring(0, 50)}`
+          `Message published to Redis: ${channelAccountId}, chatId: ${message.chatId}, text: ${text?.substring(0, 50)}`
         )
       } catch (error) {
         logger.error(`Error processing message event for ${channelAccountId}:`, error)
       }
     }, new NewMessage({}))
+
+    // Qo'ng'iroq xabarlari (MessageService) NewMessage da kelmaydi – Raw orqali qayta ishlaymiz.
+    client.addEventHandler(
+      async (update: Api.TypeUpdate) => {
+        if (
+          !(update instanceof Api.UpdateNewMessage || update instanceof Api.UpdateNewChannelMessage) ||
+          !(update.message instanceof Api.MessageService) ||
+          !(update.message.action instanceof Api.MessageActionPhoneCall)
+        ) {
+          return
+        }
+        const message = update.message as Api.MessageService
+        if (!(message.peerId instanceof Api.PeerUser)) {
+          logger.debug(`Ignoring non-user chat for call message ${message.id}`)
+          return
+        }
+        try {
+          const chatIdStr = message.chatId?.toString?.() ?? (message.peerId as Api.PeerUser).userId?.toString?.()
+          if (!chatIdStr) return
+          const out = Boolean(message.out)
+          const action = message.action as Api.MessageActionPhoneCall
+          const durationSec = action.duration ?? 0
+          const reason = action.reason
+          let callType: 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled'
+          let text: string
+          if (reason instanceof Api.PhoneCallDiscardReasonMissed) {
+            callType = out ? 'canceled' : 'missed'
+            text = out ? 'Canceled call' : 'Missed call'
+          } else if (reason instanceof Api.PhoneCallDiscardReasonBusy) {
+            callType = 'declined'
+            text = 'Declined call'
+          } else {
+            callType = out ? 'outgoing' : 'incoming'
+            text = out ? 'Outgoing call' : 'Incoming call'
+          }
+          let firstName: string | undefined
+          let lastName: string | undefined
+          let username: string | undefined
+          let phone: string | undefined
+          const peerId = chatIdStr
+          if (peerId && client) {
+            try {
+              const userEntity = await client.getEntity(peerId)
+              if (userEntity && 'firstName' in userEntity) {
+                firstName = (userEntity as Api.User).firstName
+                lastName = (userEntity as Api.User).lastName || undefined
+                username = (userEntity as Api.User).username || undefined
+                phone = (userEntity as Api.User).phone || undefined
+              }
+            } catch {
+              // ignore
+            }
+          }
+          await safeRedisPublish(
+            publisher,
+            telegramChannels.message,
+            JSON.stringify({
+              channelAccountId,
+              workspaceId: channel.workspaceId,
+              chatId: chatIdStr,
+              messageId: message.id,
+              text,
+              fromId: chatIdStr,
+              firstName,
+              lastName,
+              username,
+              phone,
+              timestamp: (message.date ?? Math.floor(Date.now() / 1000)) * 1000,
+              callType,
+              callDurationSeconds: durationSec > 0 ? durationSec : undefined,
+              isOutgoing: out,
+            })
+          )
+          logger.debug(`Call message published (Raw): ${callType}, duration=${durationSec}s, chatId=${chatIdStr}`)
+        } catch (err) {
+          logger.error(`Failed to publish call message for ${channelAccountId}:`, err)
+        }
+      },
+      new Raw({ types: [Api.UpdateNewMessage, Api.UpdateNewChannelMessage] })
+    )
 
     logger.info(`Client ${channelAccountId} activated successfully with message listener`)
 

@@ -7,11 +7,21 @@ import { cn } from '@/lib/utils';
 import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
 import 'yet-another-react-lightbox/styles.css';
+import { FormattedMessageText } from './FormattedMessageText';
 
 const Lightbox = dynamic(
   () => import('yet-another-react-lightbox').then((mod) => mod.default),
   { ssr: false }
 );
+
+const ReactPlayer = dynamic(() => import('react-player').then((m) => m.default), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center max-h-80 w-full min-h-[200px] bg-black/20 rounded-lg">
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    </div>
+  ),
+});
 
 function formatAudioTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -64,6 +74,50 @@ function CallMessageBubble({
       </div>
       <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : 'text-primary')} />
     </div>
+  );
+}
+
+/** Rasm yuklanmasa (masalan FILE_REFERENCE_EXPIRED) placeholder ko'rsatadi */
+function ImageWithExpiredFallback({
+  src,
+  alt,
+  className,
+  onClick,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  onClick?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg',
+          'min-h-[80px] w-full max-w-[240px] flex items-center justify-center p-3',
+          'bg-muted/50 border border-dashed border-muted-foreground/30 rounded-lg'
+        )}
+      >
+        <span className="text-xs text-muted-foreground text-center">Media mavjud emas (havola eskirgan)</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
+    >
+      <img
+        src={src}
+        alt={alt}
+        className={className}
+        onError={() => setFailed(true)}
+      />
+    </button>
   );
 }
 
@@ -200,7 +254,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const renderMedia = (msg: Message) => {
     const isImage = msg.mediaType?.startsWith('image/');
     const isAudio = msg.mediaType?.startsWith('audio/');
-    const isVideo = msg.mediaType?.startsWith('video/') || msg.mediaUrl?.toLowerCase().endsWith('.mp4') || msg.mediaUrl?.toLowerCase().endsWith('.mov');
+    const isVideoNote = msg.mediaType === 'video_note';
+    const isVideo = isVideoNote || msg.mediaType?.startsWith('video/') || msg.mediaUrl?.toLowerCase().endsWith('.mp4') || msg.mediaUrl?.toLowerCase().endsWith('.mov');
     const isSticker = msg.mediaType === 'image/webp';
     const isFile = msg.mediaType && !isImage && !isAudio && !isVideo && !isSticker;
 
@@ -216,40 +271,53 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     if (isImage && msg.mediaUrl) {
       const imageIndex = imageMessages.findIndex((m) => m.id === msg.id);
       return (
-        <button
+        <ImageWithExpiredFallback
           key={msg.id}
-          type="button"
+          src={getMediaUrl(msg.mediaUrl) as string}
+          alt="Media"
+          className={cn(
+            'max-w-full rounded-lg max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
+            isSticker && 'max-h-40'
+          )}
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
-          className="block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
-        >
-          <img
-            src={getMediaUrl(msg.mediaUrl) as string}
-            alt="Media"
-            className={cn(
-              'max-w-full rounded-lg max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
-              isSticker && 'max-h-40'
-            )}
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
-            }}
-          />
-        </button>
+        />
       );
     }
 
     if (isVideo && msg.mediaUrl) {
+      const videoSrc = getMediaUrl(msg.mediaUrl) as string;
+      if (isVideoNote) {
+        return (
+          <div key={msg.id} className="flex flex-col gap-1 mb-1">
+            <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-black shadow-lg ring-2 ring-black/10 [&_video]:rounded-full! [&_video]:object-cover!">
+              <div className="absolute inset-0">
+                <ReactPlayer
+                  src={videoSrc}
+                  controls
+                  width="100%"
+                  height="100%"
+                  style={{ position: 'absolute', top: 0, left: 0 }}
+                  playsInline
+                />
+              </div>
+            </div>
+          </div>
+        );
+      }
       return (
-        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] mb-1">
-          <video 
-            controls 
-            preload="metadata"
-            playsInline
-            className="max-w-full rounded-lg max-h-80 bg-black shadow-lg"
-            key={msg.mediaUrl}
-          >
-            <source src={getMediaUrl(msg.mediaUrl)} type={msg.mediaType || "video/mp4"} />
-            Sizning brauzeringiz videoni qo'llab-quvvatlamaydi.
-          </video>
+        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] max-w-full mb-1 rounded-2xl overflow-hidden bg-black/5 shadow-md border border-border/50">
+          <div className="relative w-full aspect-video max-h-80 min-h-[200px] [&_video]:rounded-2xl">
+            <div className="absolute inset-0">
+              <ReactPlayer
+                src={videoSrc}
+                controls
+                width="100%"
+                height="100%"
+                style={{ position: 'absolute', top: 0, left: 0 }}
+                playsInline
+              />
+            </div>
+          </div>
         </div>
       );
     }
@@ -331,7 +399,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           renderMedia(message)
         )}
 
-        {!isCallMessage && groupText && <p className="whitespace-pre-wrap wrap-break-word">{groupText}</p>}
+        {!isCallMessage && groupText && (
+          <p className="whitespace-pre-wrap wrap-break-word">
+            <FormattedMessageText text={groupText} />
+          </p>
+        )}
 
         {!isCallMessage && !groupText && !message.mediaUrl && !hasItems && (
           <p className="italic text-xs opacity-50">Media xabar keldi</p>

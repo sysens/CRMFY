@@ -49,6 +49,8 @@ export interface MediaInfo {
   fileId: string
   mimeType?: string
   fileName?: string
+  /** Telegram video note (dumaloq video) */
+  isVideoNote?: boolean
 }
 
 export interface DownloadProfilePhotoData {

@@ -4,6 +4,7 @@ import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
 import { SyncHistoryData } from '../utils/types'
 import { extractMediaInfo, extractSenderId, normalizeChatId } from '../utils/utils'
+import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import type { Redis } from 'ioredis'
 
 export async function handleSyncHistory(publisher: Redis | null, data: SyncHistoryData) {
@@ -75,6 +76,8 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
             }
           }
 
+          const rawText = (message as Api.Message).message ?? ''
+          const text = formatTelegramEntitiesToMarkdown(rawText, (message as Api.Message).entities) || rawText
           await safeRedisPublish(
             publisher,
             telegramChannels.message,
@@ -83,7 +86,7 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
               workspaceId,
               chatId: chatIdStr,
               messageId: message.id,
-              text: message.message || '',
+              text,
               fromId: senderId,
               firstName,
               lastName,

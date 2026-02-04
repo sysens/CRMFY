@@ -128,14 +128,14 @@ export function WhatsAppWebSettings() {
   return (
     <div className={cn(
       "group relative overflow-hidden rounded-2xl border transition-all duration-300",
-      "bg-gradient-to-br from-white to-gray-50/50 dark:from-gray-900 dark:to-gray-900/50",
+      "bg-linear-to-br from-white to-gray-50/50 dark:from-gray-900 dark:to-gray-900/50",
       isConnected 
         ? "border-green-200 dark:border-green-900/50 shadow-lg shadow-green-500/5" 
         : "border-gray-200 dark:border-gray-800 hover:border-green-300 dark:hover:border-green-800"
     )}>
       <div className={cn(
         "absolute inset-0 opacity-0 transition-opacity duration-300",
-        "bg-gradient-to-br from-green-500/5 to-emerald-500/5",
+        "bg-linear-to-br from-green-500/5 to-emerald-500/5",
         !isConnected && "group-hover:opacity-100"
       )} />
       
@@ -144,7 +144,7 @@ export function WhatsAppWebSettings() {
           <div className="flex items-center gap-4">
             <div className={cn(
               "flex h-14 w-14 items-center justify-center rounded-2xl transition-all duration-300",
-              "bg-gradient-to-br from-green-500 to-emerald-600",
+              "bg-linear-to-br from-green-500 to-emerald-600",
               "shadow-lg shadow-green-500/25"
             )}>
               <MessageCircle className="h-7 w-7 text-white" />
@@ -191,7 +191,7 @@ export function WhatsAppWebSettings() {
         {isConnected && status.phoneNumber && (
           <div className="mt-6 rounded-xl border border-green-100 bg-green-50/50 p-4 dark:border-green-900/30 dark:bg-green-900/10">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-green-500 to-emerald-600 text-white">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-linear-to-br from-green-500 to-emerald-600 text-white">
                 <Smartphone className="h-5 w-5" />
               </div>
               <div>
@@ -211,7 +211,7 @@ export function WhatsAppWebSettings() {
             <Button
               onClick={handleConnectQR}
               disabled={connecting}
-              className="w-full h-auto flex-col gap-2 bg-gradient-to-r from-green-500 to-emerald-600 py-4 hover:from-green-600 hover:to-emerald-700"
+              className="w-full h-auto flex-col gap-2 bg-linear-to-r from-green-500 to-emerald-600 py-4 hover:from-green-600 hover:to-emerald-700"
             >
               <QrCode className="h-6 w-6" />
               <span className="text-sm font-medium">QR kod bilan ulash</span>

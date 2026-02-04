@@ -160,6 +160,54 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     forecast.push({ name: d.toLocaleDateString("en-US", { weekday: "short" }), value: 0 })
   }
 
+  // Fill forecast with "created deals per day" for the last 7 local-days window.
+  // NOTE: We can't easily groupBy day with Prisma across providers, so we aggregate in JS.
+  try {
+    const startOfLocalDay = (date: Date) => {
+      // mirror getPeriodBoundaries() logic: shift to local, snap to 00:00 UTC, shift back
+      const d = new Date(date.getTime())
+      d.setTime(d.getTime() - filters.tzOffsetMinutes * 60_000)
+      d.setUTCHours(0, 0, 0, 0)
+      d.setTime(d.getTime() + filters.tzOffsetMinutes * 60_000)
+      return d
+    }
+
+    const localDayKey = (dt: Date) => {
+      // bucket key by user's local day
+      const shifted = new Date(dt.getTime() - filters.tzOffsetMinutes * 60_000)
+      const y = shifted.getUTCFullYear()
+      const m = String(shifted.getUTCMonth() + 1).padStart(2, "0")
+      const d = String(shifted.getUTCDate()).padStart(2, "0")
+      return `${y}-${m}-${d}`
+    }
+
+    const windowStart = startOfLocalDay(new Date(forecastBase.getTime() - 6 * 24 * 60 * 60 * 1000))
+    const windowEnd = new Date(windowStart.getTime() + 7 * 24 * 60 * 60 * 1000 - 1)
+
+    const deals = await prisma.deal.findMany({
+      where: {
+        ...baseWhere,
+        createdAt: { gte: windowStart, lte: windowEnd },
+      },
+      select: { createdAt: true },
+    })
+
+    const countsByDay = new Map<string, number>()
+    for (const d of deals) {
+      const key = localDayKey(d.createdAt)
+      countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
+    }
+
+    // Map counts into forecast points in the same order we generated them
+    for (let i = 0; i < forecast.length; i++) {
+      const dayStart = new Date(windowStart.getTime() + i * 24 * 60 * 60 * 1000)
+      const key = localDayKey(dayStart)
+      forecast[i] = { ...forecast[i], value: countsByDay.get(key) || 0 }
+    }
+  } catch {
+    // If anything fails, keep the default zeros (chart will show empty)
+  }
+
   return {
     wonValueCents: wonValue._sum.valueCents || 0,
     wonValueTrend,

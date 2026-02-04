@@ -90,25 +90,15 @@ export async function DELETE(req: NextRequest) {
   const { ids } = parsed.data
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
-  const timestamp = Date.now()
 
-  // We can't use updateMany for complex updates like email/phone prefixing in Prisma easily without a raw query or loop.
-  // But for simple soft delete it works. However, to avoid conflicts, we might need a loop or raw SQL.
-  // Let's use a loop for safety since we want to prefix email/phone.
-  
   const contacts = await prisma.contact.findMany({
     where: { id: { in: ids }, workspaceId, deletedAt: null },
-    select: { id: true, email: true, phone: true }
+    select: { id: true }
   })
 
-  const results = await Promise.all(contacts.map(contact => 
-    prisma.contact.update({
-      where: { id: contact.id },
-      data: {
-        deletedAt: new Date(),
-        email: contact.email ? `__deleted_${timestamp}_${contact.email}` : contact.email,
-        phone: contact.phone ? `__deleted_${timestamp}_${contact.phone}` : contact.phone,
-      }
+  const results = await Promise.all(contacts.map(contact =>
+    prisma.contact.delete({
+      where: { id: contact.id, workspaceId },
     })
   ))
 

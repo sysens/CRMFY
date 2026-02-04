@@ -38,6 +38,9 @@ declare global {
   var __prismaWarmupDone: boolean | undefined
   var __readReplica: PrismaClient | undefined
   var __circuitBreaker: CircuitBreaker | undefined
+  /** Log "Database connected" faqat bir marta (Next.js dev da route almashtirganda qayta log chiqmasin) */
+  var __prismaConnectionLogged: boolean | undefined
+  var __prismaWarmupLogged: boolean | undefined
 }
 
 interface PoolConfig {
@@ -248,7 +251,10 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
       "warmup"
     )
     global.__prismaWarmupDone = true
-    logger.info("Database connection warmed up")
+    if (!global.__prismaWarmupLogged) {
+      global.__prismaWarmupLogged = true
+      logger.info("Database connection warmed up")
+    }
   } catch (error) {
     logger.warn({ err: error }, "Database warmup failed, will retry on first query")
   }

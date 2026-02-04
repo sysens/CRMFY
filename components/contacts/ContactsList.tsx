@@ -3,22 +3,17 @@
 import { useState } from 'react'
 import { 
   Search, Plus, Phone, Mail, User, MoreHorizontal,
-  Trash2, Filter, Download, CheckSquare, Square, UserPlus
+  Trash2, Filter, Download, UserPlus
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from '@/lib/utils'
 import type { Contact } from '@/lib/types/contact'
 import { ContactModal } from './ContactModal'
 import { ContactDetailModal } from './ContactDetailModal'
-import { 
-  useContacts, 
-  useContactActions, 
-  getContactDisplayName, 
-  getContactInitials, 
-  formatDate 
-} from './hooks/useContacts'
+import { useContacts, useContactActions, getContactDisplayName, getContactInitials, formatDate } from './hooks/useContacts'
 
 import type { RowComponentProps } from 'react-window'
 import { List } from 'react-window'
@@ -45,30 +40,29 @@ export function ContactsList() {
     setViewingContact(updated)
   }
 
-  const RowComponent = ({ index, style }: RowComponentProps) => {
+  const RowComponent = ({ index, style, selectedIds = [] }: RowComponentProps<{ selectedIds: string[] }>) => {
     const contact = contactsData.contacts[index]
     if (!contact) return <div style={style} />
 
+    const isSelected = selectedIds.includes(contact.id)
     return (
       <div 
         style={style}
         className={cn(
           "flex items-center hover:bg-accent cursor-pointer transition-colors border-b border-border",
           contact.archivedAt && "opacity-60",
-          actions.selectedIds.includes(contact.id) && "bg-blue-50/50 dark:bg-blue-900/20"
+          isSelected && "bg-blue-50/50 dark:bg-blue-900/20"
         )}
         onClick={() => setViewingContact(contact)}
       >
         <div className="w-10 py-3 px-4 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-          <button 
-            onClick={() => actions.toggleSelect(contact.id)}
-            className={cn(
-              "transition-colors",
-              actions.selectedIds.includes(contact.id) ? "text-blue-600" : "text-muted-foreground/50 hover:text-muted-foreground"
-            )}
-          >
-            {actions.selectedIds.includes(contact.id) ? <CheckSquare size={18} /> : <Square size={18} />}
-          </button>
+          <Checkbox
+            checked={isSelected}
+            onCheckedChange={() => actions.toggleSelect(contact.id)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`${getContactDisplayName(contact)}ni tanlash`}
+          />
         </div>
         <div className="flex-1 min-w-[200px] py-3 px-4 overflow-hidden">
           <div className="flex items-center gap-3">
@@ -257,13 +251,16 @@ export function ContactsList() {
           <div className="flex flex-col h-full">
             <div className="flex items-center bg-muted/50 border-b border-border sticky top-0 z-10 font-semibold text-xs text-muted-foreground uppercase tracking-wider">
               <div className="w-10 py-3 px-4 flex items-center justify-center">
-                <button onClick={() => actions.toggleSelectAll(contactsData.contacts)} className="text-muted-foreground/50 hover:text-blue-600">
-                  {actions.selectedIds.length === contactsData.contacts.length && contactsData.contacts.length > 0 ? (
-                    <CheckSquare size={18} className="text-blue-600" />
-                  ) : (
-                    <Square size={18} />
-                  )}
-                </button>
+                <Checkbox
+                  checked={
+                    contactsData.contacts.length > 0 &&
+                    actions.selectedIds.length === contactsData.contacts.length
+                  }
+                  onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label="Barchasini tanlash"
+                />
               </div>
               <div className="flex-1 min-w-[200px] py-3 px-4">Ism</div>
               <div className="flex-1 min-w-[200px] py-3 px-4">Kontakt ma'lumotlari</div>
@@ -278,13 +275,13 @@ export function ContactsList() {
                     <AutoSizer
                       renderProp={({ height, width }) => (
                         height && width ? (
-                          <List<Record<string, never>>
+                          <List<{ selectedIds: string[] }>
                             rowCount={contactsData.contacts.length} 
                             rowHeight={64} 
                             style={{ height, width }} 
                             className="custom-scrollbar"
                             rowComponent={RowComponent}
-                            rowProps={{}}
+                            rowProps={{ selectedIds: actions.selectedIds }}
                           />
                         ) : null
                       )}

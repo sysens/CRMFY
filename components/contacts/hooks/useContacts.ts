@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
+import { api, ApiError } from '@/lib/client/api'
 import type { Contact, ContactsResponse, CustomFieldDefinition } from '@/lib/types/contact'
 
 const LIMIT = 25
@@ -73,7 +74,7 @@ export function useContacts(): UseContactsReturn {
         ? `/api/contacts?${params}` 
         : `/api/contacts/list-with-metadata?${params}`
       
-      const res = await fetch(endpoint)
+      const res = await fetch(endpoint, { cache: 'no-store', credentials: 'include' })
       if (!res.ok) throw new Error('Failed to fetch')
       
       const data = await res.json()
@@ -170,60 +171,45 @@ export function useContactActions(): UseContactActionsReturn {
   const handleArchive = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const isArchived = !!contact.archivedAt
     try {
-      const res = await fetch(`/api/contacts/${contact.id}`, {
+      await api.request(`/api/contacts/${contact.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ archived: !isArchived }),
       })
-      if (res.ok) {
-        toast.success(isArchived ? 'Kontakt tiklandi' : 'Kontakt arxivlandi')
-        onSuccess()
-      }
+      toast.success(isArchived ? 'Kontakt tiklandi' : 'Kontakt arxivlandi')
+      onSuccess()
     } catch (err) {
-      toast.error('Kontaktni yangilashda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Kontaktni yangilashda xatolik')
     }
   }, [])
 
   const handleDelete = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const name = contact.name || contact.email || contact.phone || 'Kontakt'
-    if (!window.confirm(`${name}ni o'chirishni xohlaysizmi?`)) {
+    if (!window.confirm(`${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) {
       return
     }
 
     try {
-      const res = await fetch(`/api/contacts/${contact.id}`, {
-        method: 'DELETE',
-      })
-      if (res.ok) {
-        toast.success('Kontakt o\'chirildi')
-        onSuccess()
-      } else {
-        const data = await res.json()
-        toast.error(data.error || 'Kontaktni o\'chirishda xatolik')
-      }
+      await api.request(`/api/contacts/${contact.id}`, { method: 'DELETE' })
+      toast.success('Kontakt ro\'yxatdan va bazadan o\'chirildi')
+      onSuccess()
     } catch (err) {
-      toast.error('Kontaktni o\'chirishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Kontaktni o\'chirishda xatolik')
     }
   }, [])
 
   const handleBulkDelete = useCallback(async (onSuccess: () => void) => {
-    if (!window.confirm(`${selectedIds.length} ta kontaktni o'chirishni xohlaysizmi?`)) return
+    if (!window.confirm(`${selectedIds.length} ta kontaktni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) return
     setIsBulkActionLoading(true)
     try {
-      const res = await fetch('/api/contacts/bulk', {
+      await api.request('/api/contacts/bulk', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedIds }),
       })
-      if (res.ok) {
-        toast.success(`${selectedIds.length} ta kontakt o'chirildi`)
-        setSelectedIds([])
-        onSuccess()
-      } else {
-        toast.error('Ommaviy o\'chirishda xatolik')
-      }
+      toast.success(`${selectedIds.length} ta kontakt o'chirildi`)
+      setSelectedIds([])
+      onSuccess()
     } catch (err) {
-      toast.error('Ommaviy o\'chirishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Ommaviy o\'chirishda xatolik')
     } finally {
       setIsBulkActionLoading(false)
     }
@@ -232,20 +218,15 @@ export function useContactActions(): UseContactActionsReturn {
   const handleBulkChangeOwner = useCallback(async (ownerId: string, onSuccess: () => void) => {
     setIsBulkActionLoading(true)
     try {
-      const res = await fetch('/api/contacts/bulk', {
+      await api.request('/api/contacts/bulk', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedIds, ownerId }),
       })
-      if (res.ok) {
-        toast.success('Tanlangan kontaktlar mas\'uli o\'zgartirildi')
-        setSelectedIds([])
-        onSuccess()
-      } else {
-        toast.error('Ommaviy tahrirlashda xatolik')
-      }
+      toast.success('Tanlangan kontaktlar mas\'uli o\'zgartirildi')
+      setSelectedIds([])
+      onSuccess()
     } catch (err) {
-      toast.error('Ommaviy tahrirlashda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Ommaviy tahrirlashda xatolik')
     } finally {
       setIsBulkActionLoading(false)
     }

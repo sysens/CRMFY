@@ -71,7 +71,8 @@ export async function startMessageSubscriber(): Promise<void> {
               statusData.userId,
               { isOnline: statusData.isOnline, lastSeen: statusData.lastSeen }
             )
-            broadcastRealtime(statusData.workspaceId, {
+            // Fire-and-forget, but never allow unhandled promise rejections in Node
+            void broadcastRealtime(statusData.workspaceId, {
               type: 'user.status',
               payload: {
                 userId: statusData.userId,
@@ -79,6 +80,8 @@ export async function startMessageSubscriber(): Promise<void> {
                 isOnline: statusData.isOnline,
                 lastSeen: statusData.lastSeen,
               },
+            }).catch((err) => {
+              logger.warn({ err }, 'Failed to broadcast user.status realtime event')
             })
             return
           }

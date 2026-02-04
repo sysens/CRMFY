@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { getAppUrlBase } from "@/lib/server/app-url"
+import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import {
   OUTBOUND_MESSAGE_QUEUE,
@@ -193,8 +193,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     )
 
     // Chiquvchi xabar yuborilishi uchun navbatni darhol qayta ishlashni trigger qilamiz
-    // (tashqi cron bo‘lmasa ham xabar ketadi). Header va query ikkalasi – proxy header o‘chirsa ham ishlashi uchun.
-    const baseUrl = getAppUrlBase(req.nextUrl.origin)
+    // (tashqi cron bo‘lmasa ham xabar ketadi). Internal fetch uchun dev da http ishlatamiz (ERR_SSL_PACKET_LENGTH_TOO_LONG oldini olish).
+    const baseUrl = getAppUrlBaseForInternalFetch(req.nextUrl.origin)
     const cronSecret = process.env.CRON_SECRET
     if (baseUrl && cronSecret) {
       const url = `${baseUrl}/api/cron/process-queues?cron_secret=${encodeURIComponent(cronSecret)}`

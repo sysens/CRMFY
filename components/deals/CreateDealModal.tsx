@@ -82,7 +82,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
       await api.deals.create(payload)
 
       toast.success(SUCCESS_DEAL_CREATED)
-      onCreated()
+      await onCreated()
       onClose()
     } catch (err) {
       Sentry.captureException(err, {

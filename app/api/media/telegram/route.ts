@@ -12,6 +12,9 @@ const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 const telegramChannels = {
   downloadMedia: withTelegramPrefix("telegram:download-media"),
 }
+/** R2 URL cache: key = tg URL → value = R2 URL, 30 kun */
+const MEDIA_URL_CACHE_PREFIX = withTelegramPrefix("telegram:media-url:")
+const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
 
 // ✅ Singleton Redis publisher with proper cleanup
 let publisher: Redis | null = null
@@ -254,6 +257,37 @@ async function handleMTProtoMedia(
   }
 
   const [, channelAccountId, fileId] = match
+  const cacheKey = `${MEDIA_URL_CACHE_PREFIX}${channelAccountId}:${fileId}`
+
+  const cachedUrl = (await redis.get(cacheKey)) as string | null | undefined
+  if (typeof cachedUrl === "string" && cachedUrl.length > 0) {
+    if (range) {
+      const response = await fetch(cachedUrl, { headers: { Range: range } })
+      if (!response.ok || !response.body) {
+        return NextResponse.json(
+          { error: "Failed to fetch media from storage" },
+          { status: 502, headers: rateLimitHeaders }
+        )
+      }
+      const contentType = response.headers.get("content-type") || "application/octet-stream"
+      const contentRange = response.headers.get("content-range")
+      const contentLength = response.headers.get("content-length")
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: {
+          "Content-Type": contentType,
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Accept-Ranges": "bytes",
+          ...(contentRange ? { "Content-Range": contentRange } : {}),
+          ...(contentLength ? { "Content-Length": contentLength } : {}),
+          ...rateLimitHeaders,
+        },
+      })
+    }
+    logger.debug({ cacheKey }, "Media cache hit, redirecting to R2")
+    return NextResponse.redirect(cachedUrl, { headers: rateLimitHeaders })
+  }
+
   const requestId = `media-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
   const pub = getPublisher()
@@ -271,20 +305,28 @@ async function handleMTProtoMedia(
     workspaceId,
   }))
 
-  // ✅ Event-driven waiting (no polling)
+  // ✅ Event-driven waiting (no polling) – video uchun 90s (yuklab olish + R2 upload)
+  const MEDIA_WAIT_TIMEOUT_MS = 90000
   try {
-    const result = await waitForMediaResponse(requestId, 30000)
+    const result = await waitForMediaResponse(requestId, MEDIA_WAIT_TIMEOUT_MS)
     
     if (!result.success) {
-      logger.error({ requestId, error: result.error, code: result.code }, "Media download failed")
-      return NextResponse.json({ 
-        error: result.error || "Download failed",
-        code: result.code 
-      }, { status: 500, headers: rateLimitHeaders })
+      const isExpired = result.code === "FILE_REFERENCE_EXPIRED"
+      logger[isExpired ? "warn" : "error"]({ requestId, error: result.error, code: result.code }, "Media download failed")
+      return NextResponse.json(
+        {
+          error: result.error || "Download failed",
+          code: result.code ?? undefined,
+        },
+        { status: isExpired ? 410 : 500, headers: rateLimitHeaders }
+      )
     }
 
-    // ✅ Return R2 URL - redirect to it
+    // ✅ Return R2 URL - redirect to it va cache'ga yozish (keyingi so'rovlar tez)
     if (result.url) {
+      await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err) => {
+        logger.warn({ err, cacheKey }, "Failed to cache media R2 URL")
+      })
       if (range) {
         const response = await fetch(result.url, {
           headers: { Range: range },

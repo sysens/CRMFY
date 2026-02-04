@@ -27,11 +27,15 @@ export async function serializeDeal(workspaceId: string, dealId: string) {
 
   if (!deal) return null
 
-  // Serialize custom fields properly
+  // Serialize custom fields with all value columns so frontend parseCustomFieldValues works
   const customFields = customFieldValues.map(cfv => ({
     id: cfv.id,
     fieldId: cfv.fieldId,
-    value: cfv.valueJson,
+    valueString: cfv.valueString,
+    valueNumber: cfv.valueNumber != null ? Number(cfv.valueNumber) : null,
+    valueBool: cfv.valueBool,
+    valueDate: cfv.valueDate,
+    valueJson: cfv.valueJson,
     field: cfv.field,
   }))
 

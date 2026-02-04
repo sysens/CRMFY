@@ -238,22 +238,6 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       throw new ForbiddenError("No delete access")
     }
 
-    const now = new Date()
-    await prisma.$transaction([
-      prisma.contact.update({
-        where: { id: contact.id },
-        data: { deletedAt: now },
-      }),
-      prisma.task.updateMany({
-        where: { contactId: contact.id, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-      prisma.note.updateMany({
-        where: { contactId: contact.id, deletedAt: null },
-        data: { deletedAt: now },
-      })
-    ])
-
     await createAuditLog({
       action: AuditAction.DELETE,
       entityType: "contact",
@@ -269,8 +253,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         entityType: TimelineEntityType.contact,
         entityId: contact.id,
         type: "deleted",
-        payloadJson: { name: contact.name, deletedAt: now }
+        payloadJson: { name: contact.name }
       }
+    })
+
+    await prisma.contact.delete({
+      where: { id: contact.id, workspaceId: auth.workspace.id },
     })
 
     return NextResponse.json({ ok: true })

@@ -74,7 +74,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
         isActive ? "bg-accent border-border" : "bg-transparent"
       )}
     >
-      <div className="relative flex-shrink-0">
+      <div className="relative shrink-0">
         <Avatar className="h-12 w-12 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
           <AvatarFallback className="bg-primary/5 text-primary text-xs font-bold">
@@ -93,7 +93,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           <span className="font-bold truncate text-foreground text-[15px] leading-tight">
             {displayName}
           </span>
-          <span className={cn("text-[11px] flex-shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
+          <span className={cn("text-[11px] shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
             {lastMsgTime}
           </span>
         </div>
@@ -101,7 +101,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <span
               className={cn(
-                'w-1.5 h-1.5 rounded-full flex-shrink-0',
+                'w-1.5 h-1.5 rounded-full shrink-0',
                 isOnline ? 'bg-green-500' : 'bg-muted-foreground/50'
               )}
             />
@@ -121,7 +121,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           </div>
           
           {conversation.unreadCount > 0 && (
-            <div className="flex-shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
+            <div className="shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
               {conversation.unreadCount}
             </div>
           )}

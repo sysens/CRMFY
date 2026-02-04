@@ -91,13 +91,28 @@ export async function waitForMediaResponse(
   timeout: number = 30000
 ): Promise<MediaResponse> {
   const preConnectedSubscriber = getSharedSubscriber()
-  if (preConnectedSubscriber.status !== 'ready') {
+  // lazyConnect: true – connect() chaqirmaymiz; "connecting" da qayta connect() "already connecting" xatosini beradi.
+  // subscribe() va boshqa buyruqlar offline queue orqali ulanish tugaguncha navbatda turadi.
+  if (preConnectedSubscriber.status !== 'ready' && preConnectedSubscriber.status !== 'connecting') {
     try {
       await preConnectedSubscriber.connect()
     } catch (error) {
       logger.error({ error }, "Failed to connect shared media subscriber")
       throw error
     }
+  }
+  if (preConnectedSubscriber.status === 'connecting') {
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("Redis connect timeout")), 10000)
+      preConnectedSubscriber.once('ready', () => {
+        clearTimeout(t)
+        resolve()
+      })
+      preConnectedSubscriber.once('error', (err) => {
+        clearTimeout(t)
+        reject(err)
+      })
+    })
   }
 
   const responseKey = withTelegramPrefix(`telegram:media-response:${requestId}`)

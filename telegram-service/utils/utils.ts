@@ -40,10 +40,15 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
       const fileName = doc.attributes?.find((attr): attr is Api.DocumentAttributeFilename =>
         attr instanceof Api.DocumentAttributeFilename
       )?.fileName
+      const videoAttr = doc.attributes?.find((attr): attr is Api.DocumentAttributeVideo =>
+        attr instanceof Api.DocumentAttributeVideo
+      )
+      const isVideoNote = Boolean(videoAttr?.roundMessage)
       return {
         fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
         mimeType: doc.mimeType,
         fileName: fileName || `document_${doc.id.toString()}`,
+        isVideoNote,
       }
     }
   } else if (message.media instanceof Api.MessageMediaPhoto) {

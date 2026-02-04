@@ -27,6 +27,7 @@ export interface IncomingTelegramMessage {
     fileId: string
     mimeType?: string
     fileName?: string
+    isVideoNote?: boolean
   }
   /** Media album (guruhli rasm/video) uchun identifikator */
   groupedId?: string

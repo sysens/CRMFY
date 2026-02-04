@@ -143,6 +143,12 @@ export default function DashboardPage() {
     );
   }
 
+  // Hide branch widgets when workspace has no branches
+  const hasBranches = (stats?.allBranches?.length ?? 0) > 0
+  const visibleConfig = config
+    .filter((c) => c.visible)
+    .filter((c) => !(c.id === 'branch_performance' && !hasBranches))
+
   return (
     <div className="space-y-6">
       <IntegrationStatusAlerts />
@@ -178,11 +184,11 @@ export default function DashboardPage() {
         onDragEnd={handleDragEnd}
       >
         <SortableContext
-          items={config.filter(c => c.visible).map(c => c.id)}
+          items={visibleConfig.map(c => c.id)}
           strategy={rectSortingStrategy}
         >
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2">
-            {config.filter(c => c.visible).map(c => (
+            {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
                 {renderWidget(c.id, { stats, period, pipelineId, navigateToDeals })}
               </SortableWidget>

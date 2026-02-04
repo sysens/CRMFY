@@ -12,6 +12,7 @@ import { emitEvent, recordTimelineEvent } from '../../events'
 import { broadcastRealtime } from '../../realtime'
 import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
+import { telegramMediaQueue } from '../../queue'
 import { getPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
@@ -133,7 +134,7 @@ export async function handleIncomingTelegramMessage(
           externalMessageId: String(messageId),
           text: text || '',
           mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-          mediaType: mediaInfo?.mimeType,
+          mediaType: mediaInfo?.isVideoNote ? 'video_note' : (mediaInfo?.mimeType ?? undefined),
           mediaGroupId: groupedId,
           status: MessageStatus.sent,
           createdAt: messageAt,
@@ -150,9 +151,11 @@ export async function handleIncomingTelegramMessage(
           data: { lastMessageAt: messageAt },
         })
         void invalidateConversationsCache(workspaceId)
-        broadcastRealtime(workspaceId, {
+        void broadcastRealtime(workspaceId, {
           type: 'message.received',
           payload: { conversationId: existing.id, messageId: saved.id, message: saved },
+        }).catch((err) => {
+          logger.warn({ err, workspaceId, conversationId: existing.id }, 'Failed to broadcast message.received')
         })
       }
       return
@@ -213,9 +216,11 @@ export async function handleIncomingTelegramMessage(
     const ensureListUpdate = () => {
       if (isHistory) return
       void invalidateConversationsCache(workspaceId)
-      broadcastRealtime(workspaceId, {
+      void broadcastRealtime(workspaceId, {
         type: 'message.received',
         payload: { conversationId: conversation.id },
+      }).catch((err) => {
+        logger.warn({ err, workspaceId, conversationId: conversation.id }, 'Failed to broadcast message.received (ensureListUpdate)')
       })
     }
 
@@ -230,8 +235,10 @@ export async function handleIncomingTelegramMessage(
             direction: Direction.in,
             externalMessageId: String(messageId),
             text: text || '',
+            // Dastlab Telegram file reference (tg://...) bilan saqlaymiz,
+            // keyinchalik media worker R2 ga yuklab, mediaUrl ni yangilaydi.
             mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-            mediaType: mediaInfo?.mimeType,
+            mediaType: mediaInfo?.isVideoNote ? 'video_note' : (mediaInfo?.mimeType ?? undefined),
             mediaGroupId: groupedId, // Media album uchun
             status: MessageStatus.sent,
             createdAt: messageAt,
@@ -255,6 +262,23 @@ export async function handleIncomingTelegramMessage(
     if (!savedMessage) {
       if (!isHistory) ensureListUpdate()
       return
+    }
+
+    // Media bo'lsa, uni darhol fon rejimida R2 ga yuklash uchun navbatga qo'shamiz.
+    if (media && mediaInfo) {
+      try {
+        await telegramMediaQueue.add("process-media", {
+          channelAccountId,
+          workspaceId,
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          fileId: mediaInfo.fileId,
+          fileName: mediaInfo.fileName || `${workspaceId}/telegram/${mediaInfo.fileId}`,
+          mediaType: mediaInfo.mimeType || (mediaInfo.isVideoNote ? "video_note" : "application/octet-stream"),
+        })
+      } catch (error) {
+        logger.error({ err: error, messageId: savedMessage.id, workspaceId }, "Failed to enqueue telegram media download")
+      }
     }
 
     // Track metrics
