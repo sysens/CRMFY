@@ -14,6 +14,7 @@ export const telegramChannels = {
   downloadMedia: withTelegramPrefix('telegram:download-media'),
   downloadProfilePhoto: withTelegramPrefix('telegram:download-profile-photo'),
   activateClient: withTelegramPrefix('telegram:activate-client'),
+  markRead: withTelegramPrefix('telegram:mark-read'),
   authResponse: withTelegramPrefix('telegram:auth-response'),
   sent: withTelegramPrefix('telegram:sent'),
   userInfo: withTelegramPrefix('telegram:user-info'),

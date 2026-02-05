@@ -59,3 +59,9 @@ export interface DownloadProfilePhotoData {
   requestId: string
   workspaceId: string
 }
+
+export interface MarkChatReadData {
+  channelAccountId: string
+  chatId: string
+  workspaceId: string
+}

@@ -11,9 +11,10 @@ import { telegramChannels } from '../config/channels'
 import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
 import { handleReadReceipt } from '../messaging/read-receipt'
+import { handleInboxRead } from '../messaging/inbox-read'
 import { broadcastRealtime } from '../../realtime'
 import { saveTelegramUserStatus } from '../contact-status'
-import type { IncomingTelegramMessage, SessionTerminatedEvent, UserStatusUpdate, ReadReceiptUpdate } from '../types'
+import type { IncomingTelegramMessage, SessionTerminatedEvent, UserStatusUpdate, ReadReceiptUpdate, InboxReadUpdate } from '../types'
 
 let messageSubscriber: Redis | null = null
 
@@ -90,6 +91,13 @@ export async function startMessageSubscriber(): Promise<void> {
           if (rawData.type === 'read_receipt') {
             const receiptData = rawData as ReadReceiptUpdate
             await handleReadReceipt(receiptData)
+            return
+          }
+
+          // Inbox read – foydalanuvchi Telegram ilovasida kiruvchi xabarlarni o'qiganda
+          if (rawData.type === 'inbox_read') {
+            const inboxData = rawData as InboxReadUpdate
+            await handleInboxRead(inboxData)
             return
           }
 

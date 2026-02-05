@@ -126,3 +126,41 @@ export async function sendTelegramMessage(
     }
   })
 }
+
+/**
+ * Mark Telegram chat as read (CRM tomonidan).
+ *
+ * Bu yerda faqat Telegram servisiga signal yuboramiz; u readHistory chaqiradi
+ * va natijada UpdateReadHistoryInbox orqali mavjud `inbox_read` pipeline ishga tushadi.
+ */
+export async function markTelegramChatRead(
+  channelAccountId: string,
+  chatId: string,
+  workspaceId: string
+): Promise<void> {
+  if (!channelAccountId || typeof channelAccountId !== 'string') {
+    throw new TelegramValidationError('channelAccountId', 'Invalid or missing')
+  }
+
+  if (!chatId || (typeof chatId !== 'string' && typeof chatId !== 'number')) {
+    throw new TelegramValidationError('chatId', 'Invalid or missing')
+  }
+
+  if (!workspaceId || typeof workspaceId !== 'string') {
+    throw new TelegramValidationError('workspaceId', 'Invalid or missing')
+  }
+
+  const pub = getPublisher()
+  if (!pub) {
+    throw new TelegramConnectionError()
+  }
+
+  await pub.publish(
+    telegramChannels.markRead,
+    JSON.stringify({
+      channelAccountId,
+      chatId: String(chatId),
+      workspaceId,
+    })
+  )
+}

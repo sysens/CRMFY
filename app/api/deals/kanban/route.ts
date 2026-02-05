@@ -20,6 +20,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const cursor = searchParams.get("cursor") || undefined
   const limit = Math.min(parseInt(searchParams.get("limit") || "50", 10), 100)
   const stageId = searchParams.get("stageId") || undefined
+  const showClosedParam = searchParams.get("showClosed")
+  const showClosed =
+    showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
 
   const { columns, hasMore, nextCursor } = await dealService.getKanbanBoard({
     workspaceId: auth.workspace.id,
@@ -29,7 +32,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     branchId,
     cursor,
     limit,
-    stageId
+    stageId,
+    showClosed,
   })
 
   return NextResponse.json({

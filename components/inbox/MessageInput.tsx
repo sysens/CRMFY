@@ -23,6 +23,8 @@ interface MessageInputProps {
   sending: boolean;
   templates: Template[];
   filteredTemplates: Template[];
+  /** CRM'dan "o'qildi" deb belgilash tugmasi */
+  onMarkAsRead?: () => void;
 }
 
 export function MessageInput({
@@ -33,6 +35,7 @@ export function MessageInput({
   sending,
   templates,
   filteredTemplates,
+  onMarkAsRead,
 }: MessageInputProps) {
   const [showTemplates, setShowTemplates] = useState(false);
 
@@ -49,17 +52,31 @@ export function MessageInput({
   };
 
   return (
-    <div className="p-4 px-6 bg-background/80 backdrop-blur-md border-t flex-shrink-0 relative">
-      <div className="flex items-center gap-3 mb-3 text-[10px] px-1">
-        <div className="flex items-center gap-1.5 bg-primary/5 text-primary px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-primary/10">
-          <PlatformIcon provider={conversation.channel?.provider || 'default'} className="w-3.5 h-3.5" />
-          <span>{conversation.channel?.provider || 'Xabar'}</span>
-        </div>
-        {conversation.deal && (
-          <div className="flex items-center gap-1.5 bg-blue-500/10 text-blue-600 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-blue-500/20">
-            <Hash size={12} />
-            <span>{conversation.deal.title}</span>
+    <div className="p-4 px-6 bg-background/80 backdrop-blur-md border-t shrink-0 relative">
+      <div className="flex items-center justify-between gap-3 mb-3 text-[10px] px-1">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-primary/5 text-primary px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-primary/10">
+            <PlatformIcon provider={conversation.channel?.provider || 'default'} className="w-3.5 h-3.5" />
+            <span>{conversation.channel?.provider || 'Xabar'}</span>
           </div>
+          {conversation.deal && (
+            <div className="flex items-center gap-1.5 bg-blue-500/10 text-blue-600 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-blue-500/20">
+              <Hash size={12} />
+              <span>{conversation.deal.title}</span>
+            </div>
+          )}
+        </div>
+
+        {conversation.channel?.provider === 'telegram' && onMarkAsRead && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 rounded-full text-[10px] font-semibold whitespace-nowrap"
+            onClick={onMarkAsRead}
+          >
+            O&apos;qildi deb belgilansinmi?
+          </Button>
         )}
       </div>
 

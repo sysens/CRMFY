@@ -16,18 +16,18 @@ import {
     Trash2,
     History
   } from 'lucide-react';
-  import { cn } from '@/lib/utils';
-  import { Button } from '@/components/ui/button';
-  import { motion } from 'framer-motion';
-  import { useHotkeys } from 'react-hotkeys-hook';
-  import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-  } from "@/components/ui/tooltip";
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { motion } from 'framer-motion';
+import { useHotkeys } from 'react-hotkeys-hook';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { usePusher } from '@/lib/client/use-pusher';
-  
+import type { ConversationUpdatedEvent, MessageReceivedEvent } from '@/lib/types/pusher';
   export type View = 'desktop' | 'deals' | 'leads' | 'inbox' | 'tasks' | 'lists' | 'contacts' | 'settings' | 'administrator' | 'trash' | 'audit' | 'analytics';
 
 
@@ -59,20 +59,44 @@ export const Sidebar = ({
   useHotkeys('a', () => onNavigate('analytics'), { preventDefault: true });
   useHotkeys('s', () => onNavigate('settings'), { preventDefault: true });
 
+  const fetchUnread = useCallback(async () => {
+    try {
+      const res = await fetch('/api/inbox/unread-count');
+      if (res.ok) {
+        const data = await res.json();
+        setInboxUnread(data.totalUnread ?? 0);
+      }
+    } catch (err) {
+      console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
+    }
+  }, []);
+
   const handleUnreadUpdate = useCallback((data: { totalUnread?: number }) => {
     if (typeof data.totalUnread === 'number') {
       setInboxUnread(data.totalUnread);
     }
   }, []);
 
-  const handleMessageReceived = useCallback(() => {
-    setInboxUnread((prev) => prev + 1);
-  }, []);
+  const handleMessageReceived = useCallback((event: MessageReceivedEvent) => {
+    // Faqat kiruvchi (direction === 'in') xabarlar badge ni oshirishi kerak;
+    // shunda o'zingiz yuborgan xabarlar "yangi habar" sifatida hisoblanmaydi.
+    if (event.direction === 'in') {
+      fetchUnread();
+    }
+  }, [fetchUnread]);
+
+  const handleConversationUpdate = useCallback((event: ConversationUpdatedEvent) => {
+    // Agar unreadCount o'zgargan bo'lsa, umumiy badge ni backenddan qayta o'qiymiz
+    if (typeof event.unreadCount === 'number') {
+      fetchUnread();
+    }
+  }, [fetchUnread]);
 
   usePusher({
     workspaceId,
     onNotification: handleUnreadUpdate,
     onMessage: handleMessageReceived,
+    onConversationUpdate: handleConversationUpdate,
     enabled: !!workspaceId,
   });
 
@@ -102,18 +126,6 @@ export const Sidebar = ({
       }
     };
     fetchMe();
-  }, []);
-
-  const fetchUnread = useCallback(async () => {
-    try {
-      const res = await fetch('/api/inbox/unread-count');
-      if (res.ok) {
-        const data = await res.json();
-        setInboxUnread(data.totalUnread ?? 0);
-      }
-    } catch (err) {
-      console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
-    }
   }, []);
 
   useEffect(() => {

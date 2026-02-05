@@ -134,6 +134,26 @@ export function InboxPage() {
     updateMessage(messageId, { status });
   }, [updateMessage]);
 
+  const handleMarkAsRead = useCallback(async () => {
+    const conv = selectedConversation;
+    if (!conv || conv.channel?.provider !== 'telegram') return;
+
+    try {
+      const res = await fetch(`/api/inbox/conversations/${conv.id}/read`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.error || 'O\'qilgan sifatida belgilashda xatolik');
+        return;
+      }
+
+      // Lokal holatni darhol yangilaymiz
+      updateConversation(conv.id, { unreadCount: 0 });
+      window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
+    } catch {
+      toast.error('O\'qilgan sifatida belgilashda xatolik');
+    }
+  }, [selectedConversation, updateConversation]);
+
   useRealtimeEvents({
     onMessageReceived: handleMessageReceived,
     onMessageSent: handleMessageSent,
@@ -293,6 +313,7 @@ export function InboxPage() {
             onArchive={() => selectedId && handleConversationAction(selectedId, 'archive')}
             onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
             contactStatusOverride={selectedConversation ? userStatusMap[selectedConversation.externalChatId] : undefined}
+        onMarkAsRead={handleMarkAsRead}
           />
         </div>
 

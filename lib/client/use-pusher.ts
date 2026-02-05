@@ -165,25 +165,31 @@ export function usePusher({
     pusherRef.current = pusher
     const channelName = `private-workspace-${workspaceId}`
 
-    if (channelRef.current?.name === channelName) return
+    // Agar allaqachon shu workspacening kanaliga ulangan bo'lsak,
+    // eski kanalni qayta ishlatamiz va faqat yangi handlerlarni bind qilamiz.
+    let channel: Channel
+    if (channelRef.current && channelRef.current.name === channelName) {
+      channel = channelRef.current
+    } else {
+      if (channelRef.current) {
+        pusher.unsubscribe(channelRef.current.name)
+      }
+      channel = pusher.subscribe(channelName)
+      channelRef.current = channel
 
-    if (channelRef.current) {
-      pusher.unsubscribe(channelRef.current.name)
+      channel.bind("pusher:subscription_succeeded", () => {
+        connectionState = { ...connectionState, reconnectAttempts: 0 }
+        notifyStateListeners()
+      })
+
+      channel.bind("pusher:subscription_error", (err: { message?: string }) => {
+        console.error("Pusher subscription error:", err)
+        scheduleReconnect()
+      })
     }
 
-    const channel = pusher.subscribe(channelName)
-    channelRef.current = channel
-
-    channel.bind("pusher:subscription_succeeded", () => {
-      connectionState = { ...connectionState, reconnectAttempts: 0 }
-      notifyStateListeners()
-    })
-
-    channel.bind("pusher:subscription_error", (err: { message?: string }) => {
-      console.error("Pusher subscription error:", err)
-      scheduleReconnect()
-    })
-
+    // Har bir hook instansiyasi o'z handlerlarini bind qiladi –
+    // shunda Sidebar, Inbox va boshqa joylar parallel tinglay oladi.
     channel.bind("message.received", (data: PusherEventData) => {
       handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
     })
@@ -218,17 +224,17 @@ export function usePusher({
     })
 
     channel.bind("contact:change", (data: PusherEventData) => {
-        handleBatchedEvent<PusherEventData>(data, () => { })
-      })
+      handleBatchedEvent<PusherEventData>(data, () => {})
+    })
 
-      channel.bind("telegram.session_terminated", (data: PusherEventData) => {
-        window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
-      })
+    channel.bind("telegram.session_terminated", (data: PusherEventData) => {
+      window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
+    })
 
     channel.bind("telegram.auth_code_sent", (data: PusherEventData) => {
       window.dispatchEvent(new CustomEvent("telegram.auth_code_sent", { detail: data }))
     })
-    }, [workspaceId, enabled])
+  }, [workspaceId, enabled])
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimeoutRef.current) {

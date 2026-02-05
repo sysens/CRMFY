@@ -69,6 +69,21 @@ export interface ReadReceiptUpdate {
 }
 
 /**
+ * Inbox Read – foydalanuvchi Telegram ilovasida bizning kiruvchi xabarlarni o'qiganda
+ * (conversation.unreadCount ni CRM tarafda nolga tushirish uchun).
+ */
+export interface InboxReadUpdate {
+  type: 'inbox_read'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  /** Telegram tomonidan berilgan oxirgi o'qilgan xabar ID (informativ) */
+  maxId: number
+  timestamp: number
+}
+
+/**
  * Session Terminated Event
  */
 export interface SessionTerminatedEvent {

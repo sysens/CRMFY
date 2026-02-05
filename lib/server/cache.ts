@@ -134,7 +134,8 @@ export async function invalidateByTag(tag: string): Promise<number> {
 
 export async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
   await Promise.all([
-    invalidateByPattern(`dashboard:stats:${workspaceId}:*`),
+    // Dashboard stats SWR cache keys are prefixed with "swr:dashboard:stats:v5:<workspaceId>:*"
+    invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
     invalidateByPattern(`pipelines:${workspaceId}:*`),
     invalidateCache(`workspace:${workspaceId}`),
   ])
@@ -147,7 +148,9 @@ export async function invalidateContactCache(contactId: string): Promise<void> {
 export async function invalidateDealCache(dealId: string, workspaceId: string): Promise<void> {
   await Promise.all([
     invalidateCache(`deal:${dealId}`),
-    invalidateByPattern(`dashboard:stats:${workspaceId}:*`),
+    // Invalidate dashboard stats for this workspace so "Muvaffaqiyatli arizalar"
+    // va boshqa kartalar darhol yangilansin.
+    invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
   ])
 }
 

@@ -1,5 +1,5 @@
 import { usePusher } from '@/lib/client/use-pusher';
-import type { UserStatusEvent } from '@/lib/types/pusher';
+import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher';
 
 interface RealtimeEventPayload {
   messageId?: string;
@@ -57,9 +57,22 @@ export function useRealtimeEvents({
     }
   };
 
+  const handleConversationUpdate = (event: ConversationUpdatedEvent) => {
+    const convId = event.conversationId;
+    if (convId) {
+      // Suhbat yangilanganda (jumladan unreadCount = 0 bo'lganda) ro'yxatni yangilaymiz
+      onMessageReceived(convId);
+      // Global unread badge qayta hisoblanishi uchun signal beramiz
+      if (typeof event.unreadCount === 'number') {
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
+      }
+    }
+  };
+
   usePusher({
     workspaceId,
     onMessage: handleMessage,
+    onConversationUpdate: handleConversationUpdate,
     onUserStatus,
     enabled: !!workspaceId,
   });

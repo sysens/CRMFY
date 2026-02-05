@@ -202,6 +202,36 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               return
             }
 
+            // Inbox read – bizning kiruvchi xabarlarni (mijoz yuborgan) Telegram'da o'qiganda
+            if (update.className === 'UpdateReadHistoryInbox') {
+              const inboxUpdate = update as Api.UpdateReadHistoryInbox
+              const peer = inboxUpdate.peer
+              let chatIdStr: string | undefined
+              if (peer instanceof Api.PeerUser) {
+                chatIdStr = peer.userId?.toString()
+              } else if (peer instanceof Api.PeerChat) {
+                chatIdStr = peer.chatId?.toString()
+              } else if (peer instanceof Api.PeerChannel) {
+                chatIdStr = peer.channelId?.toString()
+              }
+              if (chatIdStr && inboxUpdate.maxId != null) {
+                await safeRedisPublish(
+                  publisher,
+                  telegramChannels.message,
+                  JSON.stringify({
+                    type: 'inbox_read',
+                    channelAccountId: channel.id,
+                    workspaceId: channel.workspaceId,
+                    chatId: chatIdStr,
+                    maxId: inboxUpdate.maxId,
+                    timestamp: Date.now(),
+                  })
+                )
+                logger.debug(`Inbox read: chatId=${chatIdStr}, maxId=${inboxUpdate.maxId}`)
+              }
+              return
+            }
+
             if (update.className === 'UpdateServiceNotification') {
               const svcUpdate = update as Api.UpdateServiceNotification
               logger.info(`Service notification for ${channel.id}: ${svcUpdate.message}`)

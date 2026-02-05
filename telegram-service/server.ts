@@ -12,6 +12,7 @@ import { initRedis, telegramChannels } from './utils/redis'
 import { handleDownloadMedia } from './handlers/download-media'
 import { handleDownloadProfilePhoto } from './handlers/download-profile-photo'
 import { handleSendMessage } from './handlers/send'
+import { handleMarkChatRead } from './handlers/mark-read'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
 import { updateActivity } from './utils/connection-manager'
@@ -72,6 +73,7 @@ if (subscriber) {
     channels.downloadMedia,
     channels.downloadProfilePhoto,
     channels.activateClient,
+    channels.markRead,
     (err) => {
       if (err) {
         logger.error('Failed to subscribe:', err)
@@ -116,6 +118,9 @@ if (subscriber) {
             break
           case channels.activateClient:
             await handleActivateClient(publisher, data)
+            break
+          case channels.markRead:
+            await handleMarkChatRead(publisher, data)
             break
         }
 

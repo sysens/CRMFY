@@ -73,12 +73,12 @@ export async function findStages(pipelineId: string) {
 }
 
 export async function findKanbanDeals(filters: DealKanbanFilters) {
-  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50 } = filters
+  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50, showClosed } = filters
 
   const where: Prisma.DealWhereInput = {
     workspaceId,
     deletedAt: null,
-    status: DealStatus.OPEN,
+    ...(showClosed ? {} : { status: DealStatus.OPEN }),
     ...(pipelineId && { pipelineId }),
     ...(stageId && { stageId }),
     ...(ownerId && { ownerId }),

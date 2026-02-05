@@ -24,6 +24,8 @@ export interface ChatAreaProps {
   onBlock: () => void
   /** Real-time contact status (Pusher) */
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
+  /** CRM dan "o'qildi" deb belgilash tugmasi uchun handler */
+  onMarkAsRead?: () => void
 }
 
 export function ChatArea({
@@ -44,6 +46,7 @@ export function ChatArea({
   onArchive,
   onBlock,
   contactStatusOverride,
+  onMarkAsRead,
 }: ChatAreaProps) {
   if (!conversation) {
     return <EmptyChatArea />
@@ -72,6 +75,7 @@ export function ChatArea({
             sending={sending}
             templates={templates}
             filteredTemplates={filteredTemplates}
+            onMarkAsRead={onMarkAsRead}
           />
         </div>
 

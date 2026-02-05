@@ -50,7 +50,7 @@ export function useDealDragDrop(
 
     if (!activeColumnId || !overColumnId || activeColumnId === overColumnId) return
 
-    setColumns((prev) => {
+        setColumns((prev) => {
       const activeItems = prev.find((col) => col.id === activeColumnId)?.deals || []
       const overItems = prev.find((col) => col.id === overColumnId)?.deals || []
       const activeIndex = activeItems.findIndex((i: Deal) => i.id === activeId)
@@ -76,7 +76,23 @@ export function useDealDragDrop(
         if (col.id === overColumnId) {
           const moved = activeItems[activeIndex]
           if (!moved) return col
-          const newDeals = [...col.deals.slice(0, newIndex), moved, ...col.deals.slice(newIndex)]
+
+          // When deal is moved to another column, update its stage/status locally
+          const updatedMoved: Deal = {
+            ...moved,
+            stageId: overColumnId,
+            status: {
+              label: col.title || col.name || "",
+              color: col.color || "text-muted-foreground",
+            },
+          }
+
+          const newDeals = [
+            ...col.deals.slice(0, newIndex),
+            updatedMoved,
+            ...col.deals.slice(newIndex),
+          ]
+
           return {
             ...col,
             deals: newDeals,
@@ -108,6 +124,9 @@ export function useDealDragDrop(
             extra: { dealId: activeId, stageId: overColumnId, status: res.status },
           })
           // Revert on error
+          await fetchBoard()
+        } else {
+          // On success, refetch board to sync with server (stage, status, stats)
           await fetchBoard()
         }
       } catch (err) {
