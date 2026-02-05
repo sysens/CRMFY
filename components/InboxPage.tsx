@@ -165,14 +165,15 @@ export function InboxPage() {
   useEffect(() => {
     if (selectedId) {
       const convId = selectedId;
-      fetchMessages(convId).then(() => {
+      const useCache = !!selectedConversation && (selectedConversation.unreadCount ?? 0) === 0;
+      fetchMessages(convId, { useCache }).then(() => {
         updateConversation(convId, { unreadCount: 0 });
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
       });
     } else {
       clearMessages();
     }
-  }, [selectedId, fetchMessages, clearMessages, updateConversation]);
+  }, [selectedId, selectedConversation?.unreadCount, fetchMessages, clearMessages, updateConversation]);
 
   /**
    * Xabar yuborish funksiyasi
