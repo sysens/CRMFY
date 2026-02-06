@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { checkApiRateLimit } from '@/lib/server/rate-limit'
+import { checkApiRateLimit, getApiRateLimitId } from '@/lib/server/rate-limit'
 
 /**
  * Proxy middleware for Next.js 16.1.1+
@@ -51,18 +51,12 @@ export async function proxy(request: NextRequest) {
   // Strict CSP (Can be adjusted based on needs)
   // response.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:;")
 
-  // 2. Rate Limiting for API
+  // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api')) {
-    // Determine rate limit type
-    let type: 'api' | 'search' | 'login' | 'webhook' = 'api'
-    if (pathname.startsWith('/api/search')) type = 'search'
-    if (pathname.startsWith('/api/auth/login')) type = 'login'
-    if (pathname.startsWith('/api/public')) type = 'webhook'
-
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0] || 
-               request.headers.get('x-real-ip') || 
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+               request.headers.get('x-real-ip') ||
                'unknown'
-    const rl = await checkApiRateLimit(`${type}:${ip}`)
+    const rl = await checkApiRateLimit(getApiRateLimitId(ip))
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },

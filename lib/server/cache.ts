@@ -6,6 +6,9 @@ const SECONDS_IN_MINUTE = 60
 const MINUTES_IN_HOUR = 60
 const SECONDS_IN_HOUR = SECONDS_IN_MINUTE * MINUTES_IN_HOUR
 
+/** Umumiy cache default TTL (sekund) — kattaroq = Redis SET/GET kamroq, ma’lumot uzoqroq yangilanadi */
+export const CACHE_DEFAULT_TTL_SECONDS = 2 * SECONDS_IN_HOUR
+
 /**
  * Cache TTL (Time To Live) values in seconds
  * - WORKSPACE: 1 hour - workspace data changes infrequently
@@ -65,7 +68,7 @@ export async function getCached<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function setCache(key: string, data: unknown, ttlSeconds: number = SECONDS_IN_HOUR, tags?: string[]): Promise<void> {
+export async function setCache(key: string, data: unknown, ttlSeconds: number = CACHE_DEFAULT_TTL_SECONDS, tags?: string[]): Promise<void> {
   try {
     await redis.set(key, JSON.stringify(data), { ex: ttlSeconds })
     

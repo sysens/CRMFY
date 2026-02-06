@@ -1,17 +1,18 @@
-import { redis } from "../redis"
+import { redis, getWithCache, deleteWithCache } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
 
 export const SESSION_TTL_SECONDS = 24 * 60 * 60
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60
-const SESSION_LOCAL_CACHE_TTL = 5 * 60 * 1000
+/** Session local cache: 10 min — Redis GET kamayadi (sahifa/API takroriy so‘rovlarda) */
+const SESSION_LOCAL_CACHE_TTL = 10 * 60 * 1000
 const SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000
 
 const SESSION_PREFIX = "session:"
 const REFRESH_PREFIX = "refresh:"
 
 const sessionLocalCache = new Map<string, { value: CachedSession; expiry: number }>()
-const SESSION_LOCAL_CACHE_MAX_SIZE = 1000
+const SESSION_LOCAL_CACHE_MAX_SIZE = 2000
 const CLEANUP_INTERVAL = 60 * 1000
 
 function cleanupExpiredEntries(): void {
@@ -141,7 +142,8 @@ export async function getRedisSession(sessionId: string): Promise<CachedSession 
   sessionLocalCache.delete(sessionId)
 
   try {
-    const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
+    const sessionKey = `${SESSION_PREFIX}${sessionId}`
+    const data = await getWithCache<string>(sessionKey, { localTtl: SESSION_LOCAL_CACHE_TTL })
     if (!data) return null
 
     const parsed = typeof data === "string" ? JSON.parse(data) : data
@@ -167,8 +169,9 @@ export async function getRedisSession(sessionId: string): Promise<CachedSession 
 }
 
 export async function deleteRedisSession(sessionId: string): Promise<void> {
+  const sessionKey = `${SESSION_PREFIX}${sessionId}`
   sessionLocalCache.delete(sessionId)
-  const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
+  const data = await redis.get<string>(sessionKey)
   if (data) {
       try {
         const parsed = typeof data === "string" ? JSON.parse(data) : data
@@ -178,7 +181,8 @@ export async function deleteRedisSession(sessionId: string): Promise<void> {
         logger.warn({ err: error, sessionId }, "[Session] Failed to parse session data during deletion")
       }
     }
-  await redis.del(`${SESSION_PREFIX}${sessionId}`)
+  await redis.del(sessionKey)
+  deleteWithCache(sessionKey)
 }
 
 export async function deleteAllUserSessions(userId: string): Promise<void> {

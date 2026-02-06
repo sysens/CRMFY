@@ -142,6 +142,7 @@ export function invalidateLocalCache(pattern?: string): void {
   }
 }
 
+/** TTL sekundda; uzoq saqlash uchun lib/server/cache.ts dagi CACHE_DEFAULT_TTL_SECONDS dan foydalanish mumkin */
 export const setRedisValue = async (key: string, value: unknown, ttlSeconds?: number) => {
   await setWithCache(key, value, ttlSeconds ? { ex: ttlSeconds } : undefined)
 }

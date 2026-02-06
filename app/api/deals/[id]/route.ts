@@ -42,13 +42,7 @@ const updateSchema = z.object({
   customFields: z.array(customFieldValueSchema).optional(),
 })
 
-import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
-
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ip = getIP(req)
-  const rateLimit = await checkApiRateLimit(`deal_get:${ip}`, 100, 60) // 100 requests per minute
-  if (!rateLimit.allowed) return NextResponse.json({ error: "Too many requests", retryAfter: rateLimit.retryAfter }, { status: 429 })
-
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })

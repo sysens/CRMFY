@@ -250,23 +250,25 @@ export function createWorker<T extends JobData>(
   let pollTimer: NodeJS.Timeout | null = null
 
   // ✅ Blocking pop worker (event-driven, no polling)
+  const EMPTY_QUEUE_DELAY_MS = 2000
+  const EMPTY_QUEUE_MAX_DELAY_MS = 10000
   const processJobsBlocking = async () => {
     let consecutiveErrors = 0
+    let emptyDelayMs = EMPTY_QUEUE_DELAY_MS
     const MAX_CONSECUTIVE_ERRORS = 5
-    
+
     while (isRunning) {
       try {
-        // ✅ Check if still running before operation
         if (!isRunning) break
-        
-        // ✅ Use RPOP with timeout (polling approach for Upstash Redis)
+
         const jobString = await redis.rpop(`${QUEUE_PREFIX}${name}`)
 
         if (!jobString) {
-          // No jobs available, wait before retry
-          await new Promise(resolve => setTimeout(resolve, 1000))
+          await new Promise(resolve => setTimeout(resolve, emptyDelayMs))
+          emptyDelayMs = Math.min(emptyDelayMs + 1000, EMPTY_QUEUE_MAX_DELAY_MS)
           continue
         }
+        emptyDelayMs = EMPTY_QUEUE_DELAY_MS
 
         let job: QueueJob<T>
         try {

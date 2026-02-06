@@ -3,8 +3,6 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
-
 const MAX_BULK_ITEMS = 100
 
 const bulkActionSchema = z.object({
@@ -13,15 +11,6 @@ const bulkActionSchema = z.object({
 })
 
 export async function PATCH(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
@@ -58,15 +47,6 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 

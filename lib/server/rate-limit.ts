@@ -1,12 +1,24 @@
 /**
  * Rate Limiting Middleware
- * 
+ *
  * Uses Redis for distributed rate limiting
  * Supports multiple strategies: fixed window, sliding window
+ * Short in-memory "pass" cache reduces Redis GET+INCR when same identifier is allowed repeatedly.
  */
 
 import { redis } from "./redis"
 import { logger } from "./logger"
+
+/** Bir xil identifier uchun so‘nggi “allowed” ni ~1s saqlab, Redis chaqiruvlarini kamaytiradi */
+const RATE_LIMIT_PASS_CACHE_MS = 800
+const rateLimitPassCache = new Map<string, number>()
+
+function cleanupRateLimitPassCache(): void {
+  const now = Date.now()
+  for (const [k, allowedAt] of rateLimitPassCache.entries()) {
+    if (now - allowedAt > RATE_LIMIT_PASS_CACHE_MS) rateLimitPassCache.delete(k)
+  }
+}
 
 interface RateLimitConfig {
   windowMs: number // Time window in milliseconds
@@ -42,6 +54,12 @@ export async function checkRateLimit(
   const windowEnd = windowStart + windowMs
   const resetAt = new Date(windowEnd)
 
+  const cachedAllowedAt = rateLimitPassCache.get(key)
+  if (cachedAllowedAt != null && now - cachedAllowedAt < RATE_LIMIT_PASS_CACHE_MS) {
+    return { allowed: true, remaining: Math.max(0, maxRequests - 1), resetAt }
+  }
+  if (rateLimitPassCache.size > 5000) cleanupRateLimitPassCache()
+
   try {
     // Get current count
     const current = await redis.get(key)
@@ -73,6 +91,7 @@ export async function checkRateLimit(
       await redis.pexpire(key, windowMs)
     }
 
+    rateLimitPassCache.set(key, now)
     return {
       allowed: true,
       remaining: Math.max(0, maxRequests - newCount),
@@ -239,6 +258,14 @@ export function getIP(req: any): string {
   
   // Fallback
   return req.ip || req.socket?.remoteAddress || 'unknown'
+}
+
+/**
+ * Bitta umumiy API rate limit kaliti — barcha API route larda shu ID ishlatilsa
+ * bir IP uchun bitta Redis kalit (ratelimit:api:api:IP) bo‘ladi, GET+INCR kamayadi.
+ */
+export function getApiRateLimitId(ip: string): string {
+  return `api:${ip}`
 }
 
 // ✅ Legacy API wrapper for backward compatibility
