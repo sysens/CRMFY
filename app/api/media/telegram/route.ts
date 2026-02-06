@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
+import { prisma } from "@/lib/server/db"
 import { redis } from "@/lib/server/redis"
 import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
 import { logger } from "@/lib/server/logger"
@@ -327,6 +328,21 @@ async function handleMTProtoMedia(
       await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err) => {
         logger.warn({ err, cacheKey }, "Failed to cache media R2 URL")
       })
+      // DB dagi eski tg:// mediaUrl ni ham R2 URL ga yangilab qo'yamiz (worker'siz ham ishlashi uchun)
+      try {
+        const dbMediaUrl = `tg://${channelAccountId}/${fileId}`
+        await prisma.message.updateMany({
+          where: {
+            workspaceId,
+            mediaUrl: dbMediaUrl,
+          },
+          data: {
+            mediaUrl: result.url,
+          },
+        })
+      } catch (err) {
+        logger.warn({ err, cacheKey, workspaceId }, "Failed to update message mediaUrl to R2 URL")
+      }
       if (range) {
         const response = await fetch(result.url, {
           headers: { Range: range },
