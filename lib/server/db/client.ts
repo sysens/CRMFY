@@ -8,7 +8,7 @@
  * - Circuit breaker pattern (database xatolarini boshqarish)
  * - Automatic retry with exponential backoff
  * - Read replica support
- * - Serverless environment optimization (Vercel, AWS Lambda)
+ * - Serverless / managed platform optimization (Railway, Neon, Lambda)
  * - Connection warmup for cold starts
  * - Slow query logging (development mode)
  * 

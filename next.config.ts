@@ -89,8 +89,6 @@ export default withSentryConfig(nextConfig, {
   },
 
   webpack: {
-    automaticVercelMonitors: true,
-
     treeshake: {
       removeDebugLogging: true,
     },

@@ -1,14 +1,12 @@
 import pino from "pino";
 
 const isDev = process.env.NODE_ENV === "development";
-const isVercel = !!process.env.VERCEL;
+const isRailway = !!process.env.RAILWAY_ENVIRONMENT || !!process.env.RAILWAY_PROJECT_ID;
 
-// Vercel serverless environment da transport ishlamaydi
-// Oddiy console logging ishlatamiz
+// Railway da loglar stdout ga – Deploy Logs da ko‘rinadi
 let logger: pino.Logger;
 
-if (isVercel) {
-  // Vercel uchun oddiy pino (transport siz)
+if (isRailway) {
   logger = pino({
     level: process.env.LOG_LEVEL || "info",
     base: {
@@ -62,7 +60,7 @@ if (isVercel) {
     },
   });
 } else {
-  // Local development uchun transport bilan
+  // Local yoki boshqa VM'lar uchun transport bilan
   const targets: pino.TransportTargetOptions<Record<string, any>>[] = [];
 
   if (isDev) {

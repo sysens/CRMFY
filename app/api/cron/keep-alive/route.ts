@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 
 export const dynamic = "force-dynamic"
 
-// Vercel cron: */10 * * * * (har 10 daqiqada)
+// Railway cron yoki tashqi ping: har 10 daqiqada /api/cron/keep-alive chaqirish tavsiya etiladi
 export async function GET() {
   const telegramServiceUrl = process.env.TELEGRAM_SERVICE_URL
   
