@@ -1,8 +1,10 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import * as Sentry from '@sentry/nextjs'
+import useSWR, { mutate as globalMutate } from 'swr'
 import { useSearchParams } from 'next/navigation'
+import { api } from '@/lib/client/api'
 import type { DealColumn } from '../types'
 
 interface KanbanColumn {
@@ -13,6 +15,19 @@ interface KanbanColumn {
   deals: KanbanDeal[]
 }
 
+interface KanbanDealContact {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+}
+
+interface KanbanDealOwner {
+  id: string
+  name: string | null
+  email: string | null
+}
+
 interface KanbanDeal {
   id: string
   title: string
@@ -20,6 +35,8 @@ interface KanbanDeal {
   currency: string
   createdAt: string
   tags?: string[]
+  contact?: KanbanDealContact | null
+  owner?: KanbanDealOwner | null
   _count?: { tasks: number }
 }
 
@@ -36,10 +53,40 @@ interface UseKanbanDataReturn {
   fetchBoard: () => Promise<void>
 }
 
+type StageType = 'normal' | 'won' | 'lost'
+
+function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: string): DealColumn[] {
+  if (!data.columns || !Array.isArray(data.columns)) return []
+  return data.columns.map((col: KanbanColumn) => ({
+    id: col.id,
+    title: col.name,
+    color: col.color,
+    stageType: (col.stageType === 'normal' || col.stageType === 'won' || col.stageType === 'lost' ? col.stageType : undefined) as StageType | undefined,
+    borderClass: 'border-t-border',
+    deals: (col.deals || []).map((d: KanbanDeal) => ({
+      id: d.id,
+      dealId: d.title,
+      title: d.title,
+      value: d.valueCents,
+      valueCents: d.valueCents,
+      currency: d.currency,
+      date: new Date(d.createdAt).toLocaleDateString('uz-UZ'),
+      createdAt: d.createdAt,
+      pipelineId,
+      stageId: col.id,
+      status: { label: col.name, color: col.color || 'hsl(var(--muted-foreground))' },
+      tags: (d.tags || []).map((t: string) => ({ label: t, color: 'bg-muted text-muted-foreground' })),
+      overdueTaskCount: d._count?.tasks || 0,
+      customFields: [],
+      contact: d.contact ? { id: d.contact.id, name: d.contact.name, email: d.contact.email, phone: d.contact.phone } : null,
+      owner: d.owner ? { id: d.owner.id, name: d.owner.name, email: d.owner.email } : null,
+    })),
+  }))
+}
+
 export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataReturn {
   const { pipelineId, showClosedDeals, onBoardUpdate } = options
   const [columns, setColumns] = useState<DealColumn[]>([])
-  const [isLoading, setIsLoading] = useState(true)
 
   const searchParams = useSearchParams()
   const urlBranchId = searchParams.get('branchId')
@@ -49,80 +96,52 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
   const urlStartDate = searchParams.get('startDate')
   const urlEndDate = searchParams.get('endDate')
 
-  const fetchBoard = useCallback(async () => {
-    if (!pipelineId) return
-    
-    setIsLoading(true)
-    try {
-      const params = new URLSearchParams()
-      params.append('pipelineId', pipelineId)
-      params.append('showClosed', showClosedDeals.toString())
-      
-      if (urlBranchId) params.append('branchId', urlBranchId)
-      if (urlOwnerId) params.append('ownerId', urlOwnerId)
-      if (urlLeadSourceId) params.append('leadSourceId', urlLeadSourceId)
-      if (urlStageId) params.append('stageId', urlStageId)
-      if (urlStartDate) params.append('startDate', urlStartDate)
-      if (urlEndDate) params.append('endDate', urlEndDate)
+  const key = (() => {
+    if (!pipelineId) return null
+    const params = new URLSearchParams()
+    params.append('pipelineId', pipelineId)
+    params.append('showClosed', showClosedDeals.toString())
+    if (urlBranchId) params.append('branchId', urlBranchId)
+    if (urlOwnerId) params.append('ownerId', urlOwnerId)
+    if (urlLeadSourceId) params.append('leadSourceId', urlLeadSourceId)
+    if (urlStageId) params.append('stageId', urlStageId)
+    if (urlStartDate) params.append('startDate', urlStartDate)
+    if (urlEndDate) params.append('endDate', urlEndDate)
+    return `/api/deals/kanban?${params.toString()}`
+  })()
 
-      const res = await fetch(`/api/deals/kanban?${params.toString()}`)
-      if (!res.ok) throw new Error('Failed to fetch board data')
-      
-      const contentType = res.headers.get('content-type')
-      if (!contentType || !contentType.includes('application/json')) {
-        throw new Error('Non-JSON response')
-      }
-      
-      const data = await res.json()
-      
-      if (data.columns) {
-        const mappedColumns: DealColumn[] = data.columns.map((col: KanbanColumn) => ({
-          id: col.id,
-          title: col.name,
-          color: col.color,
-          stageType: col.stageType,
-          borderClass: 'border-t-border',
-          deals: (col.deals || []).map((d: KanbanDeal) => ({
-            id: d.id,
-            dealId: d.title,
-            title: d.title,
-            value: d.valueCents,
-            valueCents: d.valueCents,
-            currency: d.currency,
-            date: new Date(d.createdAt).toLocaleDateString(),
-            createdAt: d.createdAt,
-            pipelineId: pipelineId,
-            stageId: col.id,
-            status: { label: col.name, color: col.color || 'hsl(var(--muted-foreground))' },
-            tags: (d.tags || []).map((t: string) => ({ label: t, color: 'bg-muted text-muted-foreground' })),
-            overdueTaskCount: d._count?.tasks || 0,
-            customFields: []
-          }))
-        }))
-        setColumns(mappedColumns)
-      }
-      
-      onBoardUpdate?.()
-    } catch (err) {
-      Sentry.captureException(err, {
-        tags: { component: 'useKanbanData', action: 'fetch-board' },
-        extra: { pipelineId, showClosed: showClosedDeals },
-      })
-    } finally {
-      setIsLoading(false)
-    }
-  }, [pipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate, onBoardUpdate])
+  const fetcher = useCallback((url: string) => api.request<{ columns?: KanbanColumn[] }>(url), [])
+
+  const { data, isLoading, mutate } = useSWR(key, fetcher, {
+    revalidateOnFocus: false,
+  })
 
   useEffect(() => {
-    if (pipelineId) {
-      fetchBoard()
+    if (data && pipelineId) {
+      setColumns(mapResponseToColumns(data, pipelineId))
+      onBoardUpdate?.()
+    } else if (!key) {
+      setColumns([])
     }
-  }, [pipelineId, showClosedDeals, urlBranchId, urlOwnerId, urlLeadSourceId, urlStageId, urlStartDate, urlEndDate])
+  }, [data, pipelineId, key, onBoardUpdate])
+
+  const fetchBoard = useCallback(async () => {
+    if (key) {
+      try {
+        await globalMutate(key)
+      } catch (err) {
+        Sentry.captureException(err, {
+          tags: { component: 'useKanbanData', action: 'mutate' },
+          extra: { pipelineId, showClosed: showClosedDeals },
+        })
+      }
+    }
+  }, [key, pipelineId, showClosedDeals])
 
   return {
     columns,
     setColumns,
-    isLoading,
+    isLoading: !!key && isLoading,
     fetchBoard,
   }
 }

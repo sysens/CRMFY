@@ -1,0 +1,102 @@
+'use client'
+
+import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { STAGE_TYPE_OPTIONS } from './types'
+import type { StageRow, StageType } from './types'
+
+interface EditStageDialogProps {
+  stage: StageRow | null
+  onClose: () => void
+  name: string
+  onNameChange: (v: string) => void
+  color: string
+  onColorChange: (v: string) => void
+  stageType: StageType
+  onStageTypeChange: (v: StageType) => void
+  order: number
+  onOrderChange: (v: number) => void
+  onSave: () => void
+  saving: boolean
+}
+
+export function EditStageDialog({
+  stage,
+  onClose,
+  name,
+  onNameChange,
+  color,
+  onColorChange,
+  stageType,
+  onStageTypeChange,
+  order,
+  onOrderChange,
+  onSave,
+  saving,
+}: EditStageDialogProps) {
+  if (!stage) return null
+
+  return (
+    <Dialog open={!!stage} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Bosqichni tahrirlash</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-4">
+          <div className="space-y-2">
+            <Label>Voronka</Label>
+            <Input value={stage.pipelineName} disabled className="bg-muted" />
+          </div>
+          <div className="space-y-2">
+            <Label>Bosqich nomi</Label>
+            <Input value={name} onChange={(e) => onNameChange(e.target.value)} />
+          </div>
+          <div className="space-y-2">
+            <Label>Rang</Label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={color}
+                onChange={(e) => onColorChange(e.target.value)}
+                className="h-10 w-14 rounded border border-border bg-background cursor-pointer"
+              />
+              <Input value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Kategoriya</Label>
+            <Select value={stageType} onValueChange={(v) => onStageTypeChange(v as StageType)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STAGE_TYPE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Tartib</Label>
+            <Input type="number" value={order} onChange={(e) => onOrderChange(Number(e.target.value) || 0)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Bekor
+          </Button>
+          <Button onClick={onSave} disabled={saving}>
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            <span className="ml-2">Saqlash</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

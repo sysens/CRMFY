@@ -548,6 +548,28 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
           }
 
+          // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender
+          if (out && effectiveChatId && client && isPrivateByPeer) {
+            try {
+              const peerEntity = await client.getEntity(effectiveChatId)
+              if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+                const u = peerEntity as Api.User
+                firstName = u.firstName
+                lastName = u.lastName || undefined
+                username = u.username || undefined
+                phone = u.phone || undefined
+                const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
+                try {
+                  avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
+                } catch {
+                  // ignore
+                }
+              }
+            } catch (e) {
+              logger.debug(`Outgoing: could not get peer entity: ${e instanceof Error ? e.message : String(e)}`)
+            }
+          }
+
           const rawText = message.message ?? message.text ?? ''
           const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
           const messageData = {
@@ -557,11 +579,11 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             messageId: message.id,
             text,
             fromId: senderId,
-            firstName, // Yangi
-            lastName, // Yangi
-            username, // Yangi
-            phone, // Yangi
-            avatarUrl, // Yangi
+            firstName,
+            lastName,
+            username,
+            phone,
+            avatarUrl,
             media: mediaInfo ? true : false,
             mediaInfo,
             groupedId, // Media album uchun

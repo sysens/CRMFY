@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Sidebar, View } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { useRouter, usePathname } from 'next/navigation'
@@ -28,8 +28,29 @@ interface DashboardShellProps {
 
 export function DashboardShell({ children, user, workspace }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
+
+  useEffect(() => {
+    setDisplayUser(user)
+  }, [user])
+
+  useEffect(() => {
+    const onProfileUpdated = async () => {
+      try {
+        const res = await fetch('/api/me', { cache: 'no-store', credentials: 'include' })
+        if (res.ok) {
+          const data = await res.json()
+          if (data?.user) setDisplayUser(data.user)
+        }
+      } catch {
+        // ignore
+      }
+    }
+    window.addEventListener('crm:profile-updated', onProfileUpdated)
+    return () => window.removeEventListener('crm:profile-updated', onProfileUpdated)
+  }, [])
 
   const getCurrentView = (): View => {
     const routePrefixes: Array<{ prefix: string; view: View }> = [
@@ -38,8 +59,8 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       { prefix: '/leads', view: 'leads' },
       { prefix: '/inbox', view: 'inbox' },
       { prefix: '/tasks', view: 'tasks' },
-      { prefix: '/lists', view: 'lists' },
       { prefix: '/contacts', view: 'contacts' },
+      { prefix: '/settings/universities', view: 'universities' },
       { prefix: '/settings', view: 'settings' },
       { prefix: '/administrator', view: 'administrator' },
       { prefix: '/analytics', view: 'analytics' },
@@ -56,9 +77,9 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       case 'leads': return 'Lidlar'
       case 'inbox': return 'Inbox'
       case 'tasks': return 'Tasks'
-      case 'lists': return 'Lists'
       case 'contacts': return 'Contacts'
-      case 'settings': return 'Settings'
+      case 'universities': return 'Universitetlar'
+      case 'settings': return 'Sozlamalar'
       case 'administrator': return 'System Admin'
       case 'analytics': return 'Analytics'
       default: return 'Dashboard'
@@ -72,8 +93,8 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       leads: '/leads',
       inbox: '/inbox',
       tasks: '/tasks',
-      lists: '/lists',
       contacts: '/contacts',
+      universities: '/settings/universities',
       settings: '/settings',
       administrator: '/administrator',
       analytics: '/analytics',
@@ -101,7 +122,7 @@ return (
               <Header 
                 onMenuClick={() => setSidebarOpen(true)} 
                 title={getPageTitle(currentView)}
-                userName={user.name || user.email}
+                userName={displayUser.name || displayUser.email}
               />
               
               <main className="flex-1 min-h-0 p-4 lg:p-6 overflow-auto">

@@ -8,7 +8,7 @@ import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/respo
 const RESOURCES = [
   "deals", "contacts", "leads", "tasks", "inbox", "analytics",
   "settings", "members", "pipelines", "automations", "applications",
-  "universities", "commissions", "reports", "workflows"
+  "universities", "reports", "workflows"
 ] as const
 
 const ACTIONS = ["view", "create", "edit", "delete", "export"] as const

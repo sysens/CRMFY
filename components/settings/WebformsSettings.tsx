@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { api } from "@/lib/client/api"
 
 const FIELD_TYPES = [
   { value: "text", label: "Matn" },
@@ -257,13 +258,10 @@ const WebformsSettings = () => {
       }
       const method = builder.id ? "PUT" : "POST"
       const url = builder.id ? `/api/webforms/${builder.id}` : "/api/webforms"
-      const res = await fetch(url, {
+      await api.request(url, {
         method,
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to save webform")
       resetBuilder()
       await loadWebforms()
       if (builder.id) await fetchDetail(builder.id)
@@ -278,9 +276,7 @@ const WebformsSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/webforms/${id}`, { method: "DELETE" })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to delete webform")
+      await api.request(`/api/webforms/${id}`, { method: "DELETE" })
       await loadWebforms()
       setDetails((prev) => {
         const next = { ...prev }

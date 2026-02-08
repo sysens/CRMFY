@@ -42,9 +42,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   members: 'Xodimlar',
   pipelines: 'Voronkalar',
   automations: 'Avtomatizatsiya',
-  applications: 'Arizalar',
   universities: 'Universitetlar',
-  commissions: 'Komissiyalar',
   reports: 'Hisobotlar',
   workflows: 'Workflow',
 }
@@ -244,85 +242,89 @@ export default function RolesSettings() {
       </CardContent>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
+        <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-4 gap-0">
+          <DialogHeader className="shrink-0 pb-2">
             <DialogTitle>
               {editingRole ? 'Rolni tahrirlash' : 'Yangi rol'}
             </DialogTitle>
           </DialogHeader>
-          
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="details">Asosiy</TabsTrigger>
-              <TabsTrigger value="permissions">Ruxsatlar</TabsTrigger>
-            </TabsList>
-            
-            <TabsContent value="details" className="space-y-4 mt-4">
-              <div className="space-y-2">
-                <Label>Rol nomi</Label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Manager"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Tavsif</Label>
-                <Textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Rol haqida qisqacha"
-                  rows={2}
-                />
-              </div>
-            </TabsContent>
-            
-            <TabsContent value="permissions" className="mt-4">
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted">
-                    <tr>
-                      <th className="text-left p-2 font-medium">Resurs</th>
-                      {actions.map(action => (
-                        <th key={action} className="text-center p-2 font-medium">
-                          {ACTION_LABELS[action] || action}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {resources.map(resource => (
-                      <tr key={resource} className="border-t">
-                        <td className="p-2 font-medium">
-                          {RESOURCE_LABELS[resource] || resource}
-                        </td>
-                        {actions.map(action => (
-                          <td key={action} className="text-center p-2">
-                            <Checkbox
-                              checked={permissions[resource]?.[action] || false}
-                              onCheckedChange={() => togglePermission(resource, action)}
-                            />
-                          </td>
+
+          <div className="flex-1 min-h-0 overflow-y-auto py-2">
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <TabsList className="grid w-full grid-cols-2 shrink-0">
+                <TabsTrigger value="details">Asosiy</TabsTrigger>
+                <TabsTrigger value="permissions">Ruxsatlar</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="details" className="space-y-4 mt-4">
+                <div className="space-y-2">
+                  <Label>Rol nomi</Label>
+                  <Input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Manager"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Tavsif</Label>
+                  <Textarea
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    placeholder="Rol haqida qisqacha"
+                    rows={2}
+                  />
+                </div>
+              </TabsContent>
+
+              <TabsContent value="permissions" className="mt-4">
+                <div className="border rounded-lg overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted">
+                        <tr>
+                          <th className="text-left p-2 font-medium">Resurs</th>
+                          {actions.map(action => (
+                            <th key={action} className="text-center p-2 font-medium">
+                              {ACTION_LABELS[action] || action}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {resources.map(resource => (
+                          <tr key={resource} className="border-t">
+                            <td className="p-2 font-medium">
+                              {RESOURCE_LABELS[resource] || resource}
+                            </td>
+                            {actions.map(action => (
+                              <td key={action} className="text-center p-2">
+                                <Checkbox
+                                  checked={permissions[resource]?.[action] || false}
+                                  onCheckedChange={() => togglePermission(resource, action)}
+                                />
+                              </td>
+                            ))}
+                          </tr>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {editingRole && (
-                <Button 
-                  className="mt-4" 
-                  onClick={handleSavePermissions}
-                  disabled={saving}
-                >
-                  {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                  Ruxsatlarni saqlash
-                </Button>
-              )}
-            </TabsContent>
-          </Tabs>
-          
-          <DialogFooter>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                {editingRole && (
+                  <Button
+                    className="mt-4"
+                    onClick={handleSavePermissions}
+                    disabled={saving}
+                  >
+                    {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                    Ruxsatlarni saqlash
+                  </Button>
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
+
+          <DialogFooter className="shrink-0 pt-4 border-t border-border mt-2">
             <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
               Bekor qilish
             </Button>

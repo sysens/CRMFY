@@ -160,6 +160,7 @@ model Deal {
   tasks         Task[]
   internalMessages InternalMessage[]
   observers        User[]            @relation("DealObservers")
+  applications     Application[]
 
   @@index([workspaceId, deletedAt])
   @@index([workspaceId, pipelineId, stageId])

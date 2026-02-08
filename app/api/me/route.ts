@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetToken } from "@/lib/server/auth"
+import { updateSessionUser } from "@/lib/server/auth/redis-session"
 import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
@@ -121,6 +122,14 @@ export async function PATCH(req: NextRequest) {
       }
 
       return user
+    })
+
+    await updateSessionUser(auth.session.id, {
+      id: updatedUser.id,
+      email: updatedUser.email,
+      name: updatedUser.name,
+      avatarUrl: updatedUser.avatarUrl,
+      isAdmin: updatedUser.isAdmin,
     })
 
     return jsonSuccess({

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Save, User as UserIcon, Building2, Lock, Mail } from 'lucide-react'
+import { toast } from 'sonner'
 
+import { api } from '@/lib/client/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -24,7 +26,6 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
 
   const isAdmin = userRole === 'admin'
 
@@ -35,8 +36,8 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const loadData = async () => {
     try {
       const [workspaceRes, meRes] = await Promise.all([
-        fetch('/api/settings/workspace'),
-        fetch('/api/me')
+        fetch('/api/settings/workspace', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/me', { cache: 'no-store', credentials: 'include' })
       ])
       
       const workspaceData = await workspaceRes.json()
@@ -64,23 +65,12 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
     setError(null)
 
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Upload failed')
-      }
-
-      const { url } = await res.json()
+      const { url } = await api.upload.file(file)
       setAvatarUrl(url)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+      const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setUploading(false)
     }
@@ -89,54 +79,46 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const handleSaveProfile = async () => {
     setSaving(true)
     setError(null)
-    setSuccess(false)
     try {
-      // 1. Save Profile info
-      const profileRes = await fetch('/api/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: userName.trim(),
-          email: userEmail.trim(),
-          password: password || undefined,
-          avatarUrl: avatarUrl.trim()
-        }),
-      })
-      
-      const profileData = await profileRes.json()
-      
-      if (!profileRes.ok) {
-        throw new Error(profileData.error || 'Failed to update profile')
+      const profilePayload = {
+        name: userName.trim(),
+        email: userEmail.trim(),
+        password: password || undefined,
+        avatarUrl: avatarUrl.trim() || null,
       }
 
-      // 2. Save Workspace info (only if admin)
-      if (isAdmin) {
-        const workspaceRes = await fetch('/api/settings/workspace', {
+      const profileData = await api.request<{
+        user?: { id: string; email: string; name: string | null; avatarUrl: string | null }
+        emailVerificationSent?: boolean
+      }>('/api/me', {
+        method: 'PATCH',
+        body: JSON.stringify(profilePayload),
+      })
+
+      if (isAdmin && workspaceName.trim()) {
+        await api.request('/api/settings/workspace', {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: workspaceName.trim() }),
         })
-        if (!workspaceRes.ok) {
-          const data = await workspaceRes.json()
-          throw new Error(data.error || 'Failed to update workspace')
-        }
       }
 
-      if (profileData.emailVerificationSent) {
-        setSuccess(true)
-        setError('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
+      if (profileData?.emailVerificationSent) {
+        toast.info('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
       } else {
-        setSuccess(true)
-        // Dispatch event to update other components
+        toast.success('O\'zgarishlar muvaffaqiyatli saqlandi')
         window.dispatchEvent(new CustomEvent('crm:profile-updated'))
       }
-      
+
       setPassword('')
-      if (!profileData.emailVerificationSent) {
-        setTimeout(() => setSuccess(false), 3000)
+      if (profileData?.user) {
+        setUserName(profileData.user.name ?? '')
+        setUserEmail(profileData.user.email ?? '')
+        setAvatarUrl(profileData.user.avatarUrl ?? '')
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+      const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
@@ -273,21 +255,7 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex-1">
-          {error && (
-            <div className="text-sm text-destructive font-medium">
-              {error}
-            </div>
-          )}
-
-          {success && (
-            <div className="text-sm text-primary font-medium">
-              O'zgarishlar muvaffaqiyatli saqlandi!
-            </div>
-          )}
-        </div>
-        
+      <div className="flex items-center justify-end">
         <Button onClick={() => void handleSaveProfile()} disabled={saving}>
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           <span className="ml-2">Barcha o'zgarishlarni saqlash</span>

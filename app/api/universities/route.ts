@@ -9,7 +9,7 @@ import { invalidateUniversitiesCache, getCachedUniversities } from "@/lib/server
 const universityCreateSchema = z.object({
   name: z.string().min(2).max(200),
   country: z.string().default("Turkey"),
-  city: z.string().min(2).max(100),
+  city: z.string().default("Istanbul"),
   website: z.string().url().optional().nullable(),
   logoUrl: z.string().url().optional().nullable(),
   description: z.string().optional().nullable(),
@@ -25,6 +25,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     const universities = await prisma.university.findMany({
       where: { workspaceId: auth.workspace.id },
       include: {
+        faculties: { orderBy: { name: "asc" } },
         programs: { orderBy: { name: "asc" } },
         _count: { select: { applications: true } },
       },
@@ -63,7 +64,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       logoUrl,
       description,
     },
-    include: { programs: true },
+    include: { programs: true, faculties: true },
   })
 
   await invalidateUniversitiesCache(workspaceId)

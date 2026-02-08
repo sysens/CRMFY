@@ -1,4 +1,4 @@
-import { redis, getWithCache, deleteWithCache } from "../redis"
+import { redis, getWithCache, deleteWithCache, invalidateLocalCacheKey } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
 
@@ -245,14 +245,48 @@ export async function updateSessionWorkspace(
       Math.floor((new Date(session.session.expiresAt).getTime() - Date.now()) / 1000)
     )
 
+    const sessionKey = `${SESSION_PREFIX}${sessionId}`
     await redis.set(
-      `${SESSION_PREFIX}${sessionId}`,
+      sessionKey,
       JSON.stringify(session),
       { ex: remainingTtl || SESSION_TTL_SECONDS }
     )
+    invalidateLocalCacheKey(sessionKey)
     return true
   } catch (error) {
     logger.warn({ err: error, sessionId }, "[Session] Failed to update session workspace")
+    return false
+  }
+}
+
+export async function updateSessionUser(
+  sessionId: string,
+  user: UserSessionInfo
+): Promise<boolean> {
+  invalidateSessionCache(sessionId)
+  const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
+  if (!data) return false
+
+  try {
+    const parsed = typeof data === "string" ? JSON.parse(data) : data
+    const session = parsed as CachedSession
+    session.user = user
+
+    const remainingTtl = Math.max(
+      0,
+      Math.floor((new Date(session.session.expiresAt).getTime() - Date.now()) / 1000)
+    )
+
+    const sessionKey = `${SESSION_PREFIX}${sessionId}`
+    await redis.set(
+      sessionKey,
+      JSON.stringify(session),
+      { ex: remainingTtl || SESSION_TTL_SECONDS }
+    )
+    invalidateLocalCacheKey(sessionKey)
+    return true
+  } catch (error) {
+    logger.warn({ err: error, sessionId }, "[Session] Failed to update session user")
     return false
   }
 }

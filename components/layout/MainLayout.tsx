@@ -21,7 +21,6 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
         case 'deals': return 'Bitimlar';
         case 'inbox': return 'Kiruvchi';
         case 'tasks': return 'Vazifalar';
-        case 'lists': return 'Ro\'yxatlar';
         case 'leads': return 'Lidlar';
         case 'contacts': return 'Kontaktlar';
         case 'settings': return 'Sozlamalar';

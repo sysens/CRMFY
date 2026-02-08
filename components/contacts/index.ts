@@ -1,4 +1,2 @@
-export { ContactFilters } from './ContactFilters'
-export { ContactForm } from './ContactForm'
-export { ContactsTable } from './ContactsTable'
-export * from './hooks/useContactsData'
+// Contacts page uses ContactsList, ContactModal, ContactDetailModal and hooks/useContacts directly.
+// Ro'yxatlar (Lists) sahifasi olib tashlangan — faqat Kontaktlar qoldi.

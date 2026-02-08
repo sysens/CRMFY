@@ -11,10 +11,7 @@ import {
   MessageSquare, 
   Settings as SettingsIcon,
   Loader2,
-  GraduationCap,
-  FileText,
   Shield,
-  DollarSign,
   Zap,
   BarChart3
 } from 'lucide-react'
@@ -35,10 +32,6 @@ import WebformsSettings from './WebformsSettings'
 import WebhookSubscriptionsSettings from './WebhookSubscriptionsSettings'
 import BranchesSettings from './BranchesSettings'
 import SavedRepliesSettings from './SavedRepliesSettings'
-import UniversitiesSettings from './UniversitiesSettings'
-import ApplicationsSettings from './ApplicationsSettings'
-import DocumentTemplatesSettings from './DocumentTemplatesSettings'
-import CommissionsSettings from './CommissionsSettings'
 import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
@@ -53,7 +46,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
             Ijtimoiy tarmoqlar va messenjerlarni ulash orqali barcha xabarlarni bir joyda boshqaring
           </p>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           <TelegramSettings workspaceId={workspaceId} />
           <WhatsAppWebSettings />
           <InstagramSettings />
@@ -65,7 +58,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
   )
 }
 
-type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'universities' | 'applications' | 'documents' | 'commissions' | 'roles' | 'workflows' | 'reports' | 'others'
+type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'workflows' | 'reports' | 'others'
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
@@ -111,10 +104,6 @@ const SettingsPage = () => {
           { id: 'members', label: 'Xodimlar', icon: Users },
           { id: 'roles', label: 'Rollar', icon: Shield },
           { id: 'integrations', label: 'Messengerlar', icon: MessageSquare },
-          { id: 'universities', label: 'Universitetlar', icon: GraduationCap },
-          { id: 'documents', label: 'Hujjatlar', icon: FileText },
-          { id: 'commissions', label: 'Komissiyalar', icon: DollarSign },
-          { id: 'applications', label: 'Arizalar', icon: FileText },
           { id: 'workflows', label: 'Workflow', icon: Zap },
           { id: 'reports', label: 'Hisobotlar', icon: BarChart3 },
           { id: 'others', label: 'Boshqalar', icon: SettingsIcon },
@@ -144,16 +133,8 @@ const SettingsPage = () => {
             <IntegrationSettingsContent workspaceId={workspaceId} />
           </Suspense>
         )
-      case 'universities':
-          return <UniversitiesSettings />
-        case 'documents':
-          return <DocumentTemplatesSettings />
-        case 'commissions':
-          return <CommissionsSettings />
         case 'roles':
           return <RolesSettings />
-        case 'applications':
-          return <ApplicationsSettings />
         case 'workflows':
           return <WorkflowBuilder />
         case 'reports':

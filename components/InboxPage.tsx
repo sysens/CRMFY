@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { mutate as globalMutate } from 'swr';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import type { Message, Conversation } from '@/lib/types/inbox';
+
+const INBOX_UNREAD_KEY = '/api/inbox/unread-count';
 import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox';
 import {
   useInboxConversations,
@@ -149,6 +152,7 @@ export function InboxPage() {
       // Lokal holatni darhol yangilaymiz
       updateConversation(conv.id, { unreadCount: 0 });
       window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
+      void globalMutate(INBOX_UNREAD_KEY);
     } catch {
       toast.error('O\'qilgan sifatida belgilashda xatolik');
     }
@@ -169,6 +173,7 @@ export function InboxPage() {
       fetchMessages(convId, { useCache }).then(() => {
         updateConversation(convId, { unreadCount: 0 });
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'));
+        void globalMutate(INBOX_UNREAD_KEY);
       });
     } else {
       clearMessages();
@@ -218,6 +223,7 @@ export function InboxPage() {
           lastMessageAt: data.message.createdAt
         });
         fetchConversations({ silent: true });
+        void globalMutate(INBOX_UNREAD_KEY);
       } else {
         updateMessage(tempId, { status: 'failed' });
         const data = await res.json().catch(() => ({}));

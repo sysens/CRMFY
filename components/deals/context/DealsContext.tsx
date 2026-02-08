@@ -1,7 +1,7 @@
 'use client'
 
-import React, { createContext, useContext, useState, useEffect } from 'react'
-import * as Sentry from '@sentry/nextjs'
+import React, { createContext, useContext, useState } from 'react'
+import useSWR from 'swr'
 import { useDealsKanban } from '../hooks/useDealsKanban'
 import { useBulkActions } from '../hooks/useBulkActions'
 import { useStageManagement } from '../hooks/useStageManagement'
@@ -22,6 +22,9 @@ interface DealsContextType {
 
 const DealsContext = createContext<DealsContextType | undefined>(undefined)
 
+const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))))
+
 export function DealsProvider({ children }: { children: React.ReactNode }) {
   const kanban = useDealsKanban()
   const bulkActions = useBulkActions(kanban.fetchBoard)
@@ -33,26 +36,11 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     kanban.fetchBoard
   )
 
-  const [userRole, setUserRole] = useState<string | null>(null)
+  const { data: meData } = useSWR<{ membership?: { role: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
+  const userRole = meData?.membership?.role ?? null
+
   const [isUnsortedPanelOpen, setIsUnsortedPanelOpen] = useState(false)
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
-
-  useEffect(() => {
-    async function getMe() {
-      try {
-        const res = await fetch('/api/me')
-        if (res.ok) {
-          const data = await res.json()
-          setUserRole(data.membership.role)
-        }
-      } catch (err) {
-        Sentry.captureException(err, {
-          tags: { component: 'DealsContext', action: 'fetch-user-info' },
-        })
-      }
-    }
-    getMe()
-  }, [])
 
   const value = {
     kanban,

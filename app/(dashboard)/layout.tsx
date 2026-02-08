@@ -39,9 +39,7 @@ export default async function DashboardLayout({
   const auth = await getAuthData()
   
   if (!auth) {
-    // Eski/amalga oshmagan sessiya cookie'sini o'chirish – keyingi safar redirect loop bo'lmasligi uchun
-    const cookieStore = await cookies()
-    cookieStore.delete(SESSION_COOKIE_NAME)
+    // Cookie faqat Route Handler yoki Server Action'da o'zgartiriladi; shu yerda faqat redirect
     redirect('/login')
   }
 

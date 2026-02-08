@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, DocumentsStatus, Prisma } from "@prisma/client"
+import { ApplicationStatus, VisaStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -50,6 +50,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         university: { select: { id: true, name: true, city: true } },
         program: { select: { id: true, name: true, degree: true } },
         payments: true,
+        deal: {
+          select: {
+            id: true,
+            title: true,
+            stageId: true,
+            stage: { select: { id: true, name: true, color: true } },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       skip,

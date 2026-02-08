@@ -71,6 +71,16 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+function CardInner({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-inner"
+      className={cn("", className)}
+      {...props}
+    />
+  )
+}
+
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -89,4 +99,5 @@ export {
   CardAction,
   CardDescription,
   CardContent,
+  CardInner,
 }

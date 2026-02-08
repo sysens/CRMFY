@@ -15,6 +15,7 @@ export interface ContactOwner {
   id: string
   email: string
   name: string | null
+  avatarUrl?: string | null
 }
 
 export interface CustomFieldDefinition {
@@ -49,6 +50,7 @@ export interface Contact {
   name: string | null
   phone: string | null
   email: string | null
+  avatarUrl?: string | null
   archivedAt: string | null
   createdAt: string
   identities: ContactIdentity[]

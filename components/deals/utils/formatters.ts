@@ -4,7 +4,7 @@
  * Format qilish uchun utility functions
  */
 
-import { LOCALE_UZ, CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY } from '../constants'
+import { CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY, LOCALE_EN } from '../constants'
 
 /**
  * Format date to Uzbek locale
@@ -12,7 +12,7 @@ import { LOCALE_UZ, CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY } from '../const
  * @returns Formatted date string
  */
 export function formatDate(dateStr: string | Date): string {
-  return new Date(dateStr).toLocaleDateString(LOCALE_UZ, {
+  return new Date(dateStr).toLocaleDateString(LOCALE_EN, {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -26,7 +26,7 @@ export function formatDate(dateStr: string | Date): string {
  * @returns Formatted currency string
  */
 export function formatCurrency(cents: number, currency: string = DEFAULT_CURRENCY): string {
-  return new Intl.NumberFormat(LOCALE_UZ, {
+  return new Intl.NumberFormat(LOCALE_EN, {
     style: 'currency',
     currency: currency || DEFAULT_CURRENCY,
   }).format(cents / CENTS_TO_CURRENCY_DIVISOR)

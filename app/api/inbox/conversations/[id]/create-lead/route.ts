@@ -13,12 +13,15 @@ const leadStatusSchema = z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'JUNK'])
 
 const createLeadSchema = z.object({
   contactName: z.string().min(1).optional(),
+  contactAge: z.number().int().min(1).max(120).optional(),
   dealTitle: z.string().min(1).optional(),
   entityType: z.enum(['lead', 'deal']).default('deal'),
   leadStatus: leadStatusSchema.optional(),
   pipelineId: z.string().optional(),
   stageId: z.string().optional(),
   valueCents: z.number().int().min(0).default(0),
+  universityId: z.string().cuid().optional(),
+  programId: z.string().cuid().optional(),
 })
 
 export async function POST(req: NextRequest, { params }: RouteParams) {
@@ -31,12 +34,33 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { contactName, dealTitle, entityType, leadStatus, pipelineId, stageId, valueCents } = parsed.data
+  const { contactName, contactAge, dealTitle, entityType, leadStatus, pipelineId, stageId, valueCents, universityId, programId } = parsed.data
   const workspaceId = auth.workspace.id
 
   // Validate required fields based on entity type
   if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
     return NextResponse.json({ error: "dealTitle, pipelineId, and stageId are required for deal creation" }, { status: 400 })
+  }
+
+  // Validate university and program if provided (both required together)
+  if (universityId != null || programId != null) {
+    if (!universityId || !programId) {
+      return NextResponse.json({ error: "universityId and programId must be provided together" }, { status: 400 })
+    }
+    const university = await prisma.university.findFirst({
+      where: { id: universityId, workspaceId },
+      select: { id: true },
+    })
+    if (!university) {
+      return NextResponse.json({ error: "University not found" }, { status: 404 })
+    }
+    const program = await prisma.program.findFirst({
+      where: { id: programId, universityId },
+      select: { id: true },
+    })
+    if (!program) {
+      return NextResponse.json({ error: "Program not found or does not belong to the selected university" }, { status: 404 })
+    }
   }
 
   const conversation = await prisma.conversation.findFirst({
@@ -101,6 +125,17 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       })
     }
 
+    if (contactAge != null && contactAge > 0) {
+      await tx.note.create({
+        data: {
+          workspaceId,
+          contactId: contact.id,
+          authorId: auth.user.id,
+          body: `Yosh: ${contactAge}`,
+        },
+      })
+    }
+
     const existingIdentity = await tx.contactIdentity.findUnique({
       where: {
         workspaceId_provider_externalId: {
@@ -129,7 +164,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     // Create lead or deal based on entityType
     if (entityType === 'lead') {
-      // Create only lead
       const lead = await tx.lead.create({
         data: {
           workspaceId,
@@ -146,6 +180,18 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         where: { id },
         data: { contactId: contact.id },
       })
+
+      if (universityId && programId) {
+        await tx.application.create({
+          data: {
+            workspaceId,
+            contactId: contact.id,
+            universityId,
+            programId,
+            status: 'PREPARING',
+          },
+        })
+      }
 
       return { contact, lead, deal: null }
     } else {
@@ -178,6 +224,19 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           payloadJson: { source: "telegram", conversationId: id },
         },
       })
+
+      if (universityId && programId) {
+        await tx.application.create({
+          data: {
+            workspaceId,
+            contactId: contact.id,
+            universityId,
+            programId,
+            dealId: deal.id,
+            status: 'PREPARING',
+          },
+        })
+      }
 
       return { contact, deal, lead: null }
     }

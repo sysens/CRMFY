@@ -1,30 +1,27 @@
 'use client'
 
 import React from 'react'
-import { MoreHorizontal } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { Deal } from './types'
 import { useQueryClient } from '@tanstack/react-query'
-import { LABEL_ID_PREFIX, LABEL_OVERDUE_BADGE, LABEL_VALUE_NOT_SET, ARIA_SELECT_DEAL } from './constants'
+import { LABEL_OVERDUE_BADGE, LABEL_VALUE_NOT_SET, ARIA_SELECT_DEAL } from './constants'
 
 import { useDebounce } from '@/lib/client/hooks'
 
-export const DealCard = ({ 
-  deal, 
-  isSelected, 
-  onSelect 
-}: { 
-  deal: Deal; 
-  isSelected?: boolean; 
-  onSelect?: (id: string, selected: boolean) => void 
+export const DealCard = ({
+  deal,
+  isSelected,
+  onSelect
+}: {
+  deal: Deal
+  isSelected?: boolean
+  onSelect?: (id: string, selected: boolean) => void
 }) => {
   const queryClient = useQueryClient()
   const [isHovering, setIsHovering] = React.useState(false)
-  
-  // Debounce hover state to prevent spamming
+
   const debouncedHover = useDebounce(isHovering, 300)
 
   React.useEffect(() => {
@@ -44,87 +41,91 @@ export const DealCard = ({
   const handleMouseEnter = () => setIsHovering(true)
   const handleMouseLeave = () => setIsHovering(false)
 
-  // Type guard for status
-  const statusObj = typeof deal.status === 'object' ? deal.status : null
+  const creatorName = deal.owner?.name || deal.owner?.email || '—'
+  const contactName = deal.contact?.name || deal.contact?.email || '—'
+  const valueFormatted =
+    deal.value > 0
+      ? new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: deal.currency || 'USD',
+          minimumFractionDigits: 0,
+        }).format(deal.value / 100)
+      : null
 
   return (
-    <Card 
+    <Card
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        "mb-2 shadow-sm hover:shadow-md transition-shadow group relative cursor-pointer border-border bg-card",
-        isSelected && "ring-2 ring-primary border-primary"
+        'mb-2 shadow-sm hover:shadow-md transition-shadow group relative cursor-pointer border-border bg-card',
+        isSelected && 'ring-2 ring-primary border-primary'
       )}
     >
       <CardContent className="p-3">
-        <div className="flex justify-between items-start mb-1">
-          <div className="flex items-center gap-2">
-            {onSelect && (
-              <input
-                type="checkbox"
-                checked={isSelected}
-                onChange={(e) => {
-                  e.stopPropagation()
-                  onSelect(deal.id, e.target.checked)
-                }}
-                className="w-4 h-4 rounded border-input text-primary focus:ring-primary bg-background"
-                aria-label={`${deal.title} ${ARIA_SELECT_DEAL}`}
-              />
+        {/* Qator 1: Bitim nomi – to‘liq kenglik, bitta qator */}
+        <div className="flex items-center gap-2 mb-1.5 min-w-0">
+          {onSelect && (
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={(e) => {
+                e.stopPropagation()
+                onSelect(deal.id, e.target.checked)
+              }}
+              className="w-4 h-4 shrink-0 rounded border-input text-primary focus:ring-primary bg-background"
+              aria-label={`${deal.title} ${ARIA_SELECT_DEAL}`}
+            />
+          )}
+          <h4
+            className={cn(
+              'text-sm font-semibold text-foreground uppercase hover:text-primary transition-colors truncate min-w-0',
+              (deal.overdueTaskCount || 0) > 0 && 'pr-2'
             )}
-            <h4 className="text-sm font-semibold text-foreground uppercase leading-tight pr-4 hover:text-primary transition-colors">
-              {deal.title}
-            </h4>
-          </div>
-          <span className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0">{deal.date}</span>
+            title={deal.title}
+          >
+            {deal.title}
+          </h4>
+          {(deal.overdueTaskCount || 0) > 0 && (
+            <Badge variant="destructive" className="h-4 px-1 text-[9px] shrink-0 animate-pulse">
+              {LABEL_OVERDUE_BADGE}
+            </Badge>
+          )}
         </div>
 
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-xs text-muted-foreground font-medium">
-              {LABEL_ID_PREFIX} {deal.id.substring(deal.id.length - 6).toUpperCase()}
-            </span>
+        {/* Qator 2: Bitimni yaratgan (owner) va bitim sanasi */}
+        <div className="flex justify-between items-center gap-2 mb-1.5 text-[10px] text-muted-foreground">
+          <span className="truncate min-w-0">{creatorName}</span>
+          <span className="whitespace-nowrap shrink-0">{deal.date}</span>
+        </div>
 
-            <div className="flex items-center gap-1">
-              {statusObj && (
-                <div className="flex items-center gap-1">
-                  {statusObj.dotColor && (
-                    <span className={cn('w-1.5 h-1.5 rounded-full', statusObj.dotColor)} />
-                  )}
-                  <span className={cn('text-[10px] font-medium', statusObj.color)}>{statusObj.label}</span>
-                </div>
-              )}
-                {(deal.overdueTaskCount || 0) > 0 && (
-                  <Badge variant="destructive" className="h-4 px-1 text-[9px] gap-1 animate-pulse">
-                    {LABEL_OVERDUE_BADGE}
-                  </Badge>
+        {/* Qator 3: Kontakt ismi chapda, bitim qiymati o‘ngda */}
+        <div className="flex justify-between items-center gap-2 pt-2 border-t border-border">
+          <span className="text-xs truncate min-w-0">{contactName}</span>
+          <span className="text-sm font-bold text-foreground shrink-0">
+            {valueFormatted ?? (
+              <span className="text-[10px] font-medium uppercase tracking-tighter text-muted-foreground">
+                {LABEL_VALUE_NOT_SET}
+              </span>
+            )}
+          </span>
+        </div>
+
+        {deal.tags && deal.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-2">
+            {deal.tags.map((tag, idx) => (
+              <Badge
+                key={idx}
+                variant="secondary"
+                className={cn(
+                  'h-4 px-1 text-[9px] font-normal border-border bg-muted text-muted-foreground',
+                  tag.color
                 )}
-            </div>
+              >
+                {tag.label}
+              </Badge>
+            ))}
           </div>
-
-          <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
-            <div className="flex items-center gap-2 flex-wrap">
-              {deal.value > 0 ? (
-                  <span className="text-sm font-bold text-foreground">
-                    {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: deal.currency || 'USD', minimumFractionDigits: 0 }).format(deal.value / 100)}
-                  </span>
-                ) : (
-                  <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">{LABEL_VALUE_NOT_SET}</span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1">
-              {deal.tags?.map((tag, idx) => (
-                <Badge
-                  key={idx}
-                  variant="secondary"
-                  className={cn('h-4 px-1 text-[9px] font-normal border-border bg-muted text-muted-foreground', tag.color)}
-                >
-                  {tag.label}
-                </Badge>
-              ))}
-            </div>
-          </div>
-
-
+        )}
       </CardContent>
     </Card>
   )

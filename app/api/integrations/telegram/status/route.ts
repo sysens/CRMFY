@@ -68,6 +68,7 @@ export async function GET(req: NextRequest) {
 
   let connectedUser = null
   let isOnline = false
+  let connectionError: string | null = null
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
@@ -214,7 +215,16 @@ export async function GET(req: NextRequest) {
             `Telegram getMe() xatosi: name=${name}, code=${errorCode || 'none'}`,
           )
         }
-        // isOnline = false, connectedUser = null bo'lib qoladi
+        // Foydalanuvchiga qisqa tushuntirish
+        if (message.includes("Client not found")) {
+          connectionError = "Telegram xizmati topilmadi. Uzish va qayta ulanishni urinib ko'ring."
+        } else if (lowerMessage.includes("timeout") || lowerMessage.includes("timed out") || name === "TelegramTimeoutError") {
+          connectionError = "Ulanish vaqti tugadi yoki Telegram xizmati javob bermadi."
+        } else if (lowerMessage.includes("redis")) {
+          connectionError = "Ichki ulanish xatosi. Keyinroq qayta urinib ko'ring."
+        } else {
+          connectionError = "Real-time ulanish muvaffaqiyatsiz. Uzish va qayta ulanishni urinib ko'ring."
+        }
       }
     }
   }
@@ -237,6 +247,7 @@ export async function GET(req: NextRequest) {
       : null,
     connectedUser,
     isOnline,
+    connectionError: connectionError ?? undefined,
   })
 }
 

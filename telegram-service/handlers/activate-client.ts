@@ -322,6 +322,28 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           phone = (fallbackUser as Api.User).phone || undefined
         }
 
+        // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), shuning uchun peer ma'lumotlarini yuboramiz
+        if (out && client && effectiveChatId) {
+          try {
+            const peerEntity = await client.getEntity(effectiveChatId)
+            if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+              const u = peerEntity as Api.User
+              firstName = u.firstName
+              lastName = u.lastName || undefined
+              username = u.username || undefined
+              phone = u.phone || undefined
+              const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
+              try {
+                avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
+              } catch {
+                // ignore
+              }
+            }
+          } catch (e) {
+            logger.debug(`Outgoing: could not get peer entity: ${e instanceof Error ? e.message : String(e)}`)
+          }
+        }
+
         const rawText = message.message ?? message.text ?? ''
         const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
         await safeRedisPublish(
@@ -343,6 +365,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             mediaInfo,
             groupedId,
             timestamp: Date.now(),
+            isOutgoing: out,
           })
         )
 

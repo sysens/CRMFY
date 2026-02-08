@@ -67,6 +67,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         name: true,
         email: true,
         phone: true,
+        avatarUrl: true,
         archivedAt: true,
         createdAt: true,
         ownerId: true,

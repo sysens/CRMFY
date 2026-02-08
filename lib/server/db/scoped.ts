@@ -24,9 +24,7 @@ const WORKSPACE_SCOPED_MODELS = [
   "Branch",
   "Department",
   "InboxTemplate",
-  "DocumentTemplate",
   "Application",
-  "Commission",
   "WebhookSubscription",
 ] as const
 

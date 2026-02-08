@@ -113,18 +113,39 @@ export async function handleIncomingTelegramMessage(
         ? payloadIsOutgoing
         : Boolean(fromIdStr && myUserId && fromIdStr === myUserId)
 
-    // Chiquvchi xabar (ulangan akkaunt o'zi yuborgan) – contactni yangilamasdan, direction 'out' bilan saqlash
+    // Chiquvchi xabar (ulangan akkaunt o'zi yuborgan) – kontakt = suhbatdoshi (peer), direction 'out'
     if (isOutgoing) {
       const messageAt = new Date(timestamp)
-      const existing = await prisma.conversation.findUnique({
+      let existing = await prisma.conversation.findUnique({
         where: {
           workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
         },
         select: { id: true, contactId: true },
       })
+      // Birinchi xabar sizdan bo'lsa – conversation yo'q; peer (suhbatdoshi) uchun kontakt va conversation yaratamiz
       if (!existing) {
-        logger.debug({ messageId, chatId }, 'Outgoing message: conversation not found, skipping')
-        return
+        const contactId = await getOrCreateContact(
+          workspaceId,
+          chatId,
+          {
+            firstName,
+            lastName,
+            username,
+            phone,
+            avatarUrl,
+          },
+          isHistory
+        )
+        existing = await prisma.conversation.create({
+          data: {
+            workspaceId,
+            channelAccountId,
+            externalChatId: chatId,
+            contactId,
+            lastMessageAt: messageAt,
+            unreadCount: 0,
+          },
+        })
       }
       const saved = await prisma.message.create({
         data: {

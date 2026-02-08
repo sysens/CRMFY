@@ -22,6 +22,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
     include: {
+      faculties: { orderBy: { name: "asc" } },
       programs: { orderBy: { name: "asc" } },
       _count: { select: { applications: true } },
     },
@@ -53,7 +54,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const university = await prisma.university.update({
     where: { id: params?.id },
     data: parsed.data,
-    include: { programs: true },
+    include: { programs: true, faculties: true },
   })
 
   await invalidateUniversitiesCache(workspaceId)

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { z } from "zod"
 
 import { getAuth, sanitizeAuth } from "@/lib/server/auth"
+import { updateSessionWorkspace } from "@/lib/server/auth/redis-session"
 import { requireRole } from "@/lib/server/tenant"
 import { Role } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
@@ -72,6 +73,18 @@ export async function PATCH(req: NextRequest) {
       })
 
       await invalidateCache(`workspace:${auth.workspace!.id}`)
+
+      await updateSessionWorkspace(auth.session.id, {
+        id: updated.id,
+        name: updated.name,
+        hasBranches: updated.hasBranches,
+        autoAssignLeads: updated.autoAssignLeads ?? false,
+      }, auth.membership ? {
+        workspaceId: auth.membership.workspaceId,
+        userId: auth.membership.userId,
+        role: auth.membership.role,
+        branchId: auth.membership.branchId,
+      } : null)
 
     return NextResponse.json({ workspace: updated })
   } catch (err) {

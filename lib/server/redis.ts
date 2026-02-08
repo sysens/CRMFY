@@ -128,6 +128,11 @@ export async function deleteWithCache(key: string): Promise<void> {
   }
 }
 
+/** Faqat lokalkeshni tozalaydi, Redis'dagi kalitni o'chirmaydi (sessiya yangilangach keyingi o'qish yangi qiymatni olishi uchun). */
+export function invalidateLocalCacheKey(key: string): void {
+  localCache.delete(key)
+}
+
 export function invalidateLocalCache(pattern?: string): void {
   if (!pattern) {
     localCache.clear()

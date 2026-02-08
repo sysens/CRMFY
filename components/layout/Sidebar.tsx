@@ -1,21 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  LayoutDashboard, 
-  DollarSign, 
+import useSWR, { mutate as globalMutate } from 'swr';
+import {
+  LayoutDashboard,
+  DollarSign,
   Zap,
-  MessageSquare, 
-  ListTodo, 
-  List,
-  PieChart, 
+  MessageSquare,
+  ListTodo,
+  PieChart,
   LogOut,
   Users,
   Settings,
-    ShieldCheck,
-    Trash2,
-    History
-  } from 'lucide-react';
+  GraduationCap,
+  ShieldCheck,
+  Trash2,
+  History
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { motion } from 'framer-motion';
@@ -28,7 +29,14 @@ import {
 } from "@/components/ui/tooltip";
 import { usePusher } from '@/lib/client/use-pusher';
 import type { ConversationUpdatedEvent, MessageReceivedEvent } from '@/lib/types/pusher';
-  export type View = 'desktop' | 'deals' | 'leads' | 'inbox' | 'tasks' | 'lists' | 'contacts' | 'settings' | 'administrator' | 'trash' | 'audit' | 'analytics';
+
+const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))));
+
+const unreadFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))));
+
+export type View = 'desktop' | 'deals' | 'leads' | 'inbox' | 'tasks' | 'contacts' | 'universities' | 'settings' | 'administrator' | 'trash' | 'audit' | 'analytics';
 
 
 interface SidebarProps {
@@ -38,59 +46,49 @@ interface SidebarProps {
   onNavigate: (view: View) => void;
 }
 
-export const Sidebar = ({ 
-  isOpen, 
-  setIsOpen, 
-  currentView, 
-  onNavigate 
+const UNREAD_KEY = '/api/inbox/unread-count';
+const ME_KEY = '/api/me';
+
+export const Sidebar = ({
+  isOpen,
+  setIsOpen,
+  currentView,
+  onNavigate
 }: SidebarProps) => {
-  const [inboxUnread, setInboxUnread] = useState(0);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
 
-    useHotkeys('d', () => onNavigate('deals'), { preventDefault: true });
-    useHotkeys('u', () => onNavigate('leads'), { preventDefault: true });
-    useHotkeys('c', () => onNavigate('contacts'), { preventDefault: true });
+  const { data: meData } = useSWR<{ user?: { isAdmin?: boolean }; workspace?: { id?: string } }>(ME_KEY, meFetcher, { revalidateOnFocus: false });
+  const { data: unreadData, mutate: mutateUnread } = useSWR<{ totalUnread?: number }>(UNREAD_KEY, unreadFetcher, { revalidateOnFocus: false });
 
+  const isAdmin = !!meData?.user?.isAdmin;
+  const workspaceId = meData?.workspace?.id ?? null;
+  const inboxUnread = unreadData?.totalUnread ?? 0;
+
+  useHotkeys('d', () => onNavigate('deals'), { preventDefault: true });
+  useHotkeys('u', () => onNavigate('leads'), { preventDefault: true });
+  useHotkeys('c', () => onNavigate('contacts'), { preventDefault: true });
   useHotkeys('i', () => onNavigate('inbox'), { preventDefault: true });
   useHotkeys('t', () => onNavigate('tasks'), { preventDefault: true });
-  useHotkeys('l', () => onNavigate('lists'), { preventDefault: true });
   useHotkeys('a', () => onNavigate('analytics'), { preventDefault: true });
   useHotkeys('s', () => onNavigate('settings'), { preventDefault: true });
 
-  const fetchUnread = useCallback(async () => {
-    try {
-      const res = await fetch('/api/inbox/unread-count');
-      if (res.ok) {
-        const data = await res.json();
-        setInboxUnread(data.totalUnread ?? 0);
-      }
-    } catch (err) {
-      console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
-    }
-  }, []);
-
   const handleUnreadUpdate = useCallback((data: { totalUnread?: number }) => {
     if (typeof data.totalUnread === 'number') {
-      setInboxUnread(data.totalUnread);
+      globalMutate(UNREAD_KEY, { totalUnread: data.totalUnread }, false);
     }
   }, []);
 
-  const handleMessageReceived = useCallback((event: MessageReceivedEvent) => {
-    // Faqat kiruvchi (direction === 'in') xabarlar badge ni oshirishi kerak;
-    // shunda o'zingiz yuborgan xabarlar "yangi habar" sifatida hisoblanmaydi.
-    if (event.direction === 'in') {
-      fetchUnread();
+  const handleMessageReceived = useCallback((_event: MessageReceivedEvent) => {
+    if (_event.direction === 'in') {
+      void mutateUnread();
     }
-  }, [fetchUnread]);
+  }, [mutateUnread]);
 
-  const handleConversationUpdate = useCallback((event: ConversationUpdatedEvent) => {
-    // Agar unreadCount o'zgargan bo'lsa, umumiy badge ni backenddan qayta o'qiymiz
-    if (typeof event.unreadCount === 'number') {
-      fetchUnread();
+  const handleConversationUpdate = useCallback((_event: ConversationUpdatedEvent) => {
+    if (typeof _event.unreadCount === 'number') {
+      void mutateUnread();
     }
-  }, [fetchUnread]);
+  }, [mutateUnread]);
 
   usePusher({
     workspaceId,
@@ -101,42 +99,17 @@ export const Sidebar = ({
   });
 
   useEffect(() => {
-    const updateIsMobile = () => {
-      setIsMobile(window.innerWidth < 1024);
-    };
-
+    const updateIsMobile = () => setIsMobile(window.innerWidth < 1024);
     updateIsMobile();
     window.addEventListener('resize', updateIsMobile);
     return () => window.removeEventListener('resize', updateIsMobile);
   }, []);
 
   useEffect(() => {
-    const fetchMe = async () => {
-      try {
-        const res = await fetch('/api/me');
-        if (res.ok) {
-          const data = await res.json();
-          setIsAdmin(!!data.user.isAdmin);
-          if (data.workspace?.id) {
-            setWorkspaceId(data.workspace.id);
-          }
-        }
-      } catch (err) {
-        console.warn('[Sidebar] Foydalanuvchi ma\'lumotlarini olishda xatolik:', err);
-      }
-    };
-    fetchMe();
-  }, []);
-
-  useEffect(() => {
-    fetchUnread();
-  }, [fetchUnread]);
-
-  useEffect(() => {
-    const onUnreadChanged = () => fetchUnread();
+    const onUnreadChanged = () => void mutateUnread();
     window.addEventListener('inbox:unread-changed', onUnreadChanged);
     return () => window.removeEventListener('inbox:unread-changed', onUnreadChanged);
-  }, [fetchUnread]);
+  }, [mutateUnread]);
 
     const menuItems: { icon: React.ElementType; label: string; id?: View; badge?: number }[] = [
         { icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' },
@@ -145,8 +118,8 @@ export const Sidebar = ({
         { icon: Users, label: 'Kontaktlar', id: 'contacts' },
         { icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread },
           { icon: ListTodo, label: 'Vazifalar', id: 'tasks' },
-          { icon: List, label: 'Ro\'yxatlar', id: 'lists' },
           { icon: PieChart, label: 'Analitika', id: 'analytics' },
+          { icon: GraduationCap, label: 'Universitetlar', id: 'universities' },
           { icon: Settings, label: 'Sozlamalar', id: 'settings' },
           ];
 

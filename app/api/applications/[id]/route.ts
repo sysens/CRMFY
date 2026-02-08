@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, DocumentsStatus, PaymentType, PaymentStatus } from "@prisma/client"
+import { ApplicationStatus, VisaStatus, PaymentType, PaymentStatus } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -9,7 +9,6 @@ import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),
   visaStatus: z.nativeEnum(VisaStatus).optional(),
-  documentsStatus: z.nativeEnum(DocumentsStatus).optional(),
   rejectionReason: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
 })

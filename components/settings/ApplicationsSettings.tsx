@@ -46,7 +46,6 @@ interface Application {
   id: string
   status: string
   visaStatus: string | null
-  documentsStatus: string
   notes: string | null
   createdAt: string
   submittedAt: string | null

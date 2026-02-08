@@ -9,6 +9,7 @@ enum ProgramDegree {
   PHD
   ASSOCIATE
   CERTIFICATE
+  LANGUAGE_COURSE
 }
 
 enum ApplicationStatus {
@@ -32,14 +33,6 @@ enum VisaStatus {
   REJECTED
 }
 
-enum DocumentsStatus {
-  PENDING
-  COLLECTING
-  TRANSLATING
-  NOTARIZING
-  COMPLETED
-}
-
 enum PaymentType {
   APPLICATION_FEE
   TUITION_DEPOSIT
@@ -58,24 +51,6 @@ enum PaymentStatus {
   CANCELLED
 }
 
-enum DocumentCategory {
-  GENERAL
-  EDUCATION
-  IDENTITY
-  FINANCIAL
-  VISA
-  OTHER
-}
-
-enum DocStatus {
-  MISSING
-  PENDING
-  UPLOADED
-  VERIFIED
-  REJECTED
-  EXPIRED
-}
-
 enum VisaAppStatus {
   NOT_STARTED
   DOCUMENTS_PREPARING
@@ -86,18 +61,6 @@ enum VisaAppStatus {
   ADDITIONAL_DOCS_REQUIRED
   APPROVED
   REJECTED
-}
-
-enum CommissionType {
-  PERCENTAGE
-  FIXED
-}
-
-enum CommissionStatus {
-  PENDING
-  INVOICED
-  RECEIVED
-  CANCELLED
 }
 
 enum DeadlineType {
@@ -123,13 +86,25 @@ model University {
   updatedAt   DateTime  @updatedAt
 
   workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  faculties     Faculty[]
   programs      Program[]
   applications  Application[]
-  commissions   UniversityCommission[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
   @@index([country, city])
+}
+
+model Faculty {
+  id           String     @id @default(cuid())
+  universityId String
+  name         String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+
+  @@index([universityId])
 }
 
 model Program {
@@ -149,7 +124,6 @@ model Program {
 
   university    University    @relation(fields: [universityId], references: [id], onDelete: Cascade)
   applications  Application[]
-  commissions   UniversityCommission[]
 
   @@index([universityId])
   @@index([degree])
@@ -164,7 +138,6 @@ model Application {
   dealId          String?
   status          ApplicationStatus @default(PREPARING)
   visaStatus      VisaStatus?
-  documentsStatus DocumentsStatus   @default(PENDING)
   submittedAt     DateTime?
   acceptedAt      DateTime?
   rejectedAt      DateTime?
@@ -177,17 +150,17 @@ model Application {
   contact            Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
   university         University  @relation(fields: [universityId], references: [id], onDelete: Cascade)
   program            Program     @relation(fields: [programId], references: [id], onDelete: Cascade)
+  deal               Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
   payments           ApplicationPayment[]
-  documents          ApplicationDocument[]
   visaApplication    VisaApplication?
   deadlines          ApplicationDeadline[]
-  commissionEarnings CommissionEarning[]
 
   @@index([workspaceId])
   @@index([contactId])
   @@index([universityId])
   @@index([programId])
   @@index([status])
+  @@index([dealId])
 }
 
 model ApplicationPayment {
@@ -206,48 +179,6 @@ model ApplicationPayment {
   application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([applicationId])
-  @@index([status])
-}
-
-model DocumentTemplate {
-  id          String           @id @default(cuid())
-  workspaceId String
-  name        String
-  description String?
-  isRequired  Boolean          @default(true)
-  category    DocumentCategory @default(GENERAL)
-  order       Int              @default(0)
-  isActive    Boolean          @default(true)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  documents   ApplicationDocument[]
-
-  @@unique([workspaceId, name])
-  @@index([workspaceId])
-}
-
-model ApplicationDocument {
-  id              String    @id @default(cuid())
-  applicationId   String
-  templateId      String?
-  name            String
-  status          DocStatus @default(MISSING)
-  fileUrl         String?
-  notes           String?
-  expiresAt       DateTime?
-  uploadedAt      DateTime?
-  verifiedAt      DateTime?
-  verifiedById    String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-
-  application     Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  template        DocumentTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-
-  @@index([applicationId])
-  @@index([templateId])
   @@index([status])
 }
 
@@ -285,55 +216,6 @@ model VisaEvent {
   visaApplication   VisaApplication @relation(fields: [visaApplicationId], references: [id], onDelete: Cascade)
 
   @@index([visaApplicationId])
-}
-
-model UniversityCommission {
-  id              String         @id @default(cuid())
-  workspaceId     String
-  universityId    String
-  programId       String?
-  commissionType  CommissionType @default(PERCENTAGE)
-  commissionValue Int
-  currency        String         @default("USD")
-  validFrom       DateTime?
-  validTo         DateTime?
-  notes           String?
-  isActive        Boolean        @default(true)
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-
-  workspace       Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  university      University  @relation(fields: [universityId], references: [id], onDelete: Cascade)
-  program         Program?    @relation(fields: [programId], references: [id], onDelete: SetNull)
-  earnings        CommissionEarning[]
-
-  @@index([workspaceId])
-  @@index([universityId])
-  @@index([programId])
-}
-
-model CommissionEarning {
-  id              String           @id @default(cuid())
-  workspaceId     String
-  applicationId   String
-  commissionId    String?
-  amount          Int
-  currency        String           @default("USD")
-  status          CommissionStatus @default(PENDING)
-  expectedDate    DateTime?
-  receivedDate    DateTime?
-  invoiceNumber   String?
-  notes           String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-
-  workspace       Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  application     Application           @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  commission      UniversityCommission? @relation(fields: [commissionId], references: [id], onDelete: SetNull)
-
-  @@index([workspaceId])
-  @@index([applicationId])
-  @@index([status])
 }
 
 model ApplicationDeadline {

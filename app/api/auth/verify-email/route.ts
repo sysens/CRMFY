@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
       },
     })
 
-    return NextResponse.redirect(new URL("/dashboard/settings?success=Email tasdiqlandi", req.url))
+    return NextResponse.redirect(new URL("/settings?success=Email tasdiqlandi", req.url))
   } catch (error) {
     logger.error({ err: error }, "Email verification error")
     return NextResponse.redirect(new URL("/login?error=Verification failed", req.url))
