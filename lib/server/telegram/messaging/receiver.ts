@@ -81,20 +81,6 @@ export async function handleIncomingTelegramMessage(
   }
 
   try {
-    // Database-level duplicate check
-    const existingMessage = await prisma.message.findFirst({
-      where: {
-        workspaceId,
-        externalMessageId: String(messageId),
-      },
-      select: { id: true },
-    })
-
-    if (existingMessage) {
-      logger.debug({ messageId }, 'Message already exists in database, skipping')
-      return
-    }
-
     // Get channel account
     const account = await prisma.channelAccount.findUnique({
       where: { id: channelAccountId },
@@ -138,16 +124,72 @@ export async function handleIncomingTelegramMessage(
           },
           isHistory
         )
-        existing = await prisma.conversation.create({
-          data: {
+        const existingByContact = await prisma.conversation.findFirst({
+          where: {
             workspaceId,
             channelAccountId,
-            externalChatId: chatId,
             contactId,
-            lastMessageAt: messageAt,
-            unreadCount: 0,
+            deletedAt: null,
           },
+          orderBy: { lastMessageAt: 'desc' },
+          select: { id: true, contactId: true },
         })
+
+        if (existingByContact) {
+          try {
+            existing = await prisma.conversation.update({
+              where: { id: existingByContact.id },
+              data: {
+                externalChatId: chatId,
+                lastMessageAt: messageAt,
+                archivedAt: null,
+                blockedAt: null,
+                deletedAt: null,
+              },
+              select: { id: true, contactId: true },
+            })
+          } catch (error) {
+            existing = await prisma.conversation.update({
+              where: { id: existingByContact.id },
+              data: {
+                lastMessageAt: messageAt,
+                archivedAt: null,
+                blockedAt: null,
+                deletedAt: null,
+              },
+              select: { id: true, contactId: true },
+            })
+            logger.warn(
+              { err: error, chatId, conversationId: existingByContact.id },
+              'Could not normalize outgoing externalChatId; used existing conversation by contact'
+            )
+          }
+        } else {
+          existing = await prisma.conversation.create({
+            data: {
+              workspaceId,
+              channelAccountId,
+              externalChatId: chatId,
+              contactId,
+              lastMessageAt: messageAt,
+              unreadCount: 0,
+            },
+          })
+        }
+      }
+
+      const existingMessage = await prisma.message.findFirst({
+        where: {
+          workspaceId,
+          conversationId: existing.id,
+          externalMessageId: String(messageId),
+        },
+        select: { id: true },
+      })
+
+      if (existingMessage) {
+        logger.debug({ messageId, chatId, conversationId: existing.id }, 'Outgoing message already exists, skipping')
+        return
       }
       const saved = await prisma.message.create({
         data: {
@@ -215,31 +257,113 @@ export async function handleIncomingTelegramMessage(
     const messageAt = new Date(timestamp)
     const slaBreachAt = new Date(Date.now() + SLA.BREACH_THRESHOLD)
 
-    const conversation = await prisma.conversation.upsert({
+    let conversation = await prisma.conversation.findUnique({
       where: {
         workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
       },
-      update: {
-        lastMessageAt: messageAt,
-        unreadCount: { increment: 1 },
-        contactId,
-        channelAccountId,
-        archivedAt: null,
-        deletedAt: null,
-        slaBreachAt: isHistory ? undefined : slaBreachAt,
-        slaStatus: isHistory ? undefined : 'ok',
-      },
-      create: {
-        workspaceId,
-        channelAccountId,
-        externalChatId: chatId,
-        contactId,
-        lastMessageAt: messageAt,
-        unreadCount: 1,
-        slaBreachAt,
-        slaStatus: 'ok',
-      },
+      select: { id: true },
     })
+
+    if (!conversation) {
+      const existingByContact = await prisma.conversation.findFirst({
+        where: {
+          workspaceId,
+          channelAccountId,
+          contactId,
+          deletedAt: null,
+        },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { id: true },
+      })
+
+      if (existingByContact) {
+        try {
+          conversation = await prisma.conversation.update({
+            where: { id: existingByContact.id },
+            data: {
+              externalChatId: chatId,
+              lastMessageAt: messageAt,
+              unreadCount: { increment: 1 },
+              contactId,
+              channelAccountId,
+              archivedAt: null,
+              deletedAt: null,
+              slaBreachAt: isHistory ? undefined : slaBreachAt,
+              slaStatus: isHistory ? undefined : 'ok',
+            },
+            select: { id: true },
+          })
+        } catch (error) {
+          // externalChatId allaqachon boshqa suhbatda bo'lsa, conversation'ni baribir ishlatamiz
+          conversation = await prisma.conversation.update({
+            where: { id: existingByContact.id },
+            data: {
+              lastMessageAt: messageAt,
+              unreadCount: { increment: 1 },
+              contactId,
+              channelAccountId,
+              archivedAt: null,
+              deletedAt: null,
+              slaBreachAt: isHistory ? undefined : slaBreachAt,
+              slaStatus: isHistory ? undefined : 'ok',
+            },
+            select: { id: true },
+          })
+          logger.warn(
+            { err: error, chatId, conversationId: existingByContact.id },
+            'Could not normalize externalChatId; used existing conversation by contact'
+          )
+        }
+      } else {
+        conversation = await prisma.conversation.create({
+          data: {
+            workspaceId,
+            channelAccountId,
+            externalChatId: chatId,
+            contactId,
+            lastMessageAt: messageAt,
+            unreadCount: 1,
+            slaBreachAt,
+            slaStatus: 'ok',
+          },
+          select: { id: true },
+        })
+      }
+    } else {
+      conversation = await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          lastMessageAt: messageAt,
+          unreadCount: { increment: 1 },
+          contactId,
+          channelAccountId,
+          archivedAt: null,
+          deletedAt: null,
+          slaBreachAt: isHistory ? undefined : slaBreachAt,
+          slaStatus: isHistory ? undefined : 'ok',
+        },
+        select: { id: true },
+      })
+    }
+
+    logger.debug(
+      { chatId, conversationId: conversation.id, contactId, channelAccountId },
+      'Telegram message mapped to conversation'
+    )
+
+    const existingMessage = await prisma.message.findFirst({
+      where: {
+        workspaceId,
+        conversationId: conversation.id,
+        externalMessageId: String(messageId),
+      },
+      select: { id: true },
+    })
+
+    if (existingMessage) {
+      logger.debug({ messageId, chatId, conversationId: conversation.id }, 'Incoming message already exists, skipping')
+      return
+    }
 
     const ensureListUpdate = () => {
       if (isHistory) return

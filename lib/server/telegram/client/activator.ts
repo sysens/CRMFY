@@ -10,6 +10,7 @@ import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
 import { getMe } from './info'
+import { logger } from '../../logger'
 import type { TelegramUserInfo } from '../types'
 
 /**
@@ -47,11 +48,8 @@ export async function activateTelegramClient(
     TIMEOUT.AUTH
   )
 
-  console.log("response: " + response)
-
-
   if (!response.success) {
-    console.log("RESPONSE ERROR: "+ response)
+    logger.warn({ channelAccountId, requestId, response }, 'Telegram activate response returned success=false')
     throw new TelegramAuthError(
       response.error || 'Failed to activate client',
       { channelAccountId, requestId }
