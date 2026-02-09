@@ -32,8 +32,8 @@ export const TIMEOUT = {
   /** Message sending timeout - 30 seconds */
   MESSAGE_SEND: 30000,
   
-  /** User info fetch timeout - 30 seconds */
-  USER_INFO: 30000,
+  /** User info fetch timeout - 10 seconds */
+  USER_INFO: 20000,
 } as const
 
 /**

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { Loader2, Phone, Key, Send, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -86,9 +86,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
 
-  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hasRetriedRealtimeRef = useRef(false)
-
   const handleSessionTerminated = useCallback(() => {
     setAccount(null)
     setTelegramSession(null)
@@ -134,8 +131,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }, [workspaceId, handleSessionTerminated])
 
   useEffect(() => {
-    hasRetriedRealtimeRef.current = false
-    void loadStatus(false)
+    void loadStatus()
   }, [workspaceId])
 
   useEffect(() => {
@@ -146,11 +142,9 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     return () => clearInterval(interval)
   }, [waitSeconds])
 
-  const loadStatus = useCallback(async (isRetry = false) => {
-    if (!isRetry) {
-      setError(null)
-      setLoading(true)
-    }
+  const loadStatus = useCallback(async () => {
+    setError(null)
+    setLoading(true)
     try {
       const { res, body } = await fetchTelegramStatus()
       if (res.status === 404) {
@@ -160,10 +154,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setIsOnline(false)
         setConnectionError(null)
         setStep("idle")
-        if (retryTimeoutRef.current) {
-          clearTimeout(retryTimeoutRef.current)
-          retryTimeoutRef.current = null
-        }
       } else if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       } else {
@@ -175,18 +165,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
         if (body.account?.status === "connected" || body.account?.status === "active") {
           setStep("connected")
-          const needsRealtime = !body.connectedUser || !body.isOnline
-          if (needsRealtime && !hasRetriedRealtimeRef.current) {
-            hasRetriedRealtimeRef.current = true
-            if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current)
-            retryTimeoutRef.current = setTimeout(() => {
-              retryTimeoutRef.current = null
-              void loadStatus(true)
-            }, 2500)
-          } else if (retryTimeoutRef.current) {
-            clearTimeout(retryTimeoutRef.current)
-            retryTimeoutRef.current = null
-          }
         } else if (body.account?.status === "pending_2fa") {
           setStep("enter_2fa")
           setChannelAccountId(body.account?.id)
@@ -200,16 +178,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
     } finally {
-      if (!isRetry) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      if (retryTimeoutRef.current) {
-        clearTimeout(retryTimeoutRef.current)
-        retryTimeoutRef.current = null
-      }
+      setLoading(false)
     }
   }, [])
 
@@ -246,25 +215,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
     } catch (err) {
-      if ((err as { name?: string })?.name === "AbortError") {
-        try {
-          const { res: statusRes, body: statusBody } = await fetchTelegramStatus()
-          if (statusRes.ok && statusBody.account?.status === "pending_code") {
-            setChannelAccountId(statusBody.account.id)
-            setStep("enter_code")
-            setError("Kod yuborilgan bo'lishi mumkin. SMS kodni kiriting.")
-            return
-          }
-          if (statusRes.ok && statusBody.account?.status === "pending_2fa") {
-            setChannelAccountId(statusBody.account.id)
-            setStep("enter_2fa")
-            setError("2FA parolini kiriting.")
-            return
-          }
-        } catch {
-          // ignore and fallback to generic error
-        }
-      }
       setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
     } finally {
       setConnecting(false)

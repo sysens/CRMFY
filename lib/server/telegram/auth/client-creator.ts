@@ -30,8 +30,7 @@ interface TelegramServiceAuthResponse {
 }
 
 function getTelegramServiceUrl() {
-  const isDev = process.env.NODE_ENV !== "production"
-  return process.env.TELEGRAM_SERVICE_URL || (isDev ? "http://localhost:3002" : "")
+  return process.env.TELEGRAM_SERVICE_URL || "http://127.0.0.1:3002"
 }
 
 export async function callTelegramAuthService(

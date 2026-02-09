@@ -32,6 +32,8 @@ export interface IncomingTelegramMessage {
   /** Media album (guruhli rasm/video) uchun identifikator */
   groupedId?: string
   timestamp: number
+  /** CRM subscriber Redis xabarni qabul qilgan vaqt (Date.now ms) */
+  realtimeSourceTs?: number
   isHistory?: boolean
   /** Xabar hozirgi akkaunt tomonidan yuborilganmi (GramJS message.out) */
   isOutgoing?: boolean

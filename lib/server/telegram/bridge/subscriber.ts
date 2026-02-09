@@ -61,11 +61,12 @@ export async function startMessageSubscriber(): Promise<void> {
         }
 
         if (channel === telegramChannels.message) {
-          const rawData = JSON.parse(message)
+          const receivedAt = Date.now()
+          const rawData = JSON.parse(message) as Record<string, unknown>
           
           // User status update (online/offline)
           if (rawData.type === 'user_status') {
-            const statusData = rawData as UserStatusUpdate
+            const statusData = rawData as unknown as UserStatusUpdate
             await saveTelegramUserStatus(
               statusData.workspaceId,
               statusData.channelAccountId,
@@ -80,6 +81,7 @@ export async function startMessageSubscriber(): Promise<void> {
                 channelAccountId: statusData.channelAccountId,
                 isOnline: statusData.isOnline,
                 lastSeen: statusData.lastSeen,
+                sourceTs: receivedAt,
               },
             }).catch((err) => {
               logger.warn({ err }, 'Failed to broadcast user.status realtime event')
@@ -89,20 +91,23 @@ export async function startMessageSubscriber(): Promise<void> {
 
           // Read receipt – mijoz chiquvchi xabarlarni o'qiganida
           if (rawData.type === 'read_receipt') {
-            const receiptData = rawData as ReadReceiptUpdate
+            const receiptData = rawData as unknown as ReadReceiptUpdate
             await handleReadReceipt(receiptData)
             return
           }
 
           // Inbox read – foydalanuvchi Telegram ilovasida kiruvchi xabarlarni o'qiganda
           if (rawData.type === 'inbox_read') {
-            const inboxData = rawData as InboxReadUpdate
+            const inboxData = rawData as unknown as InboxReadUpdate
             await handleInboxRead(inboxData)
             return
           }
 
           // Regular incoming message
-          const data = rawData as IncomingTelegramMessage
+          const data: IncomingTelegramMessage = {
+            ...(rawData as unknown as IncomingTelegramMessage),
+            realtimeSourceTs: receivedAt,
+          }
           await handleIncomingTelegramMessage(data)
           return
         }

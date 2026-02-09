@@ -42,6 +42,7 @@ export async function handleIncomingTelegramMessage(
     phone,
     avatarUrl,
     timestamp,
+    realtimeSourceTs,
     isHistory,
     media,
     mediaInfo,
@@ -50,6 +51,7 @@ export async function handleIncomingTelegramMessage(
     callType,
     callDurationSeconds,
   } = data
+  const processingStartedAt = Date.now()
 
   console.log('📥 [CRM] Telegram xabar qabul qilindi:', {
     chatId,
@@ -174,7 +176,12 @@ export async function handleIncomingTelegramMessage(
         void invalidateConversationsCache(workspaceId)
         void broadcastRealtime(workspaceId, {
           type: 'message.received',
-          payload: { conversationId: existing.id, messageId: saved.id, message: saved },
+          payload: {
+            conversationId: existing.id,
+            messageId: saved.id,
+            message: saved,
+            sourceTs: realtimeSourceTs,
+          },
         }).catch((err) => {
           logger.warn({ err, workspaceId, conversationId: existing.id }, 'Failed to broadcast message.received')
         })
@@ -239,7 +246,10 @@ export async function handleIncomingTelegramMessage(
       void invalidateConversationsCache(workspaceId)
       void broadcastRealtime(workspaceId, {
         type: 'message.received',
-        payload: { conversationId: conversation.id },
+        payload: {
+          conversationId: conversation.id,
+          sourceTs: realtimeSourceTs,
+        },
       }).catch((err) => {
         logger.warn({ err, workspaceId, conversationId: conversation.id }, 'Failed to broadcast message.received (ensureListUpdate)')
       })
@@ -338,13 +348,23 @@ export async function handleIncomingTelegramMessage(
           conversationId: conversation.id,
           messageId: savedMessage.id,
           message: savedMessage,
+          sourceTs: realtimeSourceTs,
         },
       })
       void invalidateConversationsCache(workspaceId)
     }
 
     logger.info(
-      { messageId: savedMessage.id, chatId, isHistory },
+      {
+        messageId: savedMessage.id,
+        chatId,
+        isHistory,
+        processingLatencyMs: Date.now() - processingStartedAt,
+        sourceToProcessMs:
+          typeof realtimeSourceTs === 'number'
+            ? Date.now() - realtimeSourceTs
+            : undefined,
+      },
       'Telegram message saved from service'
     )
   } finally {

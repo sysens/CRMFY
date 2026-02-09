@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { getPusherServer } from "@/lib/server/pusher"
+import { logger } from "@/lib/server/logger"
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now()
   const auth = await getAuth(req)
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -33,6 +35,19 @@ export async function POST(req: NextRequest) {
       email: auth.user.email,
     },
   })
+
+  const latencyMs = Date.now() - startedAt
+  const logData = {
+    workspaceId: auth.workspace?.id,
+    userId: auth.user.id,
+    channelName,
+    latencyMs,
+  }
+  if (latencyMs >= 500) {
+    logger.warn(logData, "Pusher auth slow")
+  } else {
+    logger.debug(logData, "Pusher auth ok")
+  }
 
   return NextResponse.json(authResponse)
 }

@@ -3,14 +3,60 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
-import { getMe, disconnectTelegramClient } from "@/lib/server/telegram-client"
-import { logger } from "@/lib/server/logger"
-import { userInfoCache } from "@/lib/server/multi-level-cache"
+import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
+
+interface ConnectedUserPayload {
+  id: string
+  username?: string
+  firstName?: string
+  lastName?: string
+  phone?: string
+}
+
+function isAuthErrorMessage(message: string): boolean {
+  return (
+    message.includes("AUTH_KEY_UNREGISTERED") ||
+    message.includes("SESSION_REVOKED") ||
+    message.includes("USER_DEACTIVATED") ||
+    message.includes("PHONE_NUMBER_INVALID")
+  )
+}
+
+function getConnectionErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : ""
+  const lower = message.toLowerCase()
+
+  if (message.includes("Client not found")) {
+    return "Telegram client topilmadi. Qayta ulanishni urinib ko'ring."
+  }
+
+  if (lower.includes("timeout") || lower.includes("timed out")) {
+    return "Telegram xizmati javobi kechikdi. Qayta urinib ko'ring."
+  }
+
+  if (lower.includes("redis")) {
+    return "Redis ulanishida xatolik. Tarmoq yoki konfiguratsiyani tekshiring."
+  }
+
+  if (
+    message.includes("Invalid encrypted data format") ||
+    message.includes("authenticate data")
+  ) {
+    return "TELEGRAM_ENCRYPTION_KEY CRM va telegram-service da bir xil emas."
+  }
+
+  if (message.includes("Channel or session not found")) {
+    return "telegram-service DATABASE_URL asosiy CRM bazasidan farq qiladi."
+  }
+
+  return "Telegram bilan live ulanish muvaffaqiyatsiz."
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -66,91 +112,121 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  let connectedUser = null
+  let connectedUser: ConnectedUserPayload | null = null
   let isOnline = false
   let connectionError: string | null = null
+  let telegramSessionPayload = account.telegramSession
+    ? {
+        phone: account.telegramSession.phone,
+        status: account.telegramSession.status,
+        connectedUsername: account.telegramSession.connectedUsername,
+        connectedFirstName: account.telegramSession.connectedFirstName,
+        lastSyncAt: account.telegramSession.lastSyncAt,
+      }
+    : null
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
-      // Telegram API hujjatlariga ko'ra: real-time ma'lumotlar uchun cache'ni bypass qilish
-      await userInfoCache.delete(account.id)
-
-      logger.info({ accountId: account.id }, '[getMe] Boshlandi – Redis orqali telegram-service dan javob kutilmoqda')
       const me = await getMe(account.id)
-      logger.info({ accountId: account.id, hasMe: !!me }, '[getMe] Muvaffaqiyat – real-time ma\'lumotlar olindi')
-      if (me) {
-        isOnline = true
-        connectedUser = {
-          id: me.id?.toString(),
-          username: me.username,
-          firstName: me.firstName,
-          lastName: me.lastName,
-          phone: me.phone,
-        }
 
-        // DB'dagi ma'lumotlarni yangilash (real-time sync)
-        // Telegram API hujjatlariga ko'ra - sessiya ma'lumotlari har doim yangilanishi kerak
-        if (
-          me.username !== account.telegramSession.connectedUsername ||
-          me.firstName !== account.telegramSession.connectedFirstName
-        ) {
-          await prisma.telegramSession.update({
+      if (!me) {
+        throw new Error("Telegram getMe returned empty response")
+      }
+
+      connectedUser = {
+        id: me.id?.toString() || "unknown",
+        username: me.username,
+        firstName: me.firstName,
+        lastName: me.lastName,
+        phone: me.phone,
+      }
+      isOnline = true
+
+      await prisma.telegramSession.updateMany({
+        where: { channelAccountId: account.id },
+        data: {
+          status: "connected",
+          connectedUserId: connectedUser.id,
+          connectedUsername: connectedUser.username || null,
+          connectedFirstName: connectedUser.firstName || null,
+          lastSyncAt: new Date(),
+        },
+      })
+      telegramSessionPayload = {
+        phone: account.telegramSession.phone,
+        status: "connected",
+        connectedUsername: connectedUser.username ?? null,
+        connectedFirstName: connectedUser.firstName ?? null,
+        lastSyncAt: new Date(),
+      }
+
+      await prisma.channelAccount.update({
+        where: { id: account.id },
+        data: {
+          status: "active",
+          externalId: connectedUser.id !== "unknown" ? connectedUser.id : undefined,
+          name: connectedUser.firstName || connectedUser.username || account.name,
+        },
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ""
+
+      if (message.includes("Client not found")) {
+        try {
+          await activateTelegramClient(account.id)
+          const me = await getMe(account.id)
+          if (!me) {
+            throw new Error("Telegram getMe returned empty response after activation")
+          }
+
+          connectedUser = {
+            id: me.id?.toString() || "unknown",
+            username: me.username,
+            firstName: me.firstName,
+            lastName: me.lastName,
+            phone: me.phone,
+          }
+          isOnline = true
+
+          await prisma.telegramSession.updateMany({
             where: { channelAccountId: account.id },
             data: {
-              connectedUserId: me.id?.toString(),
-              connectedUsername: me.username || null,
-              connectedFirstName: me.firstName || null,
+              status: "connected",
+              connectedUserId: connectedUser.id,
+              connectedUsername: connectedUser.username || null,
+              connectedFirstName: connectedUser.firstName || null,
               lastSyncAt: new Date(),
             },
           })
-          logger.info({ accountId: account.id }, "Telegram session synced with real-time data")
-        }
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : ""
-      const errorCode = (error as { code?: string })?.code || ""
-      const name = error instanceof Error ? error.name : "UnknownError"
+          telegramSessionPayload = {
+            phone: account.telegramSession.phone,
+            status: "connected",
+            connectedUsername: connectedUser.username ?? null,
+            connectedFirstName: connectedUser.firstName ?? null,
+            lastSyncAt: new Date(),
+          }
 
-      // Debug: qaysi qismda nima sabab chiqmayotganini aniqlash uchun
-      const timeoutReason =
-        message.includes('redis subscriber not available') ? 'redis_subscriber_yuq' :
-        message.includes('Failed to subscribe') ? 'redis_subscribe_xato' :
-        message.includes('timeout') || message.includes('timed out') ? 'telegram_service_javob_bermadi_yoki_kechikdi' :
-        message.includes('Redis') ? 'redis_ulanish_yoki_prefix' :
-        'boshqa_xato'
-      logger.error(
-        {
-          accountId: account.id,
-          errorName: name,
-          errorCode,
-          message,
-          timeoutReason,
-          stack: error instanceof Error ? error.stack : undefined,
-        },
-        `[getMe] Xato – real-time kelmadi: reason=${timeoutReason}`,
-      )
-
-      // Telegram API hujjatlariga ko'ra:
-      // 1. Timeout/Connection xatosi = vaqtinchalik muammo, sessiyani o'chirmaslik
-      // 2. Faqat AUTH xatolari = sessiya yaroqsiz, o'chirish kerak
-
-      // Auth xatolari - sessiya server tomonidan bekor qilingan
-      const isAuthError =
-        message.includes("AUTH_KEY_UNREGISTERED") ||
-        message.includes("SESSION_REVOKED") ||
-        message.includes("USER_DEACTIVATED") ||
-        message.includes("PHONE_NUMBER_INVALID")
-
-      if (isAuthError) {
-        // Sessiya yaroqsiz -> Telegram API bo'yicha bu client endi ishlamasligi kerak.
-        // Eski akkaunt ma'lumotlari UI'da ko'rinmasligi uchun DB va Redis'dan to'liq o'chiramiz.
-        logger.warn({ accountId: account.id, error: message }, "Telegram session invalidated by server - removing account")
-
-        if (account.telegramSession) {
-          await prisma.telegramSession.deleteMany({
-            where: { channelAccountId: account.id },
+          await prisma.channelAccount.update({
+            where: { id: account.id },
+            data: {
+              status: "active",
+              externalId: connectedUser.id !== "unknown" ? connectedUser.id : undefined,
+              name: connectedUser.firstName || connectedUser.username || account.name,
+            },
           })
+        } catch (activationError) {
+          logger.warn(
+            { accountId: account.id, err: activationError },
+            "Telegram activation/getMe failed after client not found",
+          )
+          connectionError = getConnectionErrorMessage(activationError)
         }
+      } else if (isAuthErrorMessage(message)) {
+        logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, removing account")
+
+        await prisma.telegramSession.deleteMany({
+          where: { channelAccountId: account.id },
+        })
 
         await prisma.channelAccount.delete({
           where: { id: account.id },
@@ -166,65 +242,8 @@ export async function GET(req: NextRequest) {
           isOnline: false,
         })
       } else {
-        // Timeout/Connection yoki boshqa vaqtinchalik muammolar:
-        // - Sessiyani DB/Redis'da saqlab qolamiz
-        // - Lekin fallback ma'lumotlarni UI'ga bermaymiz
-        // Faqat real-time `getMe` muvaffaqiyatli bo'lsa connectedUser to'ladi.
-        const lowerMessage = message.toLowerCase()
-        const isTimeoutLike =
-          lowerMessage.includes("timeout") ||
-          lowerMessage.includes("timed out") ||
-          name === "TelegramTimeoutError"
-
-        // Timeout sababini taxminiy tahlil qilish (diagnostika uchun)
-        let timeoutReason = "unknown"
-        if (lowerMessage.includes("redis subscriber not available")) {
-          timeoutReason = "redis_subscriber_not_available"
-        } else if (lowerMessage.includes("failed to subscribe")) {
-          timeoutReason = "redis_subscribe_failed"
-        } else if (lowerMessage.includes("telegram service url not configured")) {
-          timeoutReason = "telegram_service_url_missing"
-        } else if (lowerMessage.includes("failed to reach telegram service")) {
-          timeoutReason = "telegram_service_unreachable"
-        } else if (lowerMessage.includes("timeout waiting for response")) {
-          timeoutReason = "no_response_from_telegram_service"
-        } else if (errorCode === "TELEGRAM_TIMEOUT") {
-          timeoutReason = "telegram_api_operation_timeout"
-        }
-
-        const logContext = {
-          accountId: account.id,
-          errorName: name,
-          errorCode,
-          message,
-          isTimeoutLike,
-          timeoutReason,
-        }
-
-        // Log matnini ham aniqroq qilamiz:
-        // - Timeout bo'lsa: timeout sababi bilan
-        // - Boshqa xato bo'lsa: errorName va errorCode bilan
-        if (isTimeoutLike) {
-          logger.warn(
-            logContext,
-            `Telegram getMe() TIMEOUT/CONNECTION xatosi: reason=${timeoutReason || 'unknown'}`,
-          )
-        } else {
-          logger.warn(
-            logContext,
-            `Telegram getMe() xatosi: name=${name}, code=${errorCode || 'none'}`,
-          )
-        }
-        // Foydalanuvchiga qisqa tushuntirish
-        if (message.includes("Client not found")) {
-          connectionError = "Telegram xizmati topilmadi. Uzish va qayta ulanishni urinib ko'ring."
-        } else if (lowerMessage.includes("timeout") || lowerMessage.includes("timed out") || name === "TelegramTimeoutError") {
-          connectionError = "Ulanish vaqti tugadi yoki Telegram xizmati javob bermadi."
-        } else if (lowerMessage.includes("redis")) {
-          connectionError = "Ichki ulanish xatosi. Keyinroq qayta urinib ko'ring."
-        } else {
-          connectionError = "Real-time ulanish muvaffaqiyatsiz. Uzish va qayta ulanishni urinib ko'ring."
-        }
+        logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
+        connectionError = getConnectionErrorMessage(error)
       }
     }
   }
@@ -236,15 +255,7 @@ export async function GET(req: NextRequest) {
       status: account.status,
       createdAt: account.createdAt,
     },
-    telegramSession: account.telegramSession
-      ? {
-          phone: account.telegramSession.phone,
-          status: account.telegramSession.status,
-          connectedUsername: account.telegramSession.connectedUsername,
-          connectedFirstName: account.telegramSession.connectedFirstName,
-          lastSyncAt: account.telegramSession.lastSyncAt,
-        }
-      : null,
+    telegramSession: telegramSessionPayload,
     connectedUser,
     isOnline,
     connectionError: connectionError ?? undefined,
