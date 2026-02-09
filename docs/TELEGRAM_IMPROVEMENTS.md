@@ -38,5 +38,4 @@
 ## Deploy tavsiyalari
 
 - **Worker:** Railway da alohida service – `Start Command`: `bun run worker`.
-- **Cron:** Vercel Cron yoki Inngest – `/api/cron/process-queues` har 1–2 daqiqada (worker ishlamasa).
 - **TELEGRAM_REDIS_PREFIX:** CRM va telegram-service da bir xil qiymat bo'lsin.

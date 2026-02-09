@@ -82,7 +82,6 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/api/inngest') || // Inngest webhook endpoint
     pathname === '/api/health' ||
     pathname.startsWith('/monitoring')
 

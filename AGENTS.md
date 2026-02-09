@@ -8,7 +8,6 @@ EduCRM - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integrat
 - Caching: Redis (Upstash)
 - Messaging: Telegram (GramJS), WhatsApp (Baileys), Meta API
 - Monitoring: Sentry
-- Workflows: Inngest
 
 ## Architecture
 - Service/Repository Pattern

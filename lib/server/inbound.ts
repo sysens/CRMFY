@@ -33,14 +33,17 @@ export type InboundMessageJob = {
 const inboundQueue = createQueue<InboundMessageJob>(INBOUND_MESSAGE_QUEUE)
 
 export async function enqueueInboundMessage(job: InboundMessageJob) {
-  // Har doim Inngest ishlatamiz (local va production)
-  logger.info({ job }, "Enqueueing inbound message to Inngest")
-  const { inngest } = await import("./inngest")
-  await inngest.send({
-    name: "crm/message.inbound",
-    data: job,
+  logger.info(
+    {
+      workspaceId: job.workspaceId,
+      provider: job.provider,
+      externalChatId: job.externalChatId,
+    },
+    "Enqueueing inbound message to queue",
+  )
+  await inboundQueue.add("process-inbound-message", job, {
+    maxAttempts: 3,
   })
-  logger.info("Inbound message sent to Inngest successfully")
 }
 
 export function startInboundWorker() {

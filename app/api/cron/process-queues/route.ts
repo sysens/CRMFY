@@ -6,7 +6,8 @@ import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { prisma } from "@/lib/server/db"
 import { uploadFile } from "@/lib/server/storage"
 import { redis } from "@/lib/server/redis"
-import { processOutboundMessage, type OutboundMessageJob } from "@/lib/server/outbound"
+import { processOutboundMessage } from "@/lib/server/outbound"
+import { PDF_PROCESSING_QUEUE, processPdfProcessingJob } from "@/lib/server/pdf-processing"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
@@ -144,6 +145,7 @@ export async function GET(req: NextRequest) {
     webhook: 0,
     automation: 0,
     telegramMedia: 0,
+    pdf: 0,
     outbound: 0,
     errors: [] as string[],
   }
@@ -152,7 +154,7 @@ export async function GET(req: NextRequest) {
   try {
     results.outbound = await processQueueOnce(
       "outbound-messages",
-      (data) => processOutboundMessage(data as OutboundMessageJob),
+      processOutboundMessage,
       10
     )
   } catch (err) {
@@ -193,7 +195,25 @@ export async function GET(req: NextRequest) {
     logger.error({ err }, "Failed to process telegram media queue")
   }
 
-  const totalProcessed = results.email + results.webhook + results.automation + results.telegramMedia + results.outbound
+  try {
+    results.pdf = await processQueueOnce(
+      PDF_PROCESSING_QUEUE,
+      processPdfProcessingJob,
+      3,
+    )
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`pdf-processing: ${msg}`)
+    logger.error({ err }, "Failed to process pdf-processing queue")
+  }
+
+  const totalProcessed =
+    results.email +
+    results.webhook +
+    results.automation +
+    results.telegramMedia +
+    results.pdf +
+    results.outbound
   
   logger.info({ results }, "Queue processing completed")
 

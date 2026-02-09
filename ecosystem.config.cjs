@@ -55,5 +55,31 @@ module.exports = {
           "service.namespace=educrm,deployment.environment=production",
       },
     },
+    {
+      name: "educrm-worker",
+      cwd: ".",
+      env_file: ".env",
+      script: "bun",
+      args: "run worker",
+      interpreter: "none",
+      exec_mode: "fork",
+      instances: 1,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: "1500M",
+      time: true,
+      env: {
+        NODE_ENV: "production",
+        NODE_OPTIONS:
+          "--require @opentelemetry/auto-instrumentations-node/register",
+        OTEL_SERVICE_NAME: "educrm-worker",
+        OTEL_TRACES_EXPORTER: "otlp",
+        OTEL_METRICS_EXPORTER: "otlp",
+        OTEL_LOGS_EXPORTER: "otlp",
+        OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+        OTEL_RESOURCE_ATTRIBUTES:
+          "service.namespace=educrm,deployment.environment=production",
+      },
+    },
   ],
 }
