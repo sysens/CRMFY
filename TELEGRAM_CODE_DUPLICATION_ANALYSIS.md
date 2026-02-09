@@ -121,7 +121,7 @@ async function ensureSubscriber() {
   subscriberInitializing = (async () => {
     try {
       const newSubscriber = new Redis(REDIS_URL, {
-        tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+        tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
              REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
         maxRetriesPerRequest: 3,
         retryStrategy: (times) => {
@@ -157,7 +157,7 @@ async function startMessageSubscriber() {
 
   try {
     messageSubscriber = new Redis(REDIS_URL, {
-      tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+      tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
            REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
       maxRetriesPerRequest: 3,
       lazyConnect: true,
@@ -180,7 +180,7 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
   if (!healthCheckSubscriber) {
     const redisUrl = process.env.REDIS_URL!
     healthCheckSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') ? { rejectUnauthorized: false } :
+      tls: redisUrl.includes('redis.example.com') ? { rejectUnauthorized: false } :
            redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
     })
     await healthCheckSubscriber.subscribe(telegramChannels.userInfo)
@@ -384,7 +384,7 @@ export async function createTelegramSubscriber(
   if (!REDIS_URL) throw new Error("Redis not configured")
 
   const subscriber = new Redis(REDIS_URL, {
-    tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+    tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
          REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
     maxRetriesPerRequest: 3,
     retryStrategy: (times) => {
@@ -668,3 +668,4 @@ Hozirgi holatda qoldirish
 3. 🚫 **Hech narsa** - Hozirgi holatda qoldirish
 
 Sizning fikringiz?
+

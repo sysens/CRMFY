@@ -9,7 +9,7 @@ export async function GET() {
     timestamp: new Date().toISOString(),
     env: {
       hasDatabase: !!process.env.DATABASE_URL,
-      hasRedis: !!process.env.UPSTASH_REDIS_REST_URL,
+      hasRedis: !!process.env.REDIS_URL,
       hasSession: !!process.env.SESSION_SECRET,
       nodeEnv: process.env.NODE_ENV,
     }

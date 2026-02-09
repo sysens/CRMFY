@@ -54,8 +54,8 @@ Qiymatlarni o‘zingizning DB, Redis, Telegram va boshqa xizmatlaringizdan oling
 | O‘zgaruvchi | Tavsif | Misol |
 |-------------|--------|--------|
 | `DATABASE_URL` | PostgreSQL (Neon yoki boshqa) connection string | `postgresql://user:pass@host:5432/db?sslmode=require` |
-| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL | `https://xxx.upstash.io` |
-| `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST token | `AXXX...` |
+| `REDIS_URL` | Redis Redis REST URL | `https://xxx.redis.example.com` |
+| `REDIS_URL` | Redis Redis REST token | `AXXX...` |
 | `SESSION_SECRET` | Session shifrlash uchun (64 belgi hex) | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `NODE_ENV` | `production` | `production` |
 | `APP_URL` | Render’dagi ilova manzili | `https://educrm.onrender.com` |
@@ -106,7 +106,7 @@ npm install && npx prisma generate --schema=prisma/schema && npm run build
 2. **Create Web Service** (yoki **Save** qilib keyin **Manual Deploy** → **Deploy latest commit**) ni bosing.
 3. Build va start loglarini **Logs** orqali kuzating.
 4. Xato bo‘lsa, odatda:
-   - `DATABASE_URL`, `UPSTASH_REDIS_REST_*` noto‘g‘ri
+   - `DATABASE_URL`, `Redis_REDIS_REST_*` noto‘g‘ri
    - `prisma generate` yoki `prisma migrate` xato
    - Node versiyasi mos kelmasa (`.node-version` yoki `engines` tekshirish)
 
@@ -145,9 +145,11 @@ Agar Telegram microservice (GramJS) ni ham Render’da ishlatmoqchi bo‘lsangiz
 1. Render → New → Web Service → GitHub repo ulash.
 2. Build: `npm install && npx prisma generate --schema=prisma/schema && npm run build`  
    Start: `npm run start`.
-3. `DATABASE_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `SESSION_SECRET`, `NODE_ENV=production`, `APP_URL` ni to‘ldiring.
+3. `DATABASE_URL`, `REDIS_URL`, `REDIS_URL`, `SESSION_SECRET`, `NODE_ENV=production`, `APP_URL` ni to‘ldiring.
 4. Migratsiya: build’da `prisma migrate deploy` qo‘shish yoki boshqa joyda bir marta ishlatish.
 5. Deploy → Logs orqali xatolarni tekshirish.
 6. Telegram va boshqa xizmatlar uchun qo‘shimcha env’lar va kerak bo‘lsa alohida Telegram Web Service.
 
 Bu qo‘llanma ketma-ketligi bo‘yicha amalga oshirsangiz, EduCRM Render’da ishlaydi.
+
+

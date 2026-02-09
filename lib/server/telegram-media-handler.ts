@@ -29,7 +29,7 @@ function getSharedSubscriber(): Redis {
     
     const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     sharedSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+      tls: redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
       // Lazily connect; allow offline queue so subscribe/publish
@@ -227,3 +227,5 @@ export async function waitForMediaResponse(
     }
   })
 }
+
+

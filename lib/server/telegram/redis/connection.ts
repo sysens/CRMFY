@@ -40,7 +40,7 @@ export function createRedisConnection(
   } = options
 
   // TLS configuration
-  const useTls = url.includes('upstash.io') || url.startsWith('rediss://')
+  const useTls = url.startsWith('rediss://')
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const tlsConfig = useTls ? { rejectUnauthorized: !allowInsecureTls } : undefined
 
@@ -99,3 +99,5 @@ export function getRedisUrl(): string | null {
 export function isRedisConfigured(): boolean {
   return !!getRedisUrl()
 }
+
+

@@ -56,14 +56,14 @@ disconnectTelegramClient()
 ```typescript
 // getPublisher() da:
 new Redis(REDIS_URL, {
-  tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+  tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
        REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
   maxRetriesPerRequest: 3,
 })
 
 // ensureSubscriber() da:
 new Redis(REDIS_URL, {
-  tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+  tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
        REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
   maxRetriesPerRequest: 3,
   retryStrategy: (times) => {
@@ -75,7 +75,7 @@ new Redis(REDIS_URL, {
 
 // startMessageSubscriber() da:
 new Redis(REDIS_URL, {
-  tls: REDIS_URL.includes('upstash.io') ? { rejectUnauthorized: false } : 
+  tls: REDIS_URL.includes('redis.example.com') ? { rejectUnauthorized: false } : 
        REDIS_URL.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined,
   maxRetriesPerRequest: 3,
   lazyConnect: true,
@@ -204,7 +204,7 @@ export function createRedisConnection(
   options: RedisConnectionOptions = {}
 ): Redis {
   const config = {
-    tls: url.includes('upstash.io') || url.startsWith('rediss://') 
+    tls: url.includes('redis.example.com') || url.startsWith('rediss://') 
       ? { rejectUnauthorized: false } 
       : undefined,
     maxRetriesPerRequest: 3,
@@ -648,3 +648,4 @@ Refactoring **juda foydali** va **zarur**:
 - ✅ No breaking changes
 
 **Tavsiya:** Refactoring qilish!
+

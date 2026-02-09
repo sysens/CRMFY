@@ -7,7 +7,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 - **Framework**: Next.js 16 (App Router)
 - **Database**: NeonDB (PostgreSQL)
 - **ORM**: Prisma
-- **Cache**: Upstash Redis
+- **Cache**: Redis
 - **Realtime**: Pusher
 - **Storage**: Cloudflare R2
 - **Messaging**: Telegram, WhatsApp, Email
@@ -50,8 +50,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 | Variable | Description | Required |
 |----------|-------------|----------|
 | `DATABASE_URL` | NeonDB PostgreSQL connection string | Yes |
-| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL | Yes |
-| `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis token | Yes |
+| `REDIS_URL` | Redis connection URL | Yes |
 | `SESSION_SECRET` | 64-char hex secret for sessions | Yes |
 | `APP_URL` | Application URL | Yes |
 | `PUSHER_APP_ID` | Pusher app ID | Yes |
@@ -137,9 +136,10 @@ bun run test
 
 The application is designed to run on Vercel with:
 - NeonDB for PostgreSQL
-- Upstash for Redis
+- Redis for Redis
 - Cloudflare R2 for file storage
 
 ## License
 
 Private - All rights reserved
+

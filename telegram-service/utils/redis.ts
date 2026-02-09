@@ -41,7 +41,7 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const redis = new Redis(redisUrl, {
-    tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+    tls: redisUrl.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
@@ -118,3 +118,5 @@ export async function safeRedisPublish(
     logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
   }
 }
+
+

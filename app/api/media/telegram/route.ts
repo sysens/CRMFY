@@ -26,7 +26,7 @@ function getPublisher() {
   if (!publisherInitialized && REDIS_URL) {
     const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     publisher = new Redis(REDIS_URL, {
-      tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+      tls: REDIS_URL.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
       maxRetriesPerRequest: 3,
@@ -390,3 +390,5 @@ async function handleMTProtoMedia(
     }, { status: 504, headers: rateLimitHeaders })
   }
 }
+
+

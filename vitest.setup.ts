@@ -93,7 +93,6 @@ vi.mock('@sentry/nextjs', () => ({
 }))
 
 // Environment variables for tests
-process.env.UPSTASH_REDIS_REST_URL = 'https://mock-redis.upstash.io'
-process.env.UPSTASH_REDIS_REST_TOKEN = 'mock-token'
+process.env.REDIS_URL = 'redis://localhost:6379'
 process.env.DATABASE_URL = 'postgresql://mock:mock@localhost:5432/mock'
 process.env.NEXTAUTH_SECRET = 'test-secret-key-for-testing'

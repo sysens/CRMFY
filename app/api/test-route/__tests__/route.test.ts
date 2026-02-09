@@ -13,7 +13,7 @@ describe('Test Route API', () => {
       process.env = {
         ...originalEnv,
         DATABASE_URL: 'postgresql://test',
-        UPSTASH_REDIS_REST_URL: 'redis://test',
+        REDIS_URL: 'redis://test',
         SESSION_SECRET: 'test-secret',
         NODE_ENV: 'test',
       }
@@ -42,7 +42,7 @@ describe('Test Route API', () => {
       const originalEnv = process.env
       process.env = {
         ...originalEnv,
-        // DATABASE_URL, UPSTASH_REDIS_REST_URL, SESSION_SECRET are undefined
+        // DATABASE_URL, REDIS_URL, SESSION_SECRET are undefined
         NODE_ENV: 'test',
       }
 
@@ -71,7 +71,7 @@ describe('Test Route API', () => {
       process.env = {
         ...originalEnv,
         DATABASE_URL: 'postgresql://prod',
-        UPSTASH_REDIS_REST_URL: 'redis://prod',
+        REDIS_URL: 'redis://prod',
         SESSION_SECRET: 'prod-secret',
         NODE_ENV: 'production',
       }
@@ -100,7 +100,7 @@ describe('Test Route API', () => {
       process.env = {
         ...originalEnv,
         DATABASE_URL: 'postgresql://dev',
-        UPSTASH_REDIS_REST_URL: undefined,
+        REDIS_URL: undefined,
         SESSION_SECRET: undefined,
         NODE_ENV: 'development',
       }
