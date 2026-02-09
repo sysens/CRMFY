@@ -7,6 +7,7 @@ import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
 import { safeRedisPublish, telegramChannels, withTelegramPrefix } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
+import { getTelegramClientOptions, isTelegramWssEnabled } from './utils/client-options'
 import {
   activeClients,
   healthCheckIntervals,
@@ -36,6 +37,11 @@ export function startTempClientCleanup() {
 
 export async function initializeTelegramClients(publisher: Redis | null) {
   const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
+  logger.info('Telegram client transport configuration', {
+    useWss: isTelegramWssEnabled(),
+    connectionRetries: Number(process.env.TELEGRAM_CONNECTION_RETRIES || 5),
+  })
+
   const channels = await prisma.channelAccount.findMany({
     where: {
       provider: 'telegram',
@@ -64,9 +70,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
       }
 
       const session = new StringSession(sessionString)
-      const client = new TelegramClient(session, API_ID, API_HASH, {
-        connectionRetries: 5,
-      })
+      const client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
       // TIMEOUT (ping javob bermasa) va boshqa update xatolarini ushlab, process o'chmasin; kutubxona reconnect qiladi
       client._errorHandler = async (err: Error) => {
@@ -548,11 +552,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
           }
 
-          // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender
+          // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender.
+          // Bot bo'lsa ham peer ma'lumotlarini qo'yamiz, aks holda sender (o'zimiz) ma'lumoti qolib ketadi.
           if (out && effectiveChatId && client && isPrivateByPeer) {
             try {
               const peerEntity = await client.getEntity(effectiveChatId)
-              if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+              if (peerEntity && 'firstName' in peerEntity) {
                 const u = peerEntity as Api.User
                 firstName = u.firstName
                 lastName = u.lastName || undefined

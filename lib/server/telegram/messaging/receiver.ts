@@ -19,6 +19,20 @@ import { LOCK, SLA } from '../config/constants'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
 
+type ContactPayload = {
+  firstName?: string
+  lastName?: string
+  username?: string
+  phone?: string
+  avatarUrl?: string
+}
+
+function normalizePhone(value?: string): string | undefined {
+  if (!value) return undefined
+  const digits = value.replace(/\D/g, '')
+  return digits.length > 0 ? digits : undefined
+}
+
 /**
  * Handle Incoming Telegram Message
  * 
@@ -101,8 +115,42 @@ export async function handleIncomingTelegramMessage(
         ? payloadIsOutgoing
         : Boolean(fromIdStr && myUserId && fromIdStr === myUserId)
 
+    // Outgoing xabarlarda ba'zi hollarda payload sender (o'zimiz) ma'lumotlari bilan kelib qolishi mumkin.
+    // Bu holatda contact noto'g'ri ravishda o'z akkauntimiz bo'lib ketmasligi uchun payloadni tozalaymiz.
+    const likelySelfProfilePayload =
+      isOutgoing &&
+      Boolean(myUserId && chatId !== myUserId) &&
+      Boolean(
+        (credentials?.username && username && credentials.username.toLowerCase() === username.toLowerCase()) ||
+        (normalizePhone(credentials?.phone) &&
+          normalizePhone(phone) &&
+          normalizePhone(credentials?.phone) === normalizePhone(phone))
+      )
+
+    const outgoingContactPayload: ContactPayload = likelySelfProfilePayload
+      ? {
+          firstName: undefined,
+          lastName: undefined,
+          username: undefined,
+          phone: undefined,
+          avatarUrl: undefined,
+        }
+      : {
+          firstName,
+          lastName,
+          username,
+          phone,
+          avatarUrl,
+        }
+
     // Chiquvchi xabar (ulangan akkaunt o'zi yuborgan) – kontakt = suhbatdoshi (peer), direction 'out'
     if (isOutgoing) {
+      if (likelySelfProfilePayload) {
+        logger.warn(
+          { chatId, fromId: fromIdStr, myUserId },
+          'Outgoing payload contained self profile data; sanitized before contact upsert'
+        )
+      }
       const messageAt = new Date(timestamp)
       let existing = await prisma.conversation.findUnique({
         where: {
@@ -115,13 +163,7 @@ export async function handleIncomingTelegramMessage(
         const contactId = await getOrCreateContact(
           workspaceId,
           chatId,
-          {
-            firstName,
-            lastName,
-            username,
-            phone,
-            avatarUrl,
-          },
+          outgoingContactPayload,
           isHistory
         )
         const existingByContact = await prisma.conversation.findFirst({

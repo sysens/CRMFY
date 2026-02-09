@@ -42,16 +42,16 @@ export function useInboxMessages() {
 
     const useCache = opts?.useCache ?? false;
     const cached = useCache ? loadCache(convId) : undefined;
+    const hasCachedData = Boolean(useCache && cached);
 
     // Agar cache bor va undan foydalanish ruxsat etilgan bo'lsa – darhol ko'rsatamiz,
     // network so'rov qilmaymiz.
-    if (useCache && cached) {
+    if (hasCachedData && cached) {
       setMessages(cached);
       setMessagesLoading(false);
-      return { success: true };
     }
 
-    if (!opts?.silent) setMessagesLoading(true);
+    if (!opts?.silent && !hasCachedData) setMessagesLoading(true);
     try {
       const res = await fetch(`/api/inbox/conversations/${convId}/messages`);
       if (res.ok) {

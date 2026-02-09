@@ -8,6 +8,7 @@ import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
 import 'yet-another-react-lightbox/styles.css';
 import { FormattedMessageText } from './FormattedMessageText';
+import Image from 'next/image';
 
 const Lightbox = dynamic(
   () => import('yet-another-react-lightbox').then((mod) => mod.default),
@@ -109,13 +110,17 @@ function ImageWithExpiredFallback({
     <button
       type="button"
       onClick={onClick}
-      className="block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
+      className="block w-full mb-0.5 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
     >
-      <img
+      <Image
         src={src}
         alt={alt}
-        className={className}
+        loading="lazy"
+        width={240}
+        height={240}
+        className={cn("w-full object-contain", className)}
         onError={() => setFailed(true)}
+        unoptimized={src.startsWith("/api/media/proxy")}
       />
     </button>
   );
@@ -215,6 +220,45 @@ interface MessageBubbleProps {
   message: Message & { items?: Message[] };
 }
 
+function inferMediaKind(msg: Message): {
+  isImage: boolean;
+  isAudio: boolean;
+  isVideo: boolean;
+  isVideoNote: boolean;
+  isSticker: boolean;
+  isFile: boolean;
+} {
+  const mediaUrl = (msg.mediaUrl ?? "").toLowerCase();
+  const mediaType = (msg.mediaType ?? "").toLowerCase();
+  const hasMediaUrl = mediaUrl.length > 0;
+
+  const looksLikeTelegramPhoto = mediaUrl.includes("/photo_");
+  const looksLikeImageByExt =
+    mediaUrl.endsWith(".jpg") ||
+    mediaUrl.endsWith(".jpeg") ||
+    mediaUrl.endsWith(".png") ||
+    mediaUrl.endsWith(".gif") ||
+    mediaUrl.endsWith(".webp");
+  const looksLikeAudioByExt =
+    mediaUrl.endsWith(".mp3") ||
+    mediaUrl.endsWith(".m4a") ||
+    mediaUrl.endsWith(".ogg") ||
+    mediaUrl.endsWith(".wav");
+  const looksLikeVideoByExt =
+    mediaUrl.endsWith(".mp4") ||
+    mediaUrl.endsWith(".mov") ||
+    mediaUrl.endsWith(".webm");
+
+  const isSticker = mediaType === "image/webp";
+  const isVideoNote = mediaType === "video_note";
+  const isImage = mediaType.startsWith("image/") || (!mediaType && (looksLikeTelegramPhoto || looksLikeImageByExt));
+  const isAudio = mediaType.startsWith("audio/") || (!mediaType && looksLikeAudioByExt);
+  const isVideo = isVideoNote || mediaType.startsWith("video/") || (!mediaType && looksLikeVideoByExt);
+  const isFile = hasMediaUrl && !isImage && !isAudio && !isVideo && !isSticker;
+
+  return { isImage, isAudio, isVideo, isVideoNote, isSticker, isFile };
+}
+
 /** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish (server UTC yoki ISO yuboradi). */
 function getLocalTimeString(createdAt: string): string {
   const raw = createdAt.trim();
@@ -237,8 +281,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
   const hasItems = message.items && message.items.length > 0;
   const imageMessages: Message[] = hasItems
-    ? (message.items!.filter((m) => m.mediaType?.startsWith('image/') && m.mediaUrl) as Message[])
-    : message.mediaType?.startsWith('image/') && message.mediaUrl
+    ? (message.items!.filter((m) => inferMediaKind(m).isImage && m.mediaUrl) as Message[])
+    : inferMediaKind(message).isImage && message.mediaUrl
       ? [message]
       : [];
   const imageSlides = imageMessages
@@ -252,14 +296,9 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   };
 
   const renderMedia = (msg: Message) => {
-    const isImage = msg.mediaType?.startsWith('image/');
-    const isAudio = msg.mediaType?.startsWith('audio/');
-    const isVideoNote = msg.mediaType === 'video_note';
-    const isVideo = isVideoNote || msg.mediaType?.startsWith('video/') || msg.mediaUrl?.toLowerCase().endsWith('.mp4') || msg.mediaUrl?.toLowerCase().endsWith('.mov');
-    const isSticker = msg.mediaType === 'image/webp';
-    const isFile = msg.mediaType && !isImage && !isAudio && !isVideo && !isSticker;
+    const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
 
-    if (!msg.mediaUrl && msg.mediaType) {
+    if (!msg.mediaUrl && (msg.mediaType || msg.text === '')) {
       return (
         <div className="flex items-center gap-2 p-3 bg-background/10 rounded-xl mb-1 border border-dashed border-primary/20">
           <Loader2 size={16} className="animate-spin text-primary" />
@@ -276,7 +315,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           src={getMediaUrl(msg.mediaUrl) as string}
           alt="Media"
           className={cn(
-            'max-w-full rounded-lg max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
+            'max-w-full rounded-2xl max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
             isSticker && 'max-h-40'
           )}
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
@@ -363,7 +402,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   return (
     <div className={cn("flex flex-col gap-2 p-4", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
-        "flex max-w-[75%] flex-col gap-2 rounded-2xl px-4 py-2 text-[14px] shadow-sm",
+        "flex flex-col max-w-[75%] gap-0.5 rounded-2xl px-0.5 py-0.5 text-[14px] shadow-sm",
         isCallMessage
           ? "bg-transparent shadow-none p-0"
           : isSticker && !groupText
@@ -382,9 +421,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           />
         ) : hasItems ? (
           <div className={cn(
-            "grid gap-1 mb-1",
             message.items!.length === 1 ? "grid-cols-1" : 
-            message.items!.length === 2 ? "grid-cols-2" :
+            message.items!.length === 2 ? "" :
             message.items!.length === 3 ? "grid-cols-2" : "grid-cols-2"
           )}>
             {message.items!.map((item, idx) => (
@@ -410,7 +448,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         )}
         {!isCallMessage && (
           <div className={cn(
-            "text-[10px] mt-1 flex items-center gap-1.5",
+            "text-[10px] ml-2 flex items-center gap-1.5",
             isOutgoing ? "text-primary-foreground/70" : "text-muted-foreground",
             isSticker && !groupText && "bg-background/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
           )}>

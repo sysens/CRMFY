@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
         hostname: 'api.telegram.org',
       },
     ],
+    localPatterns: [
+      {
+        pathname: '/api/**',
+      },
+    ],
   },
   allowedDevOrigins: ['*', 'http://192.168.111.10:3000'],
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],

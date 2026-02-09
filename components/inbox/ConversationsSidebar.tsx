@@ -39,7 +39,7 @@ export function ConversationsSidebar({
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
-    <div className="w-[320px] lg:w-[380px] flex flex-col border-r border-border bg-background shrink-0">
+    <div className="w-76 flex flex-col border-r border-border bg-background shrink-0">
       <ConversationListHeader onRefresh={onRefresh} loading={loading} />
       <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
       <ConversationFilterTabs unreadOnly={unreadOnly} onToggle={onToggleUnread} />

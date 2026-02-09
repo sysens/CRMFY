@@ -11,6 +11,7 @@ import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
+import { getTelegramClientOptions } from '../utils/client-options'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -72,9 +73,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     }
 
     const session = new StringSession(sessionString)
-    const client = new TelegramClient(session, API_ID, API_HASH, {
-      connectionRetries: 5,
-    })
+    const client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
     client._errorHandler = async (err: Error) => {
       if (err?.message === 'TIMEOUT') {
@@ -322,11 +321,12 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           phone = (fallbackUser as Api.User).phone || undefined
         }
 
-        // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), shuning uchun peer ma'lumotlarini yuboramiz
+        // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), shuning uchun peer ma'lumotlarini yuboramiz.
+        // Bot bo'lsa ham peer ma'lumotini qo'yamiz, aks holda sender (o'zimiz) ma'lumoti qolib ketadi.
         if (out && client && effectiveChatId) {
           try {
             const peerEntity = await client.getEntity(effectiveChatId)
-            if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
+            if (peerEntity && 'firstName' in peerEntity) {
               const u = peerEntity as Api.User
               firstName = u.firstName
               lastName = u.lastName || undefined
