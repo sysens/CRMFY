@@ -1,6 +1,5 @@
 "use client"
 
-import { logger } from "@/lib/server/logger"
 /**
  * New Relic Browser Agent — brauzerda performance/errors monitoring.
  * Sozlash: .env da NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY va NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID (New Relic NerdGraph'dan).
@@ -16,7 +15,6 @@ export function NewRelicBrowserAgent() {
 
     import("@newrelic/browser-agent/loaders/browser-agent")
       .then(({ BrowserAgent }) => {
-        logger.info("New Relic Browser Agent initialization started")
         const options = {
           info: {
             licenseKey,
@@ -26,10 +24,11 @@ export function NewRelicBrowserAgent() {
           loader_config: {},
         }
         new BrowserAgent(options)
-        logger.info("New Relic Browser Agent initialization completed")
       })
-      .catch(() => {
-        logger.error("New Relic Browser Agent initialization failed")
+      .catch((error: unknown) => {
+        if (process.env.NODE_ENV !== "production") {
+          console.error("New Relic Browser Agent initialization failed", error)
+        }
       })
   }, [])
 
