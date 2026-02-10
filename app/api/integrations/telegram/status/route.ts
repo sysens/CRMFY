@@ -19,6 +19,23 @@ interface ConnectedUserPayload {
   phone?: string
 }
 
+function buildConnectedUserFromSession(session: {
+  connectedUserId?: string | null
+  connectedUsername?: string | null
+  connectedFirstName?: string | null
+  phone?: string | null
+} | null | undefined): ConnectedUserPayload | null {
+  if (!session) return null
+  const hasIdentity = Boolean(session.connectedUserId || session.connectedUsername || session.connectedFirstName)
+  if (!hasIdentity) return null
+  return {
+    id: session.connectedUserId || "unknown",
+    username: session.connectedUsername || undefined,
+    firstName: session.connectedFirstName || undefined,
+    phone: session.phone || undefined,
+  }
+}
+
 function isAuthErrorMessage(message: string): boolean {
   return (
     message.includes("AUTH_KEY_UNREGISTERED") ||
@@ -125,6 +142,14 @@ export async function GET(req: NextRequest) {
       }
     : null
 
+  const storedConnectedUser = buildConnectedUserFromSession(account.telegramSession)
+  if (storedConnectedUser) {
+    connectedUser = storedConnectedUser
+    if (account.status === "connected" || account.status === "active") {
+      isOnline = true
+    }
+  }
+
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
       const me = await getMe(account.id)
@@ -219,7 +244,9 @@ export async function GET(req: NextRequest) {
             { accountId: account.id, err: activationError },
             "Telegram activation/getMe failed after client not found",
           )
-          connectionError = getConnectionErrorMessage(activationError)
+          if (!storedConnectedUser) {
+            connectionError = getConnectionErrorMessage(activationError)
+          }
         }
       } else if (isAuthErrorMessage(message)) {
         logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, removing account")
@@ -243,7 +270,9 @@ export async function GET(req: NextRequest) {
         })
       } else {
         logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
-        connectionError = getConnectionErrorMessage(error)
+        if (!storedConnectedUser) {
+          connectionError = getConnectionErrorMessage(error)
+        }
       }
     }
   }

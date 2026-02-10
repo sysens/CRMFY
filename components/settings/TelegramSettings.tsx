@@ -335,7 +335,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     : 'Shaxsiy hisob'
   const username = isConnected && (connectedUser?.username ?? telegramSession?.connectedUsername)
   const telegramStatusSubtitle = username ? `@${username}` : undefined
-  const footerNote = isConnected && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
+  const hasConnectedIdentity = Boolean(
+    connectedUser?.id || connectedUser?.username || connectedUser?.firstName || telegramSession?.connectedUsername || telegramSession?.connectedFirstName
+  )
+  const footerNote = isConnected && !hasConnectedIdentity && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
     ? (connectionError || 'Real-time ulanish muvaffaqiyatsiz.')
     : undefined
 
@@ -345,7 +348,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       title="Telegram"
       description={telegramDescription}
       statusSubtitle={telegramStatusSubtitle}
-      status={isConnected ? (isOnline ? "online" : "offline") : "offline"}
+      status={isConnected ? ((isOnline || hasConnectedIdentity) ? "online" : "offline") : "offline"}
       loading={loading}
       onDisconnect={isConnected ? handleDisconnect : undefined}
       onAction={step === "idle" ? undefined : (showAction ? handleSendCode : undefined)}

@@ -409,7 +409,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             ? "bg-transparent shadow-none px-0 py-0" 
             : isOutgoing 
               ? "bg-primary text-primary-foreground rounded-br-none" 
-              : "bg-muted text-foreground rounded-bl-none"
+              : "text-foreground rounded-bl-none"
       )}>
         {isCallMessage ? (
           <CallMessageBubble

@@ -42,6 +42,19 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
           const mediaInfo = extractMediaInfo(message as Api.Message)
           const groupedId = (message as Api.Message).groupedId?.toString()
           const chatIdStr = message.chatId?.toString()
+          const isOutgoing = Boolean((message as Api.Message).out)
+
+          // Bot chatlar (masalan BotFather) tarix sinxronida ham inboxga tushmasin.
+          if (isOutgoing && chatIdStr) {
+            try {
+              const peerEntity = await client.getEntity(chatIdStr)
+              if (peerEntity && 'firstName' in peerEntity && (peerEntity as Api.User).bot) {
+                continue
+              }
+            } catch {
+              // ignore and continue with normal flow
+            }
+          }
 
           let firstName: string | undefined
           let lastName: string | undefined

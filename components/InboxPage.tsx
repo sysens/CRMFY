@@ -5,6 +5,7 @@ import { mutate as globalMutate } from 'swr';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import type { Message, Conversation } from '@/lib/types/inbox';
+import type { UserStatusEvent } from '@/lib/types/pusher';
 
 const INBOX_UNREAD_KEY = '/api/inbox/unread-count';
 import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox';
@@ -137,6 +138,21 @@ export function InboxPage() {
     updateMessage(messageId, { status });
   }, [updateMessage]);
 
+  const handleUserStatus = useCallback((event: UserStatusEvent) => {
+    const lastSeenAt =
+      typeof event.lastSeen === 'number'
+        ? new Date(event.lastSeen * 1000).toISOString()
+        : undefined;
+
+    setUserStatusMap((prev) => ({
+      ...prev,
+      [event.userId]: {
+        isOnline: Boolean(event.isOnline),
+        lastSeenAt,
+      },
+    }));
+  }, []);
+
   const handleMarkAsRead = useCallback(async () => {
     const conv = selectedConversation;
     if (!conv || conv.channel?.provider !== 'telegram') return;
@@ -161,6 +177,7 @@ export function InboxPage() {
   useRealtimeEvents({
     onMessageReceived: handleMessageReceived,
     onMessageSent: handleMessageSent,
+    onUserStatus: handleUserStatus,
     selectedIdRef,
     workspaceId,
   });

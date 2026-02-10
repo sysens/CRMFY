@@ -328,6 +328,12 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             const peerEntity = await client.getEntity(effectiveChatId)
             if (peerEntity && 'firstName' in peerEntity) {
               const u = peerEntity as Api.User
+              // CRM inbox faqat mijoz/private userlar uchun.
+              // Bot chatlar (masalan BotFather) inboxga tushmasin.
+              if (u.bot) {
+                logger.info(`Skipping outgoing message to bot chat: ${effectiveChatId}`)
+                return
+              }
               firstName = u.firstName
               lastName = u.lastName || undefined
               username = u.username || undefined
@@ -376,6 +382,46 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         logger.error(`Error processing message event for ${channelAccountId}:`, error)
       }
     }, new NewMessage({}))
+
+    // User online/offline status o'zgarishi
+    client.addEventHandler(
+      async (update: Api.TypeUpdate) => {
+        if (!(update instanceof Api.UpdateUserStatus)) {
+          return
+        }
+
+        const userId = update.userId?.toString()
+        if (!userId) return
+
+        let isOnline = false
+        let lastSeen: number | undefined
+
+        if (update.status instanceof Api.UserStatusOnline) {
+          isOnline = true
+        } else if (update.status instanceof Api.UserStatusOffline) {
+          isOnline = false
+          lastSeen = update.status.wasOnline
+        } else if (update.status instanceof Api.UserStatusRecently) {
+          isOnline = false
+          lastSeen = Math.floor(Date.now() / 1000) - 60
+        }
+
+        await safeRedisPublish(
+          publisher,
+          telegramChannels.message,
+          JSON.stringify({
+            type: 'user_status',
+            channelAccountId,
+            workspaceId: channel.workspaceId,
+            userId,
+            isOnline,
+            lastSeen,
+            timestamp: Date.now(),
+          })
+        )
+      },
+      new Raw({ types: [Api.UpdateUserStatus] })
+    )
 
     // Qo'ng'iroq xabarlari (MessageService) NewMessage da kelmaydi – Raw orqali qayta ishlaymiz.
     client.addEventHandler(

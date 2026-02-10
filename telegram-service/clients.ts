@@ -151,28 +151,30 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               let isOnline = false
               let lastSeen: number | undefined
 
-            if (update.status instanceof Api.UserStatusOnline) {
-              isOnline = true
-            } else if (update.status instanceof Api.UserStatusOffline) {
-              isOnline = false
-              lastSeen = update.status.wasOnline
-            } else if (update.status instanceof Api.UserStatusRecently) {
-              lastSeen = Math.floor(Date.now() / 1000) - 60 // ~1 daqiqa oldin
-            }
-
-            // Online/offline holatini Redis/Pusher orqali uzatmaymiz – Upstash commandlarini tejash uchun.
-            // Faqat kelgan eventni ichki log uchun qayd etib, shu yerda to'xtaymiz.
-            logger.debug(
-              'Telegram user_status received (realtime broadcasting disabled)',
-              {
-                channelAccountId: channel.id,
-                workspaceId: channel.workspaceId,
-                userId,
-                isOnline,
-                lastSeen,
+              if (update.status instanceof Api.UserStatusOnline) {
+                isOnline = true
+              } else if (update.status instanceof Api.UserStatusOffline) {
+                isOnline = false
+                lastSeen = update.status.wasOnline
+              } else if (update.status instanceof Api.UserStatusRecently) {
+                isOnline = false
+                lastSeen = Math.floor(Date.now() / 1000) - 60 // ~1 daqiqa oldin
               }
-            )
-            return
+
+              await safeRedisPublish(
+                publisher,
+                telegramChannels.message,
+                JSON.stringify({
+                  type: 'user_status',
+                  channelAccountId: channel.id,
+                  workspaceId: channel.workspaceId,
+                  userId,
+                  isOnline,
+                  lastSeen,
+                  timestamp: Date.now(),
+                })
+              )
+              return
             }
 
             // Read receipt – mijoz bizning chiquvchi xabarlarimizni o'qiganida
@@ -559,6 +561,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               const peerEntity = await client.getEntity(effectiveChatId)
               if (peerEntity && 'firstName' in peerEntity) {
                 const u = peerEntity as Api.User
+                // CRM inbox faqat mijoz/private userlar uchun.
+                // Bot chatlar (masalan BotFather) inboxga tushmasin.
+                if (u.bot) {
+                  logger.info(`Skipping outgoing message to bot chat: ${effectiveChatId}`)
+                  return
+                }
                 firstName = u.firstName
                 lastName = u.lastName || undefined
                 username = u.username || undefined
