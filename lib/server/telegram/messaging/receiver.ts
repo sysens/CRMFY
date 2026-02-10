@@ -16,6 +16,7 @@ import { telegramMediaQueue } from '../../queue'
 import { getPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
+import { downloadProfilePhoto } from '../client/profile-photo'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
 
@@ -162,6 +163,7 @@ export async function handleIncomingTelegramMessage(
       if (!existing) {
         const contactId = await getOrCreateContact(
           workspaceId,
+          channelAccountId,
           chatId,
           outgoingContactPayload,
           isHistory
@@ -285,6 +287,7 @@ export async function handleIncomingTelegramMessage(
 
     const contactId = await getOrCreateContact(
       workspaceId,
+      channelAccountId,
       chatId,
       {
         firstName,
@@ -572,8 +575,50 @@ function buildTelegramContactName(
   return `Telegram ${chatId}`
 }
 
+function sanitizeAvatarUrl(value?: string | null): string | undefined {
+  if (!value || typeof value !== 'string') return undefined
+  const normalized = value.trim()
+  if (!normalized) return undefined
+  if (normalized.startsWith('[Avatar xato]')) return undefined
+  if (normalized.startsWith('tg://')) return normalized
+
+  try {
+    const parsed = new URL(normalized)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return normalized
+    }
+  } catch {
+    return undefined
+  }
+
+  return undefined
+}
+
+async function resolveTelegramAvatarUrl(
+  channelAccountId: string,
+  chatId: string,
+  info: TelegramContactInfo,
+  isHistory?: boolean
+): Promise<string | undefined> {
+  const payloadAvatarUrl = sanitizeAvatarUrl(info.avatarUrl)
+  if (payloadAvatarUrl) return payloadAvatarUrl
+  if (isHistory) return undefined
+
+  try {
+    const profilePhoto = await downloadProfilePhoto(channelAccountId, chatId)
+    return sanitizeAvatarUrl(profilePhoto.url)
+  } catch (error) {
+    logger.debug(
+      { err: error, channelAccountId, chatId },
+      'Failed to resolve Telegram avatar URL'
+    )
+    return undefined
+  }
+}
+
 async function getOrCreateContact(
   workspaceId: string,
+  channelAccountId: string,
   chatId: string,
   info: TelegramContactInfo,
   isHistory?: boolean
@@ -618,9 +663,17 @@ async function getOrCreateContact(
       console.log('✏️ [CRM] Contact name o\'rnatiladi:', nextName)
     }
 
-    if (info.avatarUrl && contact && !contact.avatarUrl) {
-      updateData.avatarUrl = info.avatarUrl
-      console.log('📷 [CRM] Avatar yangilanadi:', info.avatarUrl)
+    if (contact && !contact.avatarUrl) {
+      const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
+        channelAccountId,
+        chatId,
+        info,
+        isHistory
+      )
+      if (resolvedAvatarUrl) {
+        updateData.avatarUrl = resolvedAvatarUrl
+        console.log('📷 [CRM] Avatar yangilanadi:', resolvedAvatarUrl)
+      }
     }
 
     if (info.phone && contact && !contact.phone) {
@@ -684,6 +737,12 @@ async function getOrCreateContact(
   const leadSource = await ensureLeadSource(workspaceId, 'telegram', 'Telegram')
 
   const contactName = buildTelegramContactName(chatId, info)
+  const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
+    channelAccountId,
+    chatId,
+    info,
+    isHistory
+  )
   
   console.log('🆕 [CRM] Yangi contact yaratilmoqda:', {
     chatId,
@@ -692,7 +751,7 @@ async function getOrCreateContact(
     lastName: info.lastName,
     username: info.username,
     phone: info.phone,
-    avatarUrl: info.avatarUrl ? 'mavjud' : 'yo\'q',
+    avatarUrl: resolvedAvatarUrl ? 'mavjud' : 'yo\'q',
   })
 
   const phoneOwner = info.phone
@@ -707,7 +766,7 @@ async function getOrCreateContact(
     data: {
       workspaceId,
       name: contactName,
-      avatarUrl: info.avatarUrl,
+      avatarUrl: resolvedAvatarUrl,
       phone: safePhone,
       leadSourceId: leadSource.id,
       utmSource: 'telegram',

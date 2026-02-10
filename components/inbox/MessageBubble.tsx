@@ -120,7 +120,7 @@ function ImageWithExpiredFallback({
         height={240}
         className={cn("w-full object-contain", className)}
         onError={() => setFailed(true)}
-        unoptimized={src.startsWith("/api/media/proxy")}
+        unoptimized={src.startsWith("/api/media/")}
       />
     </button>
   );

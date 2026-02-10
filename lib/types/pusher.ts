@@ -9,8 +9,11 @@ export interface MessageReceivedEvent {
   conversationId: string
   messageId: string
   text?: string
-  direction: 'in' | 'out'
-  createdAt: string
+  direction?: 'in' | 'out'
+  message?: {
+    direction?: 'in' | 'out'
+  }
+  createdAt?: string
 }
 
 export interface MessageSentEvent {

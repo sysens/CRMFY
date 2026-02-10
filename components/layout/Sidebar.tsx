@@ -79,9 +79,7 @@ export const Sidebar = ({
   }, []);
 
   const handleMessageReceived = useCallback((_event: MessageReceivedEvent) => {
-    if (_event.direction === 'in') {
-      void mutateUnread();
-    }
+    void mutateUnread();
   }, [mutateUnread]);
 
   const handleConversationUpdate = useCallback((_event: ConversationUpdatedEvent) => {

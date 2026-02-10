@@ -308,6 +308,11 @@ export function usePusher({
       handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
     })
 
+    channel.bind("conversation_updated", (data: PusherEventData) => {
+      observeRealtimeLatency("conversation_updated", data)
+      handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+    })
+
     channel.bind("user.status", (data: PusherEventData) => {
       observeRealtimeLatency("user.status", data)
       const payload = (data?.payload ?? data) as UserStatusEvent
