@@ -118,11 +118,104 @@ function ImageWithExpiredFallback({
         loading="lazy"
         width={240}
         height={240}
-        className={cn("w-full object-contain", className)}
+        className={cn("w-full object-cover!", className)}
         onError={() => setFailed(true)}
         unoptimized={src.startsWith("/api/media/")}
       />
     </button>
+  );
+}
+
+/** Telegram uslubidagi dumaloq video note pleer */
+function VideoNotePlayer({ src, time, isOutgoing }: { src: string; time: string; isOutgoing: boolean }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
+  const radius = 48;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - progress);
+
+  const togglePlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+    } else {
+      void el.play();
+    }
+    setIsPlaying((prev) => !prev);
+  };
+
+  return (
+    <div className="flex flex-col gap-1 mb-1 items-center">
+      <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-black shadow-lg ring-2 ring-black/10">
+        <div className="absolute inset-0">
+          <video
+            ref={videoRef}
+            src={src}
+            className="w-full h-full object-cover rounded-full"
+            playsInline
+            controls={false}
+            onLoadedMetadata={(e) => {
+              if (!Number.isNaN(e.currentTarget.duration)) {
+                setDuration(e.currentTarget.duration);
+              }
+            }}
+            onTimeUpdate={(e) => {
+              setCurrentTime(e.currentTarget.currentTime);
+            }}
+          />
+        </div>
+
+        {/* Dumaloq progress halqasi */}
+        <svg className="absolute inset-0" viewBox="0 0 100 100">
+          <circle
+            cx="50"
+            cy="50"
+            r={radius}
+            stroke="rgba(255,255,255,0.25)"
+            strokeWidth="1"
+            fill="transparent"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r={radius}
+            stroke="#fff"
+            strokeWidth="1"
+            fill="transparent"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            strokeLinecap="round"
+            transform="rotate(-90 50 50)"
+          />
+        </svg>
+
+        {/* Play / Pause tugmasi */}
+        <button
+          type="button"
+          onClick={togglePlay}
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/50 text-white shadow-md hover:bg-black/70 transition"
+        >
+          {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
+        </button>
+
+        {/* Pastki badge'lar */}
+        <div className="absolute bottom-3 left-4 flex items-center gap-1 text-[11px] text-white/90">
+          <span className="px-2 py-0.5 rounded-full bg-black/60">
+            {formatAudioTime(duration || 0)}
+          </span>
+        </div>
+        <div className="absolute bottom-3 right-4 flex items-center gap-1 text-[11px] text-white/90">
+          <span className="px-2 py-0.5 rounded-full bg-black/60">
+            {time}
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -327,20 +420,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       const videoSrc = getMediaUrl(msg.mediaUrl) as string;
       if (isVideoNote) {
         return (
-          <div key={msg.id} className="flex flex-col gap-1 mb-1">
-            <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-black shadow-lg ring-2 ring-black/10 [&_video]:rounded-full! [&_video]:object-cover!">
-              <div className="absolute inset-0">
-                <ReactPlayer
-                  src={videoSrc}
-                  controls
-                  width="100%"
-                  height="100%"
-                  style={{ position: 'absolute', top: 0, left: 0 }}
-                  playsInline
-                />
-              </div>
-            </div>
-          </div>
+          <VideoNotePlayer key={msg.id} src={videoSrc} time={time} isOutgoing={isOutgoing} />
         );
       }
       return (
@@ -392,23 +472,26 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     return null;
   };
-
+  const { isVideo } = inferMediaKind(message);
   const isSticker = message.mediaType === 'image/webp';
   const groupText = hasItems 
     ? message.items?.map(i => i.text).filter(Boolean).join('\n') 
     : message.text;
   const isCallMessage = Boolean(message.callType);
+  const hasMedia = hasItems || Boolean(message.mediaUrl);
 
   return (
     <div className={cn("flex flex-col gap-2 p-4", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
-        "flex flex-col max-w-[75%] gap-0.5 rounded-2xl px-0.5 py-0.5 text-[14px] shadow-sm",
+        "flex flex-col max-w-[75%] gap-0.5 rounded-2xl text-[14px] shadow-sm overflow-hidden",
+        hasMedia ? "px-0.5 py-0.5" : "px-3 py-2",
+        isVideo && "rounded-full shadow-none bg-transparent! px-0 py-0",
         isCallMessage
           ? "bg-transparent shadow-none p-0"
           : isSticker && !groupText
-            ? "bg-transparent shadow-none px-0 py-0" 
-            : isOutgoing 
-              ? "bg-primary text-primary-foreground rounded-br-none" 
+            ? "bg-transparent shadow-none px-0 py-0"
+            : isOutgoing
+              ? "bg-primary text-primary-foreground rounded-br-none"
               : "text-foreground rounded-bl-none"
       )}>
         {isCallMessage ? (
@@ -420,15 +503,24 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             isOutgoing={isOutgoing}
           />
         ) : hasItems ? (
-          <div className={cn(
-            message.items!.length === 1 ? "grid-cols-1" : 
-            message.items!.length === 2 ? "" :
-            message.items!.length === 3 ? "grid-cols-2" : "grid-cols-2"
-          )}>
+          <div
+            className={cn(
+              "grid gap-1",
+              message.items!.length === 1
+                ? "grid-cols-1"
+                : message.items!.length >= 2
+                  ? "grid-cols-2"
+                  : "",
+              message.items!.length === 3 && "max-w-[400px]"
+            )}
+          >
             {message.items!.map((item, idx) => (
-              <div key={item.id} className={cn(
-                message.items!.length === 3 && idx === 0 ? "col-span-2" : ""
-              )}>
+              <div
+                key={item.id}
+                className={cn(
+                  message.items!.length === 3 && idx === 0 ? "col-span-2" : ""
+                )}
+              >
                 {renderMedia(item)}
               </div>
             ))}
