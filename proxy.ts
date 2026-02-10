@@ -78,6 +78,8 @@ export async function proxy(request: NextRequest) {
   const isPublicPath = 
     pathname === '/' || 
     pathname === '/login' || 
+    pathname === '/privacy-policy' ||
+    pathname === '/terms-of-service' ||
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/api/public') ||

@@ -44,7 +44,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
     version: '1.0.0',
     contact: {
       name: 'EduCRM Support',
-      email: 'support@educrm.uz',
+      email: 'support@crmfy.uz',
     },
   },
   servers: [

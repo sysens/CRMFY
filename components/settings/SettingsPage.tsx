@@ -68,6 +68,29 @@ const SettingsPage = () => {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    if (!tab) return
+
+    const allowedTabs: TabType[] = [
+      'workspace',
+      'pipelines',
+      'reminders',
+      'branches',
+      'departments',
+      'members',
+      'integrations',
+      'roles',
+      'workflows',
+      'reports',
+      'others',
+    ]
+
+    if (allowedTabs.includes(tab as TabType)) {
+      setActiveTab(tab as TabType)
+    }
+  }, [])
+
+  useEffect(() => {
     Promise.all([
       fetch('/api/settings/workspace').then(res => res.json()),
       fetch('/api/me').then(res => res.json())
@@ -110,7 +133,8 @@ const SettingsPage = () => {
         ] as const
 
   const renderContent = () => {
-    if (!isAdmin && activeTab !== 'workspace') {
+    const nonAdminAllowedTabs: TabType[] = ['workspace', 'integrations']
+    if (!isAdmin && !nonAdminAllowedTabs.includes(activeTab)) {
       return <div className="p-8 text-center text-muted-foreground">Bu bo'limga faqat adminlar kira oladi.</div>
     }
 

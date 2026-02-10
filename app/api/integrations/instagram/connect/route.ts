@@ -3,8 +3,7 @@ import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
-import { Provider, Role } from "@prisma/client"
-import { requireRole } from "@/lib/server/tenant"
+import { Provider } from "@prisma/client"
 import {
   buildInstagramOAuthUrl,
   exchangeCodeForToken,
@@ -44,7 +43,6 @@ const pendingStates = new Map<string, { workspaceId: string; userId: string; exp
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  requireRole(auth, Role.admin)
 
   const body = await req.json().catch(() => ({}))
   const parsed = connectSchema.safeParse(body)
@@ -173,6 +171,7 @@ export async function POST(req: NextRequest) {
             accessTokenEncrypted: encryptSecret(pageAccessToken),
             status: "connected",
             credentials: {
+              igUserId: instagramAccountId,
               instagramAccountId,
               pageId,
               username,
@@ -202,6 +201,7 @@ export async function POST(req: NextRequest) {
           accessTokenEncrypted: encryptSecret(pageAccessToken),
           status: "connected",
           credentials: {
+            igUserId: instagramAccountId,
             instagramAccountId,
             pageId,
             username,
