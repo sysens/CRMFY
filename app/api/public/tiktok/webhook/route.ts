@@ -36,14 +36,35 @@ export async function POST(req: NextRequest) {
       },
       "[tiktok webhook] POST request received"
     )
-    const payload = JSON.parse(rawBody)
+    const payload = JSON.parse(rawBody) as Record<string, unknown>
     logger.info(
       { event: payload.event, eventType: payload.event_type },
       "[tiktok webhook] payload parsed"
     )
 
-    // 1. Handle TikTok ping event (verification)
-    if (payload.event === "tiktok.ping") {
+    // 1. Handle TikTok verification events before signature check
+    const eventName =
+      (typeof payload.event === "string" ? payload.event : "") ||
+      (typeof payload.event_type === "string" ? payload.event_type : "")
+    const eventNameLower = eventName.toLowerCase()
+    const data =
+      payload.data && typeof payload.data === "object"
+        ? (payload.data as Record<string, unknown>)
+        : null
+    const challenge =
+      (typeof payload.challenge === "string" ? payload.challenge : null) ||
+      (typeof data?.challenge === "string" ? data.challenge : null)
+
+    if (challenge) {
+      return new NextResponse(challenge)
+    }
+
+    if (
+      eventNameLower === "tiktok.ping" ||
+      eventNameLower.includes("ping") ||
+      eventNameLower.includes("verify") ||
+      eventNameLower.includes("challenge")
+    ) {
       return NextResponse.json({ ok: true })
     }
 
@@ -59,15 +80,15 @@ export async function POST(req: NextRequest) {
 
     // 2. Extract sender/recipient ids (incoming and outgoing both supported)
     const senderOpenId =
-      payload.data?.sender_open_id ||
-      payload.sender_open_id ||
-      payload.user_openid ||
-      payload.open_id
+      (typeof data?.sender_open_id === "string" ? data.sender_open_id : null) ||
+      (typeof payload.sender_open_id === "string" ? payload.sender_open_id : null) ||
+      (typeof payload.user_openid === "string" ? payload.user_openid : null) ||
+      (typeof payload.open_id === "string" ? payload.open_id : null)
 
     const recipientOpenId =
-      payload.data?.recipient_open_id ||
-      payload.recipient_open_id ||
-      payload.data?.open_id
+      (typeof data?.recipient_open_id === "string" ? data.recipient_open_id : null) ||
+      (typeof payload.recipient_open_id === "string" ? payload.recipient_open_id : null) ||
+      (typeof data?.open_id === "string" ? data.open_id : null)
 
     const candidateIds = Array.from(
       new Set([senderOpenId, recipientOpenId].filter((id): id is string => typeof id === "string" && id.length > 0))
