@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { logger } from "@/lib/server/logger"
@@ -17,7 +18,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "TikTok Client Key topilmadi" }, { status: 500 })
   }
 
-  const redirectUri = `${req.nextUrl.origin}/api/integrations/tiktok/callback`
+  const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  if (!appUrl) {
+    return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
+  }
+  const redirectUri = `${appUrl}/api/integrations/tiktok/callback`
   
   const stateSecret = process.env.TIKTOK_STATE_SECRET || process.env.SESSION_SECRET
   if (!stateSecret) {

@@ -4,13 +4,18 @@ import { Provider } from "@prisma/client"
 import { exchangeTikTokCodeForToken } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { encryptSecret } from "@/lib/server/crypto"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const code = searchParams.get("code")
   const stateB64 = searchParams.get("state")
-  const origin = req.nextUrl.origin
+  const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  if (!appUrl) {
+    return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
+  }
+  const origin = appUrl
 
   // PKCE: code_verifier ni cookie dan olish
   const codeVerifier = req.cookies.get("tiktok_code_verifier")?.value
