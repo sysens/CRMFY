@@ -226,18 +226,25 @@ export async function processTikTokWebhook(
     return
   }
 
-  if (ownOpenId && senderId === ownOpenId) {
-    logger.debug({ senderId }, "[tiktok webhook] ignoring self message")
-    return
-  }
-
-  if (ownOpenId && recipientOpenId && recipientOpenId !== ownOpenId) {
+  const isOutgoingFromOwn = Boolean(ownOpenId && senderId === ownOpenId)
+  if (ownOpenId && !isOutgoingFromOwn && recipientOpenId && recipientOpenId !== ownOpenId) {
     logger.debug(
       { recipientOpenId, ownOpenId },
       "[tiktok webhook] ignoring message for another recipient"
     )
     return
   }
+
+  const peerOpenId = isOutgoingFromOwn ? recipientOpenId : senderId
+  if (!peerOpenId) {
+    logger.warn(
+      { senderId, recipientOpenId, ownOpenId },
+      "[tiktok webhook] Missing peer open id for conversation mapping"
+    )
+    return
+  }
+
+  const direction = isOutgoingFromOwn ? Direction.out : Direction.in
 
   if (messageId) {
     const duplicate = await prisma.message.findFirst({
@@ -260,7 +267,7 @@ export async function processTikTokWebhook(
       workspaceId_provider_externalId: {
         workspaceId,
         provider: Provider.tiktok,
-        externalId: senderId,
+        externalId: peerOpenId,
       },
     },
   })
@@ -271,7 +278,7 @@ export async function processTikTokWebhook(
     const contact = await prisma.contact.create({
       data: {
         workspaceId,
-        name: `TikTok User ${senderId.slice(-6)}`,
+        name: `TikTok User ${peerOpenId.slice(-6)}`,
         leadSourceId: leadSource.id,
       },
     })
@@ -281,31 +288,33 @@ export async function processTikTokWebhook(
         workspaceId,
         contactId,
         provider: Provider.tiktok,
-        externalId: senderId,
+        externalId: peerOpenId,
       },
     })
   }
+
+  const unreadIncrement = direction === Direction.in ? 1 : 0
 
   const conversation = await prisma.conversation.upsert({
     where: {
       workspaceId_externalChatId: {
         workspaceId,
-        externalChatId: senderId,
+        externalChatId: peerOpenId,
       },
     },
     update: {
       lastMessageAt: new Date(),
-      unreadCount: { increment: 1 },
+      ...(unreadIncrement > 0 ? { unreadCount: { increment: unreadIncrement } } : {}),
       contactId,
       channelAccountId,
     },
     create: {
       workspaceId,
       channelAccountId,
-      externalChatId: senderId,
+      externalChatId: peerOpenId,
       contactId,
       lastMessageAt: new Date(),
-      unreadCount: 1,
+      unreadCount: unreadIncrement,
     },
   })
 
@@ -313,7 +322,7 @@ export async function processTikTokWebhook(
     data: {
       workspaceId,
       conversationId: conversation.id,
-      direction: Direction.in,
+      direction,
       externalMessageId: messageId,
       text,
       status: MessageStatus.sent,
@@ -324,12 +333,20 @@ export async function processTikTokWebhook(
     workspaceId,
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
-    type: "message.received.tiktok",
-    payload: { messageId: savedMessage.id, text },
+    type: direction === Direction.in ? "message.received.tiktok" : "conversation.message_sent",
+    payload:
+      direction === Direction.in
+        ? { messageId: savedMessage.id, text }
+        : {
+            provider: "tiktok",
+            messageId: savedMessage.id,
+            externalMessageId: savedMessage.externalMessageId,
+            text,
+          },
   })
 
   await emitEvent({
-    name: "message.received",
+    name: direction === Direction.in ? "message.received" : "message.sent",
     workspaceId,
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
@@ -337,14 +354,16 @@ export async function processTikTokWebhook(
       conversationId: conversation.id,
       messageId: savedMessage.id,
       channel: Provider.tiktok,
+      ...(direction === Direction.out ? { status: "sent" } : {}),
     },
   })
 
   broadcastRealtime(workspaceId, {
-    type: "message.received",
+    type: direction === Direction.in ? "message.received" : "message.sent",
     payload: {
       conversationId: conversation.id,
       messageId: savedMessage.id,
+      ...(direction === Direction.out ? { status: "sent" } : {}),
       message: {
         id: savedMessage.id,
         text: savedMessage.text,

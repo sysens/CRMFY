@@ -37,28 +37,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true })
     }
 
-    // 2. Extract openId based on different possible structures
-    const openId = 
-      payload.data?.recipient_open_id || 
-      payload.data?.sender_open_id || 
-      payload.data?.open_id ||
+    // 2. Extract sender/recipient ids (incoming and outgoing both supported)
+    const senderOpenId =
+      payload.data?.sender_open_id ||
+      payload.sender_open_id ||
       payload.user_openid ||
       payload.open_id
 
-    if (!openId) {
-      logger.warn("[tiktok webhook] No openId found in payload")
+    const recipientOpenId =
+      payload.data?.recipient_open_id ||
+      payload.recipient_open_id ||
+      payload.data?.open_id
+
+    const candidateIds = Array.from(
+      new Set([senderOpenId, recipientOpenId].filter((id): id is string => typeof id === "string" && id.length > 0))
+    )
+
+    if (candidateIds.length === 0) {
+      logger.warn("[tiktok webhook] No openId candidates found in payload")
       return NextResponse.json({ error: "No openId found" }, { status: 400 })
     }
 
     const channelAccount = await prisma.channelAccount.findFirst({
       where: {
         provider: "tiktok",
-        externalId: openId,
+        OR: candidateIds.map((id) => ({ externalId: id })),
       },
     })
 
     if (!channelAccount) {
-      logger.warn({ openId }, "[tiktok webhook] ChannelAccount not found for openId")
+      logger.warn({ candidateIds }, "[tiktok webhook] ChannelAccount not found for openId candidates")
       return NextResponse.json({ error: "Channel not found" }, { status: 404 })
     }
 
