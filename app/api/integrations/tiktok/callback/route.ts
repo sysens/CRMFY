@@ -46,16 +46,16 @@ export async function GET(req: NextRequest) {
       const decoded = JSON.parse(stateJson) as { payload?: { workspaceId: string; userId: string; ts?: number }, sig?: string }
 
       if (!decoded.payload || !decoded.sig) {
-        return NextResponse.json({ error: "State format invalid" }, { status: 400 })
+        return redirectWithError("State format invalid")
       }
 
       const payloadJson = JSON.stringify(decoded.payload)
       const expectedSig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
       if (expectedSig.length !== decoded.sig.length) {
-        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+        return redirectWithError("State signature invalid")
       }
       if (!crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(decoded.sig))) {
-        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+        return redirectWithError("State signature invalid")
       }
 
       const { workspaceId, userId } = decoded.payload
