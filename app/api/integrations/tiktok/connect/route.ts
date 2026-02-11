@@ -17,9 +17,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "TikTok Client Key topilmadi" }, { status: 500 })
   }
 
-  const protocol = req.headers.get("x-forwarded-proto") || "http"
-  const host = req.headers.get("host")
-  const redirectUri = `${protocol}://${host}/api/integrations/tiktok/callback`
+  const redirectUri = `${req.nextUrl.origin}/api/integrations/tiktok/callback`
   
   const stateSecret = process.env.TIKTOK_STATE_SECRET || process.env.SESSION_SECRET
   if (!stateSecret) {

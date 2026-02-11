@@ -169,6 +169,7 @@ interface TikTokWebhookEvent {
   event?: string
   data?: {
     sender_open_id?: string
+    recipient_open_id?: string
     user_openid?: string
     open_id?: string
     message_content?: { text?: string }
@@ -177,6 +178,7 @@ interface TikTokWebhookEvent {
     create_time?: number
   }
   sender_open_id?: string
+  recipient_open_id?: string
   user_openid?: string
   open_id?: string
   message_content?: { text?: string }
@@ -185,10 +187,27 @@ interface TikTokWebhookEvent {
   create_time?: number
 }
 
+function extractTikTokMessageText(content: string | undefined): string | undefined {
+  if (!content) return undefined
+
+  try {
+    const parsed = JSON.parse(content) as { text?: unknown }
+    if (typeof parsed.text === "string" && parsed.text.trim().length > 0) {
+      return parsed.text.trim()
+    }
+  } catch {
+    // not JSON, fallback to raw content
+  }
+
+  const trimmed = content.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
 export async function processTikTokWebhook(
   workspaceId: string,
   channelAccountId: string,
-  event: TikTokWebhookEvent
+  event: TikTokWebhookEvent,
+  ownOpenId?: string
 ): Promise<void> {
   // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin
   // Odatda: event.event_type === "message" yoki event.event === "message"
@@ -196,13 +215,44 @@ export async function processTikTokWebhook(
   if (eventType !== "message") return
 
   const data = event.data || event
+  const recipientOpenId = data.recipient_open_id
   const senderId = data.sender_open_id || data.user_openid || data.open_id
-  const text = data.message_content?.text || (typeof data.content === 'string' ? JSON.parse(data.content).text : undefined)
+  const textFromContent = extractTikTokMessageText(data.content)
+  const text = data.message_content?.text?.trim() || textFromContent
   const messageId = data.message_id || data.create_time?.toString()
 
   if (!senderId || !text) {
     logger.warn({ senderId, text }, "[tiktok webhook] Missing senderId or text")
     return
+  }
+
+  if (ownOpenId && senderId === ownOpenId) {
+    logger.debug({ senderId }, "[tiktok webhook] ignoring self message")
+    return
+  }
+
+  if (ownOpenId && recipientOpenId && recipientOpenId !== ownOpenId) {
+    logger.debug(
+      { recipientOpenId, ownOpenId },
+      "[tiktok webhook] ignoring message for another recipient"
+    )
+    return
+  }
+
+  if (messageId) {
+    const duplicate = await prisma.message.findFirst({
+      where: {
+        workspaceId,
+        externalMessageId: messageId,
+      },
+      select: {
+        id: true,
+      },
+    })
+    if (duplicate) {
+      logger.debug({ messageId }, "[tiktok webhook] duplicate message ignored")
+      return
+    }
   }
 
   const existingIdentity = await prisma.contactIdentity.findUnique({

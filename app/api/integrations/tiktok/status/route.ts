@@ -15,6 +15,9 @@ export async function GET(req: NextRequest) {
       provider: Provider.tiktok,
       userId: auth.session.userId,
     },
+    orderBy: {
+      createdAt: "desc",
+    },
     select: {
       id: true,
       name: true,
@@ -39,13 +42,17 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "ID topilmadi" }, { status: 400 })
   }
 
-  await prisma.channelAccount.delete({
+  const deleted = await prisma.channelAccount.deleteMany({
     where: {
       id,
       workspaceId: auth.workspace.id,
       userId: auth.session.userId,
     },
   })
+
+  if (deleted.count === 0) {
+    return NextResponse.json({ error: "TikTok akkaunt topilmadi" }, { status: 404 })
+  }
 
   return NextResponse.json({ ok: true })
 }

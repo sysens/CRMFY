@@ -334,9 +334,15 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     }
   } else if (provider === Provider.tiktok) {
     try {
-      const accessToken = conversation.channelAccount.accessTokenEncrypted
-      if (!accessToken) {
+      if (!conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("TikTok access token missing")
+      }
+
+      let accessToken = conversation.channelAccount.accessTokenEncrypted
+      try {
+        accessToken = decryptSecret(conversation.channelAccount.accessTokenEncrypted)
+      } catch {
+        // use raw token value if decryption fails
       }
 
       const { sendTikTokMessage } = await import("./tiktok-client")

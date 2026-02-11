@@ -1,74 +1,117 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Music2 } from "lucide-react"
+
 import { TikTokCard } from "@/components/ui/integration-card"
 
-interface TikTokAccount {
+interface TikTokChannelAccount {
   id: string
-  username: string
-  displayName?: string
-  connectedAt: string
+  name: string
+  status: string
+  createdAt: string
 }
 
-interface TikTokStatus {
-  connected: boolean
-  account?: TikTokAccount
+interface TikTokStatusResponse {
+  accounts: TikTokChannelAccount[]
+}
+
+function cleanTikTokOAuthParams() {
+  if (typeof window === "undefined") return
+
+  const url = new URL(window.location.href)
+  const keys = ["tiktok", "message"]
+  let changed = false
+
+  for (const key of keys) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key)
+      changed = true
+    }
+  }
+
+  if (changed) {
+    window.history.replaceState({}, "", url.toString())
+  }
 }
 
 export function TikTokSettings() {
-  const [status, setStatus] = useState<TikTokStatus | null>(null)
+  const [statusData, setStatusData] = useState<TikTokStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetchStatus()
-  }, [])
-
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/integrations/tiktok/status")
       if (res.ok) {
-        const data = await res.json()
-        setStatus(data)
+        const data = (await res.json()) as TikTokStatusResponse
+        setStatusData(data)
       }
     } catch (error) {
       console.error("Failed to fetch TikTok status:", error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const handleConnect = async () => {
-    setConnecting(true)
-    try {
-      const res = await fetch("/api/integrations/tiktok/connect")
-      if (res.ok) {
-        const data = await res.json()
-        if (data.authUrl) window.location.href = data.authUrl
-      }
-    } catch (error) {
-      console.error("Failed to connect TikTok:", error)
-    } finally {
-      setConnecting(false)
+  useEffect(() => {
+    void fetchStatus()
+
+    if (typeof window === "undefined") return
+    const params = new URLSearchParams(window.location.search)
+    const status = params.get("tiktok")
+    const message = params.get("message")
+
+    if (status === "error") {
+      setErrorMessage(message || "TikTok ulashda xatolik")
+      cleanTikTokOAuthParams()
+      return
     }
+
+    if (status === "success") {
+      cleanTikTokOAuthParams()
+      void fetchStatus()
+    }
+  }, [fetchStatus])
+
+  const handleConnect = () => {
+    setConnecting(true)
+    setErrorMessage(null)
+    window.location.href = "/api/integrations/tiktok/connect"
   }
 
   const handleDisconnect = async () => {
+    const activeAccount = statusData?.accounts?.[0]
+    if (!activeAccount?.id) return
+
     setDisconnecting(true)
+    setErrorMessage(null)
     try {
-      const res = await fetch("/api/integrations/tiktok/disconnect", { method: "POST" })
-      if (res.ok) setStatus({ connected: false })
+      const params = new URLSearchParams({ id: activeAccount.id })
+      const res = await fetch(`/api/integrations/tiktok/status?${params.toString()}`, {
+        method: "DELETE",
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        setErrorMessage(data.error || "TikTok uzishda xatolik")
+        return
+      }
+
+      setStatusData({ accounts: [] })
     } catch (error) {
-      console.error("Failed to disconnect TikTok:", error)
+      setErrorMessage("TikTok uzishda xatolik")
     } finally {
       setDisconnecting(false)
     }
   }
 
-  const isConnected = status?.connected
-  const description = isConnected && status?.account ? `@${status.account.username}` : "TikTok biznes"
+  const activeAccount = useMemo(() => statusData?.accounts?.[0] || null, [statusData])
+  const isConnected = Boolean(activeAccount)
+  const description = isConnected
+    ? activeAccount?.name || "TikTok ulangan"
+    : errorMessage || "TikTok DM"
 
   return (
     <TikTokCard
@@ -80,8 +123,9 @@ export function TikTokSettings() {
       onDisconnect={isConnected ? handleDisconnect : undefined}
       onAction={!isConnected ? handleConnect : undefined}
       actionLabel="Ulash"
-      actionDisabled={connecting}
-      disconnectDisabled={disconnecting}
+      actionDisabled={connecting || loading}
+      disconnectDisabled={disconnecting || loading}
+      footerNote={!isConnected ? errorMessage || undefined : undefined}
     />
   )
 }

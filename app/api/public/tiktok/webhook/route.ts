@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     const openId = 
       payload.data?.recipient_open_id || 
       payload.data?.sender_open_id || 
+      payload.data?.open_id ||
       payload.user_openid ||
       payload.open_id
 
@@ -61,8 +62,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 })
     }
 
-    // 2. Webhookni qayta ishlash
-    await processTikTokWebhook(channelAccount.workspaceId, channelAccount.id, payload)
+    // 3. Webhookni qayta ishlash
+    await processTikTokWebhook(
+      channelAccount.workspaceId,
+      channelAccount.id,
+      payload,
+      channelAccount.externalId || undefined
+    )
 
     return NextResponse.json({ ok: true })
   } catch (error) {
