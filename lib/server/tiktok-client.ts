@@ -209,17 +209,47 @@ export async function processTikTokWebhook(
   event: TikTokWebhookEvent,
   ownOpenId?: string
 ): Promise<void> {
-  // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin
-  // Odatda: event.event_type === "message" yoki event.event === "message"
-  const eventType = event.event_type || event.event
-  if (eventType !== "message") return
+  // TikTok webhook formati variantlarga ega bo'lishi mumkin
+  const eventType = (event.event_type || event.event || "").toLowerCase()
 
-  const data = event.data || event
-  const recipientOpenId = data.recipient_open_id
-  const senderId = data.sender_open_id || data.user_openid || data.open_id
-  const textFromContent = extractTikTokMessageText(data.content)
-  const text = data.message_content?.text?.trim() || textFromContent
-  const messageId = data.message_id || data.create_time?.toString()
+  const rawData = (event.data && typeof event.data === "object" ? event.data : event) as Record<string, unknown>
+  const nestedMessage =
+    rawData.message && typeof rawData.message === "object"
+      ? (rawData.message as Record<string, unknown>)
+      : null
+
+  const recipientOpenId =
+    (rawData.recipient_open_id as string | undefined) ||
+    (nestedMessage?.recipient_open_id as string | undefined)
+  const senderId =
+    (rawData.sender_open_id as string | undefined) ||
+    (rawData.user_openid as string | undefined) ||
+    (rawData.open_id as string | undefined) ||
+    (nestedMessage?.sender_open_id as string | undefined) ||
+    (nestedMessage?.user_openid as string | undefined) ||
+    (nestedMessage?.open_id as string | undefined)
+  const textFromContent = extractTikTokMessageText(
+    (rawData.content as string | undefined) ||
+      (nestedMessage?.content as string | undefined)
+  )
+  const messageContent =
+    (rawData.message_content as { text?: string } | undefined) ||
+    (nestedMessage?.message_content as { text?: string } | undefined)
+  const text =
+    messageContent?.text?.trim() ||
+    (typeof rawData.text === "string" ? rawData.text.trim() : undefined) ||
+    (typeof nestedMessage?.text === "string" ? nestedMessage.text.trim() : undefined) ||
+    textFromContent
+  const messageId =
+    (rawData.message_id as string | undefined) ||
+    (nestedMessage?.message_id as string | undefined) ||
+    (typeof rawData.create_time === "number" ? rawData.create_time.toString() : undefined) ||
+    (typeof nestedMessage?.create_time === "number" ? nestedMessage.create_time.toString() : undefined)
+
+  const hasMessageShape = Boolean(senderId && text)
+  if (eventType && !eventType.includes("message") && !hasMessageShape) {
+    return
+  }
 
   if (!senderId || !text) {
     logger.warn({ senderId, text }, "[tiktok webhook] Missing senderId or text")

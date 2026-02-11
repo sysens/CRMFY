@@ -8,6 +8,10 @@ export async function GET(req: NextRequest) {
   // TikTok webhook verification odatda query param orqali bo'ladi
   // Masalan: verify_token yoki challenge
   const challenge = searchParams.get("challenge")
+  logger.info(
+    { hasChallenge: Boolean(challenge) },
+    "[tiktok webhook] GET verification request received"
+  )
   
   if (challenge) {
     return new NextResponse(challenge)
@@ -21,20 +25,36 @@ import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text()
-    const signature = req.headers.get("x-tiktok-signature") || ""
-    const clientSecret = process.env.TIKTOK_CLIENT_SECRET
-
-    if (clientSecret && !verifyTikTokSignature(rawBody, signature, clientSecret)) {
-      logger.warn("[tiktok webhook] invalid signature")
-      return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
-    }
-
+    const signature =
+      req.headers.get("tiktok-signature") ||
+      req.headers.get("x-tiktok-signature") ||
+      ""
+    logger.info(
+      {
+        bodySize: rawBody.length,
+        hasSignature: Boolean(signature),
+      },
+      "[tiktok webhook] POST request received"
+    )
     const payload = JSON.parse(rawBody)
-    logger.debug({ event: payload.event }, "[tiktok webhook payload]")
+    logger.info(
+      { event: payload.event, eventType: payload.event_type },
+      "[tiktok webhook] payload parsed"
+    )
 
     // 1. Handle TikTok ping event (verification)
     if (payload.event === "tiktok.ping") {
       return NextResponse.json({ ok: true })
+    }
+
+    const clientSecret = process.env.TIKTOK_CLIENT_SECRET
+
+    if (clientSecret && !verifyTikTokSignature(rawBody, signature, clientSecret)) {
+      logger.warn(
+        { hasSignature: Boolean(signature) },
+        "[tiktok webhook] invalid signature"
+      )
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
 
     // 2. Extract sender/recipient ids (incoming and outgoing both supported)
