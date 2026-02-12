@@ -46,6 +46,13 @@ jobs:
 
       - name: Activate + install prod deps + reload PM2
         uses: appleboy/ssh-action@v1.0.3
+        set -e
+        export PATH="$HOME/.bun/bin:$PATH"
+
+        echo "user: $(whoami)"
+        echo "path: $PATH"
+        which bun || true
+        bun -v
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
@@ -64,8 +71,8 @@ jobs:
             if [ -f "$DEPLOY_PATH/shared/.env" ]; then
               ln -sf "$DEPLOY_PATH/shared/.env" "$RELEASE/.env"
             fi
-            if [ -f "$DEPLOY_PATH/shared/telegram-service.env" ]; then
-              ln -sf "$DEPLOY_PATH/shared/telegram-service.env" "$RELEASE/telegram-service/.env"
+            if [ -f "$DEPLOY_PATH/shared/telegram-service/.env" ]; then
+              ln -sf "$DEPLOY_PATH/shared/telegram-service/.env" "$RELEASE/telegram-service/.env"
             fi
 
             # Install prod deps
