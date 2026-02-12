@@ -27,7 +27,13 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
-
+  
+      - name: Debug build outputs
+        run: |
+          ls -la
+          ls -la .next || true
+          ls -la telegram-service || true
+  
       - name: Upload release to server
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -35,13 +41,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           port: ${{ secrets.SSH_PORT }}
           key: ${{ secrets.SSH_KEY }}
-          source: |
-            .next
-            public
-            package.json
-            bun.lockb
-            ecosystem.config.cjs
-            telegram-service
+          source: ".next,public,package.json,bun.lockb,ecosystem.config.cjs,telegram-service"
           target: ${{ secrets.DEPLOY_PATH }}/releases/${{ github.sha }}
 
       - name: Activate + install prod deps + reload PM2
