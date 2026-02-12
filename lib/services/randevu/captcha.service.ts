@@ -161,7 +161,7 @@ export class CaptchaService {
             'Authorization': `Bearer ${currentKey}`,
             'Content-Type': 'application/json',
             'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
-            'X-Title': 'EduCRM Captcha Solver'
+            'X-Title': 'CRMFY Captcha Solver'
           },
           body: JSON.stringify(requestBody)
         });

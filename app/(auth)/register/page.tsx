@@ -69,7 +69,7 @@ export default function RegisterPage() {
   return (
     <Card className="w-full max-w-md mx-auto">
       <CardHeader className="text-center">
-          <CardTitle className="text-3xl font-bold tracking-tight">EduCRM</CardTitle>
+          <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
           <CardDescription>Agentligingiz uchun CRM tizimini ishga tushiring</CardDescription>
         </CardHeader>
 

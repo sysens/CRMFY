@@ -13,7 +13,7 @@ export default function DocsPage() {
     <div className="min-h-screen bg-white">
       <div className="bg-lieaner-to-r from-blue-600 to-indigo-700 text-white py-8 px-6">
         <div className="max-w-7xl mx-auto">
-          <h1 className="text-3xl font-bold">EduCRM API Documentation</h1>
+          <h1 className="text-3xl font-bold">CRMFY API Documentation</h1>
           <p className="mt-2 text-blue-100">
             Education CRM tizimi uchun RESTful API dokumentatsiyasi
           </p>

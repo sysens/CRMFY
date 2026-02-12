@@ -1,5 +1,5 @@
 /**
- * OpenAPI 3.0 Specification for EduCRM API
+ * OpenAPI 3.0 Specification for CRMFY API
  * 
  * Bu fayl barcha API endpointlarini dokumentatsiya qiladi
  */
@@ -9,9 +9,9 @@ import type { OpenAPIV3 } from 'openapi-types'
 export const openApiSpec: OpenAPIV3.Document = {
   openapi: '3.0.3',
   info: {
-    title: 'EduCRM API',
+    title: 'CRMFY API',
     description: `
-# EduCRM API Documentation
+# CRMFY API Documentation
 
 Education CRM tizimi uchun RESTful API.
 
@@ -43,7 +43,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
     `,
     version: '1.0.0',
     contact: {
-      name: 'EduCRM Support',
+      name: 'CRMFY Support',
       email: 'support@crmfy.uz',
     },
   },

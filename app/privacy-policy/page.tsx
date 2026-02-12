@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 
 export const metadata: Metadata = {
   title: "Maxfiylik siyosati",
-  description: "EduCRM platformasining maxfiylik siyosati",
+  description: "CRMFY platformasining maxfiylik siyosati",
 }
 
 export default function PrivacyPolicyPage() {
@@ -23,7 +23,7 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-semibold">1. Umumiy qoidalar</h2>
             <p className="mt-2 text-muted-foreground">
-              Ushbu siyosat EduCRM xizmatidan foydalanganda qanday ma&apos;lumotlar yig&apos;ilishi,
+              Ushbu siyosat CRMFY xizmatidan foydalanganda qanday ma&apos;lumotlar yig&apos;ilishi,
               saqlanishi va qay tarzda ishlatilishini tushuntiradi.
             </p>
           </section>
@@ -57,7 +57,7 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-semibold">5. Saqlash muddati va xavfsizlik</h2>
             <p className="mt-2 text-muted-foreground">
-              Ma&apos;lumotlar xizmat ko&apos;rsatish uchun zarur muddat davomida saqlanadi. EduCRM
+              Ma&apos;lumotlar xizmat ko&apos;rsatish uchun zarur muddat davomida saqlanadi. CRMFY
               ma&apos;lumotlarni himoya qilish uchun texnik va tashkiliy choralarni qo&apos;llaydi (kirishni
               cheklash, audit, shifrlash va monitoring).
             </p>

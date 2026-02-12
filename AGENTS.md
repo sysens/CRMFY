@@ -1,5 +1,5 @@
 ## Project Summary
-EduCRM - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integratsiyalashgan ta'lim CRM platformasi.
+CRMFY - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integratsiyalashgan ta'lim CRM platformasi.
 
 ## Tech Stack
 - Runtime: Bun

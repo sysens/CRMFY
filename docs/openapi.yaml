@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: EduCRM API
+  title: CRMFY API
   description: |
     Education CRM API for managing contacts, deals, leads, tasks, and messaging.
     

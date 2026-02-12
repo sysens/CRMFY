@@ -34,8 +34,13 @@ const nextConfig: NextConfig = {
       },
     ],
     localPatterns: [
+      // API routes that return images
       {
         pathname: '/api/**',
+      },
+      // Static files from /public (e.g. /logo.png)
+      {
+        pathname: '/**',
       },
     ],
   },
@@ -80,7 +85,7 @@ const nextConfig: NextConfig = {
 export default withSentryConfig(nextConfig, {
   org: "cyberacademy",
 
-  project: "crmpro",
+  project: "crmfy",
 
   silent: !process.env.CI,
 

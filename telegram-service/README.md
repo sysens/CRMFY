@@ -70,8 +70,8 @@ Render free tier ~15 daqiqa (ba’zan tezroq) faoliyat bo‘lmasa xizmatni o‘c
 1. https://uptimerobot.com ga kiring, hisob oching.
 2. **Add New Monitor**:
    - Monitor Type: **HTTP(s)**
-   - Friendly Name: `EduCRM Telegram Service`
-   - URL: `https://educrm-vomi.onrender.com/health` (o‘zingizning Render URL)
+   - Friendly Name: `CRMFY Telegram Service`
+   - URL: `https://crmfy-vomi.onrender.com/health` (o‘zingizning Render URL)
    - Monitoring Interval: **5 minutes**
 3. **Create Monitor** – har 5 daqiqada `/health` chaqiriladi, Render xizmatni o‘chirmaydi.
 

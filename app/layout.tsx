@@ -4,14 +4,15 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { Providers } from '@/components/Providers'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NewRelicBrowserAgent } from '@/components/NewRelicBrowserAgent'
+import ClickSpark from '@/components/ClickSpark'
 
 export const metadata: Metadata = {
   title: {
-    default: 'EduCRM - Ta\'lim Agentliklari uchun CRM',
-    template: '%s | EduCRM'
+    default: 'CRMFY - Ta\'lim Agentliklari uchun CRM',
+    template: '%s | CRMFY'
   },
   description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM. Talabalar, universitetlar, arizalar va to\'lovlarni bir joydan boshqaring.',
-  keywords: ['EduCRM', 'ta\'lim agentlik', 'study abroad', 'talaba CRM', 'universitet', 'ariza boshqaruv', 'o\'qishga yuborish'],
+  keywords: ['CRMFY', 'ta\'lim agentlik', 'study abroad', 'talaba CRM', 'universitet', 'ariza boshqaruv', 'o\'qishga yuborish'],
   authors: [{ name: 'CyberAcademy' }],
   creator: 'CyberAcademy',
   robots: {
@@ -21,13 +22,13 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'uz_UZ',
-    siteName: 'EduCRM',
-    title: 'EduCRM - Ta\'lim Agentliklari uchun CRM',
+    siteName: 'CRMFY',
+    title: 'CRMFY - Ta\'lim Agentliklari uchun CRM',
     description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM tizimi',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'EduCRM',
+    title: 'CRMFY',
     description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM tizimi',
   },
 }
@@ -55,12 +56,14 @@ export default function RootLayout({
         <Providers>
           <ThemeProvider
             attribute="class"
-            defaultTheme="system"
+            defaultTheme="dark"
             enableSystem
             disableTransitionOnChange
           >
             <ErrorBoundary>
-              {children}
+              <ClickSpark sparkColor="#fff" sparkSize={10} sparkRadius={15} sparkCount={8} duration={400}>
+                {children}
+              </ClickSpark>
             </ErrorBoundary>
           </ThemeProvider>
         </Providers>

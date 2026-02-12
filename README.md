@@ -1,4 +1,4 @@
-# CRM Pro - Education CRM System
+# CRMFY - Education CRM System
 
 Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayonlari va universitetlar bilan ishlash uchun mo'ljallangan.
 
@@ -64,7 +64,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 ## Architecture
 
- EduCRM uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
+ CRMFY uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
  - **Domain Services**: Located in `lib/server/services/{domain}/`.
  - **Repository Pattern**: Data access is separated from business logic.
  - **Event-Driven**: Uses Redis Pub/Sub for cross-service communication (e.g., Telegram Bridge).

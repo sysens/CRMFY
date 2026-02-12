@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/tooltip";
 import { usePusher } from '@/lib/client/use-pusher';
 import type { ConversationUpdatedEvent, MessageReceivedEvent } from '@/lib/types/pusher';
+import Image from 'next/image';
 
 const meFetcher = (url: string) =>
   fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))));
@@ -154,8 +155,8 @@ export const Sidebar = ({
             className="mb-8 p-2 rounded-full bg-sidebar-accent/50"
             suppressHydrationWarning
           >
-             <div className="w-8 h-8 rounded-full bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-lg shadow-blue-500/30">
-               Edu
+             <div className="w-8 h-8 rounded-full flex items-center justify-center">
+               <img src="/logo.png" alt="Logo" className="w-full h-full object-cover" />
              </div>
           </motion.div>
 

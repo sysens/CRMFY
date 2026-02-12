@@ -4,7 +4,7 @@ test.describe('Authentication Flow', () => {
   test('should display login page', async ({ page }) => {
     await page.goto('/login');
 
-    await expect(page).toHaveTitle(/EduCRM/);
+    await expect(page).toHaveTitle(/CRMFY/);
     await expect(page.getByRole('heading', { name: /kirish/i })).toBeVisible();
     await expect(page.getByLabel(/email/i)).toBeVisible();
     await expect(page.getByLabel(/parol/i)).toBeVisible();

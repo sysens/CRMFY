@@ -3,7 +3,7 @@ import type { Metadata } from "next"
 
 export const metadata: Metadata = {
   title: "Foydalanish shartlari",
-  description: "EduCRM platformasidan foydalanish shartlari",
+  description: "CRMFY platformasidan foydalanish shartlari",
 }
 
 export default function TermsOfServicePage() {
@@ -23,14 +23,14 @@ export default function TermsOfServicePage() {
           <section>
             <h2 className="text-xl font-semibold">1. Shartlarni qabul qilish</h2>
             <p className="mt-2 text-muted-foreground">
-              EduCRM&apos;dan foydalanish orqali siz ushbu shartlarga rozilik bildirasiz.
+              CRMFY&apos;dan foydalanish orqali siz ushbu shartlarga rozilik bildirasiz.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold">2. Xizmat tavsifi</h2>
             <p className="mt-2 text-muted-foreground">
-              EduCRM mijozlar bilan ishlash, lead/deal boshqaruvi va ko&apos;p kanalli xabarlashuv
+              CRMFY mijozlar bilan ishlash, lead/deal boshqaruvi va ko&apos;p kanalli xabarlashuv
               integratsiyalarini taqdim etuvchi CRM platformadir.
             </p>
           </section>
@@ -62,7 +62,7 @@ export default function TermsOfServicePage() {
           <section>
             <h2 className="text-xl font-semibold">6. Xizmatdagi o&apos;zgarishlar</h2>
             <p className="mt-2 text-muted-foreground">
-              EduCRM funksiyalar, tariflar va texnik parametrlarni yangilash huquqini saqlab qoladi.
+              CRMFY funksiyalar, tariflar va texnik parametrlarni yangilash huquqini saqlab qoladi.
             </p>
           </section>
 

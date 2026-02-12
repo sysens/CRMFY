@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: "educrm-web",
+      name: "crmfy-web",
       cwd: ".",
       env_file: ".env",
       script: "bun",
@@ -19,17 +19,17 @@ module.exports = {
         TELEGRAM_SERVICE_URL: "http://127.0.0.1:3002",
         NODE_OPTIONS:
           "--require @opentelemetry/auto-instrumentations-node/register",
-        OTEL_SERVICE_NAME: "educrm-web",
+        OTEL_SERVICE_NAME: "crmfy-web",
         OTEL_TRACES_EXPORTER: "otlp",
         OTEL_METRICS_EXPORTER: "otlp",
         OTEL_LOGS_EXPORTER: "otlp",
         OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
         OTEL_RESOURCE_ATTRIBUTES:
-          "service.namespace=educrm,deployment.environment=production",
+          "service.namespace=crmfy,deployment.environment=production",
       },
     },
     {
-      name: "educrm-telegram-service",
+      name: "crmfy-telegram-service",
       cwd: "./telegram-service",
       env_file: "./telegram-service/.env",
       script: "node",
@@ -46,17 +46,17 @@ module.exports = {
         PORT: "3002",
         NODE_OPTIONS:
           "--require @opentelemetry/auto-instrumentations-node/register",
-        OTEL_SERVICE_NAME: "educrm-telegram-service",
+        OTEL_SERVICE_NAME: "crmfy-telegram-service",
         OTEL_TRACES_EXPORTER: "otlp",
         OTEL_METRICS_EXPORTER: "otlp",
         OTEL_LOGS_EXPORTER: "otlp",
         OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
         OTEL_RESOURCE_ATTRIBUTES:
-          "service.namespace=educrm,deployment.environment=production",
+          "service.namespace=crmfy,deployment.environment=production",
       },
     },
     {
-      name: "educrm-worker",
+      name: "crmfy-worker",
       cwd: ".",
       env_file: ".env",
       script: "bun",
@@ -72,13 +72,13 @@ module.exports = {
         NODE_ENV: "production",
         NODE_OPTIONS:
           "--require @opentelemetry/auto-instrumentations-node/register",
-        OTEL_SERVICE_NAME: "educrm-worker",
+        OTEL_SERVICE_NAME: "crmfy-worker",
         OTEL_TRACES_EXPORTER: "otlp",
         OTEL_METRICS_EXPORTER: "otlp",
         OTEL_LOGS_EXPORTER: "otlp",
         OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
         OTEL_RESOURCE_ATTRIBUTES:
-          "service.namespace=educrm,deployment.environment=production",
+          "service.namespace=crmfy,deployment.environment=production",
       },
     },
   ],
