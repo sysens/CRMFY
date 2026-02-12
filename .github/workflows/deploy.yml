@@ -41,7 +41,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           port: ${{ secrets.SSH_PORT }}
           key: ${{ secrets.SSH_KEY }}
-          source: ".next,public,package.json,bun.lockb,ecosystem.config.cjs,telegram-service,prisma"
+          source: ".next/**,public/**,package.json,bun.lock,next.config.ts,prisma/**,ecosystem.config.cjs,telegram-service/**"
 
           target: ${{ secrets.DEPLOY_PATH }}/releases/${{ github.sha }}
 
@@ -94,8 +94,8 @@ jobs:
 
             # PM2 reload (cwd muammosi bo‘lmasligi uchun current ichida turib)
             cd "$DEPLOY_PATH/current"
-            pm2 start ecosystem.config.cjs || true
-            pm2 reload crmfy-web || pm2 restart crmfy-web
-            pm2 reload crmfy-telegram-service || pm2 restart crmfy-telegram-service
-            pm2 reload crmfy-worker || pm2 restart crmfy-worker
+            pm2 start ecosystem.config.cjs --update-env || pm2 reload ecosystem.config.cjs --update-env || true
             pm2 save
+            echo "=== sanity ==="
+            ls -la "$RELEASE/.next/BUILD_ID" || (echo "NO BUILD_ID" && exit 1)
+            test -d "$RELEASE/.next/server" || (echo "NO .next/server" && exit 1)
