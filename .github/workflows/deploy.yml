@@ -46,13 +46,6 @@ jobs:
 
       - name: Activate + install prod deps + reload PM2
         uses: appleboy/ssh-action@v1.0.3
-        run: |
-          set -e
-          export PATH="$HOME/.bun/bin:$PATH"
-          echo "user: $(whoami)"
-          echo "path: $PATH"
-          which bun || true
-          bun -v
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
@@ -60,7 +53,13 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           script: |
             set -e
+            export PATH="$HOME/.bun/bin:$PATH"
 
+            echo "user: $(whoami)"
+            echo "path: $PATH"
+            which bun || true
+            bun -v
+            
             DEPLOY_PATH="${{ secrets.DEPLOY_PATH }}"
             RELEASE="$DEPLOY_PATH/releases/${{ github.sha }}"
 
