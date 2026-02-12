@@ -278,7 +278,7 @@ export default function LandingPage() {
                 clickEffect={true}
                 spotlightRadius={400}
                 particleCount={12}
-                glowColor="0, 159, 241"
+                // glowColor="0, 159, 241"
                 disableAnimations={false}
               />
             </div>

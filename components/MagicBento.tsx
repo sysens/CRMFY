@@ -34,49 +34,49 @@ const MOBILE_BREAKPOINT = 768;
 
 const cardData: BentoCardProps[] = [
   {
-    color: '#060010',
+    color: '#000',
     title: "Arizalar (Deals) Kanban",
     description: "Voronkalar, bosqichlar, stage type (won/lost), drag-drop va bulk amallar bilan savdo jarayoni.",
-    label: 'Deals'
+    label: 'Bitimlar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Talabalar (Leads) boshqaruvi",
     description: "Talabalarni statuslar bo'yicha taqsimlash, qidirish, ko'chirish va tezkor konversiya oqimi.",
-    label: 'Leads'
+    label: 'Lidlar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Kontaktlar CRM",
     description: "Kontaktlar bazasi, owner biriktirish, manba bo'yicha segmentlash, eksport va arxivlash.",
     label: 'Kontaktlar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Vazifalar paneli",
     description: "Kunlik/haftalik taqsimot, bajarilganlar ro'yxati, bulk update va keyboard shortcuts.",
     label: 'Vazifalar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Universitetlar va dasturlar",
     description: "Universitet, fakultet, dasturlar katalogi va har bir universitet bo'yicha o'quvchilar kesimi.",
     label: 'Universitetlar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Ariza, viza va to'lov kuzatuvi",
     description: "Ariza statuslari, viza jarayoni, deadline'lar va to'lovlar holatini bir joyda ko'ring.",
     label: 'Jarayonlar'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Analitika va KPI",
     description: "ROI, sales velocity, konversiya, lead manbalari va faollik heatmap bilan qaror qabul qiling.",
     label: 'Analitika'
   },
   {
-    color: '#060010',
+    color: '#000',
     title: "Rollar, xodimlar, filiallar",
     description: "Workspace memberlari, granular ruxsatlar, filial va bo'limlar bo'yicha boshqaruv.",
     label: 'Jamoa'
@@ -558,7 +558,7 @@ const MagicBento: React.FC<BentoProps> = ({
             --glow-radius: 200px;
             --glow-color: ${glowColor};
             --border-color: #392e4e;
-            --background-dark: #060010;
+            --background-dark: #000;
             --white: hsl(0, 0%, 100%);
             /* Purple o'rniga kulrang aksent palitrasi */
             --purple-primary: rgba(148, 163, 184, 1);   /* asosiy kulrang */
