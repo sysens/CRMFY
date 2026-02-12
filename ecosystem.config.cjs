@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: "crmfy-web",
-      cwd: ".",
+      cwd: "/var/www/EduCRM/current",
       env_file: ".env",
       script: "bun",
       args: "run start",
@@ -30,11 +30,11 @@ module.exports = {
     },
     {
       name: "crmfy-telegram-service",
-      cwd: "./telegram-service",
-      env_file: "./telegram-service/.env",
-      script: "node",
+      cwd: "/var/www/EduCRM/current/telegram-service",
+      env_file: ".env",
+      script: "dist/server.js",
       args: "dist/server.js",
-      interpreter: "none",
+      interpreter: "node",
       exec_mode: "fork",
       instances: 1,
       autorestart: true,
@@ -57,7 +57,7 @@ module.exports = {
     },
     {
       name: "crmfy-worker",
-      cwd: ".",
+      cwd: "/var/www/EduCRM/current",
       env_file: ".env",
       script: "bun",
       args: "run worker",

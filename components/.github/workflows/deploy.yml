@@ -1,0 +1,84 @@
+name: Deploy (Bun + PM2)
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "latest"
+
+      - name: Install deps
+        run: bun install --frozen-lockfile
+
+      - name: Build
+        run: bun run build
+
+      - name: Upload release to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          port: ${{ secrets.SSH_PORT }}
+          key: ${{ secrets.SSH_KEY }}
+          source: |
+            .next
+            public
+            package.json
+            bun.lockb
+            ecosystem.config.cjs
+            telegram-service
+          target: ${{ secrets.DEPLOY_PATH }}/releases/${{ github.sha }}
+
+      - name: Activate + install prod deps + reload PM2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          port: ${{ secrets.SSH_PORT }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            set -e
+
+            DEPLOY_PATH="${{ secrets.DEPLOY_PATH }}"
+            RELEASE="$DEPLOY_PATH/releases/${{ github.sha }}"
+
+            mkdir -p "$DEPLOY_PATH/releases"
+            mkdir -p "$DEPLOY_PATH/shared"
+
+            # .env lar shared’da bo‘lsin (repoga qo‘ymaysan)
+            if [ -f "$DEPLOY_PATH/shared/.env" ]; then
+              ln -sf "$DEPLOY_PATH/shared/.env" "$RELEASE/.env"
+            fi
+            if [ -f "$DEPLOY_PATH/shared/telegram-service.env" ]; then
+              ln -sf "$DEPLOY_PATH/shared/telegram-service.env" "$RELEASE/telegram-service/.env"
+            fi
+
+            # Install prod deps
+            cd "$RELEASE"
+            bun install --production --frozen-lockfile || bun install --production
+
+            # telegram-service uchun ham (agar u alohida package bo‘lsa)
+            if [ -f "$RELEASE/telegram-service/package.json" ]; then
+              cd "$RELEASE/telegram-service"
+              bun install --production --frozen-lockfile || bun install --production
+            fi
+
+            # current symlink
+            ln -sfn "$RELEASE" "$DEPLOY_PATH/current"
+
+            # PM2 reload (cwd muammosi bo‘lmasligi uchun current ichida turib)
+            cd "$DEPLOY_PATH/current"
+            pm2 start ecosystem.config.cjs || true
+            pm2 reload crmfy-web || pm2 restart crmfy-web
+            pm2 reload crmfy-telegram-service || pm2 restart crmfy-telegram-service
+            pm2 reload crmfy-worker || pm2 restart crmfy-worker
+            pm2 save
