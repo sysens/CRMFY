@@ -31,10 +31,14 @@ module.exports = {
     {
       name: "crmfy-telegram-service",
       cwd: "/var/www/EduCRM/current/telegram-service",
-      env_file: ".env",
+      env_file: "/var/www/EduCRM/current/telegram-service/.env",
+      
+      // JS entrypoint
       script: "dist/server.js",
-      args: "dist/server.js",
-      interpreter: "node",
+
+      // Node interpreter
+      interpreter: "/root/.nvm/versions/node/v24.13.0/bin/node",
+
       exec_mode: "fork",
       instances: 1,
       autorestart: true,
