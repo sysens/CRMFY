@@ -66,6 +66,7 @@ jobs:
 
             mkdir -p "$DEPLOY_PATH/releases" "$DEPLOY_PATH/shared"
 
+            # .env lar shared’da bo‘lsin (repoga qo‘ymaysan)
             if [ -f "$DEPLOY_PATH/shared/.env" ]; then
               ln -sf "$DEPLOY_PATH/shared/.env" "$RELEASE/.env"
             fi
@@ -73,16 +74,18 @@ jobs:
               ln -sf "$DEPLOY_PATH/shared/telegram-service/.env" "$RELEASE/telegram-service/.env"
             fi
 
+            # Install prod deps
             cd "$RELEASE"
             bun install --production --frozen-lockfile || bun install --production
 
+            # telegram-service uchun ham (agar u alohida package bo‘lsa)
             if [ -f "$RELEASE/telegram-service/package.json" ]; then
               cd "$RELEASE/telegram-service"
               bun install --production --frozen-lockfile || bun install --production
               cd "$RELEASE"
             fi
 
-            # Fix Next traced alias symlinks (Bun install bilan ba'zan target path yo'qoladi)
+            #Fix Next traced alias symlinks (Bun install bilan ba'zan target path yo'qoladi)
             NEXT_NM="$RELEASE/.next/node_modules"
             if [ -d "$NEXT_NM" ]; then
               for link in $(find "$NEXT_NM" -maxdepth 1 -xtype l \( -name 'require-in-the-middle-*' -o -name 'import-in-the-middle-*' \)); do
@@ -105,14 +108,16 @@ jobs:
               done
             fi
 
+            # current symlink
             ln -sfn "$RELEASE" "$DEPLOY_PATH/current"
 
+            # PM2 reload (cwd muammosi bo‘lmasligi uchun current ichida turib)
             cd "$DEPLOY_PATH/current"
             pm2 startOrReload ecosystem.config.cjs --update-env
             pm2 save
 
-            # Sanity
+            echo "=== sanity ==="
+            ls -la "$RELEASE/.next/BUILD_ID" || (echo "NO BUILD_ID" && exit 1)
             test -f "$RELEASE/.next/BUILD_ID"
             test -d "$RELEASE/.next/server"
             curl -fsS --max-time 15 http://127.0.0.1:3000 >/dev/null
-        
