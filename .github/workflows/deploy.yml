@@ -54,7 +54,11 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           script: |
             set -e
-            export PATH="$HOME/.bun/bin:$PATH"
+            export PATH="$HOME/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+            
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" || true
+            command -v nvm >/dev/null 2>&1 && nvm use --lts >/dev/null || true
 
             echo "user: $(whoami)"
             echo "path: $PATH"
