@@ -54,25 +54,18 @@ jobs:
           port: ${{ secrets.SSH_PORT }}
           key: ${{ secrets.SSH_KEY }}
           script: |
-            set -e
+            set -euo pipefail
+
             export PATH="$HOME/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
-            
             export NVM_DIR="$HOME/.nvm"
             [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" || true
             command -v nvm >/dev/null 2>&1 && nvm use --lts >/dev/null || true
 
-            echo "user: $(whoami)"
-            echo "path: $PATH"
-            which bun || true
-            bun -v
-
             DEPLOY_PATH="${{ secrets.DEPLOY_PATH }}"
             RELEASE="$DEPLOY_PATH/releases/${{ github.sha }}"
 
-            mkdir -p "$DEPLOY_PATH/releases"
-            mkdir -p "$DEPLOY_PATH/shared"
+            mkdir -p "$DEPLOY_PATH/releases" "$DEPLOY_PATH/shared"
 
-            # .env lar shared’da bo‘lsin (repoga qo‘ymaysan)
             if [ -f "$DEPLOY_PATH/shared/.env" ]; then
               ln -sf "$DEPLOY_PATH/shared/.env" "$RELEASE/.env"
             fi
@@ -80,23 +73,46 @@ jobs:
               ln -sf "$DEPLOY_PATH/shared/telegram-service/.env" "$RELEASE/telegram-service/.env"
             fi
 
-            # Install prod deps
             cd "$RELEASE"
             bun install --production --frozen-lockfile || bun install --production
 
-            # telegram-service uchun ham (agar u alohida package bo‘lsa)
             if [ -f "$RELEASE/telegram-service/package.json" ]; then
               cd "$RELEASE/telegram-service"
               bun install --production --frozen-lockfile || bun install --production
+              cd "$RELEASE"
             fi
 
-            # current symlink
+            # Fix Next traced alias symlinks (Bun install bilan ba'zan target path yo'qoladi)
+            NEXT_NM="$RELEASE/.next/node_modules"
+            if [ -d "$NEXT_NM" ]; then
+              for link in $(find "$NEXT_NM" -maxdepth 1 -xtype l \( -name 'require-in-the-middle-*' -o -name 'import-in-the-middle-*' \)); do
+                rel_target="$(readlink "$link")"
+                abs_target="$(realpath -m "$(dirname "$link")/$rel_target")"
+
+                if [ ! -e "$abs_target" ]; then
+                  case "$(basename "$link")" in
+                    require-in-the-middle-*) src="$RELEASE/node_modules/require-in-the-middle" ;;
+                    import-in-the-middle-*)  src="$RELEASE/node_modules/import-in-the-middle" ;;
+                    *) src="" ;;
+                  esac
+
+                  if [ -n "$src" ] && [ -e "$src" ]; then
+                    mkdir -p "$(dirname "$abs_target")"
+                    rel_src="$(realpath --relative-to="$(dirname "$abs_target")" "$src")"
+                    ln -sfn "$rel_src" "$abs_target"
+                  fi
+                fi
+              done
+            fi
+
             ln -sfn "$RELEASE" "$DEPLOY_PATH/current"
 
-            # PM2 reload (cwd muammosi bo‘lmasligi uchun current ichida turib)
             cd "$DEPLOY_PATH/current"
-            pm2 start ecosystem.config.cjs --update-env || pm2 reload ecosystem.config.cjs --update-env || true
+            pm2 startOrReload ecosystem.config.cjs --update-env
             pm2 save
-            echo "=== sanity ==="
-            ls -la "$RELEASE/.next/BUILD_ID" || (echo "NO BUILD_ID" && exit 1)
-            test -d "$RELEASE/.next/server" || (echo "NO .next/server" && exit 1)
+
+            # Sanity
+            test -f "$RELEASE/.next/BUILD_ID"
+            test -d "$RELEASE/.next/server"
+            curl -fsS --max-time 15 http://127.0.0.1:3000 >/dev/null
+        
