@@ -20,30 +20,33 @@ const cspDirectives = [
   "form-action 'self'",
 ].join('; ');
 
+const imageHost =
+  process.env.NEXT_PUBLIC_API_URL
+    ? new URL(process.env.NEXT_PUBLIC_API_URL).hostname
+    : null;
+
 const nextConfig: NextConfig = {
   compress: true,
   images: {
-    remotePatterns: [
+    remotePatterns: imageHost ? [
       {
-        protocol: 'https',
-        hostname: r2Hostname,
-      },
-      {
-        protocol: 'https',
-        hostname: 'api.telegram.org',
-      },
-    ],
+        protocol: "https",
+        hostname: imageHost,
+      }
+    ] : [],
+    
     localPatterns: [
-      // API routes that return images
-      {
-        pathname: '/api/**',
-      },
-      // Static files from /public (e.g. /logo.png)
-      {
-        pathname: '/**',
-      },
+        // API routes that return images
+        {
+          pathname: '/api/**',
+        },
+        // Static files from /public (e.g. /logo.png)
+        {
+          pathname: '/**',
+        },
     ],
   },
+
   allowedDevOrigins: ['*', 'http://192.168.111.10:3000'],
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
