@@ -22,6 +22,7 @@ jobs:
       - name: Build
         run: bun run build
         env:
+          NEXT_DISABLE_TURBOPACK: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           REDIS_URL: ${{ secrets.REDIS_URL }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
