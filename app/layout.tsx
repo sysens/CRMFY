@@ -13,8 +13,8 @@ export const metadata: Metadata = {
   },
   description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM. Talabalar, universitetlar, arizalar va to\'lovlarni bir joydan boshqaring.',
   keywords: ['CRMFY', 'ta\'lim agentlik', 'study abroad', 'talaba CRM', 'universitet', 'ariza boshqaruv', 'o\'qishga yuborish'],
-  authors: [{ name: 'CyberAcademy' }],
-  creator: 'CyberAcademy',
+  authors: [{ name: 'CRMFY' }],
+  creator: 'CRMFY',
   robots: {
     index: true,
     follow: true,

@@ -88,14 +88,15 @@ export async function proxy(request: NextRequest) {
     pathname === '/api/health' ||
     pathname.startsWith('/monitoring')
 
-  // Login sahifasida sessionId bor bo'lsa ham redirect qilmaymiz – sessiya Redis'da
-  // tugagan bo'lishi mumkin (cookie eski qolgan). Layout/getSession tekshiradi.
-  // Bu yerdan /login → /dashboard qilsak, layout sessiya yo'q deb /login ga qaytaradi
-  // va ERR_TOO_MANY_REDIRECTS loop bo'ladi. Login sahifasi /api/auth/session orqali
-  // tekshiradi va haqiqiy sessiya bo'lsa client-side dashboard ga yo'naltiradi.
+  const isPublicAsset =
+    pathname === '/favicon.ico' ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml' ||
+    pathname.startsWith('/_next/') ||
+    /\.[^/]+$/.test(pathname)
 
   // If not a public path and no session cookie, redirect to login
-  if (!isPublicPath && !sessionId) {
+  if (!(isPublicPath || isPublicAsset) && !sessionId) {
     if (pathname.startsWith('/api')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -112,5 +113,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Protect everything except static files and public routes
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\..*).*)'],
 }
