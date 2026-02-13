@@ -54,13 +54,17 @@ jobs:
           port: ${{ secrets.SSH_PORT }}
           key: ${{ secrets.SSH_KEY }}
           script: |
-            set -eu pipefail
-
+            set -euo pipefail
             export PATH="$HOME/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+            # nvm OPTIONAL (strict mode bilan yiqilmasin)
             export NVM_DIR="$HOME/.nvm"
-            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" || true
-            command -v nvm >/dev/null 2>&1 && nvm use --lts >/dev/null || true
-           
+            if [ -s "$NVM_DIR/nvm.sh" ]; then
+              set +u
+              . "$NVM_DIR/nvm.sh"
+              set -u
+              command -v nvm >/dev/null 2>&1 && nvm use --lts >/dev/null || true
+            fi
 
             DEPLOY_PATH="${{ secrets.DEPLOY_PATH }}"
             RELEASE="$DEPLOY_PATH/releases/${{ github.sha }}"
