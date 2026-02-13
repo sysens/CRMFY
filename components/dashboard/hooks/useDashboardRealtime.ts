@@ -3,8 +3,8 @@
 import { useEffect, useRef } from 'react'
 import Pusher from 'pusher-js'
 
-const PUSHER_KEY = process.env.NEXT_PUBLIC_PUSHER_KEY!
-const PUSHER_CLUSTER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER!
+const PUSHER_KEY = process.env.NEXT_PUBLIC_PUSHER_KEY
+const PUSHER_CLUSTER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
 
 const DASHBOARD_EVENTS = [
   'deal:created',
@@ -22,7 +22,13 @@ const DASHBOARD_EVENTS = [
 
 let pusherInstance: Pusher | null = null
 
-function getPusher(): Pusher {
+function getPusher(): Pusher | null {
+  if (!PUSHER_KEY || !PUSHER_CLUSTER) {
+    console.error(
+      "[useDashboardRealtime] Missing NEXT_PUBLIC_PUSHER_KEY or NEXT_PUBLIC_PUSHER_CLUSTER"
+    )
+    return null
+  }
   if (!pusherInstance) {
     pusherInstance = new Pusher(PUSHER_KEY, {
       cluster: PUSHER_CLUSTER,
@@ -42,6 +48,7 @@ export function useDashboardRealtime(workspaceId: string | undefined, onUpdate: 
     if (!workspaceId || !PUSHER_KEY) return
 
     const pusher = getPusher()
+    if (!pusher) return
     const channel = pusher.subscribe(`workspace-${workspaceId}`)
 
     const handler = () => {

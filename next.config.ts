@@ -4,7 +4,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 
 const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
 const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
-const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER as string;
+const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 
 const cspDirectives = [
   "default-src 'self'",
@@ -13,7 +13,7 @@ const cspDirectives = [
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
+    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com ${pusherCluster ? `https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ""} https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
