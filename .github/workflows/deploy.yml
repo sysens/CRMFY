@@ -28,15 +28,15 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
-          
+
       - name: Build telegram-service
-          run: |
-            bun install --frozen-lockfile
-            cd telegram-service
-            bun install --frozen-lockfile
-            bun run build
-            ls -la dist || true
-            ls -la dist/server.js || true
+        run: |
+          bun install --frozen-lockfile
+          cd telegram-service
+          bun install --frozen-lockfile
+          bun run build
+          ls -la dist || true
+          ls -la dist/server.js || true
 
       - name: Debug build outputs
         run: |
