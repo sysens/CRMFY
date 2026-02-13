@@ -136,4 +136,4 @@ jobs:
             ls -la "$RELEASE/.next/BUILD_ID" || (echo "NO BUILD_ID" && exit 1)
             test -f "$RELEASE/.next/BUILD_ID"
             test -d "$RELEASE/.next/server"
-            curl -fsS --max-time 15 http://127.0.0.1:3000 >/dev/null
+            curl -fsS --retry 30 --retry-delay 2 --retry-connrefused --max-time 3 http://127.0.0.1:3000 >/dev/null
