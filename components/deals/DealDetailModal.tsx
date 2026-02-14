@@ -21,6 +21,7 @@ import { DealInfoSection } from './components/DealInfoSection'
 import { DealPeopleSection } from './components/DealPeopleSection'
 import { CustomFieldsSection } from './components/CustomFieldsSection'
 import { DealDetailFooter } from './components/DealDetailFooter'
+import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
 
 interface DealDetailModalProps {
@@ -204,6 +205,17 @@ export function DealDetailModal({
               aria-labelledby="tab-timeline"
             >
               <Timeline entityType={ENTITY_TYPE_DEAL} entityId={deal.id} />
+            </div>
+          )}
+
+          {activeTab === 'tasks' && (
+            <div
+              className="animate-in fade-in slide-in-from-bottom-4 duration-300"
+              role="tabpanel"
+              id="tab-panel-tasks"
+              aria-labelledby="tab-tasks"
+            >
+              <DealTasksSection dealId={deal.id} onTaskUpdate={onUpdated} />
             </div>
           )}
         </div>

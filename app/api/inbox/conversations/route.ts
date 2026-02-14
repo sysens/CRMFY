@@ -5,6 +5,29 @@ import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { isAgent } from "@/lib/server/tenant"
 
+function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
+  const trimmed = externalChatId.trim()
+  const candidates = new Set<string>()
+  if (trimmed) candidates.add(trimmed)
+
+  const unsigned = trimmed.startsWith("-") ? trimmed.slice(1) : trimmed
+  if (unsigned) candidates.add(unsigned)
+
+  const digitsOnly = unsigned.replace(/\D/g, "")
+  if (digitsOnly) {
+    candidates.add(digitsOnly)
+    if (digitsOnly.startsWith("100") && digitsOnly.length > 3) {
+      candidates.add(digitsOnly.slice(3))
+    }
+  }
+
+  if (unsigned.startsWith("100") && unsigned.length > 3) {
+    candidates.add(unsigned.slice(3))
+  }
+
+  return Array.from(candidates)
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -15,6 +38,7 @@ export async function GET(req: NextRequest) {
   const contactId = url.searchParams.get("contactId") ?? undefined
   const dealId = url.searchParams.get("dealId") ?? undefined
   const unreadOnly = url.searchParams.get("unreadOnly") === "true"
+  const includeStatus = url.searchParams.get("includeStatus") !== "false"
   const workspaceId = auth.workspace.id
 
   const isUserAgent = auth.membership && isAgent(auth)
@@ -35,12 +59,16 @@ export async function GET(req: NextRequest) {
   const withStatus = await Promise.all(
     conversations.map(async (c) => {
       let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
-      if (c.channelAccount?.provider === "telegram" && c.channelAccount?.id) {
-        contactStatus = await getTelegramUserStatus(
-          workspaceId,
-          c.channelAccount.id,
-          c.externalChatId
-        )
+      if (includeStatus && c.channelAccount?.provider === "telegram" && c.channelAccount?.id) {
+        const lookupIds = buildTelegramStatusLookupCandidates(c.externalChatId)
+        for (const lookupId of lookupIds) {
+          contactStatus = await getTelegramUserStatus(
+            workspaceId,
+            c.channelAccount.id,
+            lookupId
+          )
+          if (contactStatus) break
+        }
       }
       return {
         id: c.id,

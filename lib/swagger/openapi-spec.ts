@@ -281,7 +281,6 @@ Barcha xatolar quyidagi formatda qaytariladi:
           branches: { type: 'array', items: { type: 'object' } },
           wonValueCents: { type: 'integer' },
           winRate: { type: 'number' },
-          unsortedCount: { type: 'integer' },
         },
       },
       LoginRequest: {

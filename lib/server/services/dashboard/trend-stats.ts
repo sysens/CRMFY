@@ -19,7 +19,6 @@ export interface TrendStatsResult {
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
-  unsortedCount: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]
@@ -45,7 +44,8 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
   const now = new Date()
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
@@ -73,7 +73,6 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
         where: { ...baseWhere, ...prevCreatedAtFilter, status: "open" },
         _count: { id: true },
       }),
-      prisma.deal.count({ where: { ...baseWhere, ...createdAtFilter, isUnsorted: true } }),
       prisma.deal.findMany({
         where: { ...baseWhere, ...createdAtFilter, status: "open" },
         orderBy: { valueCents: "desc" },
@@ -129,7 +128,7 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     }),
   ])
 
-  const [wonValue, prevWonValue, lostCount, totalOpenStats, prevOpenStats, unsortedCount, topDeals, closedDeals, target] = aggregates
+  const [wonValue, prevWonValue, lostCount, totalOpenStats, prevOpenStats, topDeals, closedDeals, target] = aggregates
   const [errorCount, recentErrors] = errorStatsData
 
   const totalDurationMs = closedDeals.reduce((sum, d) => {
@@ -215,7 +214,6 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     totalOpenCount: totalOpenStats._count.id || 0,
     totalOpenCountTrend,
     winRate,
-    unsortedCount,
     avgDealDurationDays,
     targetStats,
     topDeals: topDeals.map((d) => ({

@@ -2,9 +2,11 @@ import { TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateDealCache } from "@/lib/server/cache"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { isAgent } from "@/lib/server/tenant"
 import { autoAssignDeal } from "@/lib/server/assignment"
@@ -83,9 +85,18 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Stage does not belong to pipeline")
   }
 
+  let contactId = body.contactId
   if (body.contactId) {
     const contact = await prisma.contact.findFirst({ where: { id: body.contactId, workspaceId } })
     if (!contact) return notFound("Contact not found")
+  } else if (body.contactName?.trim()) {
+    const contact = await prisma.contact.create({
+      data: {
+        workspaceId,
+        name: body.contactName.trim(),
+      },
+    })
+    contactId = contact.id
   }
 
   let ownerId = body.ownerId
@@ -95,6 +106,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
     ownerId = auth.user.id
   }
+  // Yaratuvchi ko'rinishi uchun: owner tanlanmasa, joriy foydalanuvchi owner qilinadi
+  if (ownerId == null) ownerId = auth.user.id
 
   if (ownerId) {
     const member = await prisma.workspaceMember.findUnique({
@@ -116,12 +129,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     leadSourceSlug = source.slug
   }
 
+  const initialStatus = getStatusFromStageType(stage.stageType)
   const deal = await prisma.deal.create({
     data: {
       workspaceId,
       pipelineId: body.pipelineId,
       stageId: stage.id,
-      contactId: body.contactId,
+      contactId: contactId ?? undefined,
       ownerId,
       title: body.title.charAt(0).toUpperCase() + body.title.slice(1),
       valueCents: body.valueCents ?? 0,
@@ -133,6 +147,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       utmCampaign: body.utmCampaign,
       utmTerm: body.utmTerm,
       utmContent: body.utmContent,
+      status: initialStatus,
+      ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     },
   })
 
@@ -168,6 +184,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     entityId: deal.id,
     payload: { pipelineId: deal.pipelineId, stageId: deal.stageId, leadSourceId: deal.leadSourceId },
   })
+
+  await invalidateDealCache(deal.id, workspaceId)
 
   const result = await serializeDeal(workspaceId, deal.id)
   return jsonSuccess({ deal: result })

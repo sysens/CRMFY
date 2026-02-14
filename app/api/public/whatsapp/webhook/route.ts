@@ -10,6 +10,15 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { decryptSecret } from "@/lib/server/crypto"
 import { verifyMetaSignature } from "@/lib/server/webhook-verification"
 import { logger } from "@/lib/server/logger"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
+import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
+
+const mediaSchema = z.object({
+  id: z.string(),
+  mime_type: z.string().optional(),
+  caption: z.string().optional(),
+  filename: z.string().optional(),
+})
 
 const messageSchema = z.object({
   id: z.string(),
@@ -17,13 +26,11 @@ const messageSchema = z.object({
   timestamp: z.string().optional(),
   type: z.string(),
   text: z.object({ body: z.string() }).optional(),
-  image: z
-    .object({
-      id: z.string(),
-      mime_type: z.string().optional(),
-      caption: z.string().optional(),
-    })
-    .optional(),
+  image: mediaSchema.optional(),
+  video: mediaSchema.optional(),
+  audio: mediaSchema.optional(),
+  document: mediaSchema.optional(),
+  sticker: mediaSchema.optional(),
 })
 
 const changeSchema = z.object({
@@ -91,33 +98,81 @@ async function recordWebhookLog(params: {
   })
 }
 
-async function fetchWhatsappMedia(mediaId: string, accessToken?: string | null): Promise<{ url: string; type: string } | null> {
-  if (!accessToken) return null
+async function fetchWhatsappMedia(params: {
+  mediaId: string
+  workspaceId: string
+  channelAccountId: string
+  externalMessageId: string
+  fileName?: string
+  mediaTypeHint?: string
+  accessToken?: string | null
+}): Promise<{ url: string; type: string } | null> {
+  if (!params.accessToken) return null
   try {
-    const metaRes = await fetch(`https://graph.facebook.com/v19.0/${mediaId}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+    const metaRes = await fetch(`https://graph.facebook.com/v19.0/${params.mediaId}`, {
+      headers: { Authorization: `Bearer ${params.accessToken}` },
     })
     if (!metaRes.ok) return null
 
     const meta = (await metaRes.json().catch(() => null)) as { url?: string; mime_type?: string } | null
     if (!meta?.url) return null
 
-    const fileRes = await fetch(meta.url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+    const uploaded = await uploadRemoteMediaToR2({
+      workspaceId: params.workspaceId,
+      provider: "whatsapp",
+      remoteUrl: meta.url,
+      mediaTypeHint: meta.mime_type || params.mediaTypeHint || undefined,
+      sourceId: params.externalMessageId,
+      fileName: params.fileName,
+      folder: "inbound",
+      requestInit: {
+        headers: {
+          Authorization: `Bearer ${params.accessToken}`,
+        },
+      },
     })
-    if (!fileRes.ok) return null
+    if (!uploaded) return null
 
-    const arrayBuffer = await fileRes.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-    const mimeType = meta.mime_type || "image/jpeg"
-    const base64 = buffer.toString("base64")
-    const dataUrl = `data:${mimeType};base64,${base64}`
-
-    return { url: dataUrl, type: mimeType }
+    return { url: uploaded.url, type: uploaded.mediaType }
   } catch (error) {
-    logger.warn({ err: error }, "[whatsapp] failed to fetch media")
+    logger.warn(
+      {
+        err: error,
+        mediaId: params.mediaId,
+        workspaceId: params.workspaceId,
+        channelAccountId: params.channelAccountId,
+        externalMessageId: params.externalMessageId,
+      },
+      "[whatsapp] failed to fetch/upload media"
+    )
     return null
   }
+}
+
+function getMessageMediaPayload(msg: z.infer<typeof messageSchema>) {
+  if (msg.type === "image") return msg.image
+  if (msg.type === "video") return msg.video
+  if (msg.type === "audio") return msg.audio
+  if (msg.type === "document") return msg.document
+  if (msg.type === "sticker") return msg.sticker
+  return msg.image ?? msg.video ?? msg.audio ?? msg.document ?? msg.sticker
+}
+
+function getWhatsappMessageText(msg: z.infer<typeof messageSchema>): string {
+  const placeholder =
+    msg.type === "video"
+      ? "[Video]"
+      : msg.type === "audio"
+        ? "[Audio]"
+        : msg.type === "document"
+          ? msg.document?.filename || "[Document]"
+          : msg.type === "sticker"
+            ? "[Sticker]"
+            : msg.type === "image"
+              ? "[Image]"
+              : ""
+
+  return msg.text?.body ?? msg.image?.caption ?? msg.video?.caption ?? msg.document?.caption ?? placeholder
 }
 
 export async function GET(req: NextRequest) {
@@ -218,15 +273,24 @@ export async function POST(req: NextRequest) {
         let mediaUrl: string | null = null
         let mediaType: string | null = null
 
-        if (msg.type === "image" && msg.image?.id) {
-          const media = await fetchWhatsappMedia(msg.image.id, accessToken)
+        const mediaPayload = getMessageMediaPayload(msg)
+        if (mediaPayload?.id) {
+          const media = await fetchWhatsappMedia({
+            mediaId: mediaPayload.id,
+            workspaceId,
+            channelAccountId: account.id,
+            externalMessageId: msg.id,
+            fileName: mediaPayload.filename,
+            mediaTypeHint: mediaPayload.mime_type,
+            accessToken,
+          })
           if (media) {
             mediaUrl = media.url
             mediaType = media.type
           }
         }
 
-        const text = msg.text?.body ?? msg.image?.caption ?? ""
+        const text = getWhatsappMessageText(msg)
 
         try {
           let contactIdentity = await prisma.contactIdentity.findUnique({
@@ -309,7 +373,7 @@ export async function POST(req: NextRequest) {
               conversationId: conversation.id,
               messageId: savedMessage.id,
               chatId: waId,
-              hasMedia: !!mediaUrl,
+              hasMedia: Boolean(mediaUrl),
             },
           })
 
@@ -339,6 +403,25 @@ export async function POST(req: NextRequest) {
               channel: Provider.whatsapp,
             },
           })
+
+          await broadcastRealtime(workspaceId, {
+            type: "message.received",
+            payload: {
+              conversationId: conversation.id,
+              messageId: savedMessage.id,
+              message: {
+                id: savedMessage.id,
+                text: savedMessage.text,
+                mediaType: savedMessage.mediaType,
+                mediaUrl: savedMessage.mediaUrl,
+                hasMedia: Boolean(savedMessage.mediaUrl),
+                direction: savedMessage.direction,
+                createdAt: savedMessage.createdAt,
+              },
+            },
+          })
+
+          invalidateConversationsCache(workspaceId).catch(() => {})
         } catch (err) {
           await recordWebhookLog({
             workspaceId,

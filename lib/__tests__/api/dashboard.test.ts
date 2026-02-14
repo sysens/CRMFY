@@ -99,7 +99,6 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     totalOpenCount: 0,
     totalOpenCountTrend: [],
     winRate: 0,
-    unsortedCount: 0,
     avgDealDurationDays: 0,
     targetStats: null,
     topDeals: [],

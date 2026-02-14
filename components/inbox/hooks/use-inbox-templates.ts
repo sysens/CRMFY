@@ -1,39 +1,50 @@
-import { useState, useCallback, useEffect } from 'react';
-import type { Template } from '@/lib/types/inbox';
+import { useCallback } from 'react'
+import useSWR from 'swr'
+
+import type { Template } from '@/lib/types/inbox'
+
+interface InboxTemplatesResponse {
+  templates?: Template[]
+}
+
+async function inboxTemplatesFetcher(url: string): Promise<InboxTemplatesResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error('Failed to fetch templates')
+  }
+  return res.json() as Promise<InboxTemplatesResponse>
+}
 
 export function useInboxTemplates() {
-  const [templates, setTemplates] = useState<Template[]>([]);
+  const { data, mutate } = useSWR<InboxTemplatesResponse>('/api/inbox-templates', inboxTemplatesFetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 10_000,
+  })
 
-  const fetchTemplates = useCallback(async () => {
-    try {
-      const res = await fetch('/api/inbox-templates');
-      if (res.ok) {
-        const data = await res.json();
-        setTemplates(data.templates || []);
-      }
-    } catch (err) {
-      console.warn('[useInboxTemplates] Shablonlarni yuklashda xatolik:', err);
-    }
-  }, []);
+  const templates = data?.templates ?? []
 
-  useEffect(() => {
-    fetchTemplates();
-  }, [fetchTemplates]);
+  const fetchTemplates = useCallback(() => {
+    void mutate()
+  }, [mutate])
 
-  const filterTemplates = useCallback((query: string): Template[] => {
-    if (!query.startsWith('/')) return [];
-    
-    const searchQuery = query.slice(1).toLowerCase();
-    return templates.filter(t => 
-      t.name.toLowerCase().includes(searchQuery) || 
-      t.body.toLowerCase().includes(searchQuery) ||
-      (t.shortcut && t.shortcut.toLowerCase().includes(searchQuery))
-    );
-  }, [templates]);
+  const filterTemplates = useCallback(
+    (query: string): Template[] => {
+      if (!query.startsWith('/')) return []
+
+      const searchQuery = query.slice(1).toLowerCase()
+      return templates.filter(
+        (item) =>
+          item.name.toLowerCase().includes(searchQuery) ||
+          item.body.toLowerCase().includes(searchQuery) ||
+          (item.shortcut && item.shortcut.toLowerCase().includes(searchQuery))
+      )
+    },
+    [templates]
+  )
 
   return {
     templates,
     fetchTemplates,
     filterTemplates,
-  };
+  }
 }

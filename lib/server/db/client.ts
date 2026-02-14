@@ -41,6 +41,8 @@ declare global {
   /** Log "Database connected" faqat bir marta (Next.js dev da route almashtirganda qayta log chiqmasin) */
   var __prismaConnectionLogged: boolean | undefined
   var __prismaWarmupLogged: boolean | undefined
+  /** Neon pooled URL ogohlantirishi bir marta chiqishi uchun */
+  var __neonPoolerWarned: boolean | undefined
 }
 
 interface PoolConfig {
@@ -225,6 +227,16 @@ function buildConnectionUrl(isReadReplica = false): string {
     throw new Error("DATABASE_URL environment variable is required")
   }
 
+  if (!IS_PRODUCTION && !isReadReplica && baseUrl.includes("neon.tech") && !baseUrl.includes("pooler")) {
+    if (!global.__neonPoolerWarned) {
+      global.__neonPoolerWarned = true
+      logger.warn(
+        "Neon ishlatilmoqda, lekin DATABASE_URL da pooled endpoint yo'q (host *-pooler.*.neon.tech bo'lishi kerak). " +
+          "Connection Closed xatolarini kamaytirish uchun Neon dashboarddan pooled URL ni oling."
+      )
+    }
+  }
+
   const url = new URL(baseUrl)
   url.searchParams.set("connection_limit", String(POOL_CONFIG.connectionLimit))
   url.searchParams.set("pool_timeout", String(POOL_CONFIG.poolTimeout))
@@ -267,18 +279,29 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
-        { level: "query", emit: "event" },
-        { level: "error", emit: "stdout" },
-        { level: "warn", emit: "stdout" },
-      ],
+          { level: "query", emit: "event" },
+          { level: "error", emit: "event" },
+          { level: "warn", emit: "stdout" },
+        ],
     datasources: {
       db: { url: connectionUrl },
     },
   })
 
-  const client = process.env.OPTIMIZE_API_KEY
-    ? baseClient.$extends(withOptimize({ apiKey: process.env.OPTIMIZE_API_KEY })) as PrismaClient
-    : baseClient
+  if (!IS_PRODUCTION) {
+    baseClient.$on("error", (e: Prisma.LogEvent) => {
+      const msg = e.message ?? ""
+      if (/Connection.*Closed|kind:\s*Closed|Error in PostgreSQL connection/.test(msg)) return
+      logger.error({ message: msg }, "Prisma error")
+    })
+  }
+
+  // Optimize extension faqat Next.js (API) da; worker da tracing span bo‘lmaydi, shuning uchun o‘chiriladi
+  const isWorker = process.env.CRMFY_WORKER === "1"
+  const client =
+    process.env.OPTIMIZE_API_KEY && !isWorker
+      ? (baseClient.$extends(withOptimize({ apiKey: process.env.OPTIMIZE_API_KEY })) as PrismaClient)
+      : baseClient
 
   baseClient
     .$connect()

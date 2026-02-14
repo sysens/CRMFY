@@ -124,7 +124,7 @@ export interface DealEditForm {
 /**
  * Tab types for modal
  */
-export type DealDetailTab = 'info' | 'notes' | 'timeline'
+export type DealDetailTab = 'info' | 'notes' | 'timeline' | 'tasks'
 
 /**
  * Editable custom field value (union type for all possible values)

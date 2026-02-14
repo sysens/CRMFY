@@ -103,7 +103,6 @@ export interface DashboardStatsResponse {
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
-  unsortedCount: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]

@@ -5,6 +5,7 @@ import { X, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/client/api';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
 
@@ -110,18 +111,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
             leadSourceId: leadSourceId || null,
             ...(cfValues.length > 0 && { customFields: cfValues }),
           };
-
-
-        const res = await fetch(`/api/contacts/${contact.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || 'Failed to update contact');
-        }
+          await api.contacts.update(contact.id, payload as Parameters<typeof api.contacts.update>[1]);
         } else {
           const payload: CreateContactPayload = {
             ...(name && { name }),
@@ -131,19 +121,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
             leadSourceId: leadSourceId || undefined,
             ...(cfValues.length > 0 && { customFields: cfValues }),
           };
-
-
-        const res = await fetch('/api/contacts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || 'Failed to create contact');
+          await api.contacts.create(payload as Parameters<typeof api.contacts.create>[0]);
         }
-      }
 
       onSaved();
     } catch (err) {

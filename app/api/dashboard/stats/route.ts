@@ -45,7 +45,6 @@ async function fetchDashboardStats(filters: DashboardFilters): Promise<Dashboard
     totalOpenCount: trendData.totalOpenCount,
     totalOpenCountTrend: trendData.totalOpenCountTrend,
     winRate: trendData.winRate,
-    unsortedCount: trendData.unsortedCount,
     avgDealDurationDays: trendData.avgDealDurationDays,
     targetStats: trendData.targetStats,
     topDeals: trendData.topDeals,

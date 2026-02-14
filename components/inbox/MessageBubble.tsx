@@ -85,13 +85,13 @@ function ImageWithExpiredFallback({
   className,
   onClick,
 }: {
-  src: string;
+  src?: string | null;
   alt: string;
   className?: string;
   onClick?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
+  if (failed || !src) {
     return (
       <button
         type="button"
@@ -120,9 +120,60 @@ function ImageWithExpiredFallback({
         height={240}
         className={cn("w-full object-cover!", className)}
         onError={() => setFailed(true)}
-        unoptimized={src.startsWith("/api/media/")}
+        unoptimized={typeof src === "string" && (src.startsWith("/api/media/") || src.startsWith("data:"))}
       />
     </button>
+  );
+}
+
+function PendingMediaPlaceholder({
+  kind,
+}: {
+  kind: 'image' | 'video' | 'audio' | 'file' | 'unknown';
+}) {
+  if (kind === 'audio') {
+    return (
+      <div className="flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-muted/70 mb-1 border border-border/40">
+        <div className="shrink-0 w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center">
+          <Loader2 size={18} className="animate-spin" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-foreground/80">Audio yuklanmoqda...</p>
+          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
+            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'file') {
+    return (
+      <div className="flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px] border border-border/40">
+        <div className="p-2 bg-primary/20 rounded-lg">
+          <FileText size={24} className="text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-foreground/80">Fayl yuklanmoqda...</p>
+          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
+            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative mb-1 w-full max-w-[240px] h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40">
+      <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
+      <div className="absolute inset-0 animate-pulse bg-white/5" />
+      <div className="absolute left-2 bottom-2 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white">
+        <Loader2 size={12} className="animate-spin" />
+        <span>
+          {kind === 'video' ? 'Video yuklanmoqda...' : 'Media yuklanmoqda...'}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -392,11 +443,14 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
 
     if (!msg.mediaUrl && (msg.mediaType || msg.text === '')) {
+      const pendingKind: 'image' | 'video' | 'audio' | 'file' | 'unknown' =
+        isImage || isSticker ? 'image' :
+        isVideo || isVideoNote ? 'video' :
+        isAudio ? 'audio' :
+        isFile ? 'file' :
+        'unknown';
       return (
-        <div className="flex items-center gap-2 p-3 bg-background/10 rounded-xl mb-1 border border-dashed border-primary/20">
-          <Loader2 size={16} className="animate-spin text-primary" />
-          <span className="text-[10px] font-bold uppercase opacity-70">Media yuklanmoqda yoki xatolik...</span>
-        </div>
+        <PendingMediaPlaceholder kind={pendingKind} />
       );
     }
 

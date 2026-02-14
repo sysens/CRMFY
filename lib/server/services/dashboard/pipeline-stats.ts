@@ -17,16 +17,22 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
 
   const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId: filters.workspaceId }
   if (filters.pipelineIdFilter) pipelinesWhere.id = filters.pipelineIdFilter
 
-  const [pipelines, dealsGrouped] = await Promise.all([
+  const [pipelines, allPipelinesList, dealsGrouped] = await Promise.all([
     prisma.pipeline.findMany({
       where: pipelinesWhere,
       include: { stages: { orderBy: { order: "asc" } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.pipeline.findMany({
+      where: { workspaceId: filters.workspaceId },
+      select: { id: true, name: true },
       orderBy: { createdAt: "asc" },
     }),
     prisma.deal.groupBy({
@@ -48,7 +54,7 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
     }
   }
 
-  const allPipelines = pipelines.map((p) => ({ id: p.id, name: p.name }))
+  const allPipelines = allPipelinesList.map((p) => ({ id: p.id, name: p.name }))
   const pipelineStats: PipelineStats[] = pipelines.map((pipeline) => {
     const stages: StageStats[] = pipeline.stages.map((stage) => {
       const s = dealsByStage.get(stage.id) || { count: 0, totalValueCents: 0 }

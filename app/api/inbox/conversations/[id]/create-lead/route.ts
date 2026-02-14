@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, type ContactIdentityInput } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { isAgent } from "@/lib/server/tenant"
 
 type RouteParams = { params: Promise<{ id: string }> }
@@ -195,7 +197,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
       return { contact, lead, deal: null }
     } else {
-      // Create deal (existing logic)
+      // Create deal: status va closedAt stage type bo'yicha (dashboardda won/lost ko'rinishi uchun)
+      const initialStatus = getStatusFromStageType(stage!.stageType)
       const deal = await tx.deal.create({
         data: {
           workspaceId,
@@ -207,6 +210,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           valueCents,
           leadSource: leadSource.slug,
           leadSourceId: leadSource.id,
+          status: initialStatus,
+          ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
         },
       })
 
@@ -248,6 +253,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       lead: { id: result.lead.id, title: result.lead.title },
     })
   } else if (result.deal) {
+    await invalidateDealCache(result.deal.id, workspaceId)
     return NextResponse.json({
       contact: { id: result.contact.id, name: result.contact.name },
       deal: { id: result.deal.id, title: result.deal.title },

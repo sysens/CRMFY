@@ -10,7 +10,6 @@ import { Separator } from '@/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import {
-  LABEL_INCOMING_DEALS,
   LABEL_SELECT_PIPELINE,
   LABEL_EXPORT,
   LABEL_NEW_DEAL,
@@ -34,8 +33,6 @@ interface BoardToolbarProps {
   setSearchQuery: (query: string) => void
   showClosedDeals: boolean
   setShowClosedDeals: (show: boolean) => void
-  isUnsortedPanelOpen: boolean
-  setIsUnsortedPanelOpen: (open: boolean) => void
   onCreateDeal: () => void
 }
 
@@ -47,8 +44,6 @@ export function BoardToolbar({
   setSearchQuery,
   showClosedDeals,
   setShowClosedDeals,
-  isUnsortedPanelOpen,
-  setIsUnsortedPanelOpen,
   onCreateDeal,
 }: BoardToolbarProps) {
   const router = useRouter()
@@ -94,17 +89,6 @@ export function BoardToolbar({
           onClick={() => setShowClosedDeals(!showClosedDeals)}
         >
           {showClosedDeals ? TEXT_HIDE_CLOSED : TEXT_SHOW_CLOSED}
-        </Button>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          className={cn(
-            "text-primary border-primary/20 hover:bg-primary/10 relative font-bold transition-all",
-            isUnsortedPanelOpen && "bg-primary/10 border-primary"
-          )}
-          onClick={() => setIsUnsortedPanelOpen(!isUnsortedPanelOpen)}
-        >
-          {LABEL_INCOMING_DEALS}
         </Button>
         {pipelines.length > 1 && (
           <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>

@@ -10,6 +10,7 @@ const FETCH_TIMEOUT_MS = 15000
 
 export function useCreateDealForm() {
   const [title, setTitle] = useState('')
+  const [contactName, setContactName] = useState('')
   const [value, setValue] = useState('')
   const [currency, setCurrency] = useState('USD')
   const [stageId, setStageId] = useState('')
@@ -88,6 +89,7 @@ export function useCreateDealForm() {
 
   const resetForm = useCallback(() => {
     setTitle('')
+    setContactName('')
     setValue('')
     setCurrency('USD')
     setStageId('')
@@ -97,6 +99,8 @@ export function useCreateDealForm() {
   return {
     title,
     setTitle,
+    contactName,
+    setContactName,
     value,
     setValue,
     currency,

@@ -103,7 +103,6 @@ export interface DashboardStatsResponse {
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
-  unsortedCount: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]
@@ -237,10 +236,12 @@ export function buildBaseWhere(
   workspaceId: string,
   branchIdFilter: string | undefined,
   canViewAllDeals: boolean,
-  userId: string
+  userId: string,
+  pipelineIdFilter?: string
 ): Prisma.DealWhereInput {
   const baseWhere: Prisma.DealWhereInput = { workspaceId, deletedAt: null }
   if (branchIdFilter) baseWhere.branchId = branchIdFilter
+  if (pipelineIdFilter) baseWhere.pipelineId = pipelineIdFilter
   if (!canViewAllDeals) baseWhere.ownerId = userId
   return baseWhere
 }

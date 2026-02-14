@@ -28,7 +28,6 @@ import { KanbanColumn, AddStageButton } from './KanbanColumn'
 import { BulkActionsBar } from './BulkActionsBar'
 import { BoardToolbar } from './components/BoardToolbar'
 import { BoardLoadingSkeleton } from './components/BoardLoadingSkeleton'
-import { UnsortedPanel } from './components/UnsortedPanel'
 import { AddStageDialog, type StageType } from './components/AddStageDialog'
 import { 
   useDealsKanban, 
@@ -39,16 +38,14 @@ import {
 import { DealsProvider, useDealsContext } from './context/DealsContext'
 
 function DealsBoardInner() {
-  const { 
-    kanban, 
-    bulkActions, 
-    stageManagement, 
-    dragDrop, 
-    userRole, 
-    isUnsortedPanelOpen, 
-    setIsUnsortedPanelOpen,
+  const {
+    kanban,
+    bulkActions,
+    stageManagement,
+    dragDrop,
+    userRole,
     selectedDealId,
-    setSelectedDealId
+    setSelectedDealId,
   } = useDealsContext()
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -114,8 +111,6 @@ function DealsBoardInner() {
         setSearchQuery={kanban.setSearchQuery}
         showClosedDeals={kanban.showClosedDeals}
         setShowClosedDeals={kanban.setShowClosedDeals}
-        isUnsortedPanelOpen={isUnsortedPanelOpen}
-        setIsUnsortedPanelOpen={setIsUnsortedPanelOpen}
         onCreateDeal={handleCreateDeal}
       />
 
@@ -168,11 +163,6 @@ function DealsBoardInner() {
             </div>
           </div>
 
-          <UnsortedPanel
-            isOpen={isUnsortedPanelOpen}
-            onClose={() => setIsUnsortedPanelOpen(false)}
-            onAccepted={kanban.fetchBoard}
-          />
         </div>
 
         <BulkActionsBar

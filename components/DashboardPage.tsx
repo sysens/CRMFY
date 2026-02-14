@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useRef, useCallback } from 'react';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { Loader2, RefreshCw } from 'lucide-react';
 import {
   DndContext,
@@ -69,13 +69,54 @@ function SortableWidget({ id, className, children }: SortableWidgetProps) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const pathname = usePathname() ?? '/';
+  const searchParams = useSearchParams();
+  const urlPipelineId = searchParams.get('pipelineId');
+  const urlBranchId = searchParams.get('branchId');
+  const urlPeriod = searchParams.get('period');
 
-  // Filter state
-  const [pipelineId, setPipelineId] = React.useState<string>('all');
-  const [branchId, setBranchId] = React.useState<string>('all');
-  const [period, setPeriod] = React.useState<string>('last7days');
+  // Filter state: URL dan o'qiladi (reload da saqlanadi)
+  const [pipelineId, setPipelineIdState] = React.useState<string>('all');
+  const [branchId, setBranchIdState] = React.useState<string>('all');
+  const [period, setPeriodState] = React.useState<string>('last7days');
   const [startDate, setStartDate] = React.useState<string>('');
   const [endDate, setEndDate] = React.useState<string>('');
+
+  useEffect(() => {
+    if (urlPipelineId) setPipelineIdState(urlPipelineId);
+    if (urlBranchId) setBranchIdState(urlBranchId);
+    if (urlPeriod) setPeriodState(urlPeriod);
+  }, [urlPipelineId, urlBranchId, urlPeriod]);
+
+  const setPipelineId = useCallback(
+    (id: string) => {
+      setPipelineIdState(id);
+      const params = new URLSearchParams(searchParams.toString());
+      if (id === 'all') params.delete('pipelineId');
+      else params.set('pipelineId', id);
+      router.replace(`${pathname}?${params.toString()}`);
+    },
+    [router, searchParams, pathname]
+  );
+  const setBranchId = useCallback(
+    (id: string) => {
+      setBranchIdState(id);
+      const params = new URLSearchParams(searchParams.toString());
+      if (id === 'all') params.delete('branchId');
+      else params.set('branchId', id);
+      router.replace(`${pathname}?${params.toString()}`);
+    },
+    [router, searchParams, pathname]
+  );
+  const setPeriod = useCallback(
+    (p: string) => {
+      setPeriodState(p);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set('period', p);
+      router.replace(`${pathname}?${params.toString()}`);
+    },
+    [router, searchParams, pathname]
+  );
 
   // Custom hooks
   const { stats, isLoading, refresh } = useDashboardData({

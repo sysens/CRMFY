@@ -178,18 +178,6 @@ export async function bulkUpdateDeals(
   })
 }
 
-export async function findUnsortedDeals(workspaceId: string) {
-  return prisma.deal.findMany({
-    where: { 
-      workspaceId, 
-      deletedAt: null,
-      isUnsorted: true,
-    },
-    include: DEAL_INCLUDE,
-    orderBy: { createdAt: "desc" },
-  })
-}
-
 export async function findDealsForExport(workspaceId: string, filters: {
   pipelineId?: string
   stageId?: string

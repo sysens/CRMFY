@@ -21,6 +21,64 @@ export interface ActivateClientData {
 
 const activatingClients = new Set<string>()
 
+function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
+  if (!status) return null
+
+  if (status instanceof Api.UserStatusOnline) {
+    return { isOnline: true }
+  }
+
+  if (status instanceof Api.UserStatusOffline) {
+    return { isOnline: false, lastSeen: status.wasOnline }
+  }
+
+  const now = Math.floor(Date.now() / 1000)
+  if (status instanceof Api.UserStatusRecently) {
+    return { isOnline: false, lastSeen: now - 5 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusLastWeek) {
+    return { isOnline: false, lastSeen: now - 7 * 24 * 60 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusLastMonth) {
+    return { isOnline: false, lastSeen: now - 30 * 24 * 60 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusEmpty) {
+    return { isOnline: false }
+  }
+
+  return null
+}
+
+async function publishUserStatusSnapshot(
+  publisher: Redis | null,
+  params: {
+    channelAccountId: string
+    workspaceId: string
+    userId: string
+    status: Api.TypeUserStatus | undefined
+  }
+): Promise<void> {
+  const presence = deriveTelegramPresence(params.status)
+  if (!presence) return
+
+  await safeRedisPublish(
+    publisher,
+    telegramChannels.message,
+    JSON.stringify({
+      type: 'user_status',
+      channelAccountId: params.channelAccountId,
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      isOnline: presence.isOnline,
+      lastSeen: presence.lastSeen,
+      timestamp: Date.now(),
+    })
+  )
+}
+
 export async function handleActivateClient(publisher: Redis | null, data: ActivateClientData) {
   const { channelAccountId, requestId } = data
   const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
@@ -204,6 +262,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         let username: string | undefined
         let phone: string | undefined
         let avatarUrl: string | undefined
+        let statusSnapshot: Api.TypeUserStatus | undefined
         const fallbackUser = chat && 'firstName' in chat ? (chat as Api.User) : null
 
         // 1) message.getSender() – cache’dan (tez)
@@ -220,6 +279,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               lastName = u.lastName || undefined
               username = u.username || undefined
               phone = u.phone || undefined
+              statusSnapshot = u.status
             }
           } catch {
             // ignore
@@ -239,6 +299,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               lastName = user.lastName || undefined
               username = user.username || undefined
               phone = user.phone || undefined
+              statusSnapshot = user.status
             }
           } catch (error) {
             logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
@@ -250,6 +311,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
                   lastName = (peerEntity as Api.User).lastName || undefined
                   username = (peerEntity as Api.User).username || undefined
                   phone = (peerEntity as Api.User).phone || undefined
+                  statusSnapshot = (peerEntity as Api.User).status
                 }
               } catch {
                 // ignore
@@ -268,6 +330,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
                   lastName = u.lastName || undefined
                   username = u.username || undefined
                   phone = u.phone || undefined
+                  statusSnapshot = u.status
                   break
                 }
               }
@@ -280,6 +343,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             lastName = fallbackUser.lastName || undefined
             username = fallbackUser.username || undefined
             phone = (fallbackUser as Api.User).phone || undefined
+            statusSnapshot = (fallbackUser as Api.User).status
           }
           // Avatar: cache yoki yuklab payload'ga qo'shish (CRM uchun)
           const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
@@ -319,6 +383,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           lastName = fallbackUser.lastName || undefined
           username = fallbackUser.username || undefined
           phone = (fallbackUser as Api.User).phone || undefined
+          statusSnapshot = (fallbackUser as Api.User).status
         }
 
         // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), shuning uchun peer ma'lumotlarini yuboramiz.
@@ -338,6 +403,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               lastName = u.lastName || undefined
               username = u.username || undefined
               phone = u.phone || undefined
+              statusSnapshot = u.status
               const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
               try {
                 avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
@@ -352,6 +418,14 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
         const rawText = message.message ?? message.text ?? ''
         const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
+        if (effectiveChatId) {
+          await publishUserStatusSnapshot(publisher, {
+            channelAccountId,
+            workspaceId: channel.workspaceId,
+            userId: effectiveChatId,
+            status: statusSnapshot,
+          })
+        }
         await safeRedisPublish(
           publisher,
           telegramChannels.message,
@@ -393,32 +467,12 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         const userId = update.userId?.toString()
         if (!userId) return
 
-        let isOnline = false
-        let lastSeen: number | undefined
-
-        if (update.status instanceof Api.UserStatusOnline) {
-          isOnline = true
-        } else if (update.status instanceof Api.UserStatusOffline) {
-          isOnline = false
-          lastSeen = update.status.wasOnline
-        } else if (update.status instanceof Api.UserStatusRecently) {
-          isOnline = false
-          lastSeen = Math.floor(Date.now() / 1000) - 60
-        }
-
-        await safeRedisPublish(
-          publisher,
-          telegramChannels.message,
-          JSON.stringify({
-            type: 'user_status',
-            channelAccountId,
-            workspaceId: channel.workspaceId,
-            userId,
-            isOnline,
-            lastSeen,
-            timestamp: Date.now(),
-          })
-        )
+        await publishUserStatusSnapshot(publisher, {
+          channelAccountId,
+          workspaceId: channel.workspaceId,
+          userId,
+          status: update.status,
+        })
       },
       new Raw({ types: [Api.UpdateUserStatus] })
     )

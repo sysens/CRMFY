@@ -8,6 +8,38 @@ export const getMediaUrl = (url: string | undefined | null) => {
   
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return undefined;
+
+  // Allow only safe base64 data URLs used by WhatsApp/Telegram media payloads.
+  if (trimmedUrl.startsWith('data:')) {
+    const commaIndex = trimmedUrl.indexOf(',');
+    if (commaIndex <= 5) return undefined;
+
+    const rawHeader = trimmedUrl.slice(5, commaIndex);
+    const payload = trimmedUrl.slice(commaIndex + 1);
+    const compactHeader = rawHeader.replace(/\s+/g, '');
+    const mediaType = compactHeader.split(';')[0]?.toLowerCase();
+    if (!mediaType) return undefined;
+
+    const normalizedDataUrl = `data:${mediaType}`;
+    const allowedDataPrefixes = [
+      'data:image/',
+      'data:video/',
+      'data:audio/',
+      'data:application/pdf',
+      'data:application/msword',
+      'data:application/vnd.ms-',
+      'data:application/vnd.openxmlformats-officedocument',
+      'data:application/octet-stream',
+      'data:text/plain',
+    ];
+
+    const isAllowedDataType = allowedDataPrefixes.some((prefix) => normalizedDataUrl.startsWith(prefix));
+    const isBase64Payload = compactHeader.toLowerCase().includes(';base64');
+    if (!isAllowedDataType || !isBase64Payload || !payload) return undefined;
+
+    // Normalize problematic headers like `audio/ogg; codecs=opus;base64`.
+    return `data:${mediaType};base64,${payload}`;
+  }
   
   // Handle pending media - return undefined to show loading state
   if (trimmedUrl.startsWith('pending:')) {

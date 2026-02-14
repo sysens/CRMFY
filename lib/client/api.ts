@@ -226,7 +226,7 @@ export const api = {
     delete: (id: string) =>
       request<{ success: boolean }>(`/api/tasks/${id}`, { method: "DELETE" }),
     complete: (id: string, isDone: boolean) =>
-      request<Task>(`/api/tasks/${id}/complete`, { method: "POST", body: JSON.stringify({ isDone }) }),
+      request<Task>(`/api/tasks/${id}/complete`, { method: "POST", body: JSON.stringify({ done: isDone }) }),
   },
 
   inbox: {

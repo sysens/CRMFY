@@ -1,20 +1,42 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import useSWR, { mutate } from 'swr'
-import { Plus, Trash2, Shield, Edit, Loader2, Check, X } from 'lucide-react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import useSWR from 'swr'
+import useSWRMutation from 'swr/mutation'
+import { Plus, Trash2, Shield, Edit, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { api } from '@/lib/client/api'
 
-const fetcher = (url: string) => fetch(url).then(res => res.json())
+const ROLES_KEY = '/api/roles?includePermissions=true'
+const ROLE_NAME_OPTIONS = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'manager', label: 'Manager' },
+  { value: 'agent', label: 'Agent' },
+] as const
+
+interface RolesResponse {
+  roles: CustomRole[]
+  resources: string[]
+  actions: string[]
+}
+
+const fetcher = (url: string) => api.request<RolesResponse>(url)
 
 interface Permission {
   id: string
@@ -56,7 +78,7 @@ const ACTION_LABELS: Record<string, string> = {
 }
 
 export default function RolesSettings() {
-  const { data, isLoading } = useSWR('/api/roles?includePermissions=true', fetcher)
+  const { data, isLoading, mutate: mutateRoles } = useSWR<RolesResponse>(ROLES_KEY, fetcher)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null)
   const [saving, setSaving] = useState(false)
@@ -68,6 +90,81 @@ export default function RolesSettings() {
   })
 
   const [permissions, setPermissions] = useState<Record<string, Record<string, boolean>>>({})
+
+  const { trigger: createRoleTrigger } = useSWRMutation(
+    '/api/roles',
+    async (
+      _key: string,
+      { arg }: { arg: { name: string; description: string | null; permissions: Array<{ resource: string; action: string; allowed: boolean }> } }
+    ) => {
+      return api.request<{ role: CustomRole }>('/api/roles', {
+        method: 'POST',
+        body: JSON.stringify(arg),
+      })
+    }
+  )
+
+  const { trigger: updateRoleTrigger } = useSWRMutation(
+    '/api/roles/update',
+    async (
+      _key: string,
+      { arg }: { arg: { id: string; name: string; description: string | null } }
+    ) => {
+      return api.request<{ role: CustomRole }>(`/api/roles?id=${arg.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: arg.name,
+          description: arg.description,
+        }),
+      })
+    }
+  )
+
+  const { trigger: updateRolePermissionsTrigger } = useSWRMutation(
+    '/api/roles/permissions',
+    async (
+      _key: string,
+      { arg }: { arg: { id: string; permissions: Array<{ resource: string; action: string; allowed: boolean }> } }
+    ) => {
+      return api.request<{ role: CustomRole }>(`/api/roles?id=${arg.id}&action=permissions`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          permissions: arg.permissions,
+        }),
+      })
+    }
+  )
+
+  const { trigger: deleteRoleTrigger } = useSWRMutation(
+    '/api/roles/delete',
+    async (_key: string, { arg }: { arg: { id: string } }) => {
+      return api.request<{ success: boolean }>(`/api/roles?id=${arg.id}`, {
+        method: 'DELETE',
+      })
+    }
+  )
+
+  const roleNameOptions = useMemo(() => {
+    if (!form.name || ROLE_NAME_OPTIONS.some((item) => item.value === form.name)) {
+      return ROLE_NAME_OPTIONS
+    }
+    return [...ROLE_NAME_OPTIONS, { value: form.name, label: `${form.name} (mavjud)` }]
+  }, [form.name])
+
+  const buildPermissionPayload = useCallback(() => {
+    return Object.entries(permissions).flatMap(([resource, actions]) =>
+      Object.entries(actions).map(([action, allowed]) => ({
+        resource,
+        action,
+        allowed,
+      }))
+    )
+  }, [permissions])
+
+  const getErrorMessage = (error: unknown, fallback: string) => {
+    if (error instanceof Error && error.message) return error.message
+    return fallback
+  }
 
   useEffect(() => {
     if (editingRole) {
@@ -83,64 +180,46 @@ export default function RolesSettings() {
       }
       setPermissions(permMap)
     } else {
-      setForm({ name: '', description: '' })
+      setForm({ name: 'agent', description: '' })
       setPermissions({})
     }
   }, [editingRole])
 
   const handleSave = async () => {
+    if (!form.name.trim()) {
+      toast.error('Rol nomini tanlang')
+      return
+    }
+
     setSaving(true)
     try {
+      const permArray = buildPermissionPayload()
       if (editingRole) {
-        await fetch(`/api/roles?id=${editingRole.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(form),
+        await updateRoleTrigger({
+          id: editingRole.id,
+          name: form.name,
+          description: form.description || null,
         })
+        await updateRolePermissionsTrigger({
+          id: editingRole.id,
+          permissions: permArray,
+        })
+        toast.success('Rol va ruxsatlar saqlandi')
       } else {
-        const permArray = Object.entries(permissions).flatMap(([resource, actions]) =>
-          Object.entries(actions).map(([action, allowed]) => ({
-            resource,
-            action,
-            allowed,
-          }))
-        )
-
-        await fetch('/api/roles', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, permissions: permArray }),
+        await createRoleTrigger({
+          name: form.name,
+          description: form.description || null,
+          permissions: permArray,
         })
+        toast.success('Yangi rol yaratildi')
       }
-      
-      mutate('/api/roles?includePermissions=true')
+
+      await mutateRoles()
       setIsDialogOpen(false)
       setEditingRole(null)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleSavePermissions = async () => {
-    if (!editingRole) return
-    
-    setSaving(true)
-    try {
-      const permArray = Object.entries(permissions).flatMap(([resource, actions]) =>
-        Object.entries(actions).map(([action, allowed]) => ({
-          resource,
-          action,
-          allowed,
-        }))
-      )
-
-      await fetch(`/api/roles?id=${editingRole.id}&action=permissions`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ permissions: permArray }),
-      })
-      
-      mutate('/api/roles?includePermissions=true')
+      setActiveTab('details')
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Rolni saqlashda xatolik'))
     } finally {
       setSaving(false)
     }
@@ -148,9 +227,14 @@ export default function RolesSettings() {
 
   const handleDelete = async (id: string) => {
     if (!confirm('Rolni o\'chirishni xohlaysizmi?')) return
-    
-    await fetch(`/api/roles?id=${id}`, { method: 'DELETE' })
-    mutate('/api/roles?includePermissions=true')
+
+    try {
+      await deleteRoleTrigger({ id })
+      await mutateRoles()
+      toast.success('Rol o\'chirildi')
+    } catch (error) {
+      toast.error(getErrorMessage(error, 'Rolni o\'chirishda xatolik'))
+    }
   }
 
   const togglePermission = (resource: string, action: string) => {
@@ -259,11 +343,21 @@ export default function RolesSettings() {
               <TabsContent value="details" className="space-y-4 mt-4">
                 <div className="space-y-2">
                   <Label>Rol nomi</Label>
-                  <Input
+                  <Select
                     value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="Manager"
-                  />
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Rolni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {roleNameOptions.map((roleOption) => (
+                        <SelectItem key={roleOption.value} value={roleOption.value}>
+                          {roleOption.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label>Tavsif</Label>
@@ -310,16 +404,6 @@ export default function RolesSettings() {
                     </table>
                   </div>
                 </div>
-                {editingRole && (
-                  <Button
-                    className="mt-4"
-                    onClick={handleSavePermissions}
-                    disabled={saving}
-                  >
-                    {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                    Ruxsatlarni saqlash
-                  </Button>
-                )}
               </TabsContent>
             </Tabs>
           </div>
@@ -328,12 +412,10 @@ export default function RolesSettings() {
             <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
               Bekor qilish
             </Button>
-            {activeTab === 'details' && (
-              <Button onClick={handleSave} disabled={!form.name || saving}>
-                {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Saqlash
-              </Button>
-            )}
+            <Button onClick={handleSave} disabled={!form.name || saving}>
+              {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              {activeTab === 'permissions' ? 'Ruxsatlar bilan saqlash' : 'Saqlash'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

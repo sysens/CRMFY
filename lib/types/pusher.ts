@@ -11,7 +11,15 @@ export interface MessageReceivedEvent {
   text?: string
   direction?: 'in' | 'out'
   message?: {
+    id?: string
+    text?: string
+    mediaType?: string | null
+    mediaUrl?: string | null
+    hasMedia?: boolean
     direction?: 'in' | 'out'
+    createdAt?: string
+    callType?: 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled' | null
+    callDurationSeconds?: number | null
   }
   createdAt?: string
 }

@@ -4,6 +4,7 @@ import { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task.types"
 import { logger } from "@/lib/server/logger"
 import { DateRangeStrategyFactory } from "./date-range-strategy"
 import { prisma } from "@/lib/server/db"
+import { sendRealtimeNotification } from "@/lib/server/pusher"
 
 // --- Helper Functions ---
 
@@ -207,6 +208,19 @@ export async function processTaskReminders(): Promise<number> {
       data: notifications,
       skipDuplicates: true,
     })
+  }
+
+  for (const task of tasksToRemind.filter(t => t.ownerId)) {
+    try {
+      await sendRealtimeNotification(task.workspaceId, "TASK_REMINDER", {
+        title: "Vazifa eslatmasi",
+        description: `"${task.title}" vazifasi uchun eslatma`,
+        link: `/tasks?id=${task.id}`,
+        taskId: task.id,
+      })
+    } catch (err) {
+      logger.warn({ err, taskId: task.id }, "[task] Failed to send realtime task reminder")
+    }
   }
 
   await prisma.task.updateMany({

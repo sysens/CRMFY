@@ -264,7 +264,6 @@ interface DealAggregates {
   lostCount: number
   openCount: number
   openValueCents: bigint
-  unsortedCount: number
   wonByBranch: Map<string | null, bigint>
   closedDeals: { createdAt: Date; closedAt: Date }[]
 }
@@ -274,7 +273,7 @@ async function fetchDealAggregates(
   createdAtFilter: Prisma.DealWhereInput,
   closedAtFilter: Prisma.DealWhereInput
 ): Promise<DealAggregates> {
-  const [wonDeals, lostDeals, openDeals, unsortedDeals] = await Promise.all([
+  const [wonDeals, lostDeals, openDeals] = await Promise.all([
     prisma.deal.findMany({
       where: { ...baseWhere, ...closedAtFilter, status: "won" },
       select: { valueCents: true, branchId: true, createdAt: true, closedAt: true },
@@ -284,7 +283,6 @@ async function fetchDealAggregates(
       where: { ...baseWhere, ...createdAtFilter, status: "open" },
       select: { valueCents: true },
     }),
-    prisma.deal.count({ where: { ...baseWhere, ...createdAtFilter, isUnsorted: true } }),
   ])
 
   const wonByBranch = new Map<string | null, bigint>()
@@ -311,7 +309,6 @@ async function fetchDealAggregates(
     lostCount: lostDeals,
     openCount: openDeals.length,
     openValueCents,
-    unsortedCount: unsortedDeals,
     wonByBranch,
     closedDeals,
   }
@@ -474,7 +471,8 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
 
   const now = new Date()
@@ -552,7 +550,6 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     totalOpenCount: dealAggregates.openCount,
     totalOpenCountTrend,
     winRate,
-    unsortedCount: dealAggregates.unsortedCount,
     avgDealDurationDays,
     targetStats,
     topDeals,

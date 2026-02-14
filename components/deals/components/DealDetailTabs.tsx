@@ -6,10 +6,10 @@
 
 'use client'
 
-import { FileText, History } from 'lucide-react'
+import { FileText, History, ListTodo } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { DealDetailTab } from '../types'
-import { LABEL_INFO, LABEL_NOTES, LABEL_TIMELINE } from '../constants'
+import { LABEL_INFO, LABEL_NOTES, LABEL_TIMELINE, LABEL_TASKS } from '../constants'
 
 interface DealDetailTabsProps {
   activeTab: DealDetailTab
@@ -62,6 +62,21 @@ export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) 
       >
         <History size={14} aria-hidden="true" />
         {LABEL_TIMELINE}
+      </button>
+      <button
+        role="tab"
+        aria-selected={activeTab === 'tasks'}
+        aria-controls="tab-panel-tasks"
+        onClick={() => onTabChange('tasks')}
+        className={cn(
+          'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
+          activeTab === 'tasks'
+            ? 'border-primary text-primary'
+            : 'border-transparent text-muted-foreground hover:text-foreground'
+        )}
+      >
+        <ListTodo size={14} aria-hidden="true" />
+        {LABEL_TASKS}
       </button>
     </div>
   )

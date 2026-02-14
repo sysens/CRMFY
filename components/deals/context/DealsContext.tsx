@@ -14,8 +14,6 @@ interface DealsContextType {
   stageManagement: ReturnType<typeof useStageManagement>
   dragDrop: ReturnType<typeof useDealDragDrop>
   userRole: string | null
-  isUnsortedPanelOpen: boolean
-  setIsUnsortedPanelOpen: (open: boolean) => void
   selectedDealId: string | null
   setSelectedDealId: (id: string | null) => void
 }
@@ -39,7 +37,6 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   const { data: meData } = useSWR<{ membership?: { role: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
   const userRole = meData?.membership?.role ?? null
 
-  const [isUnsortedPanelOpen, setIsUnsortedPanelOpen] = useState(false)
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
 
   const value = {
@@ -48,10 +45,8 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     stageManagement,
     dragDrop,
     userRole,
-    isUnsortedPanelOpen,
-    setIsUnsortedPanelOpen,
     selectedDealId,
-    setSelectedDealId
+    setSelectedDealId,
   }
 
   return (

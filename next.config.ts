@@ -12,6 +12,7 @@ const cspDirectives = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
+  "media-src 'self' data: https: blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
     `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com ${pusherCluster ? `https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ""} https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
   "worker-src 'self' blob:",

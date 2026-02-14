@@ -1,53 +1,195 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { toast } from 'sonner';
-import type { Conversation, ConversationsResponse } from '@/lib/types/inbox';
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import useSWR from 'swr'
+import { toast } from 'sonner'
+
+import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 
 interface UseInboxConversationsOptions {
-  unreadOnly: boolean;
+  unreadOnly: boolean
+}
+
+interface RealtimeConversationMessage {
+  id?: string
+  text?: string
+  direction?: 'in' | 'out'
+  createdAt?: string
+}
+
+interface ApplyRealtimeMessageInput {
+  conversationId: string
+  message?: RealtimeConversationMessage
+  isIncoming: boolean
+  selectedConversationId: string | null
+}
+
+function buildConversationsKey(unreadOnly: boolean, includeStatus: boolean): string {
+  const params = new URLSearchParams()
+  if (unreadOnly) params.set('unreadOnly', 'true')
+  if (!includeStatus) params.set('includeStatus', 'false')
+  return `/api/inbox/conversations?${params.toString()}`
+}
+
+async function conversationsFetcher(url: string): Promise<ConversationsResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error('Failed to fetch conversations')
+  }
+  return res.json() as Promise<ConversationsResponse>
+}
+
+function reorderWithConversationOnTop(
+  conversations: Conversation[],
+  conversationId: string,
+  nextConversation: Conversation
+): Conversation[] {
+  const next = conversations.filter((item) => item.id !== conversationId)
+  next.unshift(nextConversation)
+  return next
 }
 
 export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptions) {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
+  const key = useMemo(() => buildConversationsKey(unreadOnly, true), [unreadOnly])
 
-  const fetchConversations = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (unreadOnly) params.set('unreadOnly', 'true');
-      const res = await fetch(`/api/inbox/conversations?${params}`);
-      if (res.ok) {
-        const data: ConversationsResponse = await res.json();
-        setConversations(data.conversations);
-      } else if (!opts?.silent) {
-        toast.error('Chatlarni yuklashda xatolik');
-      }
-    } catch (err) {
-      console.warn('[InboxPage] Chatlarni yuklashda xatolik:', err);
-      if (!opts?.silent) toast.error('Chatlarni yuklashda xatolik');
-    } finally {
-      if (!opts?.silent) setLoading(false);
-    }
-  }, [unreadOnly]);
+  const { data, error, isLoading, mutate } = useSWR<ConversationsResponse>(key, conversationsFetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 2000,
+  })
+  const [hasInitialized, setHasInitialized] = useState(false)
 
   useEffect(() => {
-    fetchConversations();
-  }, [fetchConversations]);
+    if (hasInitialized) return
+    if (data || error) {
+      setHasInitialized(true)
+    }
+  }, [data, error, hasInitialized])
 
-  const updateConversation = useCallback((id: string, update: Partial<Conversation>) => {
-    setConversations(prev => prev.map(c => c.id === id ? { ...c, ...update } : c));
-  }, []);
+  const conversations = data?.conversations ?? []
 
-  const removeConversation = useCallback((id: string) => {
-    setConversations(prev => prev.filter(c => c.id !== id));
-  }, []);
+  const fetchConversations = useCallback(
+    async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
+      try {
+        if (opts?.includeStatus === false) {
+          const nextData = await conversationsFetcher(buildConversationsKey(unreadOnly, false))
+          await mutate(nextData, false)
+        } else {
+          await mutate()
+        }
+        return { success: true }
+      } catch (err) {
+        console.warn('[InboxPage] Chatlarni yuklashda xatolik:', err)
+        if (!opts?.silent) toast.error("Chatlarni yuklashda xatolik")
+        return { success: false }
+      }
+    },
+    [mutate, unreadOnly]
+  )
+
+  const updateConversation = useCallback(
+    (id: string, update: Partial<Conversation>) => {
+      void mutate(
+        (prev) => {
+          if (!prev) return prev
+          const index = prev.conversations.findIndex((item) => item.id === id)
+          if (index === -1) return prev
+
+          const current = prev.conversations[index]
+          const updated = { ...current, ...update }
+          const shouldPromote = update.lastMessageAt !== undefined || update.lastMessage !== undefined
+
+          return {
+            ...prev,
+            conversations: shouldPromote
+              ? reorderWithConversationOnTop(prev.conversations, id, updated)
+              : prev.conversations.map((item) => (item.id === id ? updated : item)),
+          }
+        },
+        false
+      )
+    },
+    [mutate]
+  )
+
+  const applyRealtimeMessage = useCallback(
+    ({ conversationId, message, isIncoming, selectedConversationId }: ApplyRealtimeMessageInput) => {
+      const exists = conversations.some((item) => item.id === conversationId)
+      if (!exists) return false
+
+      void mutate(
+        (prev) => {
+          if (!prev) return prev
+          const current = prev.conversations.find((item) => item.id === conversationId)
+          if (!current) return prev
+
+          const direction: 'in' | 'out' =
+            message?.direction === 'out' ? 'out' : isIncoming ? 'in' : 'out'
+          const createdAt = message?.createdAt ?? new Date().toISOString()
+
+          const nextLastMessage = current.lastMessage
+            ? {
+                ...current.lastMessage,
+                id: message?.id ?? current.lastMessage.id,
+                text: message?.text ?? current.lastMessage.text,
+                direction,
+                createdAt,
+              }
+            : {
+                id: message?.id ?? `rt-${Date.now()}`,
+                text: message?.text ?? '',
+                direction,
+                createdAt,
+              }
+
+          const shouldIncrementUnread = isIncoming && selectedConversationId !== conversationId
+          const nextUnreadCount =
+            selectedConversationId === conversationId
+              ? 0
+              : shouldIncrementUnread
+                ? current.unreadCount + 1
+                : current.unreadCount
+
+          const updated: Conversation = {
+            ...current,
+            unreadCount: nextUnreadCount,
+            lastMessageAt: createdAt,
+            lastMessage: nextLastMessage,
+          }
+
+          return {
+            ...prev,
+            conversations: reorderWithConversationOnTop(prev.conversations, conversationId, updated),
+          }
+        },
+        false
+      )
+
+      return true
+    },
+    [conversations, mutate]
+  )
+
+  const removeConversation = useCallback(
+    (id: string) => {
+      void mutate(
+        (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            conversations: prev.conversations.filter((item) => item.id !== id),
+          }
+        },
+        false
+      )
+    },
+    [mutate]
+  )
 
   return {
     conversations,
-    setConversations,
-    loading,
+    // Loader faqat birinchi ochilganda ko'rinadi, background sync paytida emas.
+    loading: !hasInitialized && isLoading,
     fetchConversations,
     updateConversation,
+    applyRealtimeMessage,
     removeConversation,
-  };
+  }
 }

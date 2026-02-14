@@ -17,6 +17,8 @@ import {
   TITLE_NEW_DEAL,
   LABEL_DEAL_NAME,
   PLACEHOLDER_DEAL_NAME,
+  LABEL_CONTACT_NAME,
+  PLACEHOLDER_CONTACT_NAME,
   LABEL_VALUE,
   LABEL_CURRENCY,
   LABEL_STAGE,
@@ -67,6 +69,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         title: form.title,
         pipelineId,
         stageId: form.stageId,
+        ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
         valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
         currency: form.currency,
         customFields: form.customFields
@@ -107,14 +110,24 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
-            <Input
-              required
-              placeholder={PLACEHOLDER_DEAL_NAME}
-              value={form.title}
-              onChange={(e) => form.setTitle(e.target.value)}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
+              <Input
+                required
+                placeholder={PLACEHOLDER_DEAL_NAME}
+                value={form.title}
+                onChange={(e) => form.setTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_CONTACT_NAME}</label>
+              <Input
+                placeholder={PLACEHOLDER_CONTACT_NAME}
+                value={form.contactName}
+                onChange={(e) => form.setContactName(e.target.value)}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4">

@@ -132,7 +132,6 @@ model Deal {
   currency      String         @default("USD")
   status        String         @default("open")
   priority      String         @default("medium")
-  isUnsorted    Boolean        @default(false)
   leadSource    String?
   leadSourceId  String?
   tags          String[]       @default([])

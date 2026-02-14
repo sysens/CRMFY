@@ -19,6 +19,64 @@ import { extractMediaInfo, extractSenderId, isAuthError } from './utils/utils'
 import { formatTelegramEntitiesToMarkdown } from './utils/format-entities'
 import type { Redis } from 'ioredis'
 
+function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
+  if (!status) return null
+
+  if (status instanceof Api.UserStatusOnline) {
+    return { isOnline: true }
+  }
+
+  if (status instanceof Api.UserStatusOffline) {
+    return { isOnline: false, lastSeen: status.wasOnline }
+  }
+
+  const now = Math.floor(Date.now() / 1000)
+  if (status instanceof Api.UserStatusRecently) {
+    return { isOnline: false, lastSeen: now - 5 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusLastWeek) {
+    return { isOnline: false, lastSeen: now - 7 * 24 * 60 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusLastMonth) {
+    return { isOnline: false, lastSeen: now - 30 * 24 * 60 * 60 }
+  }
+
+  if (status instanceof Api.UserStatusEmpty) {
+    return { isOnline: false }
+  }
+
+  return null
+}
+
+async function publishUserStatusSnapshot(
+  publisher: Redis | null,
+  params: {
+    channelAccountId: string
+    workspaceId: string
+    userId: string
+    status: Api.TypeUserStatus | undefined
+  }
+): Promise<void> {
+  const presence = deriveTelegramPresence(params.status)
+  if (!presence) return
+
+  await safeRedisPublish(
+    publisher,
+    telegramChannels.message,
+    JSON.stringify({
+      type: 'user_status',
+      channelAccountId: params.channelAccountId,
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      isOnline: presence.isOnline,
+      lastSeen: presence.lastSeen,
+      timestamp: Date.now(),
+    })
+  )
+}
+
 export function startTempClientCleanup() {
   return setInterval(() => {
     const now = Date.now()
@@ -148,32 +206,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               const userId = update.userId?.toString()
               if (!userId) return
 
-              let isOnline = false
-              let lastSeen: number | undefined
-
-              if (update.status instanceof Api.UserStatusOnline) {
-                isOnline = true
-              } else if (update.status instanceof Api.UserStatusOffline) {
-                isOnline = false
-                lastSeen = update.status.wasOnline
-              } else if (update.status instanceof Api.UserStatusRecently) {
-                isOnline = false
-                lastSeen = Math.floor(Date.now() / 1000) - 60 // ~1 daqiqa oldin
-              }
-
-              await safeRedisPublish(
-                publisher,
-                telegramChannels.message,
-                JSON.stringify({
-                  type: 'user_status',
-                  channelAccountId: channel.id,
-                  workspaceId: channel.workspaceId,
-                  userId,
-                  isOnline,
-                  lastSeen,
-                  timestamp: Date.now(),
-                })
-              )
+              await publishUserStatusSnapshot(publisher, {
+                channelAccountId: channel.id,
+                workspaceId: channel.workspaceId,
+                userId,
+                status: update.status,
+              })
               return
             }
 
@@ -426,6 +464,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           let username: string | undefined
           let phone: string | undefined
           let avatarUrl: string | undefined
+          let statusSnapshot: Api.TypeUserStatus | undefined
           const fallbackUser = chat && 'firstName' in chat ? (chat as Api.User) : null
 
           // 1) message.getSender() – cache’dan yoki xabar orqali yuboruvchi (tez)
@@ -442,6 +481,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 lastName = u.lastName || undefined
                 username = u.username || undefined
                 phone = u.phone || undefined
+                statusSnapshot = u.status
                 logger.debug(`User info from getSender(): ${firstName} ${lastName ?? ''}`)
               }
             } catch (e) {
@@ -462,6 +502,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 lastName = user.lastName || undefined
                 username = user.username || undefined
                 phone = user.phone || undefined
+                statusSnapshot = user.status
                 console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username, phone })
 
                 // Faqat cache'dan avatar – tez yetkazish uchun xabar avval Redis'ga, avatar keyin
@@ -508,6 +549,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                     lastName = (peerEntity as Api.User).lastName || undefined
                     username = (peerEntity as Api.User).username || undefined
                     phone = (peerEntity as Api.User).phone || undefined
+                    statusSnapshot = (peerEntity as Api.User).status
                     logger.debug(`User info from chatId fallback: ${firstName} ${lastName ?? ''}`)
                   }
                 } catch {
@@ -527,6 +569,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                     lastName = u.lastName || undefined
                     username = u.username || undefined
                     phone = u.phone || undefined
+                    statusSnapshot = u.status
                     logger.debug(`User info from getDialogs: ${firstName} ${lastName ?? ''}`)
                     break
                   }
@@ -540,6 +583,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               lastName = fallbackUser.lastName || undefined
               username = fallbackUser.username || undefined
               phone = (fallbackUser as Api.User).phone || undefined
+              statusSnapshot = (fallbackUser as Api.User).status
               console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
             }
           } else if (fallbackUser) {
@@ -551,6 +595,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             lastName = fallbackUser.lastName || undefined
             username = fallbackUser.username || undefined
             phone = (fallbackUser as Api.User).phone || undefined
+            statusSnapshot = (fallbackUser as Api.User).status
             console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
           }
 
@@ -571,6 +616,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 lastName = u.lastName || undefined
                 username = u.username || undefined
                 phone = u.phone || undefined
+                statusSnapshot = u.status
                 const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
                 try {
                   avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
@@ -585,6 +631,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
           const rawText = message.message ?? message.text ?? ''
           const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
+          await publishUserStatusSnapshot(publisher, {
+            channelAccountId: channel.id,
+            workspaceId: channel.workspaceId,
+            userId: effectiveChatId,
+            status: statusSnapshot,
+          })
           const messageData = {
             channelAccountId: channel.id,
             workspaceId: channel.workspaceId,

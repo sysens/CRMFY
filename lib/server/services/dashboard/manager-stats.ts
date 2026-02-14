@@ -14,7 +14,8 @@ export async function fetchManagerStats(filters: DashboardFilters): Promise<Mana
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
 
   // Optimized: Use groupBy to avoid N+1 query
@@ -64,7 +65,8 @@ export async function fetchLeadSourceStats(filters: DashboardFilters): Promise<S
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
 
   // Optimized: Use groupBy to avoid N+1 query

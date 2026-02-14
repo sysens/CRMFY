@@ -215,25 +215,6 @@ export const ManagerListCard: React.FC<ManagerListCardProps> = ({ managers = [],
   );
 };
 
-export const UnsortedLeadsCard: React.FC<{ count: number; onClick?: () => void }> = ({ count = 0, onClick }) => {
-  const safeCount = Math.max(0, count || 0);
-  return (
-    <Card 
-      className={cn(
-        "h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden",
-        onClick && "cursor-pointer active:scale-[0.98]"
-      )}
-      onClick={onClick}
-    >
-      <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-center text-center min-h-[100px] sm:min-h-[120px]">
-        <h3 className="text-[8px] sm:text-[10px] md:text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 truncate">Saralanmagan lidlar</h3>
-        <div className={cn("text-xl sm:text-2xl md:text-4xl font-black tracking-tighter", safeCount > 0 ? "text-amber-500 animate-pulse" : "text-muted-foreground")}>{safeCount}</div>
-        <div className="text-[7px] sm:text-[9px] font-bold text-muted-foreground uppercase mt-1 truncate">biriktirish kutilmoqda</div>
-      </CardContent>
-    </Card>
-  );
-};
-
 interface TopDeal {
   id?: string;
   name?: string;

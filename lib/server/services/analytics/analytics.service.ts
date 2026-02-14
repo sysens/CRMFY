@@ -55,7 +55,7 @@ export class AnalyticsService {
           orderBy: { order: "asc" },
           include: {
             _count: {
-              select: { deals: { where: { deletedAt: null, isUnsorted: false } } },
+              select: { deals: { where: { deletedAt: null } } },
             },
           },
         },
@@ -119,7 +119,7 @@ export class AnalyticsService {
    */
   async getSalesForecast(workspaceId: string): Promise<SalesForecast> {
     const deals = await prisma.deal.findMany({
-      where: { workspaceId, deletedAt: null, isUnsorted: false, status: "open" },
+      where: { workspaceId, deletedAt: null, status: "open" },
       include: { stage: true },
     })
 

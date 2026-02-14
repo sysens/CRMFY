@@ -382,7 +382,6 @@ describe("Lead Service", () => {
         currency: "USD",
         status: "open",
         priority: "medium",
-        isUnsorted: false,
         leadSource: null,
         leadSourceId: null,
         tags: [],

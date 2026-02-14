@@ -65,12 +65,18 @@ export class DealService {
       throw new Error("Stage does not belong to pipeline")
     }
 
+    const stageType = (stage as { stageType?: string }).stageType ?? null
+    const initialStatus = getStatusFromStageType(stageType)
+    const createData: Prisma.DealUncheckedCreateInput = {
+      ...data,
+      workspaceId,
+      status: initialStatus,
+      ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
+    }
+
     const deal = await prisma.$transaction(async (tx) => {
       const newDeal = await tx.deal.create({
-        data: {
-          ...data,
-          workspaceId,
-        },
+        data: createData,
         include: {
           contact: { select: { id: true, name: true, email: true, phone: true } },
           owner: { select: { id: true, name: true, email: true } },
@@ -96,6 +102,7 @@ export class DealService {
 
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
+    await invalidateDealCache(deal.id, workspaceId)
 
     logger.info({
       type: "business_event",
@@ -320,10 +327,6 @@ export class DealService {
     })
 
     return result
-  }
-
-  async getUnsorted(workspaceId: string) {
-    return repo.findUnsortedDeals(workspaceId)
   }
 
   async export(workspaceId: string, filters: DealExportFilters): Promise<ExportedDeal[]> {

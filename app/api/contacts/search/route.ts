@@ -25,11 +25,14 @@ export async function GET(req: NextRequest) {
   const { q, page, limit } = validation.data
   const skip = (page - 1) * limit
 
-  if (!q) {
+  const workspaceId = auth.workspace.id
+  const baseWhere = { workspaceId, archivedAt: null }
+
+  if (!q || !q.trim()) {
     const [total, contacts] = await Promise.all([
-      prisma.contact.count({ where: { workspaceId: auth.workspace.id, archivedAt: null } }),
+      prisma.contact.count({ where: baseWhere }),
       prisma.contact.findMany({
-        where: { workspaceId: auth.workspace.id, archivedAt: null },
+        where: baseWhere,
         include: { identities: true },
         orderBy: { createdAt: "desc" },
         skip,
@@ -39,30 +42,31 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ contacts, total, page, limit })
   }
 
-  const query = q.split(/\s+/).filter(Boolean).join(" | ")
+  const searchTerm = q.trim()
+  const whereWithSearch = {
+    ...baseWhere,
+    OR: [
+      { name: { contains: searchTerm, mode: "insensitive" as const } },
+      { phone: { contains: searchTerm, mode: "insensitive" as const } },
+      { email: { contains: searchTerm, mode: "insensitive" as const } },
+      {
+        identities: {
+          some: {
+            OR: [
+              { externalId: { contains: searchTerm, mode: "insensitive" as const } },
+              { username: { contains: searchTerm, mode: "insensitive" as const } },
+              { phone: { contains: searchTerm, mode: "insensitive" as const } },
+            ],
+          },
+        },
+      },
+    ],
+  }
 
   const [total, contacts] = await Promise.all([
-    prisma.contact.count({
-      where: {
-        workspaceId: auth.workspace.id,
-        archivedAt: null,
-        OR: [
-          { name: { search: query } },
-          { phone: { search: query } },
-          { email: { search: query } },
-        ],
-      },
-    }),
+    prisma.contact.count({ where: whereWithSearch }),
     prisma.contact.findMany({
-      where: {
-        workspaceId: auth.workspace.id,
-        archivedAt: null,
-        OR: [
-          { name: { search: query } },
-          { phone: { search: query } },
-          { email: { search: query } },
-        ],
-      },
+      where: whereWithSearch,
       include: { identities: true },
       orderBy: { createdAt: "desc" },
       skip,
