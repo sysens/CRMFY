@@ -4,8 +4,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 
@@ -45,11 +44,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const dealId = url.searchParams.get("dealId") || undefined
   const ownerId = url.searchParams.get("ownerId") || undefined
   const limitParam = Number(url.searchParams.get("limit") || 200)
+  const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
 
   if (presetParam === "all_buckets") {
     const result = await taskService.findAllBuckets(
       auth.workspace.id,
-      isAgent(auth) ? auth.user.id : undefined,
+      canViewAllTasks ? undefined : auth.user.id,
       tzOffsetMinutes
     )
     return jsonSuccess(result)
@@ -74,7 +74,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     workspaceId: auth.workspace.id,
     contactId,
     dealId,
-    ownerId: isAgent(auth) ? auth.user.id : ownerId,
+    ownerId: canViewAllTasks ? ownerId : auth.user.id,
     isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
     preset: parsePreset(presetParam) || undefined,
     from: fromParam ? new Date(fromParam) : undefined,
@@ -114,9 +114,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   let ownerId = body.ownerId ?? auth.user.id
-  if (isAgent(auth)) {
+  const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
+  if (!canEditAllTasks) {
     if (ownerId !== auth.user.id) {
-      return forbidden("Agents can only create their own tasks")
+      return forbidden("Siz faqat o'zingizga biriktiriladigan vazifa yarata olasiz")
     }
     ownerId = auth.user.id
   }

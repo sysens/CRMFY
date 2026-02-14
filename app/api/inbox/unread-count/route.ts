@@ -3,8 +3,7 @@ import { Prisma } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -18,7 +17,8 @@ export async function GET(req: NextRequest) {
     workspaceId: auth.workspace.id,
     unreadCount: { gt: 0 },
   }
-  if (isAgent(auth)) {
+  const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+  if (!canViewAllConversations) {
     where.OR = [
       { assignedUserId: auth.user.id },
       {

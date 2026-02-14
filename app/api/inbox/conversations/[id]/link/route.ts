@@ -3,8 +3,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -38,7 +37,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth)) {
+  const canEditAllConversations = await hasPermissionForAuth(auth, "inbox:edit_all")
+  if (!canEditAllConversations) {
     const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
     const isOwnUnassigned =
       !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id

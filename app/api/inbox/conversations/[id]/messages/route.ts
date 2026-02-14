@@ -13,8 +13,7 @@ import {
 } from "@/lib/server/outbound"
 import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { logger } from "@/lib/server/logger"
 
 type RouteParams = { params: Promise<{ id: string }> }
@@ -41,7 +40,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth)) {
+  const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+  if (!canViewAllConversations) {
     const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
     const isOwnUnassigned =
       !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
@@ -113,7 +113,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth)) {
+  const canCreateAllConversations = await hasPermissionForAuth(auth, "inbox:create_all")
+  if (!canCreateAllConversations) {
     const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
     const isOwnUnassigned =
       !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id

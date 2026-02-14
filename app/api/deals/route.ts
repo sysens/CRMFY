@@ -6,10 +6,9 @@ import { invalidateDealCache } from "@/lib/server/cache"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
-import { isAgent } from "@/lib/server/tenant"
 import { autoAssignDeal } from "@/lib/server/assignment"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
@@ -47,13 +46,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, page, limit, pipelineId, stageId, contactId, ownerId, status, leadSource, leadSourceId } = validation.data
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
 
   const result = await dealService.findMany({
     workspaceId: auth.workspace.id,
     pipelineId,
     stageId,
     contactId,
-    ownerId: isAgent(auth) ? auth.user.id : ownerId,
+    ownerId: canViewAllDeals ? ownerId : auth.user.id,
     status,
     q: q ? sanitizeSearchQuery(q) : undefined,
     leadSource: leadSource ? slugifyLeadSource(leadSource) : undefined,
@@ -109,9 +109,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   let ownerId = body.ownerId
-  if (isAgent(auth)) {
+  const canEditAllDeals = await hasPermissionForAuth(auth, "deals:edit_all")
+  if (!canEditAllDeals) {
     if (ownerId && ownerId !== auth.user.id) {
-      return forbidden("Agents can only create their own deals")
+      return forbidden("Siz faqat o'zingizga biriktiriladigan bitim yarata olasiz")
     }
     ownerId = auth.user.id
   }

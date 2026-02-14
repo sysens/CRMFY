@@ -217,7 +217,7 @@ interface ConversationCacheFilters {
   dealId?: string
   unreadOnly?: boolean
   userId?: string
-  isAgent?: boolean
+  restrictToCurrentUser?: boolean
 }
 
 export async function getCachedConversations(
@@ -254,7 +254,7 @@ async function fetchConversations(
     ...(filters.unreadOnly && { unreadCount: { gt: 0 } }),
   }
 
-  if (filters.isAgent && filters.userId) {
+  if (filters.restrictToCurrentUser && filters.userId) {
     where.OR = [
       { assignedUserId: filters.userId },
       {

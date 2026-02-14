@@ -4,8 +4,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { taskService } from "@/lib/server/services/task/task.service"
 
@@ -30,7 +29,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const workspaceId = auth.workspace!.id
   const existingTask = await taskService.findById(id, workspaceId)
   if (!existingTask) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (isAgent(auth) && existingTask.ownerId !== auth.user.id) {
+  const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
+  if (!canEditAllTasks && existingTask.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

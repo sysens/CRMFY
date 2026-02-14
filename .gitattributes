@@ -1,0 +1,13 @@
+# Barcha matnli fayllar repoda LF (Unix) bilan saqlansin; Windows/Linux/Mac da bir xil.
+* text=auto eol=lf
+
+# Binariylar o'zgartirilmasin
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary

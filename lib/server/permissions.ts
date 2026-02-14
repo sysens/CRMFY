@@ -21,7 +21,13 @@ export type Permission =
   | "leads:create"
   | "leads:edit_all"
   | "leads:delete_all"
+  | "inbox:view_all"
+  | "inbox:create_all"
+  | "inbox:edit_all"
+  | "inbox:delete_all"
   | "tasks:view_all"
+  | "tasks:edit_all"
+  | "tasks:delete_all"
   | "audit:view"
 
 const ROLE_PERMISSIONS: Partial<Record<Role, Permission[]>> = {
@@ -41,7 +47,13 @@ const ROLE_PERMISSIONS: Partial<Record<Role, Permission[]>> = {
     "leads:create",
     "leads:edit_all",
     "leads:delete_all",
+    "inbox:view_all",
+    "inbox:create_all",
+    "inbox:edit_all",
+    "inbox:delete_all",
     "tasks:view_all",
+    "tasks:edit_all",
+    "tasks:delete_all",
     "audit:view"
   ],
   custom: [],
@@ -49,30 +61,32 @@ const ROLE_PERMISSIONS: Partial<Record<Role, Permission[]>> = {
 
 const PERMISSION_TO_RESOURCE_ACTION: Partial<Record<Permission, { resource: string; action: string }>> = {
   "workspace:manage": { resource: "settings", action: "edit" },
-  "contacts:view_all": { resource: "contacts", action: "view" },
+  "contacts:view_all": { resource: "contacts", action: "view_all" },
   "contacts:create": { resource: "contacts", action: "create" },
-  "contacts:edit_all": { resource: "contacts", action: "edit" },
-  "contacts:delete_all": { resource: "contacts", action: "delete" },
+  "contacts:edit_all": { resource: "contacts", action: "edit_all" },
+  "contacts:delete_all": { resource: "contacts", action: "delete_all" },
   "contacts:export": { resource: "contacts", action: "export" },
-  "deals:view_all": { resource: "deals", action: "view" },
+  "deals:view_all": { resource: "deals", action: "view_all" },
   "deals:create": { resource: "deals", action: "create" },
-  "deals:edit_all": { resource: "deals", action: "edit" },
-  "deals:delete_all": { resource: "deals", action: "delete" },
+  "deals:edit_all": { resource: "deals", action: "edit_all" },
+  "deals:delete_all": { resource: "deals", action: "delete_all" },
   "deals:export": { resource: "deals", action: "export" },
-  "leads:view_all": { resource: "leads", action: "view" },
+  "leads:view_all": { resource: "leads", action: "view_all" },
   "leads:create": { resource: "leads", action: "create" },
-  "leads:edit_all": { resource: "leads", action: "edit" },
-  "leads:delete_all": { resource: "leads", action: "delete" },
-  "tasks:view_all": { resource: "tasks", action: "view" },
+  "leads:edit_all": { resource: "leads", action: "edit_all" },
+  "leads:delete_all": { resource: "leads", action: "delete_all" },
+  "inbox:view_all": { resource: "inbox", action: "view_all" },
+  "inbox:create_all": { resource: "inbox", action: "create_all" },
+  "inbox:edit_all": { resource: "inbox", action: "edit_all" },
+  "inbox:delete_all": { resource: "inbox", action: "delete_all" },
+  "tasks:view_all": { resource: "tasks", action: "view_all" },
+  "tasks:edit_all": { resource: "tasks", action: "edit_all" },
+  "tasks:delete_all": { resource: "tasks", action: "delete_all" },
   "audit:view": { resource: "analytics", action: "view" },
 }
 
 export function hasPermission(role: Role, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
-}
-
-export function isAgent(auth: { membership: { role: Role } | null }): boolean {
-  return auth.membership?.role === Role.custom
 }
 
 export function getRolePermissions(role: Role): Permission[] {

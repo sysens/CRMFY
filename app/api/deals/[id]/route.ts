@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { canAccessEntity, hasResourceActionForAuth, isAgent } from "@/lib/server/permissions"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
@@ -83,6 +83,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
   }
+  const canEditAllDeals = await hasPermissionForAuth(auth, "deals:edit_all")
 
   // Handle versioning/optimistic locking
   const currentVersion = parseInt(req.headers.get("x-deal-version") || "0")
@@ -134,7 +135,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Helper for owner
   const handleOwner = async () => {
     if (body.ownerId === undefined) return {}
-    if (isAgent(auth) && body.ownerId !== auth.user.id) throw new Error("Agents cannot reassign deals")
+    if (!canEditAllDeals && body.ownerId !== auth.user.id) {
+      throw new Error("Siz faqat o'zingizga biriktirilgan bitimni tanlashingiz mumkin")
+    }
     if (body.ownerId === null) return { owner: { disconnect: true } }
     const member = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: body.ownerId } },

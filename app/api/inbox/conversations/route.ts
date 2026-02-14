@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
-import { isAgent } from "@/lib/server/tenant"
 
 function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
   const trimmed = externalChatId.trim()
@@ -46,7 +45,8 @@ export async function GET(req: NextRequest) {
   const includeStatus = url.searchParams.get("includeStatus") !== "false"
   const workspaceId = auth.workspace.id
 
-  const isUserAgent = auth.membership && isAgent(auth)
+  const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+  const restrictToCurrentUser = !canViewAllConversations
 
   const { conversations, nextCursor } = await getCachedConversations(
     workspaceId,
@@ -54,8 +54,8 @@ export async function GET(req: NextRequest) {
       contactId,
       dealId,
       unreadOnly,
-      userId: isUserAgent ? auth.user.id : undefined,
-      isAgent: isUserAgent ?? undefined,
+      userId: restrictToCurrentUser ? auth.user.id : undefined,
+      restrictToCurrentUser: restrictToCurrentUser || undefined,
     },
     cursor,
     limit

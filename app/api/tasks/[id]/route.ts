@@ -3,10 +3,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { isAgent } from "@/lib/server/tenant"
 import { taskService } from "@/lib/server/services/task/task.service"
 
 const updateSchema = z.object({
@@ -32,7 +31,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const task = await taskService.findById(id, auth.workspace.id)
   if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (isAgent(auth) && task.ownerId !== auth.user.id) {
+  const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
+  if (!canViewAllTasks && task.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
@@ -56,7 +56,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const workspaceId = auth.workspace.id
   const existingTask = await taskService.findById(id, workspaceId)
   if (!existingTask) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (isAgent(auth) && existingTask.ownerId !== auth.user.id) {
+  const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
+  if (!canEditAllTasks && existingTask.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
@@ -105,7 +106,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const workspaceId = auth.workspace.id
   const task = await taskService.findById(id, workspaceId)
   if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (isAgent(auth) && task.ownerId !== auth.user.id) {
+  const canDeleteAllTasks = await hasPermissionForAuth(auth, "tasks:delete_all")
+  if (!canDeleteAllTasks && task.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

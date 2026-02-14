@@ -30,8 +30,3 @@ export function requireWorkspace(auth: AuthContext, workspaceId: string) {
   }
   return auth
 }
-
-export function isAgent(auth: AuthContext) {
-  if (!auth.membership) return false
-  return normalizeRole(auth.membership.role) === "custom"
-}
