@@ -64,7 +64,12 @@ export async function POST(req: NextRequest) {
 
     const memberships = await prisma.workspaceMember.findMany({
       where: { userId: user.id },
-      include: { workspace: true },
+      include: {
+        workspace: true,
+        customRole: {
+          select: { name: true },
+        },
+      },
     })
 
     if (memberships.length === 0) {
@@ -86,7 +91,11 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },
       workspace: { id: chosen.workspace.id, name: chosen.workspace.name },
-      membership: { role: chosen.role },
+      membership: {
+        role: chosen.role,
+        customRoleName: chosen.customRole?.name ?? null,
+        displayRole: chosen.role === "admin" ? "admin" : (chosen.customRole?.name ?? chosen.role),
+      },
     })
 
     setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)

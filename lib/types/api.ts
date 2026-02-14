@@ -34,6 +34,9 @@ export interface WorkspaceMember {
   workspaceId: string
   userId: string
   role: Role
+  customRoleId?: string | null
+  customRoleName?: string | null
+  displayRole?: string
   branchId: string | null
   user?: User
 }

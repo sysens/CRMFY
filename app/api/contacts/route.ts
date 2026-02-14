@@ -2,7 +2,7 @@ import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/clien
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, hasPermission } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { sanitizeText, sanitizeEmail as sanitizeEmailInput, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import {
@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
   }
 
   const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId, cursor } = validation.data
-  const canViewAll = hasPermission(auth.membership.role, "contacts:view_all")
+  const canViewAll = await hasPermissionForAuth(auth, "contacts:view_all")
 
   let resolvedLeadSourceId = leadSourceId
   if (leadSource && !leadSourceId) {

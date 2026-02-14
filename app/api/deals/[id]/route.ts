@@ -51,7 +51,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const deal = await serializeDeal(auth.workspace.id, id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  if (!canAccessEntity(auth, deal, "deals:view_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden: No access to this deal" }, { status: 403 })
   }
 
@@ -74,7 +74,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const deal = await prisma.deal.findFirst({ where: { id: id, workspaceId, deletedAt: null } })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  if (!canAccessEntity(auth, deal, "deals:edit_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
   }
 
@@ -231,7 +231,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   
-  if (!canAccessEntity(auth, deal, "deals:delete_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:delete_all"))) {
     return NextResponse.json({ error: "Forbidden: No delete access" }, { status: 403 })
   }
 

@@ -1,11 +1,10 @@
 import crypto from "crypto"
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 
 const ALLOWED_EVENTS = [
   "*",
@@ -66,9 +65,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.manager)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

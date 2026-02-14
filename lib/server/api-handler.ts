@@ -27,7 +27,7 @@ import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
 import { getIsolatedPrisma, WorkspaceScopedPrisma } from "./db"
-import { hasPermission, Permission } from "./permissions"
+import { hasPermissionForAuth, Permission } from "./permissions"
 
 export type AuthenticatedContext = AuthContext & {
   workspace: NonNullable<AuthContext["workspace"]>
@@ -96,7 +96,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
       }
 
       if (options?.requiredPermission) {
-        if (!hasPermission(auth.membership.role, options.requiredPermission)) {
+        if (!(await hasPermissionForAuth(auth, options.requiredPermission))) {
           logger.warn({
             userId: auth.user.id,
             permission: options.requiredPermission,

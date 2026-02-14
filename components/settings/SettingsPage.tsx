@@ -64,6 +64,7 @@ const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
   const [hasBranches, setHasBranches] = useState<boolean | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
+  const [systemRole, setSystemRole] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(true)
 
@@ -97,12 +98,14 @@ const SettingsPage = () => {
     ])
       .then(([workspaceData, meData]) => {
         setHasBranches(workspaceData.workspace?.hasBranches || false)
-        setUserRole(meData.membership?.role || 'agent')
+        setUserRole(meData.membership?.displayRole || meData.membership?.customRoleName || meData.membership?.role || 'custom')
+        setSystemRole(meData.membership?.role || 'custom')
         setWorkspaceId(meData.membership?.workspaceId || undefined)
       })
       .catch(() => {
         setHasBranches(false)
-        setUserRole('agent')
+        setUserRole('custom')
+        setSystemRole('custom')
       })
       .finally(() => setLoading(false))
   }, [])
@@ -114,7 +117,7 @@ const SettingsPage = () => {
     </div>
   )
 
-  const isAdmin = userRole === 'admin'
+  const isAdmin = systemRole === 'admin'
 
   const tabs = [
           { id: 'workspace', label: 'Ish maydoni', icon: Building2 },

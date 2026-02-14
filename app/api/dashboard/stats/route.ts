@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermission } from "@/lib/server/permissions"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import {
@@ -75,7 +75,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const workspaceId = auth.workspace.id
-  const canViewAllDeals = auth.membership ? hasPermission(auth.membership.role, "deals:view_all") : false
+  const canViewAllDeals = auth.membership ? await hasPermissionForAuth(auth, "deals:view_all") : false
   const customDateKey = period === "custom" ? `${customStartDate}:${customEndDate}` : ""
   const cacheKey = `dashboard:stats:v5:${workspaceId}:${pipelineIdFilter || "all"}:${branchIdFilter || "all"}:${period}:${customDateKey}:${tzOffsetMinutes}:${canViewAllDeals ? "all" : auth.user.id}`
 

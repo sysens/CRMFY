@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermission } from "@/lib/server/permissions"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
 
@@ -21,7 +21,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const take = limit
   const workspaceId = auth.workspace.id
 
-  const canViewAll = hasPermission(auth.member.role, "contacts:view_all")
+  const canViewAll = await hasPermissionForAuth(auth, "contacts:view_all")
 
   const where: Prisma.ContactWhereInput = {
     workspaceId,

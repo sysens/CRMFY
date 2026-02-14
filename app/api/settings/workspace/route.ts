@@ -84,6 +84,8 @@ export async function PATCH(req: NextRequest) {
         userId: auth.membership.userId,
         role: auth.membership.role,
         branchId: auth.membership.branchId,
+        customRoleId: auth.membership.customRoleId,
+        customRoleName: auth.membership.customRoleName,
       } : null)
 
     return NextResponse.json({ workspace: updated })

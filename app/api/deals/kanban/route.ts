@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermission } from "@/lib/server/permissions"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { forbidden } from "@/lib/server/responses"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 
 export const dynamic = "force-dynamic"
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const canViewDeals = hasPermission(auth.member.role, "deals:view_all")
+  const canViewDeals = await hasPermissionForAuth(auth, "deals:view_all")
   if (!canViewDeals) {
     return forbidden()
   }

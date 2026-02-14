@@ -92,7 +92,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const contact = await serializeContact(auth.workspace.id, id)
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!canAccessEntity(auth, contact, "contacts:view_all")) {
+    if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
       throw new ForbiddenError("No access to this contact")
     }
 
@@ -113,7 +113,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const contact = await prisma.contact.findFirst({ where: { id, workspaceId, deletedAt: null } })
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!canAccessEntity(auth, contact, "contacts:edit_all")) {
+    if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
       throw new ForbiddenError("No edit access")
     }
 
@@ -234,7 +234,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     })
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!canAccessEntity(auth, contact, "contacts:delete_all")) {
+    if (!(await canAccessEntity(auth, contact, "contacts:delete_all"))) {
       throw new ForbiddenError("No delete access")
     }
 

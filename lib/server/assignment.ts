@@ -12,7 +12,7 @@ export async function getNextAgentForAssignment(workspaceId: string): Promise<st
     where: {
       workspaceId,
       role: {
-        in: [Role.admin, Role.agent, Role.manager],
+        in: [Role.admin, Role.custom],
       },
     },
     select: {

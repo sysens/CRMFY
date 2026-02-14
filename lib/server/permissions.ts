@@ -1,6 +1,8 @@
 import { Role } from "@prisma/client"
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
+
 import { getAuth, AuthContext } from "./auth"
+import { prisma } from "./db"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 
 export type Permission = 
@@ -22,7 +24,7 @@ export type Permission =
   | "tasks:view_all"
   | "audit:view"
 
-const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+const ROLE_PERMISSIONS: Partial<Record<Role, Permission[]>> = {
   admin: [
     "workspace:manage",
     "contacts:view_all",
@@ -42,35 +44,183 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "tasks:view_all",
     "audit:view"
   ],
-  manager: [
-    "contacts:view_all",
-    "contacts:create",
-    "contacts:edit_all",
-    "deals:view_all",
-    "deals:create",
-    "deals:edit_all",
-    "leads:view_all",
-    "leads:create",
-    "leads:edit_all",
-    "tasks:view_all",
-  ],
-  agent: [
-    "contacts:create",
-    "leads:create",
-    "tasks:view_all",
-  ]
+  custom: [],
+}
+
+const PERMISSION_TO_RESOURCE_ACTION: Partial<Record<Permission, { resource: string; action: string }>> = {
+  "workspace:manage": { resource: "settings", action: "edit" },
+  "contacts:view_all": { resource: "contacts", action: "view" },
+  "contacts:create": { resource: "contacts", action: "create" },
+  "contacts:edit_all": { resource: "contacts", action: "edit" },
+  "contacts:delete_all": { resource: "contacts", action: "delete" },
+  "contacts:export": { resource: "contacts", action: "export" },
+  "deals:view_all": { resource: "deals", action: "view" },
+  "deals:create": { resource: "deals", action: "create" },
+  "deals:edit_all": { resource: "deals", action: "edit" },
+  "deals:delete_all": { resource: "deals", action: "delete" },
+  "deals:export": { resource: "deals", action: "export" },
+  "leads:view_all": { resource: "leads", action: "view" },
+  "leads:create": { resource: "leads", action: "create" },
+  "leads:edit_all": { resource: "leads", action: "edit" },
+  "leads:delete_all": { resource: "leads", action: "delete" },
+  "tasks:view_all": { resource: "tasks", action: "view" },
+  "audit:view": { resource: "analytics", action: "view" },
 }
 
 export function hasPermission(role: Role, permission: Permission): boolean {
-  return ROLE_PERMISSIONS[role].includes(permission)
+  return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
 }
 
 export function isAgent(auth: { membership: { role: Role } | null }): boolean {
-  return auth.membership?.role === Role.agent
+  return auth.membership?.role === Role.custom
 }
 
 export function getRolePermissions(role: Role): Permission[] {
-  return ROLE_PERMISSIONS[role]
+  return ROLE_PERMISSIONS[role] ?? []
+}
+
+async function resolveEffectiveMembership(auth: AuthContext): Promise<{ role: Role; customRoleId: string | null } | null> {
+  if (!auth.workspace || !auth.membership) return null
+
+  try {
+    const freshMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: auth.workspace.id,
+          userId: auth.user.id,
+        },
+      },
+      select: {
+        role: true,
+        customRoleId: true,
+      },
+    })
+
+    if (!freshMembership) return null
+
+    return {
+      role: freshMembership.role,
+      customRoleId: freshMembership.customRoleId ?? null,
+    }
+  } catch {
+    return {
+      role: auth.membership.role,
+      customRoleId: null,
+    }
+  }
+}
+
+async function resolveCustomRolePermission(
+  workspaceId: string,
+  role: Role,
+  customRoleId: string | null,
+  permission: Permission
+): Promise<boolean | null> {
+  const mappedPermission = PERMISSION_TO_RESOURCE_ACTION[permission]
+  if (!mappedPermission) return null
+
+  return resolveResourceActionPermission(
+    workspaceId,
+    role,
+    customRoleId,
+    mappedPermission.resource,
+    mappedPermission.action
+  )
+}
+
+async function resolveResourceActionPermission(
+  workspaceId: string,
+  role: Role,
+  customRoleId: string | null,
+  resource: string,
+  action: string
+): Promise<boolean | null> {
+  const normalizedRole = role === Role.admin ? "admin" : "custom"
+
+  const customRole = customRoleId
+    ? await prisma.customRole.findFirst({
+        where: {
+          id: customRoleId,
+          workspaceId,
+        },
+        select: { id: true },
+      })
+    : await prisma.customRole.findFirst({
+        where: {
+          workspaceId,
+          name: normalizedRole,
+        },
+        select: { id: true },
+      })
+
+  if (!customRole) return null
+
+  const customPermission = await prisma.permission.findUnique({
+    where: {
+      workspaceId_roleId_resource_action: {
+        workspaceId,
+        roleId: customRole.id,
+        resource,
+        action,
+      },
+    },
+    select: { allowed: true },
+  })
+
+  if (customPermission) {
+    return customPermission.allowed
+  }
+
+  if (normalizedRole === "admin") {
+    return true
+  }
+
+  return false
+}
+
+export async function hasResourceActionForAuth(
+  auth: AuthContext,
+  resource: string,
+  action: string
+): Promise<boolean> {
+  if (!auth.workspace || !auth.membership) return false
+
+  const effectiveMembership = await resolveEffectiveMembership(auth)
+  if (!effectiveMembership) return false
+
+  const resourcePermission = await resolveResourceActionPermission(
+    auth.workspace.id,
+    effectiveMembership.role,
+    effectiveMembership.customRoleId,
+    resource,
+    action
+  )
+
+  if (resourcePermission !== null) {
+    return resourcePermission
+  }
+
+  return effectiveMembership.role === Role.admin
+}
+
+export async function hasPermissionForAuth(auth: AuthContext, permission: Permission): Promise<boolean> {
+  if (!auth.workspace || !auth.membership) return false
+
+  const effectiveMembership = await resolveEffectiveMembership(auth)
+  if (!effectiveMembership) return false
+
+  const customPermission = await resolveCustomRolePermission(
+    auth.workspace.id,
+    effectiveMembership.role,
+    effectiveMembership.customRoleId,
+    permission
+  )
+
+  if (customPermission !== null) {
+    return customPermission
+  }
+
+  return hasPermission(effectiveMembership.role, permission)
 }
 
 interface CheckPermissionOptions {
@@ -94,7 +244,7 @@ export async function checkPermission(
   
   if (!auth.membership) return { error: "Forbidden: No workspace membership", status: 403 }
   
-  if (!hasPermission(auth.membership.role, permission)) {
+  if (!(await hasPermissionForAuth(auth, permission))) {
     return { error: `Forbidden: Missing permission ${permission}`, status: 403 }
   }
   
@@ -105,13 +255,13 @@ interface EntityWithOwner {
   ownerId?: string | null
 }
 
-export function canAccessEntity(
+export async function canAccessEntity(
   auth: AuthContext,
   entity: EntityWithOwner,
   permissionAll: Permission
-): boolean {
+) {
   if (!auth.membership) return false
-  if (hasPermission(auth.membership.role, permissionAll)) return true
+  if (await hasPermissionForAuth(auth, permissionAll)) return true
   if (entity.ownerId === auth.user.id) return true
   return false
 }

@@ -61,6 +61,8 @@ interface AuthMembership {
   userId: string
   role: Role
   branchId: string | null
+  customRoleId?: string | null
+  customRoleName?: string | null
 }
 
 interface AuthSession {
@@ -114,6 +116,8 @@ function cachedToAuthContext(cached: CachedSession): AuthContext {
       userId: cached.membership.userId,
       role: cached.membership.role as Role,
       branchId: cached.membership.branchId,
+      customRoleId: cached.membership.customRoleId ?? null,
+      customRoleName: cached.membership.customRoleName ?? null,
     } : null,
   }
 }
@@ -158,7 +162,12 @@ export async function createSession(
     include: {
       memberships: {
         where: workspaceId ? { workspaceId } : undefined,
-        include: { workspace: true },
+        include: {
+          workspace: true,
+          customRole: {
+            select: { id: true, name: true },
+          },
+        },
         take: 1,
       },
     },
@@ -191,6 +200,8 @@ export async function createSession(
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: membership.customRole?.name ?? null,
   } : null
 
   const sessionData = await createRedisSession(
@@ -307,7 +318,12 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     where: { id: refreshData.userId },
     include: {
       memberships: {
-        include: { workspace: true },
+        include: {
+          workspace: true,
+          customRole: {
+            select: { id: true, name: true },
+          },
+        },
         take: 1,
       },
     },
@@ -343,6 +359,8 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: membership.customRole?.name ?? null,
   } : null
 
   const sessionData = await createRedisSession(
@@ -397,6 +415,8 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       userId: membership.userId,
       role: membership.role,
       branchId: membership.branchId,
+      customRoleId: membership.customRoleId,
+      customRoleName: membership.customRole?.name ?? null,
     } : null,
   }
 }
@@ -404,7 +424,12 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
 export async function switchWorkspace(sessionId: string, workspaceId: string, userId: string): Promise<boolean> {
   const membership = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
-    include: { workspace: true },
+    include: {
+      workspace: true,
+      customRole: {
+        select: { id: true, name: true },
+      },
+    },
   })
 
   if (!membership) {
@@ -422,6 +447,8 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: membership.customRole?.name ?? null,
   }
 
   return updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
@@ -447,14 +474,18 @@ export function sanitizeAuth(auth: AuthContext) {
       workspaceId: auth.membership.workspaceId,
       role: auth.membership.role,
       userId: auth.membership.userId,
+      customRoleId: auth.membership.customRoleId,
+      customRoleName: auth.membership.customRoleName,
+      displayRole: auth.membership.role === Role.admin
+        ? "admin"
+        : auth.membership.customRoleName || "custom",
     } : null,
   }
 }
 
 export const ROLE_RANK: Record<Role, number> = {
-  [Role.agent]: 1,
-  [Role.manager]: 2,
-  [Role.admin]: 3,
+  [Role.custom]: 1,
+  [Role.admin]: 2,
 }
 
 export const getAuthSession = getSession

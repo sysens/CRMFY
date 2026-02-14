@@ -152,8 +152,7 @@ export const CHANNEL_PROVIDER_COLORS: Record<ChannelProvider, string> = {
 export const USER_ROLE = {
   OWNER: "OWNER",
   ADMIN: "ADMIN",
-  MANAGER: "MANAGER",
-  AGENT: "AGENT",
+  CUSTOM: "CUSTOM",
 } as const
 
 export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE]
@@ -161,8 +160,7 @@ export type UserRole = (typeof USER_ROLE)[keyof typeof USER_ROLE]
 export const USER_ROLE_LABELS: Record<UserRole, string> = {
   [USER_ROLE.OWNER]: "Egasi",
   [USER_ROLE.ADMIN]: "Admin",
-  [USER_ROLE.MANAGER]: "Menejer",
-  [USER_ROLE.AGENT]: "Agent",
+  [USER_ROLE.CUSTOM]: "Custom rol",
 }
 
 export const APPLICATION_STATUS = {

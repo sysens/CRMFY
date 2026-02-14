@@ -87,6 +87,7 @@ export interface UserSettings {
     workspaceId: string
     workspaceName: string
     role: string
+    customRoleName: string | null
     branchId: string | null
     departmentId: string | null
   }>
@@ -114,6 +115,11 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
           select: {
             workspaceId: true,
             role: true,
+            customRole: {
+              select: {
+                name: true,
+              },
+            },
             branchId: true,
             departmentId: true,
             workspace: {
@@ -135,7 +141,8 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
       workspaces: user.memberships.map(m => ({
         workspaceId: m.workspaceId,
         workspaceName: m.workspace.name,
-        role: m.role,
+        role: m.role === "admin" ? "admin" : (m.customRole?.name || m.role),
+        customRoleName: m.customRole?.name ?? null,
         branchId: m.branchId,
         departmentId: m.departmentId,
       }))

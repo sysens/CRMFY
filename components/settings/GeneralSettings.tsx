@@ -28,6 +28,10 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const [error, setError] = useState<string | null>(null)
 
   const isAdmin = userRole === 'admin'
+  const roleLabel =
+    userRole === 'admin' ? 'Admin' :
+    userRole === 'custom' ? 'Custom role' :
+    userRole || 'Aniqlanmagan'
 
   useEffect(() => {
     void loadData()
@@ -202,6 +206,15 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
                   className="pl-9"
                 />
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="user-role">Sizning rolingiz</Label>
+              <Input
+                id="user-role"
+                value={roleLabel}
+                disabled
+                className="max-w-md bg-muted"
+              />
             </div>
           </div>
 

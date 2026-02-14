@@ -5,7 +5,6 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
-import { Role } from "@prisma/client"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -104,7 +103,7 @@ export async function GET(req: NextRequest) {
       const admins = await prisma.workspaceMember.findMany({
         where: {
           workspaceId,
-          role: { in: [Role.admin, Role.manager] },
+          role: "admin",
           userId: { not: userId },
         },
         include: { user: { select: { id: true, email: true } } },

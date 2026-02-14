@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { hashPassword, hashToken, createSession, setSessionCookie } from "@/lib/server/auth"
+import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { validatePassword } from "@/lib/server/password-policy"
 import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -68,11 +69,13 @@ export async function POST(req: NextRequest) {
         trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       }
     })
+    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
     membership = await prisma.workspaceMember.create({
       data: {
         workspaceId: workspace.id,
         userId: onboardingToken.userId,
-        role: 'admin'
+        role: 'admin',
+        customRoleId: adminRole.id,
       }
     })
   }

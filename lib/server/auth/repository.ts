@@ -13,6 +13,11 @@ export interface UserWithMemberships {
     userId: string
     role: Role
     branchId: string | null
+    customRoleId: string | null
+    customRole?: {
+      id: string
+      name: string
+    } | null
     workspace: {
       id: string
       name: string
@@ -27,6 +32,11 @@ export interface MembershipWithWorkspace {
   userId: string
   role: Role
   branchId: string | null
+  customRoleId: string | null
+  customRole?: {
+    id: string
+    name: string
+  } | null
   workspace: {
     id: string
     name: string
@@ -47,7 +57,12 @@ class PrismaAuthRepository implements IAuthRepository {
       where: { id: userId },
       include: {
         memberships: {
-          include: { workspace: true },
+          include: {
+            workspace: true,
+            customRole: {
+              select: { id: true, name: true },
+            },
+          },
         },
       },
     })
@@ -59,7 +74,12 @@ class PrismaAuthRepository implements IAuthRepository {
       include: {
         memberships: {
           where: workspaceId ? { workspaceId } : undefined,
-          include: { workspace: true },
+          include: {
+            workspace: true,
+            customRole: {
+              select: { id: true, name: true },
+            },
+          },
           take: 1,
         },
       },
@@ -69,7 +89,12 @@ class PrismaAuthRepository implements IAuthRepository {
   async findMembership(workspaceId: string, userId: string): Promise<MembershipWithWorkspace | null> {
     return prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
-      include: { workspace: true },
+      include: {
+        workspace: true,
+        customRole: {
+          select: { id: true, name: true },
+        },
+      },
     })
   }
 }

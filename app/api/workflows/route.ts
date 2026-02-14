@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const workflowCreateSchema = z.object({
@@ -43,7 +44,21 @@ const nodesUpdateSchema = z.object({
   })),
 })
 
+async function ensureWorkflowPermission(
+  auth: AuthenticatedContext,
+  action: "view" | "create" | "edit" | "delete"
+) {
+  const allowed = await hasResourceActionForAuth(auth, "workflows", action)
+  if (!allowed) {
+    return forbidden(`Missing permission: workflows:${action}`)
+  }
+  return null
+}
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const permissionError = await ensureWorkflowPermission(auth, "view")
+  if (permissionError) return permissionError
+
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 
@@ -75,9 +90,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can create workflows")
-  }
+  const permissionError = await ensureWorkflowPermission(auth, "create")
+  if (permissionError) return permissionError
 
   const parsed = workflowCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -124,9 +138,8 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   if (!id) return badRequest("Workflow ID required")
 
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can update workflows")
-  }
+  const permissionError = await ensureWorkflowPermission(auth, "edit")
+  if (permissionError) return permissionError
 
   const existing = await prisma.workflow.findFirst({
     where: { id, workspaceId: auth.workspace.id },
@@ -189,9 +202,8 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
 
   if (!id) return badRequest("Workflow ID required")
 
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can delete workflows")
-  }
+  const permissionError = await ensureWorkflowPermission(auth, "delete")
+  if (permissionError) return permissionError
 
   const existing = await prisma.workflow.findFirst({
     where: { id, workspaceId: auth.workspace.id },

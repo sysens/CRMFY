@@ -175,7 +175,7 @@ describe('POST /api/auth/login', () => {
       id: 'member-1',
       userId: 'user-1',
       workspaceId: 'workspace-1',
-      role: Role.agent,
+      role: Role.custom,
       createdAt: new Date(),
       branchId: null,
       departmentId: null,

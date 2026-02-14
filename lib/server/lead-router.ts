@@ -2,11 +2,11 @@ import { prisma } from "./db"
 import { Role } from "@prisma/client"
 
 export async function distributeLead(workspaceId: string, dealId: string) {
-  // Find all eligible members (agents/managers) in the workspace
+  // Find all eligible members (agents) in the workspace
   const eligibleMembers = await prisma.workspaceMember.findMany({
     where: {
       workspaceId,
-      role: { in: [Role.agent, Role.manager] },
+      role: { in: [Role.custom] },
     },
     orderBy: {
       lastAssignedAt: "asc", // Pick the one who was assigned a lead longest ago

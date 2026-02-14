@@ -82,6 +82,8 @@ interface MembershipSessionInfo {
   userId: string
   role: string
   branchId: string | null
+  customRoleId?: string | null
+  customRoleName?: string | null
 }
 
 export interface CachedSession {

@@ -2,28 +2,102 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, hashPassword, createResetToken } from "@/lib/server/auth"
+import { ensureCustomRole, ensureLegacyRoleTemplate, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
-import { Role } from "@prisma/client"
+import { Prisma, Role } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
 import crypto from "crypto"
 
+const roleInputSchema = z.union([
+  z.nativeEnum(Role),
+  z.enum(["manager"]),
+  z.object({
+    type: z.enum(["admin", "custom"]),
+    customRoleId: z.string().optional().nullable(),
+    customRoleName: z.string().trim().min(1).max(50).optional().nullable(),
+  }),
+])
+
 const addMemberSchema = z.object({
   email: z.string().email("Invalid email format").max(254).transform(e => e.toLowerCase().trim()),
-  role: z.nativeEnum(Role),
+  role: roleInputSchema,
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
 })
 
 const updateMemberSchema = z.object({
   memberId: z.string().min(1, "Member ID is required"),
-  role: z.nativeEnum(Role),
+  role: roleInputSchema.optional(),
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
 })
+
+async function resolveRoleAssignment(
+  workspaceId: string,
+  roleInput: z.infer<typeof roleInputSchema>,
+  tx: Prisma.TransactionClient
+): Promise<{ role: Role; customRoleId: string | null }> {
+  const isAdminRoleName = (name?: string | null) =>
+    (name ?? "").trim().toLowerCase() === "admin"
+
+  if (typeof roleInput === "string") {
+    if (roleInput === Role.admin) {
+      const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
+      return { role: Role.admin, customRoleId: adminRole.id }
+    }
+
+    if (roleInput === Role.custom) {
+      const memberRole = await ensureLegacyRoleTemplate(workspaceId, Role.custom, tx)
+      return { role: Role.custom, customRoleId: memberRole.id }
+    }
+
+    const legacyCustomRole = await ensureLegacyRoleTemplate(workspaceId, roleInput, tx)
+    return { role: Role.custom, customRoleId: legacyCustomRole.id }
+  }
+
+  if (roleInput.type === "admin") {
+    const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
+    return { role: Role.admin, customRoleId: adminRole.id }
+  }
+
+  if (roleInput.customRoleId) {
+    const existingRole = await tx.customRole.findFirst({
+      where: { id: roleInput.customRoleId, workspaceId },
+      select: { id: true, name: true },
+    })
+    if (!existingRole) {
+      throw new Error("Role not found in this workspace")
+    }
+    if (isAdminRoleName(existingRole.name)) {
+      const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
+      return { role: Role.admin, customRoleId: adminRole.id }
+    }
+    return { role: Role.custom, customRoleId: existingRole.id }
+  }
+
+  if (roleInput.customRoleName) {
+    if (isAdminRoleName(roleInput.customRoleName)) {
+      const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
+      return { role: Role.admin, customRoleId: adminRole.id }
+    }
+
+    const createdRole = await ensureCustomRole(
+      workspaceId,
+      {
+        name: roleInput.customRoleName,
+        template: "empty",
+      },
+      tx
+    )
+    return { role: Role.custom, customRoleId: createdRole.id }
+  }
+
+  throw new Error("Custom role tanlanmagan")
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -44,6 +118,7 @@ export async function GET(req: NextRequest) {
         },
         branch: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
+        customRole: { select: { id: true, name: true, description: true, isDefault: true } },
       },
       orderBy: { user: { name: "asc" } },
     })
@@ -145,23 +220,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User is already a member" }, { status: 400 })
     }
 
-    const member = await prisma.workspaceMember.create({
-      data: {
-        workspaceId: auth.workspace.id,
-        userId: user.id,
-        role: role as Role,
-        branchId,
-        departmentId,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            name: true,
-          },
+    const member = await prisma.$transaction(async (tx) => {
+      const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
+
+      return tx.workspaceMember.create({
+        data: {
+          workspaceId: auth.workspace!.id,
+          userId: user.id,
+          role: resolvedRole.role,
+          customRoleId: resolvedRole.customRoleId,
+          branchId,
+          departmentId,
         },
-      },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              name: true,
+            },
+          },
+          customRole: { select: { id: true, name: true, description: true, isDefault: true } },
+        },
+      })
     })
 
     return NextResponse.json({ member, setupLink })
@@ -193,13 +274,70 @@ export async function PATCH(req: NextRequest) {
 
     const { memberId, role, branchId, departmentId } = parsed.data
 
-    const member = await prisma.workspaceMember.update({
+    const existingMember = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId: auth.workspace.id },
-      data: {
-        role,
-        branchId,
-        departmentId
-      },
+      select: { id: true, role: true },
+    })
+    if (!existingMember) {
+      return NextResponse.json({ error: "Member not found" }, { status: 404 })
+    }
+
+    const member = await prisma.$transaction(async (tx) => {
+      const updateData: {
+        role?: Role
+        customRoleId?: string | null
+        branchId?: string | null
+        departmentId?: string | null
+      } = {}
+
+      if (branchId !== undefined) updateData.branchId = branchId
+      if (departmentId !== undefined) updateData.departmentId = departmentId
+
+      if (role !== undefined) {
+        const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
+        updateData.role = resolvedRole.role
+        updateData.customRoleId = resolvedRole.customRoleId
+
+        if (existingMember.role === Role.admin && resolvedRole.role !== Role.admin) {
+          const adminCount = await tx.workspaceMember.count({
+            where: { workspaceId: auth.workspace!.id, role: Role.admin },
+          })
+          if (adminCount <= 1) {
+            throw new Error("Cannot change the last admin")
+          }
+        }
+      }
+
+      if (Object.keys(updateData).length === 0) {
+        return tx.workspaceMember.findFirstOrThrow({
+          where: { id: memberId, workspaceId: auth.workspace!.id },
+          include: {
+            user: {
+              select: {
+                id: true,
+                email: true,
+                name: true,
+              },
+            },
+            customRole: { select: { id: true, name: true, description: true, isDefault: true } },
+          },
+        })
+      }
+
+      return tx.workspaceMember.update({
+        where: { id: memberId, workspaceId: auth.workspace!.id },
+        data: updateData,
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              name: true,
+            },
+          },
+          customRole: { select: { id: true, name: true, description: true, isDefault: true } },
+        },
+      })
     })
 
 

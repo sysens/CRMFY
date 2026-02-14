@@ -44,6 +44,17 @@ async function main() {
   });
 
   // 4. Ensure Workspace Membership
+  const adminRole = await prisma.customRole.upsert({
+    where: { workspaceId_name: { workspaceId: workspace.id, name: 'admin' } },
+    update: { isDefault: true },
+    create: {
+      workspaceId: workspace.id,
+      name: 'admin',
+      isDefault: true,
+      description: 'System admin role',
+    }
+  })
+
   await prisma.workspaceMember.upsert({
     where: {
       workspaceId_userId: {
@@ -53,11 +64,13 @@ async function main() {
     },
     update: {
       role: 'admin',
+      customRoleId: adminRole.id,
     },
     create: {
       workspaceId: workspace.id,
       userId: user.id,
       role: 'admin',
+      customRoleId: adminRole.id,
     },
   });
 

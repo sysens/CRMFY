@@ -5,6 +5,7 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { requireRole } from "@/lib/server/tenant"
 
 interface RouteParams {
@@ -35,9 +36,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 export async function PATCH(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.manager)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

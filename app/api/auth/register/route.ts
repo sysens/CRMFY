@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { hashPassword, setSessionCookie, createSession } from "@/lib/server/auth"
+import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { validatePassword } from "@/lib/server/password-policy"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
@@ -73,8 +74,9 @@ export async function POST(req: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({ data: { email: normalizedEmail, passwordHash, name: cleanName } })
       const workspace = await tx.workspace.create({ data: { name: workspaceLabel, trialEndsAt } })
+      const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)
       const membership = await tx.workspaceMember.create({
-        data: { workspaceId: workspace.id, userId: user.id, role: Role.admin },
+        data: { workspaceId: workspace.id, userId: user.id, role: Role.admin, customRoleId: adminRole.id },
       })
       return { user, workspace, membership }
     })
@@ -104,7 +106,7 @@ export async function POST(req: NextRequest) {
   const res = NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },
     workspace: { id: workspace.id, name: workspace.name, trialEndsAt: workspace.trialEndsAt },
-    membership: { role: membership.role },
+    membership: { role: membership.role, customRoleName: "admin", displayRole: "admin" },
   })
 
   setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)

@@ -27,7 +27,7 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
   const lead = await leadService.findById(id, auth.workspace.id)
   if (!lead) return notFound("Lead not found")
 
-  if (!canAccessEntity(auth, lead, "leads:view_all")) {
+  if (!(await canAccessEntity(auth, lead, "leads:view_all"))) {
     return forbidden("No access to this lead")
   }
 
@@ -51,7 +51,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     const existingLead = await leadService.findById(id, auth.workspace.id)
     if (!existingLead) return notFound("Lead not found")
 
-    if (!canAccessEntity(auth, existingLead, "leads:edit_all")) {
+    if (!(await canAccessEntity(auth, existingLead, "leads:edit_all"))) {
       return forbidden("No permission to edit this lead")
     }
 
@@ -69,7 +69,7 @@ export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
     const existingLead = await leadService.findById(id, auth.workspace.id)
     if (!existingLead) return notFound("Lead not found")
 
-    if (!canAccessEntity(auth, existingLead, "leads:delete_all")) {
+    if (!(await canAccessEntity(auth, existingLead, "leads:delete_all"))) {
       return forbidden("No permission to delete this lead")
     }
 

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, createResetToken, hashPassword } from "@/lib/server/auth"
+import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
@@ -66,11 +67,13 @@ export async function POST(req: NextRequest) {
       }
     })
 
+    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
     await prisma.workspaceMember.create({
       data: {
         workspaceId: workspace.id,
         userId: user.id,
-        role: 'admin'
+        role: 'admin',
+        customRoleId: adminRole.id,
       }
     })
 

@@ -22,13 +22,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { api } from '@/lib/client/api'
+import { Input } from '@/components/ui/input'
 
 const ROLES_KEY = '/api/roles?includePermissions=true'
-const ROLE_NAME_OPTIONS = [
-  { value: 'admin', label: 'Admin' },
-  { value: 'manager', label: 'Manager' },
-  { value: 'agent', label: 'Agent' },
-] as const
+const NEW_ROLE_VALUE = '__new_role__'
 
 interface RolesResponse {
   roles: CustomRole[]
@@ -83,6 +80,7 @@ export default function RolesSettings() {
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null)
   const [saving, setSaving] = useState(false)
   const [activeTab, setActiveTab] = useState('details')
+  const [selectedRoleIdForCreate, setSelectedRoleIdForCreate] = useState<string>(NEW_ROLE_VALUE)
 
   const [form, setForm] = useState({
     name: '',
@@ -144,12 +142,12 @@ export default function RolesSettings() {
     }
   )
 
-  const roleNameOptions = useMemo(() => {
-    if (!form.name || ROLE_NAME_OPTIONS.some((item) => item.value === form.name)) {
-      return ROLE_NAME_OPTIONS
-    }
-    return [...ROLE_NAME_OPTIONS, { value: form.name, label: `${form.name} (mavjud)` }]
-  }, [form.name])
+  const existingRoleOptions = useMemo(() => {
+    const roles: CustomRole[] = [...(data?.roles || [])]
+    return roles
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((role) => ({ value: role.id, label: role.name }))
+  }, [data?.roles])
 
   const buildPermissionPayload = useCallback(() => {
     return Object.entries(permissions).flatMap(([resource, actions]) =>
@@ -180,10 +178,40 @@ export default function RolesSettings() {
       }
       setPermissions(permMap)
     } else {
-      setForm({ name: 'agent', description: '' })
+      setForm({ name: '', description: '' })
+      setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
       setPermissions({})
     }
   }, [editingRole])
+
+  const hydratePermissionsFromRole = (role: CustomRole) => {
+    const permMap: Record<string, Record<string, boolean>> = {}
+    for (const perm of role.permissions) {
+      if (!permMap[perm.resource]) permMap[perm.resource] = {}
+      permMap[perm.resource][perm.action] = perm.allowed
+    }
+    setPermissions(permMap)
+  }
+
+  const handleRolePickerChange = (value: string) => {
+    setSelectedRoleIdForCreate(value)
+
+    if (value === NEW_ROLE_VALUE) {
+      setForm({ name: '', description: '' })
+      setPermissions({})
+      return
+    }
+
+    const roles: CustomRole[] = data?.roles || []
+    const selected = roles.find((role) => role.id === value)
+    if (!selected) return
+
+    setForm({
+      name: selected.name,
+      description: selected.description || '',
+    })
+    hydratePermissionsFromRole(selected)
+  }
 
   const handleSave = async () => {
     if (!form.name.trim()) {
@@ -205,6 +233,17 @@ export default function RolesSettings() {
           permissions: permArray,
         })
         toast.success('Rol va ruxsatlar saqlandi')
+      } else if (selectedRoleIdForCreate !== NEW_ROLE_VALUE) {
+        await updateRoleTrigger({
+          id: selectedRoleIdForCreate,
+          name: form.name,
+          description: form.description || null,
+        })
+        await updateRolePermissionsTrigger({
+          id: selectedRoleIdForCreate,
+          permissions: permArray,
+        })
+        toast.success('Tanlangan rol uchun ruxsatlar saqlandi')
       } else {
         await createRoleTrigger({
           name: form.name,
@@ -217,6 +256,7 @@ export default function RolesSettings() {
       await mutateRoles()
       setIsDialogOpen(false)
       setEditingRole(null)
+      setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
       setActiveTab('details')
     } catch (error) {
       toast.error(getErrorMessage(error, 'Rolni saqlashda xatolik'))
@@ -263,7 +303,16 @@ export default function RolesSettings() {
             Xodimlar uchun maxsus rollar va huquqlarni boshqarish
           </CardDescription>
         </div>
-        <Button onClick={() => { setEditingRole(null); setActiveTab('details'); setIsDialogOpen(true) }}>
+        <Button
+          onClick={() => {
+            setEditingRole(null)
+            setForm({ name: '', description: '' })
+            setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
+            setPermissions({})
+            setActiveTab('details')
+            setIsDialogOpen(true)
+          }}
+        >
           <Plus className="w-4 h-4 mr-2" />
           Rol qo'shish
         </Button>
@@ -315,6 +364,7 @@ export default function RolesSettings() {
                     variant="ghost"
                     size="icon"
                     onClick={() => handleDelete(role.id)}
+                    disabled={role.name.trim().toLowerCase() === 'admin'}
                   >
                     <Trash2 className="w-4 h-4 text-destructive" />
                   </Button>
@@ -325,7 +375,19 @@ export default function RolesSettings() {
         )}
       </CardContent>
 
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <Dialog
+        open={isDialogOpen}
+        onOpenChange={(open) => {
+          setIsDialogOpen(open)
+          if (!open) {
+            setEditingRole(null)
+            setForm({ name: '', description: '' })
+            setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
+            setPermissions({})
+            setActiveTab('details')
+          }
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-4 gap-0">
           <DialogHeader className="shrink-0 pb-2">
             <DialogTitle>
@@ -343,21 +405,35 @@ export default function RolesSettings() {
               <TabsContent value="details" className="space-y-4 mt-4">
                 <div className="space-y-2">
                   <Label>Rol nomi</Label>
-                  <Select
-                    value={form.name}
-                    onValueChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Rolni tanlang" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {roleNameOptions.map((roleOption) => (
-                        <SelectItem key={roleOption.value} value={roleOption.value}>
-                          {roleOption.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {editingRole ? (
+                    <Input value={form.name} disabled />
+                  ) : (
+                    <div className="space-y-2">
+                      <Select
+                        value={selectedRoleIdForCreate}
+                        onValueChange={handleRolePickerChange}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Rolni tanlang" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol</SelectItem>
+                          {existingRoleOptions.map((roleOption) => (
+                            <SelectItem key={roleOption.value} value={roleOption.value}>
+                              {roleOption.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {selectedRoleIdForCreate === NEW_ROLE_VALUE && (
+                        <Input
+                          value={form.name}
+                          onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                          placeholder="Yangi rol nomi"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label>Tavsif</Label>
