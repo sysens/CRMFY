@@ -1,13 +1,13 @@
-﻿-- Ensure new enum value exists before remapping legacy rows.
+-- Ensure new enum value exists before remapping legacy rows.
 ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'custom';
 
 -- Ensure workspace-level admin custom role exists.
 INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
 SELECT
-  CONCAT('legacy_admin_', wm."workspaceId"),
+  CONCAT('default_admin_', wm."workspaceId"),
   wm."workspaceId",
   'admin',
-  'Migrated default admin role',
+  'System admin role',
   true,
   NOW(),
   NOW()
@@ -15,33 +15,17 @@ FROM "WorkspaceMember" wm
 GROUP BY wm."workspaceId"
 ON CONFLICT ("workspaceId", "name") DO NOTHING;
 
--- Ensure workspace-level manager custom role exists for legacy manager members.
+-- Ensure workspace-level default custom role exists.
 INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
 SELECT
-  CONCAT('legacy_manager_', wm."workspaceId"),
+  CONCAT('default_custom_', wm."workspaceId"),
   wm."workspaceId",
-  'manager',
-  'Migrated legacy manager role',
+  'custom',
+  'Default custom role',
   false,
   NOW(),
   NOW()
 FROM "WorkspaceMember" wm
-WHERE wm."role"::text = 'manager'
-GROUP BY wm."workspaceId"
-ON CONFLICT ("workspaceId", "name") DO NOTHING;
-
--- Ensure workspace-level member custom role exists for legacy agent/custom members.
-INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
-SELECT
-  CONCAT('legacy_member_', wm."workspaceId"),
-  wm."workspaceId",
-  'member',
-  'Migrated legacy member role',
-  false,
-  NOW(),
-  NOW()
-FROM "WorkspaceMember" wm
-WHERE wm."role"::text IN ('agent', 'custom')
 GROUP BY wm."workspaceId"
 ON CONFLICT ("workspaceId", "name") DO NOTHING;
 
@@ -54,34 +38,24 @@ WHERE wm."workspaceId" = cr."workspaceId"
   AND wm."role"::text = 'admin'
   AND wm."customRoleId" IS DISTINCT FROM cr."id";
 
--- Convert legacy manager members to custom + manager custom role.
+-- Normalize all non-admin members to custom role.
 UPDATE "WorkspaceMember" wm
 SET
   "role" = 'custom'::"Role",
   "customRoleId" = cr."id"
 FROM "CustomRole" cr
 WHERE wm."workspaceId" = cr."workspaceId"
-  AND LOWER(cr."name") = 'manager'
-  AND wm."role"::text = 'manager';
+  AND LOWER(cr."name") = 'custom'
+  AND wm."role"::text <> 'admin';
 
--- Convert legacy agent members to custom + member custom role.
-UPDATE "WorkspaceMember" wm
-SET
-  "role" = 'custom'::"Role",
-  "customRoleId" = cr."id"
-FROM "CustomRole" cr
-WHERE wm."workspaceId" = cr."workspaceId"
-  AND LOWER(cr."name") = 'member'
-  AND wm."role"::text = 'agent';
-
--- Backfill customRoleId for custom members without customRole.
-UPDATE "WorkspaceMember" wm
-SET "customRoleId" = cr."id"
-FROM "CustomRole" cr
-WHERE wm."workspaceId" = cr."workspaceId"
-  AND LOWER(cr."name") = 'member'
-  AND wm."role"::text = 'custom'
-  AND wm."customRoleId" IS NULL;
+-- Remove legacy custom role names once they are no longer in use.
+DELETE FROM "CustomRole" cr
+WHERE LOWER(cr."name") IN ('agent', 'manager', 'member')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "WorkspaceMember" wm
+    WHERE wm."customRoleId" = cr."id"
+  );
 
 -- Finalize enum so only admin/custom remain.
 DO $$

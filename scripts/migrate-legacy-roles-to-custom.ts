@@ -33,10 +33,10 @@ const migrationStatements: string[] = [
   `
   INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
   SELECT
-    CONCAT('legacy_admin_', wm."workspaceId"),
+    CONCAT('default_admin_', wm."workspaceId"),
     wm."workspaceId",
     'admin',
-    'Migrated default admin role',
+    'System admin role',
     true,
     NOW(),
     NOW()
@@ -48,31 +48,14 @@ const migrationStatements: string[] = [
   `
   INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
   SELECT
-    CONCAT('legacy_manager_', wm."workspaceId"),
+    CONCAT('default_custom_', wm."workspaceId"),
     wm."workspaceId",
-    'manager',
-    'Migrated legacy manager role',
+    'custom',
+    'Default custom role',
     false,
     NOW(),
     NOW()
   FROM "WorkspaceMember" wm
-  WHERE wm."role"::text = 'manager'
-  GROUP BY wm."workspaceId"
-  ON CONFLICT ("workspaceId", "name") DO NOTHING;
-  `,
-
-  `
-  INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
-  SELECT
-    CONCAT('legacy_member_', wm."workspaceId"),
-    wm."workspaceId",
-    'member',
-    'Migrated legacy member role',
-    false,
-    NOW(),
-    NOW()
-  FROM "WorkspaceMember" wm
-  WHERE wm."role"::text IN ('agent', 'custom')
   GROUP BY wm."workspaceId"
   ON CONFLICT ("workspaceId", "name") DO NOTHING;
   `,
@@ -94,29 +77,18 @@ const migrationStatements: string[] = [
     "customRoleId" = cr."id"
   FROM "CustomRole" cr
   WHERE wm."workspaceId" = cr."workspaceId"
-    AND LOWER(cr."name") = 'manager'
-    AND wm."role"::text = 'manager';
+    AND LOWER(cr."name") = 'custom'
+    AND wm."role"::text <> 'admin';
   `,
 
   `
-  UPDATE "WorkspaceMember" wm
-  SET
-    "role" = 'custom'::"Role",
-    "customRoleId" = cr."id"
-  FROM "CustomRole" cr
-  WHERE wm."workspaceId" = cr."workspaceId"
-    AND LOWER(cr."name") = 'member'
-    AND wm."role"::text = 'agent';
-  `,
-
-  `
-  UPDATE "WorkspaceMember" wm
-  SET "customRoleId" = cr."id"
-  FROM "CustomRole" cr
-  WHERE wm."workspaceId" = cr."workspaceId"
-    AND LOWER(cr."name") = 'member'
-    AND wm."role"::text = 'custom'
-    AND wm."customRoleId" IS NULL;
+  DELETE FROM "CustomRole" cr
+  WHERE LOWER(cr."name") IN ('agent', 'manager', 'member')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM "WorkspaceMember" wm
+      WHERE wm."customRoleId" = cr."id"
+    );
   `,
 
   `

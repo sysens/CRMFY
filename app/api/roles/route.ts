@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { ensureCustomRole, ensureWorkspaceAdminRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
+import { ensureCustomRole, ensureWorkspaceAdminRole, ensureWorkspaceCustomRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
@@ -30,11 +30,22 @@ const permissionUpdateSchema = z.object({
   })),
 })
 
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member"])
+
+function normalizeRoleName(name: string) {
+  return name.trim().toLowerCase()
+}
+
+function isLegacyReservedRoleName(name: string) {
+  return LEGACY_RESERVED_ROLE_NAMES.has(normalizeRoleName(name))
+}
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const includePermissions = url.searchParams.get("includePermissions") === "true"
 
   await ensureWorkspaceAdminRole(auth.workspace.id)
+  await ensureWorkspaceCustomRole(auth.workspace.id)
 
   const roles = await prisma.customRole.findMany({
     where: { workspaceId: auth.workspace.id },
@@ -43,7 +54,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   })
 
   return jsonSuccess({
-    roles: roles.sort((a, b) => {
+    roles: roles
+      .filter((role) => !isLegacyReservedRoleName(role.name))
+      .sort((a, b) => {
       if (a.name.toLowerCase() === "admin") return -1
       if (b.name.toLowerCase() === "admin") return 1
       return a.name.localeCompare(b.name)
@@ -61,6 +74,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const parsed = roleCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+
+  if (isLegacyReservedRoleName(parsed.data.name)) {
+    return badRequest("Role name is reserved")
   }
 
   const existing = await findCustomRoleByName(auth.workspace.id, parsed.data.name)
@@ -160,6 +177,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   if (parsed.data.name && parsed.data.name.trim().toLowerCase() !== existing.name.trim().toLowerCase()) {
+    if (isLegacyReservedRoleName(parsed.data.name)) {
+      return badRequest("Role name is reserved")
+    }
     const duplicate = await findCustomRoleByName(auth.workspace.id, parsed.data.name)
     if (duplicate && duplicate.id !== existing.id) {
       return badRequest("Role with this name already exists")

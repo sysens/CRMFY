@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, hashPassword, createResetToken } from "@/lib/server/auth"
-import { ensureCustomRole, ensureLegacyRoleTemplate, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
+import { ensureCustomRole, ensureWorkspaceAdminRole, ensureWorkspaceCustomRole } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { Prisma, Role } from "@prisma/client"
@@ -12,9 +12,10 @@ import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
 import crypto from "crypto"
 
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member"])
+
 const roleInputSchema = z.union([
   z.nativeEnum(Role),
-  z.enum(["manager"]),
   z.object({
     type: z.enum(["admin", "custom"]),
     customRoleId: z.string().optional().nullable(),
@@ -43,6 +44,8 @@ async function resolveRoleAssignment(
 ): Promise<{ role: Role; customRoleId: string | null }> {
   const isAdminRoleName = (name?: string | null) =>
     (name ?? "").trim().toLowerCase() === "admin"
+  const isLegacyReservedRoleName = (name?: string | null) =>
+    LEGACY_RESERVED_ROLE_NAMES.has((name ?? "").trim().toLowerCase())
 
   if (typeof roleInput === "string") {
     if (roleInput === Role.admin) {
@@ -50,13 +53,8 @@ async function resolveRoleAssignment(
       return { role: Role.admin, customRoleId: adminRole.id }
     }
 
-    if (roleInput === Role.custom) {
-      const memberRole = await ensureLegacyRoleTemplate(workspaceId, Role.custom, tx)
-      return { role: Role.custom, customRoleId: memberRole.id }
-    }
-
-    const legacyCustomRole = await ensureLegacyRoleTemplate(workspaceId, roleInput, tx)
-    return { role: Role.custom, customRoleId: legacyCustomRole.id }
+    const customRole = await ensureWorkspaceCustomRole(workspaceId, tx)
+    return { role: Role.custom, customRoleId: customRole.id }
   }
 
   if (roleInput.type === "admin") {
@@ -76,6 +74,10 @@ async function resolveRoleAssignment(
       const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
       return { role: Role.admin, customRoleId: adminRole.id }
     }
+    if (isLegacyReservedRoleName(existingRole.name)) {
+      const defaultCustomRole = await ensureWorkspaceCustomRole(workspaceId, tx)
+      return { role: Role.custom, customRoleId: defaultCustomRole.id }
+    }
     return { role: Role.custom, customRoleId: existingRole.id }
   }
 
@@ -83,6 +85,9 @@ async function resolveRoleAssignment(
     if (isAdminRoleName(roleInput.customRoleName)) {
       const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
       return { role: Role.admin, customRoleId: adminRole.id }
+    }
+    if (isLegacyReservedRoleName(roleInput.customRoleName)) {
+      throw new Error("Role name is reserved")
     }
 
     const createdRole = await ensureCustomRole(

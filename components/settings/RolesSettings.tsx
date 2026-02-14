@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 
 const ROLES_KEY = '/api/roles?includePermissions=true'
 const NEW_ROLE_VALUE = '__new_role__'
+const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member'])
 
 interface RolesResponse {
   roles: CustomRole[]
@@ -143,7 +144,10 @@ export default function RolesSettings() {
   )
 
   const existingRoleOptions = useMemo(() => {
-    const roles: CustomRole[] = [...(data?.roles || [])]
+    const roles: CustomRole[] = [...(data?.roles || [])].filter((role) => {
+      const normalizedName = role.name.trim().toLowerCase()
+      return !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName)
+    })
     return roles
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((role) => ({ value: role.id, label: role.name }))
@@ -287,7 +291,10 @@ export default function RolesSettings() {
     }))
   }
 
-  const roles: CustomRole[] = data?.roles || []
+  const roles: CustomRole[] = (data?.roles || []).filter((role) => {
+    const normalizedName = role.name.trim().toLowerCase()
+    return !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName)
+  })
   const resources: string[] = data?.resources || []
   const actions: string[] = data?.actions || []
 

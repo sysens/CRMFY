@@ -55,7 +55,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           port: ${{ secrets.SSH_PORT }}
           key: ${{ secrets.SSH_KEY }}
-          source: ".next/**,public/**,package.json,bun.lock,next.config.ts,prisma/**,ecosystem.config.cjs,telegram-service/**"
+          source: ".next/**,public/**,package.json,bun.lock,next.config.ts,prisma/**,scripts/**,ecosystem.config.cjs,telegram-service/**"
 
           target: ${{ secrets.DEPLOY_PATH }}/releases/${{ github.sha }}
 

@@ -57,6 +57,7 @@ interface Department {
 }
 
 const NEW_ROLE_VALUE = '__new_role__'
+const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member'])
 
 const MembersSettings = () => {
   const [members, setMembers] = useState<Member[]>([])
@@ -81,7 +82,11 @@ const MembersSettings = () => {
   }, [inviteBranchId])
 
   const selectableCustomRoles = useMemo(
-    () => customRoles.filter((r) => r.name.toLowerCase() !== 'admin'),
+    () =>
+      customRoles.filter((r) => {
+        const normalizedName = r.name.trim().toLowerCase()
+        return normalizedName !== 'admin' && !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName)
+      }),
     [customRoles]
   )
 
@@ -297,11 +302,15 @@ const MembersSettings = () => {
 
   const getMemberRoleName = (member: Member) => {
     if (member.role === Role.admin) return 'Admin'
+    const normalizedCustomRoleName = member.customRole?.name?.trim().toLowerCase() || ''
+    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return 'Custom role'
     return member.customRole?.name || 'Custom role'
   }
 
   const getMemberRoleSelectValue = (member: Member) => {
     if (member.role === Role.admin) return 'admin'
+    const normalizedCustomRoleName = member.customRole?.name?.trim().toLowerCase() || ''
+    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return NEW_ROLE_VALUE
     if (member.customRole?.id) return `role:${member.customRole.id}`
     return NEW_ROLE_VALUE
   }
