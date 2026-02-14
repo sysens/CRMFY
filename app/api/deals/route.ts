@@ -6,6 +6,7 @@ import { invalidateDealCache } from "@/lib/server/cache"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { isAgent } from "@/lib/server/tenant"
@@ -34,6 +35,10 @@ async function serializeDeal(workspaceId: string, dealId: string) {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "deals", "view"))) {
+    return forbidden("Missing permission: deals:view")
+  }
+
   const url = new URL(req.url)
   const validation = dealSearchSchema.safeParse(Object.fromEntries(url.searchParams))
 
@@ -69,6 +74,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "deals", "create"))) {
+    return forbidden("Missing permission: deals:create")
+  }
+
   const parsed = dealCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)

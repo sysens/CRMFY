@@ -1,10 +1,10 @@
-import { Role, StageType } from "@prisma/client"
+import { StageType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { invalidateCache } from "@/lib/server/cache"
 
 const createSchema = z.object({
@@ -18,10 +18,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "pipelines", "view"))) {
+    return NextResponse.json({ error: "Missing permission: pipelines:view" }, { status: 403 })
   }
 
   const pipeline = await prisma.pipeline.findUnique({
@@ -41,10 +40,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "pipelines", "create"))) {
+    return NextResponse.json({ error: "Missing permission: pipelines:create" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

@@ -5,6 +5,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { ensureCustomRole, ensureWorkspaceAdminRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 const roleCreateSchema = z.object({
   name: z.string().min(1).max(50),
@@ -41,6 +42,10 @@ function isLegacyReservedRoleName(name: string) {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return forbidden("Missing permission: settings:view")
+  }
+
   const url = new URL(req.url)
   const includePermissions = url.searchParams.get("includePermissions") === "true"
 
@@ -66,8 +71,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can create roles")
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
   }
 
   const parsed = roleCreateSchema.safeParse(await req.json().catch(() => null))
@@ -122,8 +127,8 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   if (!roleId) return badRequest("Role ID required")
 
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can update roles")
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
   }
 
   const existing = await prisma.customRole.findFirst({
@@ -200,8 +205,8 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
 
   if (!roleId) return badRequest("Role ID required")
 
-  if (auth.member.role !== "admin") {
-    return forbidden("Only admins can delete roles")
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
   }
 
   const existing = await prisma.customRole.findFirst({

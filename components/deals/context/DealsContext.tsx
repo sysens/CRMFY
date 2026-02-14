@@ -14,6 +14,11 @@ interface DealsContextType {
   stageManagement: ReturnType<typeof useStageManagement>
   dragDrop: ReturnType<typeof useDealDragDrop>
   userRole: string | null
+  pipelinePermissions: {
+    canCreate: boolean
+    canEdit: boolean
+    canDelete: boolean
+  }
   selectedDealId: string | null
   setSelectedDealId: (id: string | null) => void
 }
@@ -21,6 +26,9 @@ interface DealsContextType {
 const DealsContext = createContext<DealsContextType | undefined>(undefined)
 
 const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))))
+
+const permissionsFetcher = (url: string) =>
   fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))))
 
 export function DealsProvider({ children }: { children: React.ReactNode }) {
@@ -35,7 +43,18 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   )
 
   const { data: meData } = useSWR<{ membership?: { role: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
+  const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
+    '/api/me/permissions',
+    permissionsFetcher,
+    { revalidateOnFocus: false }
+  )
   const userRole = meData?.membership?.role ?? null
+  const isAdmin = userRole === 'admin'
+  const pipelinePermissions = {
+    canCreate: isAdmin || !!permissionData?.permissions?.pipelines?.create,
+    canEdit: isAdmin || !!permissionData?.permissions?.pipelines?.edit,
+    canDelete: isAdmin || !!permissionData?.permissions?.pipelines?.delete,
+  }
 
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
 
@@ -45,6 +64,7 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     stageManagement,
     dragDrop,
     userRole,
+    pipelinePermissions,
     selectedDealId,
     setSelectedDealId,
   }

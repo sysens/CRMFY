@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
-import { canAccessEntity } from "@/lib/server/permissions"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import { z } from "zod"
 
@@ -22,6 +22,10 @@ const updateLeadSchema = z.object({
 })
 
 export const GET = withAuth<RouteParams>(async (req, auth, params) => {
+  if (!(await hasResourceActionForAuth(auth, "leads", "view"))) {
+    return forbidden("Missing permission: leads:view")
+  }
+
   const { id } = params!
 
   const lead = await leadService.findById(id, auth.workspace.id)
@@ -35,6 +39,10 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
 })
 
 export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
+  if (!(await hasResourceActionForAuth(auth, "leads", "edit"))) {
+    return forbidden("Missing permission: leads:edit")
+  }
+
   const { id } = params!
 
   try {
@@ -55,7 +63,19 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       return forbidden("No permission to edit this lead")
     }
 
-    const lead = await leadService.update(id, auth.workspace.id, parsed.data)
+    const canEditAll = await hasPermissionForAuth(auth, "leads:edit_all")
+    if (!canEditAll && parsed.data.ownerId && parsed.data.ownerId !== auth.user.id) {
+      return forbidden("Siz lidni boshqa xodimga o'tkaza olmaysiz")
+    }
+
+    const updateInput = canEditAll
+      ? parsed.data
+      : {
+          ...parsed.data,
+          ownerId: undefined,
+        }
+
+    const lead = await leadService.update(id, auth.workspace.id, updateInput)
     return jsonSuccess(lead)
   } catch (error: unknown) {
     return handleApiError(error, "leads/[id]/PATCH")
@@ -63,6 +83,10 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
 })
 
 export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
+  if (!(await hasResourceActionForAuth(auth, "leads", "delete"))) {
+    return forbidden("Missing permission: leads:delete")
+  }
+
   const { id } = params!
 
   try {

@@ -4,7 +4,8 @@ import { VisaAppStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const visaCreateSchema = z.object({
   status: z.nativeEnum(VisaAppStatus).default(VisaAppStatus.NOT_STARTED),
@@ -35,6 +36,10 @@ const visaEventSchema = z.object({
 type Params = { id: string }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "view"))) {
+    return forbidden("Missing permission: applications:view")
+  }
+
   const application = await prisma.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
@@ -51,6 +56,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const url = new URL(req.url)
   const action = url.searchParams.get("action")
 
@@ -108,6 +117,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const parsed = visaUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)

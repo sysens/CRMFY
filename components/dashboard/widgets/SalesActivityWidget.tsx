@@ -26,10 +26,10 @@ export function SalesActivityWidget({ forecast, totalDealsValue }: SalesActivity
         <div className="flex flex-col sm:flex-row justify-between items-start gap-2 mb-4 sm:mb-6">
           <div>
             <h3 className="text-base sm:text-lg font-black text-foreground tracking-tight">
-              Arizalar faolligi
+              Bitimlar faolligi
             </h3>
             <p className="text-xs sm:text-sm text-muted-foreground">
-              Oxirgi 7 kun ichida arizalar yaratish tendentsiyasi
+              Oxirgi 7 kun ichida bitimlar yaratish tendentsiyasi
             </p>
           </div>
           <div className="text-left sm:text-right">

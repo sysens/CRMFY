@@ -13,9 +13,10 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 
 interface GeneralSettingsProps {
   userRole: string | null
+  canEditSettings: boolean
 }
 
-const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
+const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) => {
   const [workspaceName, setWorkspaceName] = useState('')
   const [userName, setUserName] = useState('')
   const [userEmail, setUserEmail] = useState('')
@@ -27,7 +28,6 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const isAdmin = userRole === 'admin'
   const normalizedUserRole = userRole?.trim().toLowerCase() || ''
   const roleLabel =
     normalizedUserRole === 'admin'
@@ -102,7 +102,7 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
         body: JSON.stringify(profilePayload),
       })
 
-      if (isAdmin && workspaceName.trim()) {
+      if (canEditSettings && workspaceName.trim()) {
         await api.request('/api/settings/workspace', {
           method: 'PATCH',
           body: JSON.stringify({ name: workspaceName.trim() }),
@@ -246,7 +246,7 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
             <div>
               <CardTitle>Ish maydoni sozlamalari</CardTitle>
               <CardDescription>
-                {isAdmin 
+                {canEditSettings 
                   ? 'Ish maydoni nomi va umumiy sozlamalarni boshqaring.' 
                   : 'Joriy ish maydoni ma\'lumotlarini ko\'rish.'}
               </CardDescription>
@@ -261,11 +261,11 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
               value={workspaceName}
               onChange={(e) => setWorkspaceName(e.target.value)}
               placeholder="Ish maydoni nomini kiriting"
-              disabled={!isAdmin}
+              disabled={!canEditSettings}
               className="max-w-md"
             />
-            {!isAdmin && (
-              <p className="text-xs text-muted-foreground">Faqat ish maydoni adminlari ish maydoni nomini o'zgartira oladi.</p>
+            {!canEditSettings && (
+              <p className="text-xs text-muted-foreground">Sizda ish maydoni sozlamalarini tahrirlash huquqi yo&apos;q.</p>
             )}
           </div>
         </CardContent>

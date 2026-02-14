@@ -43,7 +43,7 @@ function DealsBoardInner() {
     bulkActions,
     stageManagement,
     dragDrop,
-    userRole,
+    pipelinePermissions,
     selectedDealId,
     setSelectedDealId,
   } = useDealsContext()
@@ -137,7 +137,8 @@ function DealsBoardInner() {
                   selectedDeals={bulkActions.selectedDeals}
                   onSelectDeal={bulkActions.toggleDealSelection}
                   onDealClick={setSelectedDealId}
-                  userRole={userRole}
+                  canEditStage={pipelinePermissions.canEdit}
+                  canDeleteStage={pipelinePermissions.canDelete}
                   editingStageId={stageManagement.editingStageId}
                   stageNameInput={stageManagement.stageNameInput}
                   stageTypeInput={stageManagement.stageTypeInput}
@@ -157,8 +158,8 @@ function DealsBoardInner() {
 
               <AddStageButton 
                 isAddingStage={stageManagement.isAddingStage}
-                userRole={userRole}
-                onClick={() => userRole === 'admin' && stageManagement.setIsStageModalOpen(true)}
+                canCreateStage={pipelinePermissions.canCreate}
+                onClick={() => pipelinePermissions.canCreate && stageManagement.setIsStageModalOpen(true)}
               />
             </div>
           </div>

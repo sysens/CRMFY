@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 interface CreateTemplateBody {
   name: string
@@ -12,6 +13,10 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
   }
 
   const templates = await prisma.inboxTemplate.findMany({
@@ -26,6 +31,10 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "create"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:create" }, { status: 403 })
   }
 
   const body = (await req.json()) as CreateTemplateBody

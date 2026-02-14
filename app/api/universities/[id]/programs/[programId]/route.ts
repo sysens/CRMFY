@@ -4,7 +4,8 @@ import { ProgramDegree } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programUpdateSchema = z.object({
@@ -22,6 +23,10 @@ const programUpdateSchema = z.object({
 type Params = { id: string; programId: string }
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
+    return forbidden("Missing permission: universities:edit")
+  }
+
   const parsed = programUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -45,6 +50,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 })
 
 export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
+    return forbidden("Missing permission: universities:delete")
+  }
+
   const program = await prisma.program.findFirst({
     where: {
       id: params?.programId,

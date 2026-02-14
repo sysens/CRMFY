@@ -255,7 +255,15 @@ async function fetchConversations(
   }
 
   if (filters.isAgent && filters.userId) {
-    where.OR = [{ assignedUserId: filters.userId }, { assignedUserId: null }]
+    where.OR = [
+      { assignedUserId: filters.userId },
+      {
+        AND: [
+          { assignedUserId: null },
+          { channelAccount: { userId: filters.userId } },
+        ],
+      },
+    ]
   }
 
   const conversations = await prisma.conversation.findMany({

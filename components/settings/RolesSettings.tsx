@@ -52,7 +52,8 @@ interface CustomRole {
 }
 
 const RESOURCE_LABELS: Record<string, string> = {
-  deals: 'Arizalar',
+  deals: 'Bitimlar',
+  applications: 'Arizalar',
   contacts: 'Kontaktlar',
   leads: 'Talabalar',
   tasks: 'Vazifalar',

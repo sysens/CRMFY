@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { isAgent } from "@/lib/server/tenant"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
@@ -11,6 +12,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:edit" }, { status: 403 })
   }
 
   const { id } = await params
@@ -25,8 +30,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
 
-  if (isAgent(auth) && conversation.assignedUserId && conversation.assignedUserId !== auth.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (isAgent(auth)) {
+    const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+    const isOwnUnassigned =
+      !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+    if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
   }
 
   if (!conversation.channelAccount || conversation.channelAccount.provider !== "telegram") {

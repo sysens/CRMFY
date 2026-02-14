@@ -87,7 +87,7 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  org: "cyberacademy",
+  org: "CRMFY",
 
   project: "crmfy",
 

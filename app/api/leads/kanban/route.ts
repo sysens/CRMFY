@@ -6,12 +6,21 @@
 
 import { NextRequest } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services"
-import { jsonSuccess } from "@/lib/server/responses"
+import { forbidden, jsonSuccess } from "@/lib/server/responses"
+import { isAgent } from "@/lib/server/tenant"
 
 export const dynamic = "force-dynamic"
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  const kanbanData = await leadService.getKanbanData(auth.workspace.id)
+  if (!(await hasResourceActionForAuth(auth, "leads", "view"))) {
+    return forbidden("Missing permission: leads:view")
+  }
+
+  const kanbanData = await leadService.getKanbanData(
+    auth.workspace.id,
+    isAgent(auth) ? auth.user.id : undefined
+  )
   return jsonSuccess(kanbanData)
 })

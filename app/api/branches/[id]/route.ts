@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
-import { Role } from "@prisma/client"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -15,11 +14,9 @@ export async function PATCH(
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
   }
 
   try {
@@ -45,11 +42,9 @@ export async function DELETE(
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
   }
 
   try {

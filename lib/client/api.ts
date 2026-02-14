@@ -17,6 +17,7 @@ import type {
   Note,
 } from "@/lib/types/api"
 import { t } from "@/lib/i18n"
+import { toast } from "sonner"
 
 class ApiError extends Error {
   constructor(
@@ -116,6 +117,9 @@ async function request<T>(
       
       if (!retryRes.ok) {
         const retryError = await retryRes.json().catch(() => ({}))
+        if (retryRes.status === 401 || retryRes.status === 403) {
+          toast.warning(retryError.error || t("errors.forbidden"))
+        }
         throw new ApiError(
           retryError.error || t("errors.serverError"),
           retryRes.status,
@@ -125,11 +129,15 @@ async function request<T>(
       
       return retryRes.json()
     }
+    toast.warning(errorData.error || t("errors.forbidden"))
     throw new ApiError(errorData.error || t("errors.forbidden"), res.status, errorData.issues)
   }
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}))
+    if (res.status === 401 || res.status === 403) {
+      toast.warning(errorData.error || t("errors.forbidden"))
+    }
     throw new ApiError(
       errorData.error || t("errors.serverError"),
       res.status,

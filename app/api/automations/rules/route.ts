@@ -6,6 +6,7 @@ import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automati
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { recordAuditLog } from "@/lib/server/audit-logger"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const triggerCreateSchema = z.discriminatedUnion("triggerType", [
@@ -41,6 +42,10 @@ export async function GET(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "automations", "view"))) {
+    return NextResponse.json({ error: "Missing permission: automations:view" }, { status: 403 })
+  }
 
   const { searchParams } = new URL(req.url)
   const pipelineId = searchParams.get("pipelineId")
@@ -69,6 +74,10 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "automations", "create"))) {
+    return NextResponse.json({ error: "Missing permission: automations:create" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

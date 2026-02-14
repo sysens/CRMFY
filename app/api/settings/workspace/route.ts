@@ -4,8 +4,7 @@ import { z } from "zod"
 
 import { getAuth, sanitizeAuth } from "@/lib/server/auth"
 import { updateSessionWorkspace } from "@/lib/server/auth/redis-session"
-import { requireRole } from "@/lib/server/tenant"
-import { Role } from "@prisma/client"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { prisma } from "@/lib/server/db"
 import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
 import { recordAuditLog } from "@/lib/server/audit-logger"
@@ -19,6 +18,12 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Missing permission: settings:view" }, { status: 403 })
   }
 
   const workspaceId = auth.workspace?.id
@@ -36,11 +41,11 @@ export async function PATCH(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
+  if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
   }
 
   try {

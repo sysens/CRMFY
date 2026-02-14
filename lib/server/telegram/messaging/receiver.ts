@@ -99,13 +99,14 @@ export async function handleIncomingTelegramMessage(
     // Get channel account
     const account = await prisma.channelAccount.findUnique({
       where: { id: channelAccountId },
-      select: { id: true, workspaceId: true, credentials: true },
+      select: { id: true, workspaceId: true, userId: true, credentials: true },
     })
 
     if (!account) {
       logger.warn({ channelAccountId }, 'Channel account not found for telegram message')
       return
     }
+    const accountUserId = account.userId ?? undefined
 
     // Parse credentials safely
     const credentials = parseTelegramCredentials(account.credentials)
@@ -166,7 +167,8 @@ export async function handleIncomingTelegramMessage(
           channelAccountId,
           chatId,
           outgoingContactPayload,
-          isHistory
+          isHistory,
+          accountUserId
         )
         const existingByContact = await prisma.conversation.findFirst({
           where: {
@@ -213,6 +215,7 @@ export async function handleIncomingTelegramMessage(
             data: {
               workspaceId,
               channelAccountId,
+              assignedUserId: accountUserId,
               externalChatId: chatId,
               contactId,
               lastMessageAt: messageAt,
@@ -296,7 +299,8 @@ export async function handleIncomingTelegramMessage(
         phone,
         avatarUrl,
       },
-      isHistory
+      isHistory,
+      accountUserId
     )
 
     const messageAt = new Date(timestamp)
@@ -364,6 +368,7 @@ export async function handleIncomingTelegramMessage(
           data: {
             workspaceId,
             channelAccountId,
+            assignedUserId: accountUserId,
             externalChatId: chatId,
             contactId,
             lastMessageAt: messageAt,
@@ -621,7 +626,8 @@ async function getOrCreateContact(
   channelAccountId: string,
   chatId: string,
   info: TelegramContactInfo,
-  isHistory?: boolean
+  isHistory?: boolean,
+  ownerId?: string
 ): Promise<string> {
   // Check if contact identity exists
   const existingIdentity = await prisma.contactIdentity.findUnique({
@@ -765,6 +771,7 @@ async function getOrCreateContact(
   const contact = await prisma.contact.create({
     data: {
       workspaceId,
+      ownerId,
       name: contactName,
       avatarUrl: resolvedAvatarUrl,
       phone: safePhone,
@@ -805,6 +812,7 @@ async function getOrCreateContact(
     const lead = await prisma.lead.create({
       data: {
         workspaceId,
+        ownerId,
         contactId: contact.id,
         title: `Telegram: ${contactName}`,
         name: contactName,

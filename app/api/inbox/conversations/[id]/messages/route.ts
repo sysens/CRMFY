@@ -13,6 +13,7 @@ import {
 } from "@/lib/server/outbound"
 import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { isAgent } from "@/lib/server/tenant"
 import { logger } from "@/lib/server/logger"
 
@@ -21,6 +22,10 @@ type RouteParams = { params: Promise<{ id: string }> }
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+  }
 
   const { id } = await params
   const url = new URL(req.url)
@@ -30,14 +35,19 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   const conversation = await prisma.conversation.findFirst({
     where: { id, workspaceId },
-    select: { id: true, assignedUserId: true },
+    select: { id: true, assignedUserId: true, channelAccount: { select: { userId: true } } },
   })
 
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (isAgent(auth)) {
+    const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+    const isOwnUnassigned =
+      !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+    if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
   }
 
     const messages = await prisma.message.findMany({
@@ -79,6 +89,10 @@ const sendSchema = z.object({
 export async function POST(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "create"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:create" }, { status: 403 })
+  }
 
   const { id } = await params
   const parsed = sendSchema.safeParse(await req.json().catch(() => null))
@@ -99,8 +113,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (isAgent(auth)) {
+    const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+    const isOwnUnassigned =
+      !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+    if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
   }
 
   const trimmedText = body.text.trim()

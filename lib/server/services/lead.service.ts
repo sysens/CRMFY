@@ -194,11 +194,12 @@ export class LeadService {
    * Get kanban board data with leads grouped by status
    * Includes overdue task count for each lead
    */
-  async getKanbanData(workspaceId: string) {
+  async getKanbanData(workspaceId: string, ownerId?: string) {
     const leads = await prisma.lead.findMany({
       where: {
         workspaceId,
         deletedAt: null,
+        ...(ownerId ? { ownerId } : {}),
       },
       include: {
         owner: true,
@@ -223,9 +224,9 @@ export class LeadService {
   /**
    * Get kanban board data (legacy method)
    */
-  async getKanbanBoard(workspaceId: string) {
+  async getKanbanBoard(workspaceId: string, ownerId?: string) {
     const leads = await prisma.lead.findMany({
-      where: { workspaceId, deletedAt: null },
+      where: { workspaceId, deletedAt: null, ...(ownerId ? { ownerId } : {}) },
       include: {
         owner: { select: { id: true, name: true, avatarUrl: true } },
         leadSource: { select: { id: true, name: true } },

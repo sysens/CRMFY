@@ -136,6 +136,93 @@ function cachedToAuthContext(cached: CachedSession): AuthContext {
   }
 }
 
+async function syncCachedMembership(
+  sessionId: string,
+  cached: CachedSession
+): Promise<CachedSession | null> {
+  const workspaceId = cached.session.workspaceId
+  if (!workspaceId) return cached
+
+  try {
+    const membership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: cached.user.id,
+        },
+      },
+      include: {
+        workspace: true,
+        customRole: {
+          select: { id: true, name: true },
+        },
+      },
+    })
+
+    if (!membership) {
+      logger.info(
+        { sessionId, workspaceId, userId: cached.user.id },
+        "[Session] Membership not found, invalidating session"
+      )
+      await deleteRedisSession(sessionId)
+      return null
+    }
+
+    const cleanedCustomRoleName = sanitizeCustomRoleName(membership.customRole?.name ?? null)
+    const workspaceInfo = {
+      id: membership.workspace.id,
+      name: membership.workspace.name,
+      hasBranches: membership.workspace.hasBranches,
+      autoAssignLeads: membership.workspace.autoAssignLeads ?? false,
+    }
+    const membershipInfo = {
+      workspaceId: membership.workspaceId,
+      userId: membership.userId,
+      role: membership.role,
+      branchId: membership.branchId,
+      customRoleId: membership.customRoleId,
+      customRoleName: cleanedCustomRoleName,
+    }
+
+    const cachedRoleName = sanitizeCustomRoleName(cached.membership?.customRoleName ?? null)
+    const shouldRefreshCache =
+      !cached.workspace ||
+      !cached.membership ||
+      cached.workspace.id !== workspaceInfo.id ||
+      cached.workspace.name !== workspaceInfo.name ||
+      cached.workspace.hasBranches !== workspaceInfo.hasBranches ||
+      (cached.workspace.autoAssignLeads ?? false) !== workspaceInfo.autoAssignLeads ||
+      cached.membership.workspaceId !== membershipInfo.workspaceId ||
+      cached.membership.userId !== membershipInfo.userId ||
+      cached.membership.role !== membershipInfo.role ||
+      (cached.membership.branchId ?? null) !== (membershipInfo.branchId ?? null) ||
+      (cached.membership.customRoleId ?? null) !== (membershipInfo.customRoleId ?? null) ||
+      cachedRoleName !== membershipInfo.customRoleName
+
+    if (!shouldRefreshCache) {
+      return cached
+    }
+
+    await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
+
+    return {
+      ...cached,
+      session: {
+        ...cached.session,
+        workspaceId: workspaceInfo.id,
+      },
+      workspace: workspaceInfo,
+      membership: membershipInfo,
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, sessionId, workspaceId, userId: cached.user.id },
+      "[Session] Failed to sync cached membership"
+    )
+    return cached
+  }
+}
+
 export async function getSession() {
   const cookieStore = await cookies()
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
@@ -283,14 +370,19 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
   if (sessionId) {
     const cached = await getRedisSession(sessionId)
     if (cached) {
-      const contextCheck = validateSessionContext(cached, req)
+      const syncedCached = await syncCachedMembership(sessionId, cached)
+      if (!syncedCached) {
+        return null
+      }
+
+      const contextCheck = validateSessionContext(syncedCached, req)
       if (!contextCheck.valid) {
         logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
         await deleteRedisSession(sessionId)
         return null
       }
 
-      if (needsSessionRotation(cached)) {
+      if (needsSessionRotation(syncedCached)) {
         const rotated = await rotateSession(sessionId)
         if (rotated) {
           try {
@@ -308,7 +400,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
           return cachedToAuthContext(rotated.session)
         }
       }
-      return cachedToAuthContext(cached)
+      return cachedToAuthContext(syncedCached)
     }
   }
 

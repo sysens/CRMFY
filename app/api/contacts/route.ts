@@ -2,7 +2,7 @@ import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/clien
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { sanitizeText, sanitizeEmail as sanitizeEmailInput, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import {
@@ -66,6 +66,9 @@ export async function GET(req: NextRequest) {
 
   if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden: No workspace membership" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
   }
 
   const url = new URL(req.url)

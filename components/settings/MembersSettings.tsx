@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
 import { Role } from '@prisma/client'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -68,6 +69,8 @@ const MembersSettings = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<Role | null>(null)
+  const [membersPermissions, setMembersPermissions] = useState<Record<string, boolean>>({})
+  const [workspaceHasBranches, setWorkspaceHasBranches] = useState(true)
 
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRoleSelection, setInviteRoleSelection] = useState<string>('admin')
@@ -91,11 +94,24 @@ const MembersSettings = () => {
     [customRoles]
   )
 
+  const showForbiddenToast = (message?: string) => {
+    toast.warning(message || "Sizda bu amalni bajarish huquqi yo'q")
+  }
+
+  const canViewMembers = !!membersPermissions.view || currentUserRole === Role.admin
+  const canCreateMembers = !!membersPermissions.create || currentUserRole === Role.admin
+  const canEditMembers = !!membersPermissions.edit || currentUserRole === Role.admin
+  const canDeleteMembers = !!membersPermissions.delete || currentUserRole === Role.admin
+
   useEffect(() => {
-    void Promise.all([loadMembers(), loadBranches(), loadCurrentUser(), loadCustomRoles()])
+    void Promise.all([loadMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions()])
 
     const handleUpdate = () => {
-      void loadBranches()
+      void loadCurrentUser()
+      void loadPermissions()
+      if (workspaceHasBranches) {
+        void loadBranches()
+      }
       void loadCustomRoles()
       if (inviteBranchIdRef.current !== 'none') {
         void fetchDeptsForBranch(inviteBranchIdRef.current)
@@ -106,6 +122,7 @@ const MembersSettings = () => {
       void loadMembers()
       void loadCurrentUser()
       void loadCustomRoles()
+      void loadPermissions()
     }
 
     window.addEventListener('crm:branches-updated', handleUpdate)
@@ -115,12 +132,51 @@ const MembersSettings = () => {
       window.removeEventListener('crm:branches-updated', handleUpdate)
       window.removeEventListener('crm:profile-updated', handleProfileUpdate)
     }
-  }, [])
+  }, [workspaceHasBranches])
+
+  const loadPermissions = async () => {
+    try {
+      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        setMembersPermissions({})
+        return
+      }
+      setMembersPermissions(data.permissions?.members || {})
+    } catch {
+      setMembersPermissions({})
+    }
+  }
+
+  useEffect(() => {
+    if (workspaceHasBranches) {
+      void loadBranches()
+      return
+    }
+
+    setBranches([])
+    setDepartments([])
+    setInviteBranchId('none')
+    setInviteDeptId('none')
+  }, [workspaceHasBranches])
 
   const loadCurrentUser = async () => {
     try {
       const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        setCurrentUserRole(null)
+        return
+      }
+      if (typeof data.workspace?.hasBranches === 'boolean') {
+        setWorkspaceHasBranches(data.workspace.hasBranches)
+      }
       if (data.membership?.role) {
         setCurrentUserRole(data.membership.role as Role)
       }
@@ -132,8 +188,13 @@ const MembersSettings = () => {
   const loadCustomRoles = async () => {
     try {
       const res = await fetch('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json()
-      if (!res.ok) return
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        return
+      }
       setCustomRoles(Array.isArray(data.roles) ? data.roles : [])
     } catch {
       setCustomRoles([])
@@ -141,21 +202,34 @@ const MembersSettings = () => {
   }
 
   const loadBranches = async () => {
+    if (!workspaceHasBranches) return
     try {
       const bRes = await fetch('/api/branches', { credentials: 'include', cache: 'no-store' })
-      const bData = await bRes.json()
+      const bData = await bRes.json().catch(() => ({}))
+      if (!bRes.ok) {
+        if (bRes.status === 401 || bRes.status === 403) {
+          showForbiddenToast(typeof bData.error === 'string' ? bData.error : undefined)
+        }
+        return
+      }
       if (bData.branches) setBranches(bData.branches)
     } catch {}
   }
 
   const fetchDeptsForBranch = async (branchId: string) => {
-    if (branchId === 'none') {
+    if (!workspaceHasBranches || branchId === 'none') {
       setDepartments([])
       return
     }
     try {
       const res = await fetch(`/api/departments?branchId=${branchId}`, { credentials: 'include', cache: 'no-store' })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        return
+      }
       if (data.departments) setDepartments(data.departments)
     } catch {}
   }
@@ -165,8 +239,13 @@ const MembersSettings = () => {
     setError(null)
     try {
       const res = await fetch('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to load members')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        throw new Error(data.error || 'Failed to load members')
+      }
       setMembers(data.members)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load members')
@@ -217,12 +296,17 @@ const MembersSettings = () => {
         body: JSON.stringify({
           email: inviteEmail.trim(),
           role: rolePayload,
-          branchId: inviteBranchId === 'none' ? null : inviteBranchId,
-          departmentId: inviteDeptId === 'none' ? null : inviteDeptId,
+          branchId: workspaceHasBranches ? (inviteBranchId === 'none' ? null : inviteBranchId) : null,
+          departmentId: workspaceHasBranches ? (inviteDeptId === 'none' ? null : inviteDeptId) : null,
         }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to invite member')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        throw new Error(data.error || 'Failed to invite member')
+      }
 
       if (data.setupLink) {
         setLastInviteLink(data.setupLink)
@@ -255,8 +339,13 @@ const MembersSettings = () => {
         credentials: 'include',
         body: JSON.stringify({ memberId, ...updates }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to update member')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        throw new Error(data.error || 'Failed to update member')
+      }
       await Promise.all([loadMembers(), loadCustomRoles()])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update member')
@@ -294,8 +383,13 @@ const MembersSettings = () => {
         method: 'DELETE',
         credentials: 'include',
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to remove member')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        throw new Error(data.error || 'Failed to remove member')
+      }
       await loadMembers()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load members')
@@ -324,6 +418,17 @@ const MembersSettings = () => {
     return UNASSIGNED_ROLE_VALUE
   }
 
+  if (!loading && !canViewMembers) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Jamoa a&apos;zolari</CardTitle>
+          <CardDescription>Bu bo&apos;limga kirish huquqingiz yo&apos;q.</CardDescription>
+        </CardHeader>
+      </Card>
+    )
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -331,7 +436,7 @@ const MembersSettings = () => {
         <CardDescription>Jamoangizni boshqaring, yangi a&apos;zolarni taklif qiling va kirish huquqlarini nazorat qiling.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {currentUserRole === Role.admin && (
+        {canCreateMembers && (
           <div className="rounded-lg border border-border bg-muted p-4 space-y-4">
             <div className="text-sm font-medium text-foreground">Yangi a&apos;zo taklif qilish</div>
             <div className="flex flex-wrap gap-3 items-end">
@@ -376,35 +481,39 @@ const MembersSettings = () => {
                 </div>
               )}
 
-              <div className="space-y-1 w-44">
-                <Label>Filial</Label>
-                <Select value={inviteBranchId} onValueChange={(v) => { setInviteBranchId(v); void fetchDeptsForBranch(v); setInviteDeptId('none') }}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Filialni tanlang" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Tanlanmagan</SelectItem>
-                    {branches.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {workspaceHasBranches && (
+                <div className="space-y-1 w-44">
+                  <Label>Filial</Label>
+                  <Select value={inviteBranchId} onValueChange={(v) => { setInviteBranchId(v); void fetchDeptsForBranch(v); setInviteDeptId('none') }}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Filialni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Tanlanmagan</SelectItem>
+                      {branches.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
-              <div className="space-y-1 w-44">
-                <Label>Bo&apos;lim</Label>
-                <Select value={inviteDeptId} onValueChange={setInviteDeptId} disabled={inviteBranchId === 'none'}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Bo'limni tanlang" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Tanlanmagan</SelectItem>
-                    {departments.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {workspaceHasBranches && (
+                <div className="space-y-1 w-44">
+                  <Label>Bo&apos;lim</Label>
+                  <Select value={inviteDeptId} onValueChange={setInviteDeptId} disabled={inviteBranchId === 'none'}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Bo'limni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Tanlanmagan</SelectItem>
+                      {departments.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
               <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim()} className="bg-blue-600 hover:bg-blue-700 text-white">
                 {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
@@ -460,21 +569,23 @@ const MembersSettings = () => {
                       <span className="text-xs text-muted-foreground">({getMemberRoleName(member)})</span>
                     </div>
                     <div className="text-sm text-muted-foreground">{member.user.email}</div>
-                    <div className="flex gap-2 mt-1">
-                      <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
-                        {member.branch?.name || 'Filial tanlanmagan'}
-                      </span>
-                      <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
-                        {member.department?.name || "Bo'lim tanlanmagan"}
-                      </span>
-                    </div>
+                    {workspaceHasBranches && (
+                      <div className="flex gap-2 mt-1">
+                        <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
+                          {member.branch?.name || 'Filial tanlanmagan'}
+                        </span>
+                        <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
+                          {member.department?.name || "Bo'lim tanlanmagan"}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3">
                     <Select
                       value={getMemberRoleSelectValue(member)}
                       onValueChange={(v) => { void handleRoleChange(member, v) }}
-                      disabled={currentUserRole !== Role.admin}
+                      disabled={!canEditMembers}
                     >
                       <SelectTrigger className="w-48 h-8">
                         <SelectValue />
@@ -491,23 +602,25 @@ const MembersSettings = () => {
                       </SelectContent>
                     </Select>
 
-                    <Select
-                      value={member.branchId || 'none'}
-                      onValueChange={(v) => { void handleUpdateMember(member.id, { branchId: v === 'none' ? null : v, departmentId: null }) }}
-                      disabled={currentUserRole !== Role.admin}
-                    >
-                      <SelectTrigger className="w-36 h-8">
-                        <SelectValue placeholder="Filial" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Filial yo&apos;q</SelectItem>
-                        {branches.map((b) => (
-                          <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {workspaceHasBranches && (
+                      <Select
+                        value={member.branchId || 'none'}
+                        onValueChange={(v) => { void handleUpdateMember(member.id, { branchId: v === 'none' ? null : v, departmentId: null }) }}
+                        disabled={!canEditMembers}
+                      >
+                        <SelectTrigger className="w-36 h-8">
+                          <SelectValue placeholder="Filial" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Filial yo&apos;q</SelectItem>
+                          {branches.map((b) => (
+                            <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
 
-                    {currentUserRole === Role.admin && (
+                    {canDeleteMembers && (
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-red-600" onClick={() => void handleRemove(member.id)}>
                         <Trash className="h-4 w-4" />
                       </Button>

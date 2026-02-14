@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
+  }
+
   const url = new URL(req.url)
   const validation = contactSearchSchema.safeParse(Object.fromEntries(url.searchParams))
   if (!validation.success) {

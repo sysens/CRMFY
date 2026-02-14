@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/server/db";
 import { getAuth } from "@/lib/server/auth";
 import { logger } from "@/lib/server/logger";
+import { hasResourceActionForAuth } from "@/lib/server/permissions";
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,6 +12,12 @@ export async function GET(req: NextRequest) {
     }
     if (!auth.workspace) {
         return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 });
+      }
+      if (!auth.membership) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      if (!(await hasResourceActionForAuth(auth, "analytics", "view"))) {
+        return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 });
       }
       const workspaceId = auth.workspace.id;
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { isAgent } from "@/lib/server/tenant"
 
@@ -31,6 +32,10 @@ function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+  }
 
   const url = new URL(req.url)
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10), 100)

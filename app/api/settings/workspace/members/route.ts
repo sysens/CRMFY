@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
-import { getAuth, hashPassword, createResetToken } from "@/lib/server/auth"
+import { getAuth, hashPassword, createResetToken, invalidateAllUserSessions } from "@/lib/server/auth"
 import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { Prisma, Role } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
@@ -122,6 +122,12 @@ export async function GET(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  if (!auth.membership) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "members", "view"))) {
+    return NextResponse.json({ error: "Missing permission: members:view" }, { status: 403 })
+  }
 
   try {
     const members = await prisma.workspaceMember.findMany({
@@ -152,11 +158,11 @@ export async function POST(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
+  if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "members", "create"))) {
+    return NextResponse.json({ error: "Missing permission: members:create" }, { status: 403 })
   }
 
   try {
@@ -168,6 +174,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, role, branchId, departmentId } = parsed.data
+    const workspaceHasBranches = !!auth.workspace.hasBranches
+    const effectiveBranchId = workspaceHasBranches ? branchId ?? null : null
+    const effectiveDepartmentId = workspaceHasBranches ? departmentId ?? null : null
 
     if (!isAllowedEmailDomain(email)) {
       return NextResponse.json({ error: "Faqat gmail.com va mail.ru emaillari qabul qilinadi." }, { status: 400 })
@@ -238,6 +247,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "User is already a member" }, { status: 400 })
     }
 
+    if (workspaceHasBranches && effectiveBranchId) {
+      const branch = await prisma.branch.findFirst({
+        where: { id: effectiveBranchId, workspaceId: auth.workspace.id },
+        select: { id: true },
+      })
+      if (!branch) {
+        return NextResponse.json({ error: "Filial topilmadi" }, { status: 400 })
+      }
+    }
+    if (workspaceHasBranches && effectiveDepartmentId) {
+      const department = await prisma.department.findFirst({
+        where: {
+          id: effectiveDepartmentId,
+          branch: { workspaceId: auth.workspace.id },
+          ...(effectiveBranchId ? { branchId: effectiveBranchId } : {}),
+        },
+        select: { id: true },
+      })
+      if (!department) {
+        return NextResponse.json({ error: "Bo'lim topilmadi yoki filialga mos emas" }, { status: 400 })
+      }
+    }
+
     const member = await prisma.$transaction(async (tx) => {
       const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
 
@@ -247,8 +279,8 @@ export async function POST(req: NextRequest) {
           userId: user.id,
           role: resolvedRole.role,
           customRoleId: resolvedRole.customRoleId,
-          branchId,
-          departmentId,
+          branchId: effectiveBranchId,
+          departmentId: effectiveDepartmentId,
         },
         include: {
           user: {
@@ -275,11 +307,11 @@ export async function PATCH(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
+  if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "members", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: members:edit" }, { status: 403 })
   }
 
   try {
@@ -291,13 +323,55 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { memberId, role, branchId, departmentId } = parsed.data
+    const workspaceHasBranches = !!auth.workspace.hasBranches
 
     const existingMember = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId: auth.workspace.id },
-      select: { id: true, role: true },
+      select: { id: true, role: true, branchId: true },
     })
     if (!existingMember) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 })
+    }
+
+    let effectiveBranchId: string | null | undefined = undefined
+    let effectiveDepartmentId: string | null | undefined = undefined
+
+    if (!workspaceHasBranches) {
+      effectiveBranchId = null
+      effectiveDepartmentId = null
+    } else {
+      if (branchId !== undefined) effectiveBranchId = branchId
+      if (departmentId !== undefined) effectiveDepartmentId = departmentId
+      if (effectiveBranchId === null) {
+        effectiveDepartmentId = null
+      }
+    }
+
+    const resolvedBranchForDepartment =
+      effectiveBranchId !== undefined ? effectiveBranchId : existingMember.branchId
+
+    if (workspaceHasBranches && effectiveBranchId) {
+      const branch = await prisma.branch.findFirst({
+        where: { id: effectiveBranchId, workspaceId: auth.workspace.id },
+        select: { id: true },
+      })
+      if (!branch) {
+        return NextResponse.json({ error: "Filial topilmadi" }, { status: 400 })
+      }
+    }
+
+    if (workspaceHasBranches && effectiveDepartmentId) {
+      const department = await prisma.department.findFirst({
+        where: {
+          id: effectiveDepartmentId,
+          branch: { workspaceId: auth.workspace.id },
+          ...(resolvedBranchForDepartment ? { branchId: resolvedBranchForDepartment } : {}),
+        },
+        select: { id: true },
+      })
+      if (!department) {
+        return NextResponse.json({ error: "Bo'lim topilmadi yoki filialga mos emas" }, { status: 400 })
+      }
     }
 
     const member = await prisma.$transaction(async (tx) => {
@@ -308,8 +382,8 @@ export async function PATCH(req: NextRequest) {
         departmentId?: string | null
       } = {}
 
-      if (branchId !== undefined) updateData.branchId = branchId
-      if (departmentId !== undefined) updateData.departmentId = departmentId
+      if (effectiveBranchId !== undefined) updateData.branchId = effectiveBranchId
+      if (effectiveDepartmentId !== undefined) updateData.departmentId = effectiveDepartmentId
 
       if (role !== undefined) {
         const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
@@ -343,7 +417,7 @@ export async function PATCH(req: NextRequest) {
       }
 
       return tx.workspaceMember.update({
-        where: { id: memberId, workspaceId: auth.workspace!.id },
+        where: { id: memberId },
         data: updateData,
         include: {
           user: {
@@ -371,11 +445,11 @@ export async function DELETE(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
+  if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "members", "delete"))) {
+    return NextResponse.json({ error: "Missing permission: members:delete" }, { status: 403 })
   }
 
   try {
@@ -387,7 +461,13 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Check if it's the last admin
-    const member = await prisma.workspaceMember.findUnique({ where: { id: memberId } })
+    const member = await prisma.workspaceMember.findFirst({
+      where: { id: memberId, workspaceId: auth.workspace!.id },
+      select: { id: true, role: true, userId: true },
+    })
+    if (!member) {
+      return NextResponse.json({ error: "Member not found" }, { status: 404 })
+    }
     if (member?.role === Role.admin) {
       const adminCount = await prisma.workspaceMember.count({
         where: { workspaceId: auth.workspace!.id, role: Role.admin },
@@ -398,7 +478,10 @@ export async function DELETE(req: NextRequest) {
     }
 
     await prisma.workspaceMember.delete({
-      where: { id: memberId, workspaceId: auth.workspace!.id },
+      where: { id: member.id },
+    })
+    await invalidateAllUserSessions(member.userId).catch((err) => {
+      logger.warn({ err, userId: member.userId }, "Failed to invalidate removed member sessions")
     })
 
     return NextResponse.json({ success: true })

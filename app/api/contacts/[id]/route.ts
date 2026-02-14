@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { canAccessEntity } from "@/lib/server/permissions"
+import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import {
     IdentityConflictError,
@@ -87,6 +87,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+      throw new ForbiddenError("Missing permission: contacts:view")
+    }
 
     const { id } = await params
     const contact = await serializeContact(auth.workspace.id, id)
@@ -107,6 +110,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    if (!(await hasResourceActionForAuth(auth, "contacts", "edit"))) {
+      throw new ForbiddenError("Missing permission: contacts:edit")
+    }
 
     const { id } = await params
     const workspaceId = auth.workspace.id
@@ -228,6 +234,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    if (!(await hasResourceActionForAuth(auth, "contacts", "delete"))) {
+      throw new ForbiddenError("Missing permission: contacts:delete")
+    }
 
     const contact = await prisma.contact.findFirst({
       where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },

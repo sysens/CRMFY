@@ -6,6 +6,7 @@ import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, type ContactIdentityInput } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { isAgent } from "@/lib/server/tenant"
 
@@ -29,6 +30,10 @@ const createLeadSchema = z.object({
 export async function POST(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:edit" }, { status: 403 })
+  }
 
   const { id } = await params
   const parsed = createLeadSchema.safeParse(await req.json().catch(() => null))
@@ -38,6 +43,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   const { contactName, contactAge, dealTitle, entityType, leadStatus, pipelineId, stageId, valueCents, universityId, programId } = parsed.data
   const workspaceId = auth.workspace.id
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
+  }
+  if (entityType === "lead" && !(await hasResourceActionForAuth(auth, "leads", "create"))) {
+    return NextResponse.json({ error: "Missing permission: leads:create" }, { status: 403 })
+  }
+  if (entityType === "deal" && !(await hasResourceActionForAuth(auth, "deals", "create"))) {
+    return NextResponse.json({ error: "Missing permission: deals:create" }, { status: 403 })
+  }
 
   // Validate required fields based on entity type
   if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
@@ -46,6 +60,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   // Validate university and program if provided (both required together)
   if (universityId != null || programId != null) {
+    if (!(await hasResourceActionForAuth(auth, "applications", "create"))) {
+      return NextResponse.json({ error: "Missing permission: applications:create" }, { status: 403 })
+    }
+    if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
+      return NextResponse.json({ error: "Missing permission: universities:view" }, { status: 403 })
+    }
+
     if (!universityId || !programId) {
       return NextResponse.json({ error: "universityId and programId must be provided together" }, { status: 400 })
     }
@@ -73,15 +94,20 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       contactId: true,
       dealId: true,
       assignedUserId: true,
-      channelAccount: { select: { provider: true } },
+      channelAccount: { select: { provider: true, userId: true } },
     },
   })
 
   if (!conversation) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 })
   }
-  if (isAgent(auth) && conversation.assignedUserId !== auth.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (isAgent(auth)) {
+    const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+    const isOwnUnassigned =
+      !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+    if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
   }
 
   // Validate stage only for deal creation
@@ -103,10 +129,20 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     externalId: conversation.externalChatId,
   }
 
+  const preResolvedContact = conversation.contactId
+    ? await prisma.contact.findFirst({
+        where: { id: conversation.contactId, workspaceId },
+      })
+    : await findContactByIdentifiers({ workspaceId, identities: [identity] })
+
+  if (!preResolvedContact && !(await hasResourceActionForAuth(auth, "contacts", "create"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:create" }, { status: 403 })
+  }
+
   const result = await prisma.$transaction(async (tx) => {
-    let contact = conversation.contactId
-      ? await tx.contact.findUnique({ where: { id: conversation.contactId } })
-      : await findContactByIdentifiers({ workspaceId, identities: [identity] })
+    let contact = preResolvedContact
+      ? await tx.contact.findUnique({ where: { id: preResolvedContact.id } })
+      : null
 
     if (!contact) {
       contact = await tx.contact.create({
@@ -170,6 +206,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         data: {
           workspaceId,
           contactId: contact.id,
+          ownerId: auth.user.id,
           title: dealTitle || `${providerName}: ${contact.name}`,
           name: contact.name,
           leadSourceId: leadSource.id,

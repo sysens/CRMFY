@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { renderInboxTemplate } from "@/lib/server/templates"
 
 const renderSchema = z.object({
@@ -14,6 +15,10 @@ const renderSchema = z.object({
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+  }
 
   const parsed = renderSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {

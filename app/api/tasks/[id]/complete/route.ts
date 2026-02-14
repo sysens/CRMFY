@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { recordTimelineEvent } from "@/lib/server/events"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { isAgent } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { taskService } from "@/lib/server/services/task/task.service"
@@ -15,6 +16,10 @@ const completeSchema = z.object({
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
+  }
 
   const { id } = await params
   const parsed = completeSchema.safeParse(await req.json().catch(() => ({})))

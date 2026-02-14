@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export const dynamic = "force-dynamic"
 
@@ -10,6 +11,10 @@ export async function POST(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "leads", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: leads:edit" }, { status: 403 })
+  }
 
   try {
     const { id } = await params
@@ -22,6 +27,12 @@ export async function POST(
     })
 
     if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
+    if (!(await canAccessEntity(auth, lead, "leads:edit_all"))) {
+      return NextResponse.json({ error: "No permission to convert this lead" }, { status: 403 })
+    }
+    if (!(await hasPermissionForAuth(auth, "deals:create"))) {
+      return NextResponse.json({ error: "Missing permission: deals:create" }, { status: 403 })
+    }
 
     // 1. Create or Find Contact
     let contactId = lead.contactId

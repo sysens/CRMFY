@@ -59,6 +59,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
 }
 
 type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'workflows' | 'reports' | 'others'
+type PermissionMatrix = Record<string, Record<string, boolean>>
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
@@ -66,6 +67,7 @@ const SettingsPage = () => {
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
+  const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -94,9 +96,10 @@ const SettingsPage = () => {
   useEffect(() => {
     Promise.all([
       fetch('/api/settings/workspace').then(res => res.json()),
-      fetch('/api/me').then(res => res.json())
+      fetch('/api/me').then(res => res.json()),
+      fetch('/api/me/permissions').then(res => res.json()).catch(() => ({ permissions: {} }))
     ])
-      .then(([workspaceData, meData]) => {
+      .then(([workspaceData, meData, permissionsData]) => {
         setHasBranches(workspaceData.workspace?.hasBranches || false)
         setUserRole(
           meData.membership?.displayRole ||
@@ -105,11 +108,13 @@ const SettingsPage = () => {
         )
         setSystemRole(meData.membership?.role || null)
         setWorkspaceId(meData.membership?.workspaceId || undefined)
+        setPermissions((permissionsData?.permissions || {}) as PermissionMatrix)
       })
       .catch(() => {
         setHasBranches(false)
         setUserRole(null)
         setSystemRole(null)
+        setPermissions({})
       })
       .finally(() => setLoading(false))
   }, [])
@@ -122,32 +127,57 @@ const SettingsPage = () => {
   )
 
   const isAdmin = systemRole === 'admin'
+  const can = (resource: string, action: string = 'view') =>
+    isAdmin || !!permissions?.[resource]?.[action]
 
   const tabs = [
-          { id: 'workspace', label: 'Ish maydoni', icon: Building2 },
-          { id: 'pipelines', label: 'Voronkalar', icon: GitFork },
-          { id: 'reminders', label: 'Eslatmalar', icon: Bell },
+          { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
+          { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
+          { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
           ...(hasBranches ? [
-            { id: 'branches', label: 'Filiallar', icon: MapPin },
-            { id: 'departments', label: 'Bo\'limlar', icon: Layers },
+            { id: 'branches', label: 'Filiallar', icon: MapPin, resource: 'settings', action: 'view' },
+            { id: 'departments', label: 'Bo\'limlar', icon: Layers, resource: 'settings', action: 'view' },
           ] : []),
-          { id: 'members', label: 'Xodimlar', icon: Users },
-          { id: 'roles', label: 'Rollar', icon: Shield },
-          { id: 'integrations', label: 'Messengerlar', icon: MessageSquare },
-          { id: 'workflows', label: 'Workflow', icon: Zap },
-          { id: 'reports', label: 'Hisobotlar', icon: BarChart3 },
-          { id: 'others', label: 'Boshqalar', icon: SettingsIcon },
+          { id: 'members', label: 'Xodimlar', icon: Users, resource: 'members', action: 'view' },
+          { id: 'roles', label: 'Rollar', icon: Shield, resource: 'settings', action: 'view' },
+          { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, resource: 'settings', action: 'view' },
+          { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
+          { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
+          { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
         ] as const
 
+  const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
+
+  useEffect(() => {
+    if (!visibleTabs.length) return
+    if (!visibleTabs.some((tab) => tab.id === activeTab)) {
+      setActiveTab(visibleTabs[0].id as TabType)
+    }
+  }, [activeTab, visibleTabs])
+
   const renderContent = () => {
-    const nonAdminAllowedTabs: TabType[] = ['workspace', 'integrations']
-    if (!isAdmin && !nonAdminAllowedTabs.includes(activeTab)) {
-      return <div className="p-8 text-center text-muted-foreground">Bu bo'limga faqat adminlar kira oladi.</div>
+    const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
+      workspace: { resource: 'settings', action: 'view' },
+      pipelines: { resource: 'pipelines', action: 'view' },
+      reminders: { resource: 'automations', action: 'view' },
+      branches: { resource: 'settings', action: 'view' },
+      departments: { resource: 'settings', action: 'view' },
+      members: { resource: 'members', action: 'view' },
+      integrations: { resource: 'settings', action: 'view' },
+      roles: { resource: 'settings', action: 'view' },
+      workflows: { resource: 'workflows', action: 'view' },
+      reports: { resource: 'reports', action: 'view' },
+      others: { resource: 'settings', action: 'view' },
+    }
+
+    const tabPermission = tabPermissionMap[activeTab]
+    if (tabPermission && !can(tabPermission.resource, tabPermission.action)) {
+      return <div className="p-8 text-center text-muted-foreground">Bu bo'limga kirish huquqingiz yo'q.</div>
     }
 
     switch (activeTab) {
       case 'workspace':
-        return <GeneralSettings userRole={userRole} />
+        return <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
       case 'pipelines':
         return <PipelinesSettings />
       case 'reminders':
@@ -197,7 +227,7 @@ const SettingsPage = () => {
 
       {/* Tab Navigation */}
       <div className="flex flex-wrap gap-1 p-1 bg-muted rounded-xl w-fit">
-        {tabs.map((tab) => {
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
           

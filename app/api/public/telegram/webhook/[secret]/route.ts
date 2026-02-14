@@ -132,12 +132,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     `Telegram ${chatId}`
 
   try {
-    const contactId = await findOrCreateContact(workspaceId, chatId, contactName, message.chat.username)
+    const contactId = await findOrCreateContact(
+      workspaceId,
+      chatId,
+      contactName,
+      message.chat.username,
+      account.userId
+    )
 
     const { conversationId, messageId } = await saveIncomingMessage({
         workspaceId,
         accountId: account.id,
         chatId,
+        ownerId: account.userId,
         contactId,
         message,
       })

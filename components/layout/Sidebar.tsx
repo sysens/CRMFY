@@ -112,7 +112,7 @@ export const Sidebar = ({
 
     const menuItems: { icon: React.ElementType; label: string; id?: View; badge?: number }[] = [
         { icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' },
-        { icon: DollarSign, label: 'Arizalar', id: 'deals' },
+        { icon: DollarSign, label: 'Bitimlar', id: 'deals' },
         { icon: Zap, label: 'Talabalar', id: 'leads' },
         { icon: Users, label: 'Kontaktlar', id: 'contacts' },
         { icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread },

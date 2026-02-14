@@ -1,9 +1,8 @@
-import { Role } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { pipelineService } from "@/lib/server/services"
@@ -13,6 +12,10 @@ const createSchema = z.object({
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "pipelines", "view"))) {
+    return forbidden("Missing permission: pipelines:view")
+  }
+
   const pipelines = await pipelineService.listWithDefault(
     auth.workspace.id,
     auth.user.id,
@@ -24,10 +27,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return forbidden()
+  if (!(await hasResourceActionForAuth(auth, "pipelines", "create"))) {
+    return forbidden("Missing permission: pipelines:create")
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

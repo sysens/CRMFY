@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { isAgent } from "@/lib/server/tenant"
@@ -24,6 +25,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "view"))) {
+    return NextResponse.json({ error: "Missing permission: tasks:view" }, { status: 403 })
+  }
 
   const task = await taskService.findById(id, auth.workspace.id)
   if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -38,6 +43,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
+  }
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -88,6 +97,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "delete"))) {
+    return NextResponse.json({ error: "Missing permission: tasks:delete" }, { status: 403 })
+  }
 
   const workspaceId = auth.workspace.id
   const task = await taskService.findById(id, workspaceId)

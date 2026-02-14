@@ -73,6 +73,16 @@ const socLogos = [
   },
 ]
 
+const tariffFeatures = [
+  "Inbox, kontaktlar, bitimlar va lidlar",
+  "O'quvchilar, dasturlar, universitetlar va boshqalar",
+  "Asosiy analitika va jamoa boshqaruvi",
+  "Randevularni tekshirish",
+  "Hujjati oz qolgan eski mijozlar haqida habarlar",
+  "Avtomatik hisobotlar yaratish",
+  "Filial/bo'lim/rol bo'yicha kengaytirilgan boshqaruv",
+]
+
 const faqItems = [
   {
     id: 1,
@@ -332,7 +342,7 @@ export default function LandingPage() {
         </section>
 
         <section id="narx" className="border-y border-border/60 bg-muted/45">
-          <div className="mx-auto w-full max-w-7xl px-4 py-14 md:px-6 md:py-20 flex flex-col justify-center items-center">
+          <div className="mx-auto w-full max-w-7xl px-4 py-14 md:px-6 md:py-20">
             <div className="mb-10 text-center">
               <h2 className="text-3xl font-bold tracking-tight md:text-4xl">Tariflar</h2>
               <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">
@@ -340,50 +350,95 @@ export default function LandingPage() {
               </p>
             </div>
 
-            {/* Business / Full Product Build-style card */}
-            <article className="flex flex-col  overflow-hidden rounded-3xl bg-card shadow-2xl border border-primary/40 max-w-sm min-h-[420px]">
+            <div className="grid gap-6 md:grid-cols-3 md:gap-8 justify-items-center">
+              {/* 1: Oylik — 3 kishi, 3 oy oldindan 450$ */}
+              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-border max-w-sm min-h-[420px] w-full">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                    Business
+                    Oylik
                   </p>
-                  <h3 className="mt-4 text-2xl font-bold tracking-tight">Barchasi birda tarifi</h3>
+                  <h3 className="mt-4 text-2xl font-bold tracking-tight">Oylik to'lov</h3>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Ko'proq operator, murakkab jarayon va nazorat talab qiladigan jamoalar uchun kengaytirilgan paket.
+                    3 kishi uchun 3 oylik oldindan to'lov. Keyingi oylar xodimlar soniga qarab hisoblanadi.
                   </p>
                   <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
-                  <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Inbox, kontaktlar, bitimlar va lidlar</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>O'quvchilar, dasturlar, universitetlar va boshqalar</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Asosiy analitika va jamoa boshqaruvi</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Randevularni tekshirish</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Hujjati oz qolgan eski mijozlar haqida habarlar</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Avtomatik hisobotlar yaratish</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 rounded-full bg-primary" />
-                      <span>Filial/bo'lim/rol bo'yicha kengaytirilgan boshqaruv</span>
-                    </li>
+                    {tariffFeatures.map((text) => (
+                      <li key={text} className="flex items-start gap-2">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                        <span>{text}</span>
+                      </li>
+                    ))}
                   </ul>
                 </div>
                 <div className="mt-auto flex items-center justify-between border-t border-border/60 bg-primary px-8 py-5 text-primary-foreground">
                   <div>
-                    <p className="text-2xl font-bold tracking-tight">1500$</p>
+                    <p className="text-2xl font-bold tracking-tight">50$ <span className="text-base font-normal opacity-90">/ oy</span></p>
+                    <p className="text-xs opacity-90">3 oy oldindan: 450$</p>
+                  </div>
+                  <Link
+                    href="https://t.me/your_telegram_handle"
+                    className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
+                  >
+                    Aloqa
+                  </Link>
+                </div>
+              </article>
+
+              {/* 2: 3 oyga 700$ */}
+              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-border max-w-sm min-h-[420px] w-full">
+                <div className="px-8 pt-8 pb-6">
+                  <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+                    3 oy
+                  </p>
+                  <h3 className="mt-4 text-2xl font-bold tracking-tight">3 oylik to'lov</h3>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    Bir martalik 3 oy uchun to'lov. Barcha imkoniyatlar bir xil.
+                  </p>
+                  <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
+                    {tariffFeatures.map((text) => (
+                      <li key={text} className="flex items-start gap-2">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                        <span>{text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-auto flex items-center justify-between border-t border-border/60 bg-primary px-8 py-5 text-primary-foreground">
+                  <div>
+                    <p className="text-2xl font-bold tracking-tight">700$</p>
+                    <p className="text-xs opacity-90">3 oy davomida</p>
+                  </div>
+                  <Link
+                    href="https://t.me/your_telegram_handle"
+                    className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
+                  >
+                    Aloqa
+                  </Link>
+                </div>
+              </article>
+
+              {/* 3: Bir martalik 2100$ */}
+              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-primary/40 max-w-sm min-h-[420px] w-full">
+                <div className="px-8 pt-8 pb-6">
+                  <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+                    Business
+                  </p>
+                  <h3 className="mt-4 text-2xl font-bold tracking-tight">Bir martalik tarif</h3>
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    Ko'proq operator, murakkab jarayon va nazorat talab qiladigan jamoalar uchun kengaytirilgan paket.
+                  </p>
+                  <ul className="mt-6 space-y-2 text-sm text-muted-foreground">
+                    {tariffFeatures.map((text) => (
+                      <li key={text} className="flex items-start gap-2">
+                        <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                        <span>{text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="mt-auto flex items-center justify-between border-t border-border/60 bg-primary px-8 py-5 text-primary-foreground">
+                  <div>
+                    <p className="text-2xl font-bold tracking-tight">2100$</p>
                     <p className="text-xs opacity-90">To'lov bir marta amalga oshiriladi</p>
                   </div>
                   <Link
@@ -393,8 +448,8 @@ export default function LandingPage() {
                     Aloqa
                   </Link>
                 </div>
-            </article>
-    
+              </article>
+            </div>
           </div>
         </section>
 

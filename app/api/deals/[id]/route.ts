@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, canAccessEntity, isAgent } from "@/lib/server/permissions"
+import { canAccessEntity, hasResourceActionForAuth, isAgent } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
@@ -46,6 +46,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "view"))) {
+    return NextResponse.json({ error: "Missing permission: deals:view" }, { status: 403 })
+  }
 
   const { id } = await params
   const deal = await serializeDeal(auth.workspace.id, id)
@@ -63,6 +66,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: deals:edit" }, { status: 403 })
+  }
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -224,6 +230,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "delete"))) {
+    return NextResponse.json({ error: "Missing permission: deals:delete" }, { status: 403 })
+  }
 
   const workspaceId = auth.workspace.id
   const deal = await prisma.deal.findFirst({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 const MAX_BULK_ITEMS = 100
 
@@ -14,6 +15,7 @@ const bulkSchema = z.object({
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const body = await req.json().catch(() => ({}))
   const parsed = bulkSchema.safeParse(body)
@@ -23,6 +25,11 @@ export async function POST(req: NextRequest) {
 
   const { ids, action, stageId } = parsed.data
   const workspaceId = auth.workspace.id
+  const requiredAction = action === "delete" ? "delete" : "edit"
+  const allowed = await hasResourceActionForAuth(auth, "deals", requiredAction)
+  if (!allowed) {
+    return NextResponse.json({ error: `Missing permission: deals:${requiredAction}` }, { status: 403 })
+  }
 
   if (action === "delete") {
     const now = new Date()

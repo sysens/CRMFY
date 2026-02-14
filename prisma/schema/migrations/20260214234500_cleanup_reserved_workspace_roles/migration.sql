@@ -20,8 +20,7 @@ WITH admin_roles AS (
 )
 UPDATE "WorkspaceMember" wm
 SET
-  "customRoleId" = ar.id,
-  "updatedAt" = NOW()
+  "customRoleId" = ar.id
 FROM admin_roles ar
 WHERE wm."workspaceId" = ar."workspaceId"
   AND wm."role" = 'admin'::"Role"
@@ -30,8 +29,7 @@ WHERE wm."workspaceId" = ar."workspaceId"
 -- Remove links to reserved legacy custom role names from members.
 UPDATE "WorkspaceMember" wm
 SET
-  "customRoleId" = NULL,
-  "updatedAt" = NOW()
+  "customRoleId" = NULL
 FROM "CustomRole" cr
 WHERE wm."customRoleId" = cr.id
   AND LOWER(cr."name") IN ('agent', 'manager', 'member', 'custom');

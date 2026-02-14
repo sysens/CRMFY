@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
 
   if (!auth.workspace) return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "analytics", "view"))) {
+    return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
+  }
   const workspaceId = auth.workspace.id
 
   const [wonDeals, openDeals, stages] = await Promise.all([

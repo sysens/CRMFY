@@ -51,7 +51,8 @@ export async function findOrCreateContact(
   workspaceId: string,
   chatId: string,
   contactName: string,
-  username?: string
+  username?: string,
+  ownerId?: string | null
 ): Promise<string> {
   const existingIdentity = await prisma.contactIdentity.findUnique({
     where: {
@@ -71,6 +72,7 @@ export async function findOrCreateContact(
   const contact = await prisma.contact.create({
     data: {
       workspaceId,
+      ownerId: ownerId ?? undefined,
       name: contactName,
       leadSourceId: leadSource.id,
       utmSource: "telegram",
@@ -90,6 +92,7 @@ export async function findOrCreateContact(
   const lead = await prisma.lead.create({
     data: {
       workspaceId,
+      ownerId: ownerId ?? undefined,
       contactId: contact.id,
       title: `Telegram: ${contactName}`,
       name: contactName,
@@ -110,11 +113,12 @@ export async function findOrCreateContact(
 export async function saveIncomingMessage(params: {
   workspaceId: string
   accountId: string
+  ownerId?: string | null
   chatId: string
   contactId: string
   message: TelegramMessage
 }): Promise<{ conversationId: string; messageId: string }> {
-  const { workspaceId, accountId, chatId, contactId, message } = params
+  const { workspaceId, accountId, ownerId, chatId, contactId, message } = params
   const messageAt = new Date(message.date * 1000)
   const text = message.text ?? message.caption ?? ""
   const mediaInfo = getMediaInfo(message)
@@ -137,6 +141,7 @@ export async function saveIncomingMessage(params: {
     create: {
       workspaceId,
       channelAccountId: accountId,
+      assignedUserId: ownerId ?? undefined,
       externalChatId: chatId,
       contactId,
       lastMessageAt: messageAt,

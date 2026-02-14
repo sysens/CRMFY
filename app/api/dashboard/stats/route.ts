@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import {
@@ -53,6 +53,11 @@ async function fetchDashboardStats(filters: DashboardFilters): Promise<Dashboard
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const canViewAnalytics = await hasResourceActionForAuth(auth, "analytics", "view")
+  if (!canViewAnalytics) {
+    return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
+  }
+
   const url = new URL(req.url)
   const pipelineIdFilter = url.searchParams.get("pipelineId") || undefined
   const branchIdFilter = url.searchParams.get("branchId") || undefined

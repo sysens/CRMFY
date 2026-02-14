@@ -35,7 +35,7 @@ const MOBILE_BREAKPOINT = 768;
 const cardData: BentoCardProps[] = [
   {
     color: '#000',
-    title: "Arizalar (Deals) Kanban",
+    title: "Bitimlar (Deals) Kanban",
     description: "Voronkalar, bosqichlar, stage type (won/lost), drag-drop va bulk amallar bilan savdo jarayoni.",
     label: 'Bitimlar'
   },

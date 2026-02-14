@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { recordTimelineEvent } from "@/lib/server/events"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { isAgent } from "@/lib/server/tenant"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
@@ -29,6 +30,10 @@ function parsePreset(value: string | null): TaskPreset | null {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "tasks", "view"))) {
+    return forbidden("Missing permission: tasks:view")
+  }
+
   const url = new URL(req.url)
   const presetParam = url.searchParams.get("preset")
   const includeDone = url.searchParams.get("includeDone") === "true"
@@ -82,6 +87,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "tasks", "create"))) {
+    return forbidden("Missing permission: tasks:create")
+  }
+
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
