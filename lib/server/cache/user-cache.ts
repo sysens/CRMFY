@@ -8,10 +8,18 @@ const USER_PREFS_PREFIX = "userprefs:"
 const USER_SETTINGS_PREFIX = "usersettings:"
 const DEFAULT_USER_TTL = 1800
 const DEFAULT_PREFS_TTL = 3600
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
 
 let redisAvailable = true
 let lastRedisCheck = 0
 const REDIS_CHECK_INTERVAL = 30000
+
+function sanitizeCustomRoleName(name?: string | null): string | null {
+  const normalized = (name ?? "").trim()
+  if (!normalized) return null
+  if (LEGACY_RESERVED_ROLE_NAMES.has(normalized.toLowerCase())) return null
+  return normalized
+}
 
 async function isRedisAvailable(): Promise<boolean> {
   const now = Date.now()
@@ -138,14 +146,18 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
       name: user.name,
       avatarUrl: user.avatarUrl,
       isAdmin: user.isAdmin,
-      workspaces: user.memberships.map(m => ({
-        workspaceId: m.workspaceId,
-        workspaceName: m.workspace.name,
-        role: m.role === "admin" ? "admin" : (m.customRole?.name || m.role),
-        customRoleName: m.customRole?.name ?? null,
-        branchId: m.branchId,
-        departmentId: m.departmentId,
-      }))
+      workspaces: user.memberships.map(m => {
+        const cleanedCustomRoleName = sanitizeCustomRoleName(m.customRole?.name ?? null)
+
+        return {
+          workspaceId: m.workspaceId,
+          workspaceName: m.workspace.name,
+          role: m.role === "admin" ? "admin" : (cleanedCustomRoleName || "Rol biriktirilmagan"),
+          customRoleName: cleanedCustomRoleName,
+          branchId: m.branchId,
+          departmentId: m.departmentId,
+        }
+      }),
     }
     
     await safeRedisSet(cacheKey, JSON.stringify(settings), DEFAULT_USER_TTL)

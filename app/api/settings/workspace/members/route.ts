@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, hashPassword, createResetToken } from "@/lib/server/auth"
-import { ensureCustomRole, ensureWorkspaceAdminRole, ensureWorkspaceCustomRole } from "@/lib/server/custom-roles"
+import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { Prisma, Role } from "@prisma/client"
@@ -12,7 +12,22 @@ import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
 import crypto from "crypto"
 
-const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member"])
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+function sanitizeCustomRoleForResponse<T extends { customRoleId?: string | null; customRole?: { name?: string | null } | null }>(
+  member: T
+): T {
+  const normalizedRoleName = member.customRole?.name?.trim().toLowerCase() || ""
+  if (!LEGACY_RESERVED_ROLE_NAMES.has(normalizedRoleName)) {
+    return member
+  }
+
+  return {
+    ...member,
+    customRoleId: null,
+    customRole: null,
+  }
+}
 
 const roleInputSchema = z.union([
   z.nativeEnum(Role),
@@ -53,8 +68,7 @@ async function resolveRoleAssignment(
       return { role: Role.admin, customRoleId: adminRole.id }
     }
 
-    const customRole = await ensureWorkspaceCustomRole(workspaceId, tx)
-    return { role: Role.custom, customRoleId: customRole.id }
+    throw new Error("Custom role tanlanmagan")
   }
 
   if (roleInput.type === "admin") {
@@ -75,8 +89,7 @@ async function resolveRoleAssignment(
       return { role: Role.admin, customRoleId: adminRole.id }
     }
     if (isLegacyReservedRoleName(existingRole.name)) {
-      const defaultCustomRole = await ensureWorkspaceCustomRole(workspaceId, tx)
-      return { role: Role.custom, customRoleId: defaultCustomRole.id }
+      throw new Error("Role not supported")
     }
     return { role: Role.custom, customRoleId: existingRole.id }
   }
@@ -128,7 +141,7 @@ export async function GET(req: NextRequest) {
       orderBy: { user: { name: "asc" } },
     })
 
-    return NextResponse.json({ members })
+    return NextResponse.json({ members: members.map((member) => sanitizeCustomRoleForResponse(member)) })
   } catch (error) {
     return handleApiError(error, "Fetching workspace members")
   }
@@ -250,7 +263,7 @@ export async function POST(req: NextRequest) {
       })
     })
 
-    return NextResponse.json({ member, setupLink })
+    return NextResponse.json({ member: sanitizeCustomRoleForResponse(member), setupLink })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
@@ -346,7 +359,7 @@ export async function PATCH(req: NextRequest) {
     })
 
 
-    return NextResponse.json({ member })
+    return NextResponse.json({ member: sanitizeCustomRoleForResponse(member) })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })

@@ -15,20 +15,6 @@ FROM "WorkspaceMember" wm
 GROUP BY wm."workspaceId"
 ON CONFLICT ("workspaceId", "name") DO NOTHING;
 
--- Ensure workspace-level default custom role exists.
-INSERT INTO "CustomRole" ("id", "workspaceId", "name", "description", "isDefault", "createdAt", "updatedAt")
-SELECT
-  CONCAT('default_custom_', wm."workspaceId"),
-  wm."workspaceId",
-  'custom',
-  'Default custom role',
-  false,
-  NOW(),
-  NOW()
-FROM "WorkspaceMember" wm
-GROUP BY wm."workspaceId"
-ON CONFLICT ("workspaceId", "name") DO NOTHING;
-
 -- Normalize admin members to admin custom role.
 UPDATE "WorkspaceMember" wm
 SET "customRoleId" = cr."id"
@@ -41,16 +27,20 @@ WHERE wm."workspaceId" = cr."workspaceId"
 -- Normalize all non-admin members to custom role.
 UPDATE "WorkspaceMember" wm
 SET
-  "role" = 'custom'::"Role",
-  "customRoleId" = cr."id"
+  "role" = 'custom'::"Role"
+WHERE wm."role"::text <> 'admin';
+
+-- Clear legacy fixed customRole references for non-admin members.
+UPDATE "WorkspaceMember" wm
+SET "customRoleId" = NULL
 FROM "CustomRole" cr
-WHERE wm."workspaceId" = cr."workspaceId"
-  AND LOWER(cr."name") = 'custom'
-  AND wm."role"::text <> 'admin';
+WHERE wm."customRoleId" = cr."id"
+  AND wm."role"::text = 'custom'
+  AND LOWER(cr."name") IN ('agent', 'manager', 'member', 'custom');
 
 -- Remove legacy custom role names once they are no longer in use.
 DELETE FROM "CustomRole" cr
-WHERE LOWER(cr."name") IN ('agent', 'manager', 'member')
+WHERE LOWER(cr."name") IN ('agent', 'manager', 'member', 'custom')
   AND NOT EXISTS (
     SELECT 1
     FROM "WorkspaceMember" wm

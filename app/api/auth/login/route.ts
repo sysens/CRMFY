@@ -18,6 +18,15 @@ const schema = z.object({
   rememberMe: z.boolean().optional(),
 })
 
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+function sanitizeCustomRoleName(name?: string | null): string | null {
+  const normalized = (name ?? "").trim()
+  if (!normalized) return null
+  if (LEGACY_RESERVED_ROLE_NAMES.has(normalized.toLowerCase())) return null
+  return normalized
+}
+
 export async function POST(req: NextRequest) {
   // ✅ Validate CSRF token first
   const csrfValidation = await validateCsrfToken(req)
@@ -88,13 +97,15 @@ export async function POST(req: NextRequest) {
       invalidateExisting: true,
     })
 
+    const cleanedCustomRoleName = sanitizeCustomRoleName(chosen.customRole?.name ?? null)
+
     const res = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },
       workspace: { id: chosen.workspace.id, name: chosen.workspace.name },
       membership: {
         role: chosen.role,
-        customRoleName: chosen.customRole?.name ?? null,
-        displayRole: chosen.role === "admin" ? "admin" : (chosen.customRole?.name ?? chosen.role),
+        customRoleName: cleanedCustomRoleName,
+        displayRole: chosen.role === "admin" ? "admin" : (cleanedCustomRoleName ?? undefined),
       },
     })
 

@@ -57,7 +57,8 @@ interface Department {
 }
 
 const NEW_ROLE_VALUE = '__new_role__'
-const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member'])
+const UNASSIGNED_ROLE_VALUE = '__unassigned_role__'
+const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
 
 const MembersSettings = () => {
   const [members, setMembers] = useState<Member[]>([])
@@ -179,6 +180,10 @@ const MembersSettings = () => {
       return { type: 'admin' as const }
     }
 
+    if (selection === UNASSIGNED_ROLE_VALUE) {
+      throw new Error('Rolni tanlang')
+    }
+
     if (selection === NEW_ROLE_VALUE) {
       const trimmed = (newRoleName || '').trim()
       if (!trimmed) {
@@ -259,6 +264,10 @@ const MembersSettings = () => {
   }
 
   const handleRoleChange = async (member: Member, value: string) => {
+    if (value === UNASSIGNED_ROLE_VALUE) {
+      return
+    }
+
     if (value === NEW_ROLE_VALUE) {
       const roleName = window.prompt("Yangi rol nomini kiriting")
       if (!roleName?.trim()) return
@@ -303,16 +312,16 @@ const MembersSettings = () => {
   const getMemberRoleName = (member: Member) => {
     if (member.role === Role.admin) return 'Admin'
     const normalizedCustomRoleName = member.customRole?.name?.trim().toLowerCase() || ''
-    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return 'Custom role'
-    return member.customRole?.name || 'Custom role'
+    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return 'Rol biriktirilmagan'
+    return member.customRole?.name || 'Rol biriktirilmagan'
   }
 
   const getMemberRoleSelectValue = (member: Member) => {
     if (member.role === Role.admin) return 'admin'
     const normalizedCustomRoleName = member.customRole?.name?.trim().toLowerCase() || ''
-    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return NEW_ROLE_VALUE
+    if (LEGACY_RESERVED_ROLE_NAMES.has(normalizedCustomRoleName)) return UNASSIGNED_ROLE_VALUE
     if (member.customRole?.id) return `role:${member.customRole.id}`
-    return NEW_ROLE_VALUE
+    return UNASSIGNED_ROLE_VALUE
   }
 
   return (
@@ -472,6 +481,7 @@ const MembersSettings = () => {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="admin">Admin</SelectItem>
+                        <SelectItem value={UNASSIGNED_ROLE_VALUE}>Rol biriktirilmagan</SelectItem>
                         {selectableCustomRoles.map((r) => (
                           <SelectItem key={r.id} value={`role:${r.id}`}>
                             {r.name}

@@ -26,7 +26,7 @@ import { Input } from '@/components/ui/input'
 
 const ROLES_KEY = '/api/roles?includePermissions=true'
 const NEW_ROLE_VALUE = '__new_role__'
-const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member'])
+const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
 
 interface RolesResponse {
   roles: CustomRole[]

@@ -23,7 +23,7 @@ export const ROLE_ACTIONS = ["view", "create", "edit", "delete", "export"] as co
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
-function getTemplatePermissions(template: "admin" | "custom" | "empty"): Array<{ resource: string; action: string }> {
+function getTemplatePermissions(template: "admin" | "empty"): Array<{ resource: string; action: string }> {
   if (template === "admin") {
     return ROLE_RESOURCES.flatMap((resource) =>
       ROLE_ACTIONS.map((action) => ({ resource, action }))
@@ -55,7 +55,7 @@ export async function ensureCustomRole(
     name: string
     description?: string | null
     isDefault?: boolean
-    template?: "admin" | "custom" | "empty"
+    template?: "admin" | "empty"
   },
   db: DbClient = prisma
 ) {
@@ -139,20 +139,4 @@ export async function ensureWorkspaceAdminRole(
   })
 
   return adminRole
-}
-
-export async function ensureWorkspaceCustomRole(
-  workspaceId: string,
-  db: DbClient = prisma
-) {
-  return ensureCustomRole(
-    workspaceId,
-    {
-      name: "custom",
-      description: "Default custom role",
-      isDefault: false,
-      template: "custom",
-    },
-    db
-  )
 }

@@ -98,14 +98,18 @@ const SettingsPage = () => {
     ])
       .then(([workspaceData, meData]) => {
         setHasBranches(workspaceData.workspace?.hasBranches || false)
-        setUserRole(meData.membership?.displayRole || meData.membership?.customRoleName || meData.membership?.role || 'custom')
-        setSystemRole(meData.membership?.role || 'custom')
+        setUserRole(
+          meData.membership?.displayRole ||
+          meData.membership?.customRoleName ||
+          (meData.membership?.role === 'admin' ? 'admin' : null)
+        )
+        setSystemRole(meData.membership?.role || null)
         setWorkspaceId(meData.membership?.workspaceId || undefined)
       })
       .catch(() => {
         setHasBranches(false)
-        setUserRole('custom')
-        setSystemRole('custom')
+        setUserRole(null)
+        setSystemRole(null)
       })
       .finally(() => setLoading(false))
   }, [])

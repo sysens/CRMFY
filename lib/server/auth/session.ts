@@ -86,6 +86,20 @@ interface CreateSessionOptions {
   maxConcurrentSessions?: number
 }
 
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+function sanitizeCustomRoleName(name?: string | null): string | null {
+  const normalized = (name ?? "").trim()
+  if (!normalized) return null
+  if (LEGACY_RESERVED_ROLE_NAMES.has(normalized.toLowerCase())) return null
+  return normalized
+}
+
+function getDisplayRole(role: Role, customRoleName?: string | null): string | undefined {
+  if (role === Role.admin) return "admin"
+  return sanitizeCustomRoleName(customRoleName) ?? undefined
+}
+
 function cachedToAuthContext(cached: CachedSession): AuthContext {
   return {
     session: {
@@ -117,7 +131,7 @@ function cachedToAuthContext(cached: CachedSession): AuthContext {
       role: cached.membership.role as Role,
       branchId: cached.membership.branchId,
       customRoleId: cached.membership.customRoleId ?? null,
-      customRoleName: cached.membership.customRoleName ?? null,
+      customRoleName: sanitizeCustomRoleName(cached.membership.customRoleName ?? null),
     } : null,
   }
 }
@@ -195,13 +209,14 @@ export async function createSession(
     autoAssignLeads: workspace.autoAssignLeads,
   } : null
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
   const membershipInfo = membership ? {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
     customRoleId: membership.customRoleId,
-    customRoleName: membership.customRole?.name ?? null,
+    customRoleName: cleanedCustomRoleName,
   } : null
 
   const sessionData = await createRedisSession(
@@ -354,13 +369,14 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     autoAssignLeads: workspace.autoAssignLeads,
   } : null
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
   const membershipInfo = membership ? {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
     customRoleId: membership.customRoleId,
-    customRoleName: membership.customRole?.name ?? null,
+    customRoleName: cleanedCustomRoleName,
   } : null
 
   const sessionData = await createRedisSession(
@@ -416,7 +432,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       role: membership.role,
       branchId: membership.branchId,
       customRoleId: membership.customRoleId,
-      customRoleName: membership.customRole?.name ?? null,
+      customRoleName: cleanedCustomRoleName,
     } : null,
   }
 }
@@ -442,19 +458,22 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     hasBranches: membership.workspace.hasBranches,
   }
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership.customRole?.name ?? null)
   const membershipInfo = {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
     customRoleId: membership.customRoleId,
-    customRoleName: membership.customRole?.name ?? null,
+    customRoleName: cleanedCustomRoleName,
   }
 
   return updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
 }
 
 export function sanitizeAuth(auth: AuthContext) {
+  const cleanedCustomRoleName = sanitizeCustomRoleName(auth.membership?.customRoleName ?? null)
+
   return {
     user: {
       id: auth.user.id,
@@ -475,17 +494,15 @@ export function sanitizeAuth(auth: AuthContext) {
       role: auth.membership.role,
       userId: auth.membership.userId,
       customRoleId: auth.membership.customRoleId,
-      customRoleName: auth.membership.customRoleName,
-      displayRole: auth.membership.role === Role.admin
-        ? "admin"
-        : auth.membership.customRoleName || "custom",
+      customRoleName: cleanedCustomRoleName,
+      displayRole: getDisplayRole(auth.membership.role, cleanedCustomRoleName),
     } : null,
   }
 }
 
 export const ROLE_RANK: Record<Role, number> = {
-  [Role.custom]: 1,
-  [Role.admin]: 2,
-}
+  custom: 1,
+  admin: 2,
+} as const
 
 export const getAuthSession = getSession

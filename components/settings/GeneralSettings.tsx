@@ -28,10 +28,13 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const [error, setError] = useState<string | null>(null)
 
   const isAdmin = userRole === 'admin'
+  const normalizedUserRole = userRole?.trim().toLowerCase() || ''
   const roleLabel =
-    userRole === 'admin' ? 'Admin' :
-    userRole === 'custom' ? 'Custom role' :
-    userRole || 'Aniqlanmagan'
+    normalizedUserRole === 'admin'
+      ? 'Admin'
+      : (userRole && normalizedUserRole !== 'custom'
+          ? userRole
+          : 'Rol biriktirilmagan')
 
   useEffect(() => {
     void loadData()

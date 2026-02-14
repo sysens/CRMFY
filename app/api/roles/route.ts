@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { ensureCustomRole, ensureWorkspaceAdminRole, ensureWorkspaceCustomRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
+import { ensureCustomRole, ensureWorkspaceAdminRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
@@ -30,7 +30,7 @@ const permissionUpdateSchema = z.object({
   })),
 })
 
-const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member"])
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
 
 function normalizeRoleName(name: string) {
   return name.trim().toLowerCase()
@@ -45,7 +45,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const includePermissions = url.searchParams.get("includePermissions") === "true"
 
   await ensureWorkspaceAdminRole(auth.workspace.id)
-  await ensureWorkspaceCustomRole(auth.workspace.id)
 
   const roles = await prisma.customRole.findMany({
     where: { workspaceId: auth.workspace.id },

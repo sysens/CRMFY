@@ -91,7 +91,7 @@ export const uz = {
     inviteTeamMember: "Jamoa a'zosini taklif qilish",
     roles: "Rollar",
     admin: "Admin",
-    custom: "Custom rol",
+    custom: "Maxsus rol",
     savedSuccessfully: "Muvaffaqiyatli saqlandi",
   },
 
