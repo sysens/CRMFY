@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
+import { getAuthToken } from "@/lib/client/api"
 import { toast } from "sonner"
 
 interface TelegramAccount {
@@ -45,7 +46,20 @@ const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit, ti
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    return await fetch(input, { ...init, signal: controller.signal })
+    const method = (init?.method ?? "GET").toUpperCase()
+    const headers = new Headers(init?.headers)
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !headers.has("x-csrf-token")) {
+      const csrfToken = await getAuthToken()
+      if (csrfToken) {
+        headers.set("x-csrf-token", csrfToken)
+      }
+    }
+    return await fetch(input, {
+      ...init,
+      credentials: init?.credentials ?? "include",
+      headers,
+      signal: controller.signal,
+    })
   } finally {
     clearTimeout(timeoutId)
   }
@@ -306,7 +320,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     setDeleting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/telegram/status", { method: "DELETE" })
+      const res = await fetchWithTimeout("/api/integrations/telegram/status", { method: "DELETE" })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         throw new Error(body.error || "Uzishda xatolik")

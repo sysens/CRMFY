@@ -7,6 +7,7 @@ import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/per
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { taskService } from "@/lib/server/services/task/task.service"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateSchema = z.object({
   type: z.nativeEnum(TaskType).optional(),
@@ -44,6 +45,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
     return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
   }
@@ -62,6 +65,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const body = parsed.data
+  if (body.ownerId !== undefined) {
+    if (!canEditAllTasks && body.ownerId !== auth.user.id) {
+      return NextResponse.json({ error: "Siz vazifani boshqa xodimga o'tkaza olmaysiz" }, { status: 403 })
+    }
+    const owner = await taskService.validateOwner(body.ownerId, workspaceId)
+    if (!owner) return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+  }
+  if (body.assigneeIds?.length) {
+    const assigneesValid = await taskService.validateAssignees(workspaceId, body.assigneeIds)
+    if (!assigneesValid) {
+      return NextResponse.json({ error: "One or more assignees are not in workspace" }, { status: 400 })
+    }
+  }
+  if (body.contactId !== undefined && body.contactId !== null) {
+    const contact = await taskService.validateContact(body.contactId, workspaceId)
+    if (!contact) return NextResponse.json({ error: "Contact not found" }, { status: 404 })
+  }
+  if (body.dealId !== undefined && body.dealId !== null) {
+    const deal = await taskService.validateDeal(body.dealId, workspaceId)
+    if (!deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 })
+  }
+
   const task = await taskService.update(id, workspaceId, {
     type: body.type,
     title: body.title ?? undefined,
@@ -99,6 +124,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "delete"))) {
     return NextResponse.json({ error: "Missing permission: tasks:delete" }, { status: 403 })
   }

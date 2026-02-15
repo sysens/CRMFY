@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { Upload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { api } from '@/lib/client/api';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import {
   FileTypeSelector,
   CheckTypeSelector,
@@ -65,101 +65,16 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
     if (!file) return;
 
     try {
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H1',
-          location: 'RandevuPdfUpload.tsx:68',
-          message: 'Randevu upload started',
-          data: { hasFile: true, fileType },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
-
       // Get file as buffer
       const buffer = await file.arrayBuffer();
       const blob = new Blob([buffer], { type: file.type });
       
-      // Always refresh CSRF token before upload
-      await api.csrf.refresh();
-      const token = await api.getAuthToken();
-      
-      if (!token) {
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId: 'debug-session',
-            runId: 'pre-fix',
-            hypothesisId: 'H2',
-            location: 'RandevuPdfUpload.tsx:86',
-            message: 'CSRF token missing after refresh',
-            data: { tokenPresent: false },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {});
-        // #endregion agent log
-        throw new Error('CSRF token olinmadi. Sahifani yangilang.');
-      }
-
       const formData = new FormData();
       formData.append('file', blob, file.name);
-      // IMPORTANT: CSRF token FormData'ga ham qo'shamiz (backup)
-      formData.append('csrfToken', token);
-
-      // Create headers object with CSRF token
-      const headers = new Headers();
-      headers.append('x-csrf-token', token);
-
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+      const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H1',
-          location: 'RandevuPdfUpload.tsx:105',
-          message: 'Prepared CSRF + FormData',
-          data: {
-            tokenPresent: true,
-            tokenLength: token.length,
-            hasHeaderToken: headers.has('x-csrf-token'),
-            formDataKeys: Array.from(formData.keys()),
-          },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
-
-      const res = await fetch('/api/randevu/parse-pdf', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
         body: formData,
       });
-
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H3',
-          location: 'RandevuPdfUpload.tsx:121',
-          message: 'Randevu upload response',
-          data: { status: res.status, ok: res.ok },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
 
       const data = await res.json();
 
@@ -193,27 +108,10 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
       const buffer = await file.arrayBuffer();
       const blob = new Blob([buffer], { type: file.type });
       
-      // Always refresh CSRF token before upload
-      await api.csrf.refresh();
-      const token = await api.getAuthToken();
-      
-      if (!token) {
-        throw new Error('CSRF token olinmadi. Sahifani yangilang.');
-      }
-
       const formData = new FormData();
       formData.append('file', blob, file.name);
-      // IMPORTANT: CSRF token FormData'ga ham qo'shamiz (backup)
-      formData.append('csrfToken', token);
-
-      // Create headers object with CSRF token
-      const headers = new Headers();
-      headers.append('x-csrf-token', token);
-
-      const res = await fetch('/api/upload', {
+      const res = await fetchWithCsrf('/api/upload', {
         method: 'POST',
-        credentials: 'include',
-        headers,
         body: formData,
       });
 

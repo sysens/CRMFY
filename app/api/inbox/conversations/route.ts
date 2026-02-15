@@ -37,7 +37,11 @@ export async function GET(req: NextRequest) {
   }
 
   const url = new URL(req.url)
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10), 100)
+  const limitRaw = Number(url.searchParams.get("limit") ?? "50")
+  const limit =
+    Number.isFinite(limitRaw) && limitRaw > 0
+      ? Math.min(Math.trunc(limitRaw), 100)
+      : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
   const contactId = url.searchParams.get("contactId") ?? undefined
   const dealId = url.searchParams.get("dealId") ?? undefined

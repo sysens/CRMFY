@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
-import { checkPermission } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
 
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
+  const ownerScope = canViewAllDeals ? undefined : userId
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -53,7 +55,11 @@ export async function GET(req: NextRequest) {
   }
 
   const totalCount = await prisma.deal.count({
-    where: { workspaceId, deletedAt: null },
+    where: {
+      workspaceId,
+      deletedAt: null,
+      ...(ownerScope ? { ownerId: ownerScope } : {}),
+    },
   })
 
   await createAuditLog({
@@ -150,7 +156,11 @@ export async function GET(req: NextRequest) {
 
         while (true) {
           const deals = await prisma.deal.findMany({
-            where: { workspaceId, deletedAt: null },
+            where: {
+              workspaceId,
+              deletedAt: null,
+              ...(ownerScope ? { ownerId: ownerScope } : {}),
+            },
             include: {
               pipeline: { select: { name: true } },
               stage: { select: { name: true } },

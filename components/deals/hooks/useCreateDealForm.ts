@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 
@@ -64,7 +65,7 @@ export function useCreateDealForm() {
       
       try {
         setUploadingFieldId(fieldId)
-        const res = await fetch('/api/upload', {
+        const res = await fetchWithCsrf('/api/upload', {
           method: 'POST',
           body: formData
         })

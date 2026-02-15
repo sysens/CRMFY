@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Music2 } from "lucide-react"
 
 import { TikTokCard } from "@/components/ui/integration-card"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface TikTokChannelAccount {
   id: string
@@ -90,7 +91,7 @@ export function TikTokSettings() {
     setErrorMessage(null)
     try {
       const params = new URLSearchParams({ id: activeAccount.id })
-      const res = await fetch(`/api/integrations/tiktok/status?${params.toString()}`, {
+      const res = await fetchWithCsrf(`/api/integrations/tiktok/status?${params.toString()}`, {
         method: "DELETE",
       })
       if (!res.ok) {

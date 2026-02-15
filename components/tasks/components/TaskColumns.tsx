@@ -34,6 +34,7 @@ import type { Task, TaskBucket, TaskColumn } from '../types'
 import { TaskCard } from '../TaskCard'
 import { bucketDueAt } from '../utils/dateUtils'
 import { logger } from '@/lib/utils/logger'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface SortableTaskItemProps {
   task: Task
@@ -244,7 +245,7 @@ export function TaskColumns({
       if (task) {
         try {
           const nextDueAt = bucketDueAt(overColumnId as TaskBucket, task.dueAt)
-          await fetch(`/api/tasks/${task.id}`, {
+          await fetchWithCsrf(`/api/tasks/${task.id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dueAt: nextDueAt.toISOString() }),

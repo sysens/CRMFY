@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   CONFIRM_DELETE_DEALS_TEXT,
   SUCCESS_DEAL_DELETED,
@@ -51,7 +52,7 @@ export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsRe
           onClick: async () => {
             setIsBulkDeleting(true)
             try {
-              const res = await fetch('/api/deals/bulk', {
+              const res = await fetchWithCsrf('/api/deals/bulk', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -85,7 +86,7 @@ export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsRe
       setIsBulkMoving(true)
       
       try {
-        const res = await fetch('/api/deals/bulk', {
+        const res = await fetchWithCsrf('/api/deals/bulk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

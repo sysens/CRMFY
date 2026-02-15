@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { requireRole } from "@/lib/server/tenant"
 
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
   requireRole(auth, Role.admin)
 

@@ -125,7 +125,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       orderBy: { order: "asc" },
     }),
     prisma.workspaceMember.findMany({
-      where: { workspaceId },
+      where: {
+        workspaceId,
+        ...(canViewAll ? {} : { userId: auth.user.id }),
+      },
       select: {
         user: {
           select: {

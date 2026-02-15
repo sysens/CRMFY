@@ -47,10 +47,12 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     filters.userId,
     filters.pipelineIdFilter
   )
+  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
   const now = new Date()
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-  const startOfToday = new Date(now.getTime() - filters.tzOffsetMinutes * 60_000)
-  startOfToday.setHours(0, 0, 0, 0)
+  const startOfToday = new Date(now.getTime() - safeTzOffsetMinutes * 60_000)
+  startOfToday.setUTCHours(0, 0, 0, 0)
+  startOfToday.setTime(startOfToday.getTime() + safeTzOffsetMinutes * 60_000)
 
   const [aggregates, priorityStatsRaw, errorStatsData, recentActivities] = await Promise.all([
     Promise.all([
@@ -165,15 +167,15 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     const startOfLocalDay = (date: Date) => {
       // mirror getPeriodBoundaries() logic: shift to local, snap to 00:00 UTC, shift back
       const d = new Date(date.getTime())
-      d.setTime(d.getTime() - filters.tzOffsetMinutes * 60_000)
+      d.setTime(d.getTime() - safeTzOffsetMinutes * 60_000)
       d.setUTCHours(0, 0, 0, 0)
-      d.setTime(d.getTime() + filters.tzOffsetMinutes * 60_000)
+      d.setTime(d.getTime() + safeTzOffsetMinutes * 60_000)
       return d
     }
 
     const localDayKey = (dt: Date) => {
       // bucket key by user's local day
-      const shifted = new Date(dt.getTime() - filters.tzOffsetMinutes * 60_000)
+      const shifted = new Date(dt.getTime() - safeTzOffsetMinutes * 60_000)
       const y = shifted.getUTCFullYear()
       const m = String(shifted.getUTCMonth() + 1).padStart(2, "0")
       const d = String(shifted.getUTCDate()).padStart(2, "0")

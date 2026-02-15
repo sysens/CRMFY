@@ -7,41 +7,68 @@ import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
+type WorkflowJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | WorkflowJsonValue[]
+  | { [key: string]: WorkflowJsonValue }
+
+const workflowJsonValueSchema: z.ZodType<WorkflowJsonValue> = z.lazy(() =>
+  z.union([
+    z.string().max(2000),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+    z.array(workflowJsonValueSchema).max(50),
+    z.record(z.string().max(80), workflowJsonValueSchema).refine(
+      (obj) => Object.keys(obj).length <= 100,
+      "Too many object keys"
+    ),
+  ])
+)
+
+const workflowJsonObjectSchema = z.record(z.string().max(80), workflowJsonValueSchema).refine(
+  (obj) => Object.keys(obj).length <= 100,
+  "Too many object keys"
+)
+
 const workflowCreateSchema = z.object({
-  name: z.string().min(1).max(100),
-  description: z.string().optional().nullable(),
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(1000).optional().nullable(),
   trigger: z.object({
-    type: z.string(),
-    config: z.record(z.unknown()).optional(),
+    type: z.string().min(1).max(80),
+    config: workflowJsonObjectSchema.optional(),
   }),
   nodes: z.array(z.object({
-    id: z.string(),
-    type: z.string(),
-    config: z.record(z.unknown()),
-    position: z.object({ x: z.number(), y: z.number() }),
-    nextNodes: z.array(z.string()).default([]),
-  })).optional(),
+    id: z.string().min(1).max(120),
+    type: z.string().min(1).max(80),
+    config: workflowJsonObjectSchema,
+    position: z.object({ x: z.number().finite(), y: z.number().finite() }),
+    nextNodes: z.array(z.string().min(1).max(120)).max(20).default([]),
+  })).max(50).optional(),
   isActive: z.boolean().default(true),
 })
 
 const workflowUpdateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().optional().nullable(),
+  name: z.string().trim().min(1).max(100).optional(),
+  description: z.string().max(1000).optional().nullable(),
   trigger: z.object({
-    type: z.string(),
-    config: z.record(z.unknown()).optional(),
+    type: z.string().min(1).max(80),
+    config: workflowJsonObjectSchema.optional(),
   }).optional(),
   isActive: z.boolean().optional(),
 })
 
 const nodesUpdateSchema = z.object({
   nodes: z.array(z.object({
-    id: z.string(),
-    type: z.string(),
-    config: z.record(z.unknown()),
-    position: z.object({ x: z.number(), y: z.number() }),
-    nextNodes: z.array(z.string()).default([]),
-  })),
+    id: z.string().min(1).max(120),
+    type: z.string().min(1).max(80),
+    config: workflowJsonObjectSchema,
+    position: z.object({ x: z.number().finite(), y: z.number().finite() }),
+    nextNodes: z.array(z.string().min(1).max(120)).max(20).default([]),
+  })).max(50),
 })
 
 async function ensureWorkflowPermission(
@@ -95,7 +122,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = workflowCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   const workflow = await prisma.$transaction(async (tx) => {
@@ -149,7 +176,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (action === "nodes") {
     const parsed = nodesUpdateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
     }
 
     await prisma.$transaction(async (tx) => {
@@ -179,7 +206,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = workflowUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   const workflow = await prisma.workflow.update({

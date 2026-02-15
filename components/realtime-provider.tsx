@@ -3,6 +3,7 @@
 import * as React from "react"
 import Pusher from "pusher-js"
 import { toast } from "sonner"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface Notification {
   title?: string
@@ -64,10 +65,10 @@ export function RealtimeProvider({
     if (!pusher || !workspaceId) return
     
     // Pusher da client-to-client events uchun API route kerak
-    fetch("/api/pusher/typing", {
+    fetchWithCsrf("/api/pusher/typing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workspaceId, conversationId, isTyping }),
+      body: JSON.stringify({ conversationId, isTyping }),
     }).catch(console.error)
   }, [pusher, workspaceId])
 

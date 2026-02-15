@@ -2,6 +2,7 @@ import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { redis } from "@/lib/server/redis"
@@ -294,6 +295,10 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   requireRole(auth, Role.admin)
 
   const account = await prisma.channelAccount.findFirst({

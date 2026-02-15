@@ -21,16 +21,25 @@ import {
   DEFAULT_STAGE_PROBABILITIES,
 } from "./analytics.types"
 
+interface AnalyticsScope {
+  canViewAllDeals: boolean
+  userId: string
+}
+
 export class AnalyticsService {
   /**
    * Get complete analytics for a workspace
    * Includes funnel, manager efficiency, and sales forecast
    */
-  async getAnalytics(workspaceId: string): Promise<AnalyticsResult> {
+  async getAnalytics(workspaceId: string, scope?: AnalyticsScope): Promise<AnalyticsResult> {
+    const resolvedScope: AnalyticsScope = scope ?? {
+      canViewAllDeals: true,
+      userId: "",
+    }
     const [funnel, efficiency, forecast] = await Promise.all([
-      this.getFunnelAnalytics(workspaceId),
-      this.getManagerEfficiency(workspaceId),
-      this.getSalesForecast(workspaceId),
+      this.getFunnelAnalytics(workspaceId, resolvedScope),
+      this.getManagerEfficiency(workspaceId, resolvedScope),
+      this.getSalesForecast(workspaceId, resolvedScope),
     ])
 
     logger.debug({
@@ -46,7 +55,8 @@ export class AnalyticsService {
    * Get funnel analytics for all pipelines
    * Calculates stage-by-stage conversion rates
    */
-  async getFunnelAnalytics(workspaceId: string): Promise<FunnelPipeline[]> {
+  async getFunnelAnalytics(workspaceId: string, scope: AnalyticsScope): Promise<FunnelPipeline[]> {
+    const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
     const pipelines = await prisma.pipeline.findMany({
       where: { workspaceId, deletedAt: null },
       include: {
@@ -55,7 +65,7 @@ export class AnalyticsService {
           orderBy: { order: "asc" },
           include: {
             _count: {
-              select: { deals: { where: { deletedAt: null } } },
+              select: { deals: { where: { deletedAt: null, ...ownerWhere } } },
             },
           },
         },
@@ -83,7 +93,39 @@ export class AnalyticsService {
    * Get manager efficiency metrics
    * Includes deals count, win rate, and total revenue per manager
    */
-  async getManagerEfficiency(workspaceId: string): Promise<ManagerEfficiency[]> {
+  async getManagerEfficiency(workspaceId: string, scope: AnalyticsScope): Promise<ManagerEfficiency[]> {
+    if (!scope.canViewAllDeals) {
+      const user = await prisma.user.findFirst({
+        where: {
+          id: scope.userId,
+          memberships: { some: { workspaceId } },
+        },
+        include: {
+          ownedDeals: {
+            where: { workspaceId, deletedAt: null },
+          },
+        },
+      })
+      if (!user) return []
+
+      const totalDeals = user.ownedDeals.length
+      const wonDeals = user.ownedDeals.filter((d) => d.status === "won").length
+      const totalRevenue = user.ownedDeals
+        .filter((d) => d.status === "won")
+        .reduce((sum, d) => sum + d.valueCents, 0)
+
+      return [
+        {
+          id: user.id,
+          name: user.name ?? user.email,
+          totalDeals,
+          wonDeals,
+          winRate: totalDeals > 0 ? Math.round((wonDeals / totalDeals) * 100) : 0,
+          totalRevenue: totalRevenue / 100,
+        },
+      ]
+    }
+
     const managers = await prisma.user.findMany({
       where: {
         memberships: { some: { workspaceId } },
@@ -117,9 +159,10 @@ export class AnalyticsService {
    * Get sales forecast based on weighted probability
    * Uses stage-based probability to predict revenue
    */
-  async getSalesForecast(workspaceId: string): Promise<SalesForecast> {
+  async getSalesForecast(workspaceId: string, scope: AnalyticsScope): Promise<SalesForecast> {
+    const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
     const deals = await prisma.deal.findMany({
-      where: { workspaceId, deletedAt: null, status: "open" },
+      where: { workspaceId, deletedAt: null, status: "open", ...ownerWhere },
       include: { stage: true },
     })
 
@@ -140,7 +183,16 @@ export class AnalyticsService {
    * Get sales velocity metrics
    * Calculates average deal value, cycle time, and velocity
    */
-  async getSalesVelocity(workspaceId: string, days: number = 30): Promise<SalesVelocityResult> {
+  async getSalesVelocity(
+    workspaceId: string,
+    days: number = 30,
+    scope?: AnalyticsScope
+  ): Promise<SalesVelocityResult> {
+    const resolvedScope: AnalyticsScope = scope ?? {
+      canViewAllDeals: true,
+      userId: "",
+    }
+    const ownerWhere = resolvedScope.canViewAllDeals ? {} : { ownerId: resolvedScope.userId }
     const startDate = new Date()
     startDate.setDate(startDate.getDate() - days)
 
@@ -150,6 +202,7 @@ export class AnalyticsService {
         deletedAt: null,
         status: "won",
         closedAt: { gte: startDate },
+        ...ownerWhere,
       },
       select: {
         id: true,
@@ -164,6 +217,7 @@ export class AnalyticsService {
         workspaceId,
         deletedAt: null,
         closedAt: { gte: startDate },
+        ...ownerWhere,
       },
     })
 
@@ -207,7 +261,17 @@ export class AnalyticsService {
    * Get ROI metrics by lead source
    * Uses MarketingSpend table for investment tracking
    */
-  async getROIMetrics(workspaceId: string, periodStart?: Date, periodEnd?: Date): Promise<ROIMetrics> {
+  async getROIMetrics(
+    workspaceId: string,
+    periodStart?: Date,
+    periodEnd?: Date,
+    scope?: AnalyticsScope
+  ): Promise<ROIMetrics> {
+    const resolvedScope: AnalyticsScope = scope ?? {
+      canViewAllDeals: true,
+      userId: "",
+    }
+    const ownerWhere = resolvedScope.canViewAllDeals ? {} : { ownerId: resolvedScope.userId }
     const now = new Date()
     const defaultStart = new Date(now.getFullYear(), now.getMonth(), 1)
     const defaultEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
@@ -223,19 +287,22 @@ export class AnalyticsService {
             where: { 
               deletedAt: null, 
               status: "won",
-              closedAt: { gte: start, lte: end }
+              closedAt: { gte: start, lte: end },
+              ...ownerWhere,
             },
             select: { valueCents: true, utmSource: true },
           },
         },
       }),
-      prisma.marketingSpend.findMany({
-        where: {
-          workspaceId,
-          periodStart: { gte: start },
-          periodEnd: { lte: end },
-        },
-      }),
+      resolvedScope.canViewAllDeals
+        ? prisma.marketingSpend.findMany({
+            where: {
+              workspaceId,
+              periodStart: { gte: start },
+              periodEnd: { lte: end },
+            },
+          })
+        : Promise.resolve([]),
     ])
 
     const spendBySource = new Map<string, number>()

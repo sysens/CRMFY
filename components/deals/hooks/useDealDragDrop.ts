@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import type { Deal, DealColumn } from '../types'
 import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface UseDealDragDropReturn {
   activeDeal: Deal | null
@@ -113,7 +114,7 @@ export function useDealDragDrop(
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
       try {
-        const res = await fetch(`/api/deals/${activeId}/move-stage`, {
+        const res = await fetchWithCsrf(`/api/deals/${activeId}/move-stage`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ stageId: overColumnId })

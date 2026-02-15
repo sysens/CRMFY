@@ -1,8 +1,10 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Facebook } from "lucide-react"
+
 import { FacebookCard } from "@/components/ui/integration-card"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { t } from "@/lib/i18n/uz"
 
 interface FacebookPage {
@@ -16,37 +18,150 @@ interface FacebookStatus {
   page?: FacebookPage
 }
 
+interface FacebookStatusApiResponse {
+  account: {
+    id: string
+    name: string
+    status: string
+    pageName?: string
+    createdAt: string
+  } | null
+}
+
+interface FacebookPageOption {
+  id: string
+  name: string
+}
+
+interface FacebookConnectResponse {
+  error?: string
+  step?: string
+  oauthUrl?: string
+  state?: string
+  pages?: FacebookPageOption[]
+}
+
+function cleanFacebookOAuthParams() {
+  if (typeof window === "undefined") return
+  const url = new URL(window.location.href)
+  const keys = ["facebook_code", "facebook_state", "facebook_error"]
+  let changed = false
+  for (const key of keys) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key)
+      changed = true
+    }
+  }
+  if (changed) {
+    window.history.replaceState({}, "", url.toString())
+  }
+}
+
 export function FacebookSettings() {
   const [status, setStatus] = useState<FacebookStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
 
-  useEffect(() => {
-    fetchStatus()
-  }, [])
-
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/integrations/facebook/status")
-      if (res.ok) {
-        const data = await res.json()
-        setStatus(data)
+      if (!res.ok) return
+
+      const data = (await res.json()) as FacebookStatusApiResponse
+      if (!data.account) {
+        setStatus({ connected: false })
+        return
       }
+      setStatus({
+        connected: true,
+        page: {
+          id: data.account.id,
+          name: data.account.pageName || data.account.name,
+          connectedAt: data.account.createdAt,
+        },
+      })
     } catch (error) {
       console.error("Failed to fetch Facebook status:", error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  const handleOAuthCallback = useCallback(
+    async (code: string, state: string) => {
+      try {
+        const callbackRes = await fetchWithCsrf("/api/integrations/facebook/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ step: "callback", code, state }),
+        })
+        const callbackData = (await callbackRes.json().catch(() => ({}))) as FacebookConnectResponse
+        if (!callbackRes.ok || callbackData.error) {
+          cleanFacebookOAuthParams()
+          return
+        }
+
+        if (callbackData.step === "select_page") {
+          const firstPage = callbackData.pages?.[0]
+          if (!firstPage || !callbackData.state) {
+            cleanFacebookOAuthParams()
+            return
+          }
+
+          await fetchWithCsrf("/api/integrations/facebook/connect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              step: "select_page",
+              state: callbackData.state,
+              pageId: firstPage.id,
+              pageName: firstPage.name,
+            }),
+          })
+        }
+
+        cleanFacebookOAuthParams()
+        await fetchStatus()
+      } catch (error) {
+        cleanFacebookOAuthParams()
+        console.error("Failed to finalize Facebook callback:", error)
+      }
+    },
+    [fetchStatus]
+  )
+
+  useEffect(() => {
+    void fetchStatus()
+    if (typeof window === "undefined") return
+
+    const params = new URLSearchParams(window.location.search)
+    const oauthError = params.get("facebook_error")
+    if (oauthError) {
+      cleanFacebookOAuthParams()
+      return
+    }
+
+    const code = params.get("facebook_code")
+    const state = params.get("facebook_state")
+    if (code && state) {
+      void handleOAuthCallback(code, state)
+    }
+  }, [fetchStatus, handleOAuthCallback])
 
   const handleConnect = async () => {
     setConnecting(true)
     try {
-      const res = await fetch("/api/integrations/facebook/connect")
+      const res = await fetchWithCsrf("/api/integrations/facebook/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: "initiate" }),
+      })
       if (res.ok) {
-        const data = await res.json()
-        if (data.authUrl) window.location.href = data.authUrl
+        const data = (await res.json().catch(() => ({}))) as FacebookConnectResponse
+        if (data.oauthUrl) {
+          window.location.href = data.oauthUrl
+        }
       }
     } catch (error) {
       console.error("Failed to connect Facebook:", error)
@@ -58,8 +173,10 @@ export function FacebookSettings() {
   const handleDisconnect = async () => {
     setDisconnecting(true)
     try {
-      const res = await fetch("/api/integrations/facebook/disconnect", { method: "POST" })
-      if (res.ok) setStatus({ connected: false })
+      const res = await fetchWithCsrf("/api/integrations/facebook/status", { method: "DELETE" })
+      if (res.ok) {
+        setStatus({ connected: false })
+      }
     } catch (error) {
       console.error("Failed to disconnect Facebook:", error)
     } finally {

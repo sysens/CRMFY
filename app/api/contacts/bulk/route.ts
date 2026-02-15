@@ -29,6 +29,36 @@ export async function PATCH(req: NextRequest) {
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+  }
+
+  if (ownerId !== undefined) {
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: ownerId,
+        },
+      },
+      select: { userId: true },
+    })
+    if (!ownerMembership) {
+      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+    }
+  }
+
+  if (leadSourceId !== undefined) {
+    const source = await prisma.leadSource.findFirst({
+      where: { id: leadSourceId, workspaceId },
+      select: { id: true },
+    })
+    if (!source) {
+      return NextResponse.json({ error: "Lead source not found" }, { status: 400 })
+    }
+  }
+
   const data: { ownerId?: string | null; leadSourceId?: string | null } = {}
   if (ownerId !== undefined) data.ownerId = ownerId
   if (leadSourceId !== undefined) data.leadSourceId = leadSourceId
@@ -39,7 +69,7 @@ export async function PATCH(req: NextRequest) {
 
   const result = await prisma.contact.updateMany({
     where: {
-      id: { in: ids },
+      id: { in: uniqueIds },
       workspaceId,
     },
     data,
@@ -49,7 +79,7 @@ export async function PATCH(req: NextRequest) {
     action: AuditAction.UPDATE,
     entityType: "contact",
     entityId: "bulk",
-    payload: { ids, data },
+    payload: { ids: uniqueIds, data },
     userId: auth.user.id,
     workspaceId,
   })
@@ -67,12 +97,15 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { ids } = parsed.data
+  const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+  }
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
   const contacts = await prisma.contact.findMany({
-    where: { id: { in: ids }, workspaceId, deletedAt: null },
+    where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
     select: { id: true }
   })
 
@@ -86,7 +119,7 @@ export async function DELETE(req: NextRequest) {
     action: AuditAction.DELETE,
     entityType: "contact",
     entityId: "bulk",
-    payload: { ids },
+    payload: { ids: uniqueIds },
     userId: auth.user.id,
     workspaceId,
   })

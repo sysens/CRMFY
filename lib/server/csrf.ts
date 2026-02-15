@@ -62,31 +62,10 @@ interface CsrfValidationResult {
 export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidationResult> {
   // Try to get token from header first
   let headerToken = req.headers.get(CSRF_HEADER_NAME)
-  
+
   const contentType = req.headers.get('content-type') || ''
   const cookieToken = req.cookies.get(CSRF_TOKEN_NAME)?.value
 
-  // #region agent log
-  fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      sessionId: 'debug-session',
-      runId: 'pre-fix',
-      hypothesisId: 'H1',
-      location: 'csrf.ts:67',
-      message: 'CSRF header/cookie presence',
-      data: {
-        path: req.nextUrl.pathname,
-        hasHeaderToken: !!headerToken,
-        hasCookieToken: !!cookieToken,
-        isMultipart: contentType.includes('multipart/form-data'),
-      },
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {})
-  // #endregion agent log
-  
   // If no header token, try to get from FormData (for file uploads)
   if (!headerToken) {
     if (contentType.includes('multipart/form-data')) {
@@ -94,42 +73,19 @@ export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidatio
         // Clone the request to avoid consuming the body
         const clonedReq = req.clone()
         const formData = await clonedReq.formData()
-        headerToken = formData.get('csrfToken') as string | null
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId: 'debug-session',
-            runId: 'pre-fix',
-            hypothesisId: 'H2',
-            location: 'csrf.ts:88',
-            message: 'FormData csrfToken presence',
-            data: { path: req.nextUrl.pathname, hasFormDataToken: !!headerToken },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {})
-        // #endregion agent log
-      } catch (e) {
-        // #region agent log
-        fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId: 'debug-session',
-            runId: 'pre-fix',
-            hypothesisId: 'H3',
-            location: 'csrf.ts:98',
-            message: 'FormData parse error',
-            data: { path: req.nextUrl.pathname },
-            timestamp: Date.now(),
-          }),
-        }).catch(() => {})
-        // #endregion agent log
+        const formToken = formData.get('csrfToken')
+        if (typeof formToken === 'string') {
+          headerToken = formToken
+        }
+      } catch {
+        logger.warn(
+          { method: req.method, path: req.nextUrl.pathname },
+          "[CSRF] FormData parsing failed while reading csrfToken"
+        )
       }
     }
   }
-  
+
   if (!headerToken) {
     logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing header token")
     return { valid: false, reason: 'missing_header' }

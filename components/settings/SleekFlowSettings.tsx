@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface SleekFlowAccount {
   id: string
@@ -54,7 +55,7 @@ export const SleekFlowSettings = () => {
     setConnecting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/sleekflow/connect", {
+      const res = await fetchWithCsrf("/api/integrations/sleekflow/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey, name: accountName }),
@@ -80,7 +81,7 @@ export const SleekFlowSettings = () => {
     setDeleting(accountId)
     setError(null)
     try {
-      const res = await fetch(`/api/integrations/sleekflow/status?id=${accountId}`, { method: "DELETE" })
+      const res = await fetchWithCsrf(`/api/integrations/sleekflow/status?id=${accountId}`, { method: "DELETE" })
       if (!res.ok) {
         const body = await res.json()
         throw new Error(body.error || "Uzishda xatolik")

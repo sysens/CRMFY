@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 interface LinkModalProps {
   open: boolean;
@@ -36,7 +37,7 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
     if (!contactId && !dealId) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/inbox/conversations/${conversationId}/link`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}/link`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contactId: contactId || undefined, dealId: dealId || undefined }),

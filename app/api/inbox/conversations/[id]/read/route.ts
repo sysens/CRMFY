@@ -4,6 +4,7 @@ import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -13,6 +14,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
     return NextResponse.json({ error: "Missing permission: inbox:edit" }, { status: 403 })
   }

@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const baseWhere = {
     workspaceId,
+    deletedAt: null,
     archivedAt: null,
     ...(canViewAll ? {} : { ownerId: auth.user.id }),
   }

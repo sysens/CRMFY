@@ -49,11 +49,12 @@ function buildDateFilters(filters: DashboardFilters): DateFilters {
   }
 }
 
-async function fetchTaskStats(workspaceId: string, tzOffsetMinutes: number): Promise<TaskStats> {
+async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
+  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
   const now = new Date()
-  const startOfToday = new Date(now.getTime() - tzOffsetMinutes * MS_PER_MINUTE)
+  const startOfToday = new Date(now.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
   startOfToday.setUTCHours(0, 0, 0, 0)
-  startOfToday.setTime(startOfToday.getTime() + tzOffsetMinutes * MS_PER_MINUTE)
+  startOfToday.setTime(startOfToday.getTime() + safeTzOffsetMinutes * MS_PER_MINUTE)
   
   const endOfToday = new Date(startOfToday)
   endOfToday.setUTCHours(23, 59, 59, 999)
@@ -62,8 +63,23 @@ async function fetchTaskStats(workspaceId: string, tzOffsetMinutes: number): Pro
   const endOfTomorrow = new Date(startOfTomorrow)
   endOfTomorrow.setUTCHours(23, 59, 59, 999)
 
+  const where: Prisma.TaskWhereInput = {
+    workspaceId: filters.workspaceId,
+    deletedAt: null,
+    isDone: false,
+  }
+  if (filters.branchIdFilter) {
+    where.deal = { branchId: filters.branchIdFilter }
+  }
+  if (!filters.canViewAllDeals) {
+    where.OR = [
+      { ownerId: filters.userId },
+      { assignees: { some: { id: filters.userId } } },
+    ]
+  }
+
   const tasks = await prisma.task.findMany({
-    where: { workspaceId, deletedAt: null, isDone: false },
+    where,
     select: { dueAt: true, isDone: true },
   })
 
@@ -125,25 +141,25 @@ async function fetchDealGroupStats(
   const stages = new Map<string, { count: number; valueCents: bigint; pipelineId: string }>()
 
   for (const deal of deals) {
-    const existing = managers.get(deal.ownerId) || { count: 0, valueCents: BigInt(0) }
-    managers.set(deal.ownerId, { 
-      count: existing.count + 1, 
-      valueCents: existing.valueCents + BigInt(deal.valueCents || 0) 
-    })
-
-    const srcExisting = leadSources.get(deal.leadSourceId) || { count: 0, valueCents: BigInt(0) }
-    leadSources.set(deal.leadSourceId, { 
-      count: srcExisting.count + 1, 
-      valueCents: srcExisting.valueCents + BigInt(deal.valueCents || 0) 
-    })
-
-    const branchExisting = branches.get(deal.branchId) || { count: 0, valueCents: BigInt(0) }
-    branches.set(deal.branchId, { 
-      count: branchExisting.count + 1, 
-      valueCents: branchExisting.valueCents + BigInt(deal.valueCents || 0) 
-    })
-
     if (deal.status === "open") {
+      const existing = managers.get(deal.ownerId) || { count: 0, valueCents: BigInt(0) }
+      managers.set(deal.ownerId, { 
+        count: existing.count + 1, 
+        valueCents: existing.valueCents + BigInt(deal.valueCents || 0) 
+      })
+
+      const srcExisting = leadSources.get(deal.leadSourceId) || { count: 0, valueCents: BigInt(0) }
+      leadSources.set(deal.leadSourceId, { 
+        count: srcExisting.count + 1, 
+        valueCents: srcExisting.valueCents + BigInt(deal.valueCents || 0) 
+      })
+
+      const branchExisting = branches.get(deal.branchId) || { count: 0, valueCents: BigInt(0) }
+      branches.set(deal.branchId, { 
+        count: branchExisting.count + 1, 
+        valueCents: branchExisting.valueCents + BigInt(deal.valueCents || 0) 
+      })
+
       const prioKey = deal.priority || "none"
       priorities.set(prioKey, (priorities.get(prioKey) || 0) + 1)
     }
@@ -160,46 +176,131 @@ async function fetchDealGroupStats(
 }
 
 async function fetchManagerStatsFromGrouped(
-  groupedStats: DealGroupStats
+  groupedStats: DealGroupStats,
+  workspaceId: string,
+  branchIdFilter?: string,
+  canViewAllDeals: boolean = true,
+  userId?: string
 ) {
-  const ownerIds = Array.from(groupedStats.managers.keys()).filter((id): id is string => !!id)
-  const users = ownerIds.length 
-    ? await prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } }) 
-    : []
-  const userMap = new Map(users.map((u) => [u.id, u.name]))
-  
-  return Array.from(groupedStats.managers.entries()).map(([ownerId, stats]) => ({
-    id: ownerId || "unassigned",
-    name: ownerId ? userMap.get(ownerId) || "Unknown" : "Unassigned",
-    dealCount: stats.count,
-    totalValueCents: Number(stats.valueCents),
-  }))
+  if (!canViewAllDeals && userId) {
+    const member = await prisma.workspaceMember.findFirst({
+      where: {
+        workspaceId,
+        userId,
+        ...(branchIdFilter ? { branchId: branchIdFilter } : {}),
+      },
+      select: {
+        userId: true,
+        user: { select: { id: true, name: true } },
+      },
+    })
+
+    if (!member) return []
+
+    const stats = groupedStats.managers.get(member.userId)
+    return [
+      {
+        id: member.user.id,
+        name: member.user.name || "Unknown",
+        dealCount: stats?.count || 0,
+        totalValueCents: Number(stats?.valueCents || 0),
+      },
+    ]
+  }
+
+  const members = await prisma.workspaceMember.findMany({
+    where: {
+      workspaceId,
+      ...(branchIdFilter ? { branchId: branchIdFilter } : {}),
+    },
+    select: {
+      userId: true,
+      user: { select: { id: true, name: true } },
+    },
+  })
+
+  return members
+    .map((member) => {
+      const stats = groupedStats.managers.get(member.userId)
+      return {
+        id: member.user.id,
+        name: member.user.name || "Unknown",
+        dealCount: stats?.count || 0,
+        totalValueCents: Number(stats?.valueCents || 0),
+      }
+    })
+    .sort((a, b) => b.totalValueCents - a.totalValueCents)
 }
 
 async function fetchLeadSourceStatsFromGrouped(
-  groupedStats: DealGroupStats
+  groupedStats: DealGroupStats,
+  workspaceId: string,
+  canViewAllDeals: boolean = true
 ) {
-  const sourceIds = Array.from(groupedStats.leadSources.keys()).filter((id): id is string => !!id)
-  const sources = sourceIds.length 
-    ? await prisma.leadSource.findMany({ where: { id: { in: sourceIds } }, select: { id: true, name: true } }) 
-    : []
-  const sourceMap = new Map(sources.map((s) => [s.id, s.name]))
-  
-  return Array.from(groupedStats.leadSources.entries()).map(([sourceId, stats]) => ({
-    id: sourceId || "unknown",
-    name: sourceId ? sourceMap.get(sourceId) || "Unknown" : "No Source",
-    dealCount: stats.count,
-    totalValueCents: Number(stats.valueCents),
-  }))
+  const visibleSourceIds = Array.from(groupedStats.leadSources.keys()).filter(
+    (id): id is string => Boolean(id)
+  )
+
+  if (!canViewAllDeals) {
+    if (visibleSourceIds.length === 0) return []
+
+    const visibleSources = await prisma.leadSource.findMany({
+      where: {
+        workspaceId,
+        id: { in: visibleSourceIds },
+      },
+      select: { id: true, name: true },
+    })
+
+    return visibleSources
+      .map((source) => {
+        const stats = groupedStats.leadSources.get(source.id)
+        return {
+          id: source.id,
+          name: source.name,
+          dealCount: stats?.count || 0,
+          totalValueCents: Number(stats?.valueCents || 0),
+        }
+      })
+      .sort((a, b) => b.totalValueCents - a.totalValueCents)
+  }
+
+  const sources = await prisma.leadSource.findMany({
+    where: { workspaceId },
+    select: { id: true, name: true },
+  })
+
+  return sources
+    .map((source) => {
+      const stats = groupedStats.leadSources.get(source.id)
+      return {
+        id: source.id,
+        name: source.name,
+        dealCount: stats?.count || 0,
+        totalValueCents: Number(stats?.valueCents || 0),
+      }
+    })
+    .sort((a, b) => b.totalValueCents - a.totalValueCents)
 }
 
 async function fetchBranchStatsFromGrouped(
   workspaceId: string,
   groupedStats: DealGroupStats,
-  wonByBranch: Map<string | null, bigint>
+  wonByBranch: Map<string | null, bigint>,
+  canViewAllDeals: boolean = true
 ) {
+  const visibleBranchIds = Array.from(
+    new Set([
+      ...Array.from(groupedStats.branches.keys()),
+      ...Array.from(wonByBranch.keys()),
+    ])
+  ).filter((id): id is string => Boolean(id))
+
   const allBranches = await prisma.branch.findMany({
-    where: { workspaceId },
+    where: {
+      workspaceId,
+      ...(canViewAllDeals ? {} : { id: { in: visibleBranchIds } }),
+    },
     select: { id: true, name: true },
   })
   
@@ -221,18 +322,33 @@ async function fetchBranchStatsFromGrouped(
 async function fetchPipelineStatsFromGrouped(
   workspaceId: string,
   pipelineIdFilter: string | undefined,
-  groupedStats: DealGroupStats
+  groupedStats: DealGroupStats,
+  canViewAllDeals: boolean = true
 ): Promise<{ pipelineStats: PipelineStats[]; allPipelines: { id: string; name: string }[] }> {
   const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId }
   if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
 
-  const pipelines = await prisma.pipeline.findMany({
-    where: pipelinesWhere,
-    include: { stages: { orderBy: { order: "asc" } } },
-    orderBy: { createdAt: "asc" },
-  })
+  const visiblePipelineIds = Array.from(
+    new Set(Array.from(groupedStats.stages.values()).map((value) => value.pipelineId))
+  ).filter((id): id is string => Boolean(id))
 
-  const allPipelines = pipelines.map((p) => ({ id: p.id, name: p.name }))
+  const [pipelines, allPipelinesList] = await Promise.all([
+    prisma.pipeline.findMany({
+      where: pipelinesWhere,
+      include: { stages: { orderBy: { order: "asc" } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.pipeline.findMany({
+      where: {
+        workspaceId,
+        ...(canViewAllDeals ? {} : { id: { in: visiblePipelineIds } }),
+      },
+      select: { id: true, name: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ])
+
+  const allPipelines = allPipelinesList.map((p) => ({ id: p.id, name: p.name }))
   const pipelineStats: PipelineStats[] = pipelines.map((pipeline) => {
     const stages: StageStats[] = pipeline.stages.map((stage) => {
       const s = groupedStats.stages.get(stage.id) || { count: 0, valueCents: BigInt(0), pipelineId: pipeline.id }
@@ -335,7 +451,15 @@ async function fetchPrevPeriodStats(
   }
 }
 
-async function fetchErrorStats(workspaceId: string, twentyFourHoursAgo: Date) {
+async function fetchErrorStats(
+  workspaceId: string,
+  twentyFourHoursAgo: Date,
+  canViewAllDeals: boolean
+) {
+  if (!canViewAllDeals) {
+    return { count: 0, recentErrors: [] as { id: string; message: string; provider: string; createdAt: Date }[] }
+  }
+
   const [errorCount, recentErrors] = await Promise.all([
     prisma.webhookLog.count({
       where: { workspaceId, status: "error", createdAt: { gte: twentyFourHoursAgo } },
@@ -363,12 +487,15 @@ async function fetchRecentActivities(
   workspaceId: string,
   period: string,
   start: Date,
-  end: Date
+  end: Date,
+  canViewAllDeals: boolean,
+  userId: string
 ) {
   const activities = await prisma.auditLog.findMany({
     where: {
       workspaceId,
       ...(period !== "all" ? { createdAt: { gte: start, lte: end } } : {}),
+      ...(!canViewAllDeals ? { userId } : {}),
     },
     orderBy: { createdAt: "desc" },
     take: DEFAULT_RECENT_ACTIVITIES_LIMIT,
@@ -463,6 +590,57 @@ function generateForecast(period: string, startOfToday: Date, end: Date): Foreca
   return forecast
 }
 
+async function fillForecastValues(
+  forecast: ForecastPoint[],
+  filters: DashboardFilters,
+  baseWhere: Prisma.DealWhereInput,
+  forecastBase: Date
+): Promise<ForecastPoint[]> {
+  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
+
+  const startOfLocalDay = (date: Date) => {
+    const d = new Date(date.getTime())
+    d.setTime(d.getTime() - safeTzOffsetMinutes * 60_000)
+    d.setUTCHours(0, 0, 0, 0)
+    d.setTime(d.getTime() + safeTzOffsetMinutes * 60_000)
+    return d
+  }
+
+  const localDayKey = (dt: Date) => {
+    const shifted = new Date(dt.getTime() - safeTzOffsetMinutes * 60_000)
+    const y = shifted.getUTCFullYear()
+    const m = String(shifted.getUTCMonth() + 1).padStart(2, "0")
+    const d = String(shifted.getUTCDate()).padStart(2, "0")
+    return `${y}-${m}-${d}`
+  }
+
+  const windowStart = startOfLocalDay(new Date(forecastBase.getTime() - (DEFAULT_FORECAST_DAYS - 1) * MS_PER_DAY))
+  const windowEnd = new Date(windowStart.getTime() + DEFAULT_FORECAST_DAYS * MS_PER_DAY - 1)
+
+  const deals = await prisma.deal.findMany({
+    where: {
+      ...baseWhere,
+      createdAt: { gte: windowStart, lte: windowEnd },
+    },
+    select: { createdAt: true },
+  })
+
+  const countsByDay = new Map<string, number>()
+  for (const deal of deals) {
+    const key = localDayKey(deal.createdAt)
+    countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
+  }
+
+  const result: ForecastPoint[] = [...forecast]
+  for (let i = 0; i < result.length; i++) {
+    const dayStart = new Date(windowStart.getTime() + i * MS_PER_DAY)
+    const key = localDayKey(dayStart)
+    result[i] = { ...result[i], value: countsByDay.get(key) || 0 }
+  }
+
+  return result
+}
+
 export async function fetchDashboardStatsOptimized(filters: DashboardFilters): Promise<DashboardStatsResponse> {
   const dateFilters = buildDateFilters(filters)
   const { createdAtFilter, closedAtFilter, prevClosedAtFilter, prevCreatedAtFilter, start, end } = dateFilters
@@ -477,8 +655,11 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
 
   const now = new Date()
   const twentyFourHoursAgo = new Date(Date.now() - HOURS_24_IN_MS)
-  const startOfToday = new Date(now.getTime() - filters.tzOffsetMinutes * MS_PER_MINUTE)
-  startOfToday.setHours(0, 0, 0, 0)
+  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
+  const startOfToday = new Date(now.getTime())
+  startOfToday.setTime(startOfToday.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
+  startOfToday.setUTCHours(0, 0, 0, 0)
+  startOfToday.setTime(startOfToday.getTime() + safeTzOffsetMinutes * MS_PER_MINUTE)
 
   const [
     groupedStats,
@@ -492,9 +673,16 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     fetchDealGroupStats(baseWhere, createdAtFilter),
     fetchDealAggregates(baseWhere, createdAtFilter, closedAtFilter),
     fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter),
-    fetchTaskStats(filters.workspaceId, filters.tzOffsetMinutes),
-    fetchErrorStats(filters.workspaceId, twentyFourHoursAgo),
-    fetchRecentActivities(filters.workspaceId, filters.period, start, end),
+    fetchTaskStats(filters),
+    fetchErrorStats(filters.workspaceId, twentyFourHoursAgo, filters.canViewAllDeals),
+    fetchRecentActivities(
+      filters.workspaceId,
+      filters.period,
+      start,
+      end,
+      filters.canViewAllDeals,
+      filters.userId
+    ),
     fetchTopDeals(baseWhere, createdAtFilter),
   ])
 
@@ -504,10 +692,26 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     leadSources,
     branchData,
   ] = await Promise.all([
-    fetchPipelineStatsFromGrouped(filters.workspaceId, filters.pipelineIdFilter, groupedStats),
-    fetchManagerStatsFromGrouped(groupedStats),
-    fetchLeadSourceStatsFromGrouped(groupedStats),
-    fetchBranchStatsFromGrouped(filters.workspaceId, groupedStats, dealAggregates.wonByBranch),
+    fetchPipelineStatsFromGrouped(
+      filters.workspaceId,
+      filters.pipelineIdFilter,
+      groupedStats,
+      filters.canViewAllDeals
+    ),
+    fetchManagerStatsFromGrouped(
+      groupedStats,
+      filters.workspaceId,
+      filters.branchIdFilter,
+      filters.canViewAllDeals,
+      filters.userId
+    ),
+    fetchLeadSourceStatsFromGrouped(groupedStats, filters.workspaceId, filters.canViewAllDeals),
+    fetchBranchStatsFromGrouped(
+      filters.workspaceId,
+      groupedStats,
+      dealAggregates.wonByBranch,
+      filters.canViewAllDeals
+    ),
   ])
 
   const wonValueCents = Number(dealAggregates.wonValueCents)
@@ -518,7 +722,13 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
   const totalOpenCountTrend = calcTrend(dealAggregates.openCount, prevPeriodStats.prevOpenCount)
 
   const avgDealDurationDays = calculateAvgDealDuration(dealAggregates.closedDeals)
-  const forecast = generateForecast(filters.period, startOfToday, end)
+  const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
+  const forecast = await fillForecastValues(
+    generateForecast(filters.period, startOfToday, end),
+    filters,
+    baseWhere,
+    forecastBase
+  )
   const targetStats = await fetchTargetStats(
     filters.workspaceId, 
     filters.period, 

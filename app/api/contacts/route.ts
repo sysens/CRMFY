@@ -317,6 +317,25 @@ export async function POST(req: NextRequest) {
   const body = parsed.data
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
+  const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")
+
+  if (!canEditAllContacts && body.ownerId && body.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Siz kontaktni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
+  }
+  if (body.ownerId) {
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: body.ownerId,
+        },
+      },
+      select: { userId: true },
+    })
+    if (!ownerMembership) {
+      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+    }
+  }
 
   try {
     const validated = await validateContactRequest(body, workspaceId)

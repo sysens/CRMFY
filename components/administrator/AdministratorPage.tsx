@@ -10,6 +10,7 @@ import { EmptyState } from './EmptyState'
 import { UserList } from './UserList'
 import { UserCreateForm } from './UserCreateForm'
 import { User, DeleteModalState } from './types'
+import { api } from '@/lib/client/api'
 
 // Phase 3: Code Splitting - Dynamic imports for modals
 const UserDeleteModal = dynamic(
@@ -38,19 +39,13 @@ export function AdministratorPage() {
 
   const handleTogglePayment = async (workspaceId: string, currentStatus: boolean) => {
     try {
-      const res = await fetch(`/api/admin/workspaces/${workspaceId}`, {
+      await api.request(`/api/admin/workspaces/${workspaceId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isPaid: !currentStatus })
       })
-      
-      if (res.ok) {
-        toast.success(currentStatus ? 'Trial holatiga o\'tkazildi' : 'Pro holatiga o\'tkazildi')
-        // Revalidate data
-        mutate()
-      } else {
-        toast.error('Yangilashda xatolik')
-      }
+      toast.success(currentStatus ? 'Trial holatiga o\'tkazildi' : 'Pro holatiga o\'tkazildi')
+      mutate()
     } catch {
       toast.error('Yangilashda xatolik')
     }

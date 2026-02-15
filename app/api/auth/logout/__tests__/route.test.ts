@@ -20,6 +20,7 @@ vi.mock('@/lib/server/audit-logger', () => ({
 
 vi.mock('@/lib/server/csrf', () => ({
   clearCsrfToken: vi.fn(),
+  validateCsrfToken: vi.fn(),
 }))
 
 import {
@@ -30,7 +31,7 @@ import {
   getAuth
 } from '@/lib/server/auth'
 import { createAuditLog, AuditAction } from '@/lib/server/audit-logger'
-import { clearCsrfToken } from '@/lib/server/csrf'
+import { clearCsrfToken, validateCsrfToken } from '@/lib/server/csrf'
 
 const mockGetAuth = vi.mocked(getAuth)
 const mockGetSessionId = vi.mocked(getSessionId)
@@ -39,6 +40,7 @@ const mockClearSessionCookie = vi.mocked(clearSessionCookie)
 const mockClearRefreshCookie = vi.mocked(clearRefreshCookie)
 const mockCreateAuditLog = vi.mocked(createAuditLog)
 const mockClearCsrfToken = vi.mocked(clearCsrfToken)
+const mockValidateCsrfToken = vi.mocked(validateCsrfToken)
 
 describe('Logout API', () => {
   let mockRequest: NextRequest
@@ -46,6 +48,7 @@ describe('Logout API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockRequest = new NextRequest('http://localhost/api/auth/logout', { method: 'POST' })
+    mockValidateCsrfToken.mockResolvedValue({ valid: true })
   })
 
   describe('Session Handling', () => {

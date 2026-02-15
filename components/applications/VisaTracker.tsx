@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
@@ -85,7 +86,7 @@ export default function VisaTracker({ applicationId }: Props) {
   const handleCreateVisa = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/applications/${applicationId}/visa`, {
+      const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -105,7 +106,7 @@ export default function VisaTracker({ applicationId }: Props) {
   }
 
   const handleUpdateStatus = async (status: VisaAppStatus) => {
-    const res = await fetch(`/api/applications/${applicationId}/visa`, {
+    const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -120,7 +121,7 @@ export default function VisaTracker({ applicationId }: Props) {
   const handleAddEvent = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/applications/${applicationId}/visa?action=add-event`, {
+      const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa?action=add-event`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(eventForm),

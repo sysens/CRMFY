@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
-import { checkPermission } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
 
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
+  const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
+  const ownerScope = canViewAllContacts ? undefined : userId
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -53,7 +55,11 @@ export async function GET(req: NextRequest) {
   }
 
   const totalCount = await prisma.contact.count({
-    where: { workspaceId, deletedAt: null },
+    where: {
+      workspaceId,
+      deletedAt: null,
+      ...(ownerScope ? { ownerId: ownerScope } : {}),
+    },
   })
 
   await createAuditLog({
@@ -137,7 +143,11 @@ export async function GET(req: NextRequest) {
 
         while (true) {
           const contacts = await prisma.contact.findMany({
-            where: { workspaceId, deletedAt: null },
+            where: {
+              workspaceId,
+              deletedAt: null,
+              ...(ownerScope ? { ownerId: ownerScope } : {}),
+            },
             include: { leadSource: true, owner: true },
             orderBy: { createdAt: "desc" },
             skip,

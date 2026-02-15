@@ -3,7 +3,8 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -16,6 +17,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
     return NextResponse.json({ error: "Missing permission: inbox:edit" }, { status: 403 })
   }
@@ -49,19 +52,27 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   if (contactId) {
     const contact = await prisma.contact.findFirst({
-      where: { id: contactId, workspaceId },
+      where: { id: contactId, workspaceId, deletedAt: null },
+      select: { id: true, ownerId: true },
     })
     if (!contact) {
       return NextResponse.json({ error: "Contact not found" }, { status: 404 })
+    }
+    if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
+      return NextResponse.json({ error: "Forbidden: No access to contact" }, { status: 403 })
     }
   }
 
   if (dealId) {
     const deal = await prisma.deal.findFirst({
-      where: { id: dealId, workspaceId },
+      where: { id: dealId, workspaceId, deletedAt: null },
+      select: { id: true, ownerId: true },
     })
     if (!deal) {
       return NextResponse.json({ error: "Deal not found" }, { status: 404 })
+    }
+    if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
+      return NextResponse.json({ error: "Forbidden: No access to deal" }, { status: 403 })
     }
   }
 

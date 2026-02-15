@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   PREPARING: { label: 'Tayyorlanmoqda', color: 'bg-gray-500' },
@@ -91,7 +92,7 @@ export default function ApplicationsSettings() {
   }, [pagination.page, statusFilter])
 
   const handleStatusUpdate = async (id: string, status: string) => {
-    const res = await fetch(`/api/applications/${id}`, {
+    const res = await fetchWithCsrf(`/api/applications/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),

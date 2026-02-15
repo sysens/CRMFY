@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -13,6 +13,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
   }
   const workspaceId = auth.workspace.id
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
+  const ownerScope = canViewAllDeals ? undefined : auth.user.id
 
   const [wonDeals, openDeals, stages] = await Promise.all([
     prisma.deal.findMany({
@@ -20,6 +22,7 @@ export async function GET(req: NextRequest) {
         workspaceId,
         status: "won",
         deletedAt: null,
+        ...(ownerScope ? { ownerId: ownerScope } : {}),
       },
       select: {
         id: true,
@@ -32,6 +35,7 @@ export async function GET(req: NextRequest) {
         workspaceId,
         status: "open",
         deletedAt: null,
+        ...(ownerScope ? { ownerId: ownerScope } : {}),
       },
       select: {
         id: true,

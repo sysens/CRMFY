@@ -23,6 +23,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
 import { useRealtime } from '@/components/realtime-provider';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 interface SearchContact {
   id: string;
@@ -117,7 +118,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   }, []);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetchWithCsrf('/api/auth/logout', { method: 'POST' });
     router.push('/login');
     router.refresh();
   };

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
 import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
+import { sanitizeEmail, sanitizePhoneNumber, sanitizeText } from "@/lib/server/sanitize"
 import { z } from "zod"
 
 export const dynamic = "force-dynamic"
@@ -12,13 +14,13 @@ interface RouteParams {
 }
 
 const updateLeadSchema = z.object({
-  status: z.string().optional(),
-  title: z.string().optional(),
-  name: z.string().optional(),
-  phone: z.string().optional(),
-  email: z.string().email().optional().nullable(),
-  ownerId: z.string().optional(),
-  leadSourceId: z.string().optional().nullable(),
+  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"]).optional(),
+  title: z.string().trim().max(255).optional(),
+  name: z.string().trim().max(255).optional(),
+  phone: z.string().trim().max(50).optional(),
+  email: z.string().trim().email().max(255).optional().nullable(),
+  ownerId: z.string().trim().min(1).optional(),
+  leadSourceId: z.string().trim().min(1).optional().nullable(),
 })
 
 export const GET = withAuth<RouteParams>(async (req, auth, params) => {
@@ -68,16 +70,61 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       return forbidden("Siz lidni boshqa xodimga o'tkaza olmaysiz")
     }
 
+    const sanitizedTitle = parsed.data.title !== undefined ? sanitizeText(parsed.data.title) : undefined
+    const sanitizedName = parsed.data.name !== undefined ? sanitizeText(parsed.data.name) : undefined
+    const sanitizedPhone = parsed.data.phone !== undefined ? sanitizePhoneNumber(parsed.data.phone) : undefined
+    const sanitizedEmail = parsed.data.email !== undefined && parsed.data.email !== null
+      ? sanitizeEmail(parsed.data.email)
+      : parsed.data.email
+
+    if (parsed.data.ownerId) {
+      const ownerMembership = await prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: auth.workspace.id,
+            userId: parsed.data.ownerId,
+          },
+        },
+        select: { userId: true },
+      })
+      if (!ownerMembership) {
+        return forbidden("Owner not in workspace")
+      }
+    }
+
+    if (parsed.data.leadSourceId) {
+      const source = await prisma.leadSource.findFirst({
+        where: {
+          id: parsed.data.leadSourceId,
+          workspaceId: auth.workspace.id,
+        },
+        select: { id: true },
+      })
+      if (!source) {
+        return forbidden("Lead source not found")
+      }
+    }
+
     const updateInput = canEditAll
-      ? parsed.data
+      ? {
+          ...parsed.data,
+          title: sanitizedTitle,
+          name: sanitizedName,
+          phone: sanitizedPhone,
+          email: sanitizedEmail,
+        }
       : {
           ...parsed.data,
+          title: sanitizedTitle,
+          name: sanitizedName,
+          phone: sanitizedPhone,
+          email: sanitizedEmail,
           ownerId: undefined,
         }
 
     const lead = await leadService.update(id, auth.workspace.id, updateInput)
     return jsonSuccess(lead)
-  } catch (error: unknown) {
+  } catch (error) {
     return handleApiError(error, "leads/[id]/PATCH")
   }
 })
@@ -99,7 +146,7 @@ export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
 
     await leadService.delete(id, auth.workspace.id)
     return jsonSuccess({ success: true })
-  } catch (error: unknown) {
+  } catch (error) {
     return handleApiError(error, "leads/[id]/DELETE")
   }
 })

@@ -194,24 +194,34 @@ const CardSwap: React.FC<CardSwapProps> = ({
     return () => clearInterval(intervalRef.current);
   }, [cardDistance, verticalDistance, delay, pauseOnHover, skewAmount, easing]);
 
-  const rendered = childArr.map((child, i) =>
-    isValidElement<CardProps>(child)
+  const total = childArr.length;
+  const rendered = childArr.map((child, i) => {
+    const slot = makeSlot(i, cardDistance, verticalDistance, total);
+    const initialTransform = `translate(-50%, -50%) translate3d(${slot.x}px, ${slot.y}px, ${slot.z}px) skewY(${skewAmount}deg)`;
+    return isValidElement<CardProps>(child)
       ? cloneElement(child, {
           key: i,
           ref: refs[i],
-          style: { width, height, ...(child.props.style ?? {}) },
+          style: {
+            width,
+            height,
+            transform: initialTransform,
+            transformOrigin: 'center center',
+            zIndex: slot.zIndex,
+            ...(child.props.style ?? {}),
+          },
           onClick: e => {
             child.props.onClick?.(e as React.MouseEvent<HTMLDivElement>);
             onCardClick?.(i);
           }
         } as CardProps & React.RefAttributes<HTMLDivElement>)
-      : child
-  );
+      : child;
+  });
 
   return (
     <div
       ref={container}
-      className="absolute bottom-0 right-0 transform translate-x-[5%] translate-y-[20%] origin-bottom-right perspective-[900px] overflow-visible max-[768px]:translate-x-[25%] max-[768px]:translate-y-[25%] max-[768px]:scale-[0.75] max-[480px]:translate-x-[25%] max-[480px]:translate-y-[25%] max-[480px]:scale-[0.55]"
+      className="absolute top-[calc(50%+70px)] right-0 -translate-y-1/2 transform translate-x-[5%] origin-center perspective-[900px] overflow-visible max-[768px]:translate-x-[25%] max-[768px]:scale-[0.75] max-[480px]:translate-x-[25%] max-[480px]:scale-[0.55]"
       style={{ width, height }}
     >
       {rendered}

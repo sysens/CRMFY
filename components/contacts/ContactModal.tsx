@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/client/api';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
 
@@ -241,7 +242,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         formData.append('file', file);
                         try {
                           setUploadingFieldId(field.id);
-                          const res = await fetch('/api/upload', {
+                          const res = await fetchWithCsrf('/api/upload', {
                             method: 'POST',
                             body: formData
                           });

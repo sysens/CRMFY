@@ -15,6 +15,7 @@ import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { logger } from "@/lib/server/logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -28,7 +29,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   const { id } = await params
   const url = new URL(req.url)
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10), 100)
+  const limitRaw = Number(url.searchParams.get("limit") ?? "50")
+  const limit =
+    Number.isFinite(limitRaw) && limitRaw > 0
+      ? Math.min(Math.trunc(limitRaw), 100)
+      : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
   const workspaceId = auth.workspace.id
 
@@ -74,11 +79,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const data = hasMore ? messages.slice(0, -1) : messages
   const nextCursor = hasMore ? data[data.length - 1]?.id : null
 
-  await prisma.conversation.update({
-    where: { id },
-    data: { unreadCount: 0 },
-  })
-
   return NextResponse.json({ messages: data.reverse(), nextCursor })
 }
 
@@ -90,6 +90,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "create"))) {
     return NextResponse.json({ error: "Missing permission: inbox:create" }, { status: 403 })
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
@@ -40,6 +41,10 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
@@ -100,6 +105,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "delete"))) {

@@ -1,12 +1,25 @@
 import { NextRequest } from "next/server"
+import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { leadService } from "@/lib/server/services/lead.service"
 import { leadSearchSchema } from "@/lib/validations/schemas"
+import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 
 export const dynamic = "force-dynamic"
+
+const leadCreateSchema = z.object({
+  title: z.string().trim().max(255).optional().nullable(),
+  name: z.string().trim().max(255).optional().nullable(),
+  phone: z.string().trim().max(50).optional().nullable(),
+  email: z.string().trim().email().max(255).optional().nullable(),
+  leadSourceId: z.string().trim().min(1).optional().nullable(),
+  ownerId: z.string().trim().min(1).optional().nullable(),
+  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"]).optional(),
+})
+const ALLOWED_LEAD_STATUSES = new Set(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"])
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
@@ -14,13 +27,46 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return forbidden("Missing permission: leads:create")
     }
 
-    const body = await req.json()
-    const { title, name, phone, email, leadSourceId, ownerId } = body
+    const parsedBody = leadCreateSchema.safeParse(await req.json().catch(() => null))
+    if (!parsedBody.success) {
+      return badRequest("Invalid body", parsedBody.error.flatten())
+    }
+
+    const { title, name, phone, email, leadSourceId, ownerId, status } = parsedBody.data
     const requestedOwnerId = typeof ownerId === "string" && ownerId.trim() ? ownerId : undefined
     const canEditAllLeads = await hasPermissionForAuth(auth, "leads:edit_all")
 
     if (!canEditAllLeads && requestedOwnerId && requestedOwnerId !== auth.user.id) {
       return forbidden("Siz faqat o'zingizga biriktiriladigan lid yarata olasiz")
+    }
+
+    const finalOwnerId = canEditAllLeads ? requestedOwnerId || auth.user.id : auth.user.id
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: auth.workspace.id,
+          userId: finalOwnerId,
+        },
+      },
+      select: { userId: true },
+    })
+    if (!ownerMembership) {
+      return badRequest("Owner not in workspace")
+    }
+
+    let scopedLeadSourceId: string | undefined
+    if (leadSourceId) {
+      const leadSource = await prisma.leadSource.findFirst({
+        where: {
+          id: leadSourceId,
+          workspaceId: auth.workspace.id,
+        },
+        select: { id: true },
+      })
+      if (!leadSource) {
+        return badRequest("Lead source not found")
+      }
+      scopedLeadSourceId = leadSource.id
     }
 
     const lead = await leadService.create({
@@ -29,8 +75,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       name: name ? sanitizeText(name) : null,
       phone: phone ? sanitizePhoneNumber(phone) : null,
       email: email ? sanitizeEmail(email) : null,
-      leadSourceId,
-      ownerId: canEditAllLeads ? requestedOwnerId || auth.user.id : auth.user.id,
+      leadSourceId: scopedLeadSourceId,
+      ownerId: finalOwnerId,
+      status,
     })
 
     return jsonSuccess(lead)
@@ -52,6 +99,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, page, limit, status, leadSourceId, ownerId } = validation.data
+  if (status && !ALLOWED_LEAD_STATUSES.has(status)) {
+    return badRequest("Invalid status")
+  }
   const canViewAllLeads = await hasPermissionForAuth(auth, "leads:view_all")
 
   const result = await leadService.findMany({

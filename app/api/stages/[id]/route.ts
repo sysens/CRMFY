@@ -6,6 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { stageService } from "@/lib/server/services"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -21,6 +22,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "pipelines", "edit"))) {
     return NextResponse.json({ error: "Missing permission: pipelines:edit" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
@@ -58,6 +63,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "pipelines", "delete"))) {
     return NextResponse.json({ error: "Missing permission: pipelines:delete" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const stage = await stageService.getById(id, auth.workspace.id)

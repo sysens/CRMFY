@@ -6,6 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { invalidateCache } from "@/lib/server/cache"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -43,6 +44,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "pipelines", "create"))) {
     return NextResponse.json({ error: "Missing permission: pipelines:create" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

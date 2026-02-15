@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Plus, Trash2, Building2, MapPin, Layers, ChevronRight, ChevronDown } from "lucide-react"
 import { toast } from "sonner"
+import { api } from "@/lib/client/api"
 
 interface Department {
   id: string
@@ -76,22 +77,17 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
   const handleCreateBranch = async () => {
     if (!newBranchName) return
     try {
-      const res = await fetch("/api/branches", {
+      await api.request("/api/branches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newBranchName, address: newBranchAddress }),
       })
-        if (res.ok) {
-          toast.success("Filial yaratildi")
-          setNewBranchName("")
-          setNewBranchAddress("")
-          fetchBranches()
-          window.dispatchEvent(new CustomEvent('crm:branches-updated'))
-        } else {
-        const data = await res.json()
-        toast.error(data.error || "Xatolik yuz berdi")
-      }
-    } catch (error) {
+      toast.success("Filial yaratildi")
+      setNewBranchName("")
+      setNewBranchAddress("")
+      void fetchBranches()
+      window.dispatchEvent(new CustomEvent('crm:branches-updated'))
+    } catch {
       toast.error("Xatolik yuz berdi")
     }
   }
@@ -99,13 +95,11 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
   const handleDeleteBranch = async (id: string) => {
     if (!confirm("Haqiqatan ham ushbu filialni o'chirmoqchimisiz?")) return
     try {
-      const res = await fetch(`/api/branches/${id}`, { method: "DELETE" })
-        if (res.ok) {
-          toast.success("Filial o'chirildi")
-          fetchBranches()
-          window.dispatchEvent(new CustomEvent('crm:branches-updated'))
-        }
-    } catch (error) {
+      await api.request(`/api/branches/${id}`, { method: "DELETE" })
+      toast.success("Filial o'chirildi")
+      void fetchBranches()
+      window.dispatchEvent(new CustomEvent('crm:branches-updated'))
+    } catch {
       toast.error("Xatolik yuz berdi")
     }
   }
@@ -113,31 +107,27 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
   const handleCreateDept = async (branchId: string) => {
     if (!newDeptName) return
     try {
-      const res = await fetch("/api/departments", {
+      await api.request("/api/departments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ branchId, name: newDeptName }),
       })
-        if (res.ok) {
-          toast.success("Bo'lim yaratildi")
-          setNewDeptName("")
-          fetchDepartments(branchId)
-          window.dispatchEvent(new CustomEvent('crm:branches-updated'))
-        }
-    } catch (error) {
+      toast.success("Bo'lim yaratildi")
+      setNewDeptName("")
+      void fetchDepartments(branchId)
+      window.dispatchEvent(new CustomEvent('crm:branches-updated'))
+    } catch {
       toast.error("Xatolik yuz berdi")
     }
   }
 
   const handleDeleteDept = async (branchId: string, deptId: string) => {
     try {
-      const res = await fetch(`/api/departments/${deptId}`, { method: "DELETE" })
-        if (res.ok) {
-          toast.success("Bo'lim o'chirildi")
-          fetchDepartments(branchId)
-          window.dispatchEvent(new CustomEvent('crm:branches-updated'))
-        }
-    } catch (error) {
+      await api.request(`/api/departments/${deptId}`, { method: "DELETE" })
+      toast.success("Bo'lim o'chirildi")
+      void fetchDepartments(branchId)
+      window.dispatchEvent(new CustomEvent('crm:branches-updated'))
+    } catch {
       toast.error("Xatolik yuz berdi")
     }
   }

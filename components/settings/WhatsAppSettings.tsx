@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface WhatsAppAccount {
   id: string
@@ -79,7 +80,7 @@ const WhatsAppSettings = () => {
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/whatsapp/connect", {
+      const res = await fetchWithCsrf("/api/integrations/whatsapp/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -104,7 +105,7 @@ const WhatsAppSettings = () => {
     setDeleting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/whatsapp/status", { method: "DELETE" })
+      const res = await fetchWithCsrf("/api/integrations/whatsapp/status", { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         throw new Error(body.error || "Uzishda xatolik")

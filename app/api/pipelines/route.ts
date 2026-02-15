@@ -33,7 +33,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   const pipeline = await pipelineService.create({

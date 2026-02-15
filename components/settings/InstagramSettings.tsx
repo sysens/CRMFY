@@ -5,6 +5,7 @@ import { Instagram } from "lucide-react"
 
 import { InstagramCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import {
   Dialog,
   DialogContent,
@@ -136,7 +137,7 @@ export function InstagramSettings() {
       setConnecting(true)
       setErrorMessage(null)
       try {
-        const res = await fetch("/api/integrations/instagram/connect", {
+        const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -172,7 +173,7 @@ export function InstagramSettings() {
       setCallbackLoading(true)
       setErrorMessage(null)
       try {
-        const res = await fetch("/api/integrations/instagram/connect", {
+        const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -245,7 +246,7 @@ export function InstagramSettings() {
     setConnecting(true)
     setErrorMessage(null)
     try {
-      const res = await fetch("/api/integrations/instagram/connect", {
+      const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: "initiate" }),
@@ -276,7 +277,7 @@ export function InstagramSettings() {
     setDisconnecting(true)
     setErrorMessage(null)
     try {
-      const res = await fetch("/api/integrations/instagram/status", {
+      const res = await fetchWithCsrf("/api/integrations/instagram/status", {
         method: "DELETE",
       })
       if (!res.ok) {

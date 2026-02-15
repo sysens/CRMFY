@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { logger } from "@/lib/server/logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateWorkspaceSchema = z.object({
   isPaid: z.boolean().optional(),
@@ -14,6 +15,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {
@@ -46,9 +51,16 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
 
   const { searchParams } = new URL(req.url)
   const type = searchParams.get('type')
+  if (type && type !== "user" && type !== "workspace") {
+    return NextResponse.json({ error: "Invalid type" }, { status: 400 })
+  }
 
   try {
     if (type === 'user') {

@@ -114,6 +114,7 @@ vi.mock('@/lib/server/csrf', () => ({
   generateCsrfToken: vi.fn(),
   setCsrfCookieOnResponse: vi.fn(),
   clearCsrfToken: vi.fn(),
+  validateCsrfToken: vi.fn(),
 }))
 
 vi.mock('@/lib/server/email-validation', () => ({
@@ -141,12 +142,14 @@ describe('Auth API', () => {
 
     // Setup default mocks
     const { rateLimit } = await import('@/lib/server/rate-limit')
+    const { validateCsrfToken } = await import('@/lib/server/csrf')
     vi.mocked(rateLimit).mockResolvedValue({
       isAllowed: true,
       remaining: 4,
       resetAt: new Date(Date.now() + 900000),
       reset: 900,
     })
+    vi.mocked(validateCsrfToken).mockResolvedValue({ valid: true })
   })
 
   describe('POST /api/auth/login', () => {

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import QRCode from "qrcode"
 import Image from "next/image"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface WhatsAppStatus {
   connected: boolean
@@ -66,7 +67,7 @@ export function WhatsAppWebSettings() {
     setConnecting(true)
     setQrCode(null)
     try {
-      const connectRes = await fetch("/api/integrations/whatsapp-web/connect", {
+      const connectRes = await fetchWithCsrf("/api/integrations/whatsapp-web/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
@@ -107,7 +108,7 @@ export function WhatsAppWebSettings() {
   const handleDisconnect = async () => {
     setDisconnecting(true)
     try {
-      const res = await fetch("/api/integrations/whatsapp-web/disconnect", { method: "POST" })
+      const res = await fetchWithCsrf("/api/integrations/whatsapp-web/disconnect", { method: "POST" })
       if (res.ok) {
         setStatus({ connected: false })
         setQrCode(null)

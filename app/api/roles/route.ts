@@ -77,7 +77,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = roleCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   if (isLegacyReservedRoleName(parsed.data.name)) {
@@ -140,7 +140,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (action === "permissions") {
     const parsed = permissionUpdateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
     }
 
     await prisma.$transaction(async (tx) => {
@@ -169,7 +169,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = roleUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   if (parsed.data.isDefault !== undefined) {

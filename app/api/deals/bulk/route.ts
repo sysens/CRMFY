@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
-import { getAuth } from "@/lib/server/auth"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 const MAX_BULK_ITEMS = 100
 
@@ -12,18 +12,19 @@ const bulkSchema = z.object({
   stageId: z.string().optional(),
 })
 
-export async function POST(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const body = await req.json().catch(() => ({}))
   const parsed = bulkSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { ids, action, stageId } = parsed.data
+  const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+  }
+
+  const { action, stageId } = parsed.data
   const workspaceId = auth.workspace.id
   const requiredAction = action === "delete" ? "delete" : "edit"
   const allowed = await hasResourceActionForAuth(auth, "deals", requiredAction)
@@ -31,20 +32,46 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Missing permission: deals:${requiredAction}` }, { status: 403 })
   }
 
+  const deals = await prisma.deal.findMany({
+    where: {
+      workspaceId,
+      id: { in: uniqueIds },
+      deletedAt: null,
+    },
+    select: { id: true, ownerId: true },
+  })
+
+  if (deals.length !== uniqueIds.length) {
+    return NextResponse.json({ error: "One or more deals not found" }, { status: 404 })
+  }
+
+  const hasAllPermission = await hasPermissionForAuth(
+    auth,
+    action === "delete" ? "deals:delete_all" : "deals:edit_all"
+  )
+  if (!hasAllPermission) {
+    const hasForeignDeal = deals.some((deal) => deal.ownerId !== auth.user.id)
+    if (hasForeignDeal) {
+      return NextResponse.json({ error: "Forbidden: No access to one or more deals" }, { status: 403 })
+    }
+  }
+
+  const scopedDealIds = deals.map((deal) => deal.id)
+
   if (action === "delete") {
     const now = new Date()
     // Soft delete deals and their related tasks/notes
     await prisma.$transaction([
       prisma.deal.updateMany({
-        where: { id: { in: ids }, workspaceId },
+        where: { id: { in: scopedDealIds }, workspaceId },
         data: { deletedAt: now },
       }),
       prisma.task.updateMany({
-        where: { dealId: { in: ids }, workspaceId, deletedAt: null },
+        where: { dealId: { in: scopedDealIds }, workspaceId, deletedAt: null },
         data: { deletedAt: now },
       }),
       prisma.note.updateMany({
-        where: { dealId: { in: ids }, workspaceId, deletedAt: null },
+        where: { dealId: { in: scopedDealIds }, workspaceId, deletedAt: null },
         data: { deletedAt: now },
       }),
     ])
@@ -55,10 +82,10 @@ export async function POST(req: NextRequest) {
       entityId: "bulk",
       userId: auth.user.id,
       workspaceId,
-      payload: { ids, count: ids.length },
+      payload: { ids: scopedDealIds, count: scopedDealIds.length },
     })
 
-    return NextResponse.json({ success: true, count: ids.length })
+    return NextResponse.json({ success: true, count: scopedDealIds.length })
   }
 
   if (action === "move") {
@@ -75,7 +102,7 @@ export async function POST(req: NextRequest) {
     }
 
     await prisma.deal.updateMany({
-      where: { id: { in: ids }, workspaceId },
+      where: { id: { in: scopedDealIds }, workspaceId },
       data: { 
         stageId,
         pipelineId: stage.pipelineId
@@ -88,11 +115,11 @@ export async function POST(req: NextRequest) {
       entityId: "bulk",
       userId: auth.user.id,
       workspaceId,
-      payload: { ids, action: "move", stageId, pipelineId: stage.pipelineId },
+      payload: { ids: scopedDealIds, action: "move", stageId, pipelineId: stage.pipelineId },
     })
 
-    return NextResponse.json({ success: true, count: ids.length })
+    return NextResponse.json({ success: true, count: scopedDealIds.length })
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 })
-}
+})

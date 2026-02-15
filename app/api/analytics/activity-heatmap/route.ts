@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/server/db";
 import { getAuth } from "@/lib/server/auth";
 import { logger } from "@/lib/server/logger";
-import { hasResourceActionForAuth } from "@/lib/server/permissions";
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions";
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,37 +20,57 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 });
       }
       const workspaceId = auth.workspace.id;
+      const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all");
+      const rangeStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     // Calculate activity heatmap based on message timestamps
     // Grouping by day of week and hour of day
-    const activities = await Promise.all([
-      prisma.message.findMany({
-        where: {
-          workspaceId,
-          createdAt: {
-            gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), // Last 30 days
+    const messages = await prisma.message.findMany({
+      where: {
+        workspaceId,
+        createdAt: {
+          gte: rangeStart,
+        },
+        ...(canViewAllDeals
+          ? {}
+          : {
+              conversation: {
+                OR: [
+                  { assignedUserId: auth.user.id },
+                  {
+                    AND: [
+                      { assignedUserId: null },
+                      { channelAccount: { userId: auth.user.id } },
+                    ],
+                  },
+                ],
+              },
+            }),
+      },
+      select: {
+        createdAt: true,
+      },
+    });
+
+    const timelineEvents = canViewAllDeals
+      ? await prisma.timelineEvent.findMany({
+          where: {
+            workspaceId,
+            createdAt: {
+              gte: rangeStart,
+            },
           },
-        },
-        select: {
-          createdAt: true,
-        },
-      }),
-      prisma.timelineEvent.findMany({
-        where: {
-          workspaceId,
-          createdAt: {
-            gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+          select: {
+            createdAt: true,
           },
-        },
-        select: {
-          createdAt: true,
-        },
-      }),
-    ])
+        })
+      : [];
+
+    const activities = [...messages, ...timelineEvents];
 
     const heatmap: Record<string, number> = {};
 
-    activities.flat().forEach((activity) => {
+    activities.forEach((activity) => {
       const date = new Date(activity.createdAt);
       const jsDay = date.getDay(); // 0=Sunday, 1=Monday, ...
       const day = jsDay === 0 ? 6 : jsDay - 1; // Convert: 0=Monday, 6=Sunday

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 import type { Message, Conversation } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
@@ -318,7 +319,7 @@ export function InboxPage() {
     if (!conv || conv.channel?.provider !== 'telegram') return
 
     try {
-      const res = await fetch(`/api/inbox/conversations/${conv.id}/read`, { method: 'POST' })
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conv.id}/read`, { method: 'POST' })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         toast.error(data.error || "O'qilgan sifatida belgilashda xatolik")
@@ -378,7 +379,7 @@ export function InboxPage() {
     setSending(true)
 
     try {
-      const res = await fetch(`/api/inbox/conversations/${selectedId}/messages`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: textToSend }),
@@ -415,7 +416,7 @@ export function InboxPage() {
       if (!confirmed) return
 
       try {
-        const res = await fetch(`/api/inbox/conversations/${conversationId}`, { method: 'DELETE' })
+        const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}`, { method: 'DELETE' })
         if (res.ok) {
           toast.success("Chat o'chirildi")
           removeConversation(conversationId)
@@ -432,7 +433,7 @@ export function InboxPage() {
     }
 
     try {
-      const res = await fetch(`/api/inbox/conversations/${conversationId}`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),

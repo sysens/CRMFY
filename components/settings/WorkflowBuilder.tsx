@@ -40,13 +40,14 @@ import {
 } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { api } from '@/lib/client/api'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
 interface WorkflowNode {
   id: string
   type: string
-  config: Record<string, unknown>
+  config: JsonObject
   position: { x: number; y: number }
   nextNodes: string[]
 }
@@ -55,11 +56,14 @@ interface Workflow {
   id: string
   name: string
   description: string | null
-  trigger: { type: string; config?: Record<string, unknown> }
+  trigger: { type: string; config?: JsonObject }
   isActive: boolean
   nodes: WorkflowNode[]
   _count?: { executions: number }
 }
+
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+type JsonObject = { [key: string]: JsonValue }
 
 const TRIGGER_TYPES = [
   { value: 'deal_created', label: 'Ariza yaratilganda', icon: Zap },
@@ -129,7 +133,7 @@ export default function WorkflowBuilder() {
     if (selectedNode === nodeId) setSelectedNode(null)
   }
 
-  const updateNodeConfig = (nodeId: string, config: Record<string, unknown>) => {
+  const updateNodeConfig = (nodeId: string, config: JsonObject) => {
     setNodes(nodes.map(n => 
       n.id === nodeId ? { ...n, config: { ...n.config, ...config } } : n
     ))
@@ -144,7 +148,7 @@ export default function WorkflowBuilder() {
     setSaving(true)
     try {
       if (editingWorkflow) {
-        await fetch(`/api/workflows?id=${editingWorkflow.id}`, {
+        await api.request(`/api/workflows?id=${editingWorkflow.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -154,7 +158,7 @@ export default function WorkflowBuilder() {
           }),
         })
 
-        await fetch(`/api/workflows?id=${editingWorkflow.id}&action=nodes`, {
+        await api.request(`/api/workflows?id=${editingWorkflow.id}&action=nodes`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ nodes }),
@@ -162,7 +166,7 @@ export default function WorkflowBuilder() {
         
         toast.success('Workflow yangilandi')
       } else {
-        await fetch('/api/workflows', {
+        await api.request('/api/workflows', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -186,21 +190,28 @@ export default function WorkflowBuilder() {
   }
 
   const handleToggleActive = async (workflow: Workflow) => {
-    await fetch(`/api/workflows?id=${workflow.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isActive: !workflow.isActive }),
-    })
-    mutate('/api/workflows')
-    toast.success(workflow.isActive ? 'Workflow o\'chirildi' : 'Workflow faollashtirildi')
+    try {
+      await api.request(`/api/workflows?id=${workflow.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !workflow.isActive }),
+      })
+      mutate('/api/workflows')
+      toast.success(workflow.isActive ? 'Workflow o\'chirildi' : 'Workflow faollashtirildi')
+    } catch {
+      toast.error('Xatolik yuz berdi')
+    }
   }
 
   const handleDelete = async (id: string) => {
     if (!confirm('Workflowni o\'chirishni xohlaysizmi?')) return
-    
-    await fetch(`/api/workflows?id=${id}`, { method: 'DELETE' })
-    mutate('/api/workflows')
-    toast.success('Workflow o\'chirildi')
+    try {
+      await api.request(`/api/workflows?id=${id}`, { method: 'DELETE' })
+      mutate('/api/workflows')
+      toast.success('Workflow o\'chirildi')
+    } catch {
+      toast.error('Xatolik yuz berdi')
+    }
   }
 
   const workflows: Workflow[] = data?.workflows || []

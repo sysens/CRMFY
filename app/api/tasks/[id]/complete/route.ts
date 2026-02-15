@@ -7,6 +7,7 @@ import { recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { taskService } from "@/lib/server/services/task/task.service"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const completeSchema = z.object({
   done: z.boolean().optional(),
@@ -16,6 +17,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
     return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
   }

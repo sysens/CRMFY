@@ -161,6 +161,18 @@ export class TaskService {
   async validateOwner(ownerId: string, workspaceId: string) {
     return repo.findWorkspaceMember(workspaceId, ownerId)
   }
+
+  async validateAssignees(workspaceId: string, assigneeIds: string[]) {
+    if (assigneeIds.length === 0) return true
+    const uniqueAssigneeIds = Array.from(new Set(assigneeIds))
+    const count = await prisma.workspaceMember.count({
+      where: {
+        workspaceId,
+        userId: { in: uniqueAssigneeIds },
+      },
+    })
+    return count === uniqueAssigneeIds.length
+  }
 }
 
 export const taskService = new TaskService()

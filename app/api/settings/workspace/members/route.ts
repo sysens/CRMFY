@@ -10,9 +10,23 @@ import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import crypto from "crypto"
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+function escapeHtml(value: string): string {
+  return value.replace(/[<>&"']/g, (char) => {
+    const entities: Record<string, string> = {
+      "<": "&lt;",
+      ">": "&gt;",
+      "&": "&amp;",
+      "\"": "&quot;",
+      "'": "&#39;",
+    }
+    return entities[char] || char
+  })
+}
 
 function sanitizeCustomRoleForResponse<T extends { customRoleId?: string | null; customRole?: { name?: string | null } | null }>(
   member: T
@@ -164,6 +178,10 @@ export async function POST(req: NextRequest) {
   if (!(await hasResourceActionForAuth(auth, "members", "create"))) {
     return NextResponse.json({ error: "Missing permission: members:create" }, { status: 403 })
   }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
 
   try {
     const body = await req.json().catch(() => null)
@@ -209,17 +227,18 @@ export async function POST(req: NextRequest) {
 
       const appUrl = getAppUrlBase(req.nextUrl.origin)
       setupLink = `${appUrl}/setup-password?token=${token}`
+      const safeWorkspaceName = escapeHtml(auth.workspace.name)
 
       // Send email
       try {
         await sendEmail({
           to: email,
-          subject: `Sizni ${auth.workspace.name} jamoasiga taklif qilishdi`,
+          subject: `Sizni ${safeWorkspaceName} jamoasiga taklif qilishdi`,
           html: `
               <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
                 <h2 style="color: #111827;">Salom!</h2>
                 <p style="color: #4b5563; line-height: 1.5;">
-                  Sizni <strong>${auth.workspace.name}</strong> CRM tizimiga taklif qilishdi. 
+                  Sizni <strong>${safeWorkspaceName}</strong> CRM tizimiga taklif qilishdi. 
                   Hisobingizni faollashtirish va parol o'rnatish uchun quyidagi tugmani bosing:
                 </p>
                 <div style="margin: 30px 0; text-align: center;">
@@ -312,6 +331,10 @@ export async function PATCH(req: NextRequest) {
   }
   if (!(await hasResourceActionForAuth(auth, "members", "edit"))) {
     return NextResponse.json({ error: "Missing permission: members:edit" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {
@@ -450,6 +473,10 @@ export async function DELETE(req: NextRequest) {
   }
   if (!(await hasResourceActionForAuth(auth, "members", "delete"))) {
     return NextResponse.json({ error: "Missing permission: members:delete" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {

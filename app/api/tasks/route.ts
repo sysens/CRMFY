@@ -69,6 +69,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const fromParam = url.searchParams.get("from")
   const toParam = url.searchParams.get("to")
+  const fromDate = fromParam ? new Date(fromParam) : undefined
+  const toDate = toParam ? new Date(toParam) : undefined
+  if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
+    return badRequest("Invalid date range")
+  }
 
   const result = await taskService.findMany({
     workspaceId: auth.workspace.id,
@@ -77,8 +82,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ownerId: canViewAllTasks ? ownerId : auth.user.id,
     isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
     preset: parsePreset(presetParam) || undefined,
-    from: fromParam ? new Date(fromParam) : undefined,
-    to: toParam ? new Date(toParam) : undefined,
+    from: fromDate,
+    to: toDate,
     tzOffsetMinutes,
     limit: limitParam,
   })
@@ -124,6 +129,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const member = await taskService.validateOwner(ownerId, workspaceId)
   if (!member) return badRequest("Owner not in workspace")
+
+  if (body.assigneeIds?.length) {
+    const assigneesValid = await taskService.validateAssignees(workspaceId, body.assigneeIds)
+    if (!assigneesValid) return badRequest("One or more assignees are not in workspace")
+  }
 
   const task = await taskService.create({
     workspaceId,

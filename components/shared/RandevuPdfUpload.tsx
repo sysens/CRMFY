@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { Upload, Loader2, CheckCircle2, XCircle, FileText, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { api } from '@/lib/client/api';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 export interface ExtractedData {
   registrationNumber: string;
@@ -71,94 +71,13 @@ export function RandevuPdfUpload({
 
     try {
       if (fileType === 'randevu') {
-          // #region agent log
-          fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sessionId: 'debug-session',
-              runId: 'pre-fix',
-              hypothesisId: 'H1',
-              location: 'shared/RandevuPdfUpload.tsx:75',
-              message: 'Randevu upload started',
-              data: { hasFile: true },
-              timestamp: Date.now(),
-            }),
-          }).catch(() => {});
-          // #endregion agent log
-
           const formData = new FormData();
           formData.append('file', file);
 
-          await api.csrf.refresh();
-          const token = await api.getAuthToken();
-
-          // #region agent log
-          fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+          const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sessionId: 'debug-session',
-              runId: 'pre-fix',
-              hypothesisId: 'H2',
-              location: 'shared/RandevuPdfUpload.tsx:89',
-              message: 'CSRF token presence',
-              data: { tokenPresent: !!token },
-              timestamp: Date.now(),
-            }),
-          }).catch(() => {});
-          // #endregion agent log
-
-          if (!token) {
-            throw new Error('CSRF token olinmadi. Sahifani yangilang.');
-          }
-
-          formData.append('csrfToken', token);
-
-          const headers = new Headers();
-          headers.append('x-csrf-token', token);
-
-          // #region agent log
-          fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sessionId: 'debug-session',
-              runId: 'pre-fix',
-              hypothesisId: 'H1',
-              location: 'shared/RandevuPdfUpload.tsx:110',
-              message: 'Prepared request',
-              data: {
-                hasHeaderToken: headers.has('x-csrf-token'),
-                formDataKeys: Array.from(formData.keys()),
-              },
-              timestamp: Date.now(),
-            }),
-          }).catch(() => {});
-          // #endregion agent log
-
-          const res = await fetch('/api/randevu/parse-pdf', {
-            method: 'POST',
-            credentials: 'include',
-            headers,
             body: formData,
           });
-
-          // #region agent log
-          fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              sessionId: 'debug-session',
-              runId: 'pre-fix',
-              hypothesisId: 'H3',
-              location: 'shared/RandevuPdfUpload.tsx:123',
-              message: 'Randevu upload response',
-              data: { status: res.status, ok: res.ok },
-              timestamp: Date.now(),
-            }),
-          }).catch(() => {});
-          // #endregion agent log
 
           const data = await res.json();
 
@@ -187,21 +106,8 @@ export function RandevuPdfUpload({
         const formData = new FormData();
         formData.append('file', file);
 
-        await api.csrf.refresh();
-        const token = await api.getAuthToken();
-        if (!token) {
-          throw new Error('CSRF token olinmadi. Sahifani yangilang.');
-        }
-
-        formData.append('csrfToken', token);
-
-        const headers = new Headers();
-        headers.append('x-csrf-token', token);
-
-        const res = await fetch('/api/upload', {
+        const res = await fetchWithCsrf('/api/upload', {
           method: 'POST',
-          credentials: 'include',
-          headers,
           body: formData,
         });
 

@@ -82,15 +82,17 @@ async function request<T>(
   options: RequestInit = {}
 ): Promise<T> {
   const method = options.method?.toUpperCase() || "GET"
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
+  const bodyIsFormData = typeof FormData !== "undefined" && options.body instanceof FormData
+  const headers = new Headers(options.headers)
+
+  if (!bodyIsFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
   }
 
-  if (MUTATING_METHODS.includes(method)) {
+  if (MUTATING_METHODS.includes(method) && !headers.has("x-csrf-token")) {
     const token = await getCsrfToken()
     if (token) {
-      headers["x-csrf-token"] = token
+      headers.set("x-csrf-token", token)
     }
   }
 
@@ -101,13 +103,16 @@ async function request<T>(
   })
 
   if (res.status === 403) {
-    const errorData = await res.json().catch(() => ({}))
+    const errorData = (await res.json().catch(() => ({}))) as {
+      error?: string
+      issues?: Record<string, string[]>
+    }
     if (errorData.error?.toLowerCase().includes("csrf")) {
       csrfToken = null
       const newToken = await fetchCsrfToken()
-        if (newToken) {
-          headers["x-csrf-token"] = newToken
-        }
+      if (newToken) {
+        headers.set("x-csrf-token", newToken)
+      }
       
       const retryRes = await fetch(url, {
         ...options,
@@ -116,7 +121,10 @@ async function request<T>(
       })
       
       if (!retryRes.ok) {
-        const retryError = await retryRes.json().catch(() => ({}))
+        const retryError = (await retryRes.json().catch(() => ({}))) as {
+          error?: string
+          issues?: Record<string, string[]>
+        }
         if (retryRes.status === 401 || retryRes.status === 403) {
           toast.warning(retryError.error || t("errors.forbidden"))
         }
@@ -134,7 +142,10 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}))
+    const errorData = (await res.json().catch(() => ({}))) as {
+      error?: string
+      issues?: Record<string, string[]>
+    }
     if (res.status === 401 || res.status === 403) {
       toast.warning(errorData.error || t("errors.forbidden"))
     }
@@ -290,24 +301,10 @@ export const api = {
       formData.append("file", file)
       if (entityType) formData.append("entityType", entityType)
       if (entityId) formData.append("entityId", entityId)
-
-        const token = await getCsrfToken()
-        
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          credentials: "include",
-          headers: token ? {
-            "x-csrf-token": token,
-          } : {},
-          body: formData,
-        })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new ApiError(errorData.error || t("errors.serverError"), res.status)
-      }
-
-      return res.json()
+      return request<{ url: string; processing?: boolean }>("/api/upload", {
+        method: "POST",
+        body: formData,
+      })
     },
   },
 

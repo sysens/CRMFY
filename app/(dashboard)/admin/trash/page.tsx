@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { api } from '@/lib/client/api';
 
 interface TrashItem {
   id: string;
@@ -65,19 +66,13 @@ export default function TrashPage() {
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      const res = await fetch('/api/admin/trash/restore', {
+      await api.request('/api/admin/trash/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-
-      if (res.ok) {
-        toast.success('Element muvaffaqiyatli tiklandi');
-        fetchTrash();
-      } else {
-        const data = await res.json();
-        toast.error(data.error || 'Elementni tiklashda xatolik');
-      }
+      toast.success('Element muvaffaqiyatli tiklandi');
+      void fetchTrash();
     } catch {
       toast.error('Tiklashda xatolik');
     } finally {
@@ -89,19 +84,13 @@ export default function TrashPage() {
   const handlePurge = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      const res = await fetch('/api/admin/trash/purge', {
+      await api.request('/api/admin/trash/purge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-
-      if (res.ok) {
-        toast.success('Element butunlay o\'chirildi');
-        fetchTrash();
-      } else {
-        const data = await res.json();
-        toast.error(data.error || 'O\'chirishda xatolik');
-      }
+      toast.success('Element butunlay o\'chirildi');
+      void fetchTrash();
     } catch {
       toast.error('O\'chirishda xatolik');
     } finally {

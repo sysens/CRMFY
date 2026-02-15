@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { User } from '../types'
+import { api } from '@/lib/client/api'
 
 export function useDeleteUser(onSuccess: (userId: string) => void) {
   const [isDeleting, setIsDeleting] = useState(false)
@@ -9,20 +10,13 @@ export function useDeleteUser(onSuccess: (userId: string) => void) {
     setIsDeleting(true)
     
     try {
-      const res = await fetch(`/api/admin/workspaces/${user.id}?type=user`, {
+      await api.request(`/api/admin/workspaces/${user.id}?type=user`, {
         method: 'DELETE'
       })
-      
-      if (res.ok) {
-        toast.success('Foydalanuvchi o\'chirildi')
-        onSuccess(user.id)
-        return true
-      } else {
-        const data = await res.json()
-        toast.error(data.error || 'O\'chirishda xatolik')
-        return false
-      }
-    } catch (err) {
+      toast.success('Foydalanuvchi o\'chirildi')
+      onSuccess(user.id)
+      return true
+    } catch {
       toast.error('O\'chirishda xatolik')
       return false
     } finally {

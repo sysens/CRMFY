@@ -5,6 +5,7 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { recordTimelineEvent } from "@/lib/server/events"
@@ -66,6 +67,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "deals", "edit"))) {
     return NextResponse.json({ error: "Missing permission: deals:edit" }, { status: 403 })
   }
@@ -233,6 +236,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "deals", "delete"))) {
     return NextResponse.json({ error: "Missing permission: deals:delete" }, { status: 403 })
   }

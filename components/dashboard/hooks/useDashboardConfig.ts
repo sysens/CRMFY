@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 import { DashboardWidgetConfig, DEFAULT_CONFIG } from '../types'
+import { api } from '@/lib/client/api'
 
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
 function mergeWithDefault(apiLayout: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
@@ -21,14 +22,11 @@ export function useDashboardConfig() {
 
   const fetchConfig = useCallback(async () => {
     try {
-      const res = await fetch('/api/me/dashboard-config')
-      if (res.ok) {
-        const data = await res.json()
-        if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
-          setConfig(mergeWithDefault(data.layout as DashboardWidgetConfig[]))
-        } else {
-          setConfig(DEFAULT_CONFIG)
-        }
+      const data = await api.request<{ layout?: DashboardWidgetConfig[] }>('/api/me/dashboard-config')
+      if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
+        setConfig(mergeWithDefault(data.layout as DashboardWidgetConfig[]))
+      } else {
+        setConfig(DEFAULT_CONFIG)
       }
     } catch (error) {
       console.error('Failed to fetch dashboard config:', error)
@@ -36,21 +34,37 @@ export function useDashboardConfig() {
     }
   }, [])
 
-  const saveConfig = useCallback(async (newConfig: DashboardWidgetConfig[]) => {
-    try {
-      const res = await fetch('/api/me/dashboard-config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layout: newConfig }),
-      })
-      if (res.ok) {
+  const persistConfig = useCallback(
+    async (newConfig: DashboardWidgetConfig[], options?: { silent?: boolean }) => {
+      try {
+        await api.request<{ success: boolean }>('/api/me/dashboard-config', {
+          method: 'POST',
+          body: JSON.stringify({ layout: newConfig }),
+        })
         setConfig(newConfig)
-        toast.success('Dashboard ko\'rinishi saqlandi')
+        if (!options?.silent) {
+          toast.success('Dashboard ko\'rinishi saqlandi')
+        }
+      } catch (error) {
+        if (!options?.silent) {
+          toast.error('Dashboard ko\'rinishini saqlashda xatolik')
+        }
       }
-    } catch (error) {
-      toast.error('Dashboard ko\'rinishini saqlashda xatolik')
-    }
-  }, [])
+    },
+    []
+  )
 
-  return { config, setConfig, fetchConfig, saveConfig }
+  const saveConfig = useCallback(async (newConfig: DashboardWidgetConfig[]) => {
+    await persistConfig(newConfig)
+  }, [persistConfig])
+
+  const saveConfigSilently = useCallback(async (newConfig: DashboardWidgetConfig[]) => {
+    try {
+      await persistConfig(newConfig, { silent: true })
+    } catch {
+      // silent mode
+    }
+  }, [persistConfig])
+
+  return { config, setConfig, fetchConfig, saveConfig, saveConfigSilently }
 }

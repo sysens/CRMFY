@@ -17,6 +17,17 @@ export function useDashboardData(filters: DashboardFilters) {
   const requestIdRef = useRef(0)
 
   const fetchStats = useCallback(async () => {
+    const isCustomPeriod = filters.period === 'custom'
+    const hasValidCustomRange =
+      Boolean(filters.startDate) &&
+      Boolean(filters.endDate) &&
+      filters.startDate <= filters.endDate
+
+    if (isCustomPeriod && !hasValidCustomRange) {
+      setIsLoading(false)
+      return
+    }
+
     const currentRequestId = ++requestIdRef.current
     setIsLoading(true)
     
@@ -32,8 +43,11 @@ export function useDashboardData(filters: DashboardFilters) {
       }
       params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
 
-      const response = await fetch(`/api/dashboard/stats?${params.toString()}`)
-      if (response.ok && currentRequestId === requestIdRef.current) {
+      const response = await fetch(`/api/dashboard/stats?${params.toString()}`, { cache: 'no-store' })
+      if (!response.ok) {
+        throw new Error(`Dashboard stats fetch failed: ${response.status}`)
+      }
+      if (currentRequestId === requestIdRef.current) {
         const data = await response.json()
         setStats(data)
       }

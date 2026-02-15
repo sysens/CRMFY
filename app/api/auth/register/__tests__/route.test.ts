@@ -45,12 +45,17 @@ vi.mock('@/lib/server/audit-logger', () => ({
   createAuditLog: vi.fn(),
 }))
 
+vi.mock('@/lib/server/csrf', () => ({
+  validateCsrfToken: vi.fn(),
+}))
+
 import { prisma } from '@/lib/server/db'
 import { hashPassword, setSessionCookie, createSession } from '@/lib/server/auth'
 import { isAllowedEmailDomain } from '@/lib/email-validation'
 import { validatePassword } from '@/lib/server/password-policy'
 import { rateLimit, getIP } from '@/lib/server/rate-limit'
 import { createAuditLog } from '@/lib/server/audit-logger'
+import { validateCsrfToken } from '@/lib/server/csrf'
 
 const mockPrisma = {
   user: {
@@ -74,6 +79,7 @@ const mockValidatePassword = validatePassword as Mock
 const mockRateLimit = rateLimit as Mock
 const mockGetIP = getIP as Mock
 const mockCreateAuditLog = createAuditLog as Mock
+const mockValidateCsrfToken = validateCsrfToken as Mock
 
 function createMockRequest(body: Record<string, unknown>): NextRequest {
   const req = new NextRequest('http://localhost/api/auth/register', {
@@ -87,6 +93,7 @@ function createMockRequest(body: Record<string, unknown>): NextRequest {
 describe('Register API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockValidateCsrfToken.mockResolvedValue({ valid: true })
   })
 
   describe('Rate Limiting', () => {

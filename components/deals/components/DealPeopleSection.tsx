@@ -12,8 +12,8 @@ import { toast } from 'sonner'
 import type { Deal } from '../types'
 import { getInitials } from '../utils/formatters'
 import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/RandevuPdfUpload'
-import { api } from '@/lib/client/api'
 import { Button } from '@/components/ui/button'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { 
   LABEL_PEOPLE, 
   LABEL_CONTACT, 
@@ -43,7 +43,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     const toastId = toast.loading('Ma\'lumotlar saqlanmoqda...')
 
     try {
-      const res = await fetch(`/api/contacts/${contactId}`, {
+      const res = await fetchWithCsrf(`/api/contacts/${contactId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -87,57 +87,9 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     })
 
     try {
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
+      const res = await fetchWithCsrf('/api/randevu/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H4',
-          location: 'DealPeopleSection.tsx:88',
-          message: 'Check randevu started',
-          data: {
-            hasRegistrationNumber: !!contact.randevuRegistrationNumber,
-            hasDocumentNumber: !!contact.randevuDocumentNumber,
-            checkType: contact.randevuPhone ? 'phone' : 'email',
-          },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
-
-      await api.csrf.refresh()
-      const token = await api.getAuthToken()
-
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H4',
-          location: 'DealPeopleSection.tsx:103',
-          message: 'CSRF token presence for check',
-          data: { tokenPresent: !!token },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
-
-      if (!token) {
-        throw new Error('CSRF token olinmadi. Sahifani yangilang.')
-      }
-
-      const headers = new Headers()
-      headers.append('Content-Type', 'application/json')
-      headers.append('x-csrf-token', token)
-
-      const res = await fetch('/api/randevu/check', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
         body: JSON.stringify({
           registrationNumber: contact.randevuRegistrationNumber,
           documentNumber: contact.randevuDocumentNumber,
@@ -146,22 +98,6 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
           checkType: contact.randevuPhone ? 'phone' : 'email',
         }),
       })
-
-      // #region agent log
-      fetch('http://127.0.0.1:7242/ingest/6c1668c3-ecc9-444e-beb0-bfbd73519a20', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: 'debug-session',
-          runId: 'pre-fix',
-          hypothesisId: 'H4',
-          location: 'DealPeopleSection.tsx:126',
-          message: 'Check randevu response',
-          data: { status: res.status, ok: res.ok },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-      // #endregion agent log
 
       const data = await res.json()
 
@@ -176,19 +112,9 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
         })
 
         if (contactId && data.randevuStatus) {
-          await api.csrf.refresh()
-          const patchToken = await api.getAuthToken()
-          if (!patchToken) {
-            throw new Error('CSRF token olinmadi. Sahifani yangilang.')
-          }
-          const patchHeaders = new Headers()
-          patchHeaders.append('Content-Type', 'application/json')
-          patchHeaders.append('x-csrf-token', patchToken)
-
-          await fetch(`/api/contacts/${contactId}`, {
+          await fetchWithCsrf(`/api/contacts/${contactId}`, {
             method: 'PATCH',
-            credentials: 'include',
-            headers: patchHeaders,
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               randevuStatus: data.randevuStatus.status,
               randevuPermitType: data.randevuStatus.permitType,

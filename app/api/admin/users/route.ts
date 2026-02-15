@@ -7,6 +7,7 @@ import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import crypto from "crypto"
 
 function sanitizeText(text: string): string {
@@ -27,6 +28,10 @@ export async function POST(req: NextRequest) {
     const auth = await getAuth(req)
     if (!auth || !auth.user.isAdmin) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) {
+      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
     }
 
     const body = await req.json().catch(() => ({}))

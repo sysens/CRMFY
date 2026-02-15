@@ -8,6 +8,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { prisma } from "@/lib/server/db"
 import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
 import { recordAuditLog } from "@/lib/server/audit-logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -46,6 +47,10 @@ export async function PATCH(req: NextRequest) {
   }
   if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
     return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {

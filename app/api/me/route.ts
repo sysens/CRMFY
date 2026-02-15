@@ -4,6 +4,7 @@ import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetToken } from "@/lib/server/auth"
 import { updateSessionUser } from "@/lib/server/auth/redis-session"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
@@ -33,6 +34,10 @@ export async function PATCH(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     return unauthorized()
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -13,6 +13,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
   }
   const workspaceId = auth.workspace.id
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
+  const ownerScope = canViewAllDeals ? undefined : auth.user.id
 
   // 1. Get revenue from won deals grouped by UTM source
   const revenueData = await prisma.deal.groupBy({
@@ -21,6 +23,7 @@ export async function GET(req: NextRequest) {
       workspaceId,
       status: "won",
       deletedAt: null,
+      ...(ownerScope ? { ownerId: ownerScope } : {}),
     },
     _sum: {
       valueCents: true,
@@ -31,15 +34,17 @@ export async function GET(req: NextRequest) {
   })
 
   // 2. Get marketing spend grouped by UTM source
-  const spendData = await prisma.marketingSpend.groupBy({
-    by: ["utmSource"],
-    where: {
-      workspaceId,
-    },
-    _sum: {
-      amountCents: true,
-    },
-  })
+  const spendData = canViewAllDeals
+    ? await prisma.marketingSpend.groupBy({
+        by: ["utmSource"],
+        where: {
+          workspaceId,
+        },
+        _sum: {
+          amountCents: true,
+        },
+      })
+    : []
 
   // 3. Merge data
   const sources = new Set([

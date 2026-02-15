@@ -1,5 +1,5 @@
 import Link from "next/link"
-import Aurora from "@/components/Aurora"
+import { HeroAuroraBackground } from "@/components/HeroAuroraBackground"
 import GradualBlur from "@/components/GradualBlur"
 import ThemeToggle from "@/components/ThemeToggle"
 import MagicBento from "@/components/MagicBento"
@@ -143,15 +143,9 @@ export default function LandingPage() {
         </header>
 
         <main>
-        <section className="relative -mt-16 pt-16 overflow-hidden border-b border-border/60 min-h-112 md:min-h-128" style={{position: 'relative', overflow: 'hidden'}}>
-          <div className="pointer-events-none absolute inset-0 z-0">
-            <Aurora
-              colorStops={["#5227FF", "#7cff67", "#B19EEF"]}
-              blend={0.5}
-              amplitude={1.0}
-              speed={1}
-            />
-          </div>
+        <section className="relative -mt-16 pt-16 overflow-hidden border-b border-border/60 min-h-112 md:min-h-128 bg-background" style={{ position: 'relative', overflow: 'hidden' }}>
+          {/* Darhol ko‘rinadigan yuqori gradient (CSS), Aurora yuklanmasdan oldin */}
+          <HeroAuroraBackground />
           <div className="pointer-events-none absolute inset-0 z-1 bg-[radial-gradient(circle_at_top,rgba(59,130,246,0.08),transparent_55%)]" />
           <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
             <div className="relative">
@@ -183,7 +177,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div style={{ height: 400, position: 'relative' }}>
+            <div className="min-h-[400px] relative w-full" style={{ height: 400 }}>
               <CardSwap
                 cardDistance={60}
                 verticalDistance={70}

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { Provider } from "@prisma/client"
 import {
   buildInstagramOAuthUrl,
@@ -11,6 +12,7 @@ import {
   getInstagramBusinessAccounts,
 } from "@/lib/server/meta-client"
 import { encryptSecret } from "@/lib/server/crypto"
+import { deleteRedisValue, getRedisValue, setRedisValue } from "@/lib/server/redis"
 import * as crypto from "crypto"
 import { logger } from "@/lib/server/logger"
 
@@ -38,11 +40,16 @@ const connectSchema = z.discriminatedUnion("step", [
   selectAccountSchema,
 ])
 
-const pendingStates = new Map<string, { workspaceId: string; userId: string; expiresAt: number }>()
+const STATE_TTL_SECONDS = 10 * 60
+const stateKey = (state: string) => `oauth:instagram:state:${state}`
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
 
   const body = await req.json().catch(() => ({}))
   const parsed = connectSchema.safeParse(body)
@@ -76,11 +83,11 @@ export async function POST(req: NextRequest) {
     }
 
     const state = crypto.randomBytes(32).toString("hex")
-    pendingStates.set(state, {
+    await setRedisValue(stateKey(state), {
       workspaceId,
       userId,
-      expiresAt: Date.now() + 10 * 60 * 1000,
-    })
+      expiresAt: Date.now() + STATE_TTL_SECONDS * 1000,
+    }, STATE_TTL_SECONDS)
 
     const oauthUrl = buildInstagramOAuthUrl(clientId, redirectUri, state)
 
@@ -95,9 +102,9 @@ export async function POST(req: NextRequest) {
   if (parsed.data.step === "callback") {
     const { code, state } = parsed.data
 
-    const pending = pendingStates.get(state)
+    const pending = await getRedisValue<{ workspaceId: string; userId: string; expiresAt: number }>(stateKey(state))
     if (!pending || pending.expiresAt < Date.now()) {
-      pendingStates.delete(state)
+      await deleteRedisValue(stateKey(state))
       return NextResponse.json({ error: "Invalid or expired state" }, { status: 400 })
     }
 
@@ -105,7 +112,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "State mismatch" }, { status: 400 })
     }
 
-    pendingStates.delete(state)
+    await deleteRedisValue(stateKey(state))
 
     if (!clientId || !clientSecret) {
       return NextResponse.json({ error: "Instagram API sozlanmagan" }, { status: 400 })

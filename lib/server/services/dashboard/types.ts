@@ -135,13 +135,34 @@ export function getPeriodBoundaries(
   customEndDate?: string
 ): PeriodBoundaries {
   const now = new Date()
+  const safeTzOffsetMinutes = Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes : 0
 
   const getStartOfLocalDay = (date: Date) => {
     const d = new Date(date.getTime())
-    d.setTime(d.getTime() - tzOffsetMinutes * 60_000)
+    d.setTime(d.getTime() - safeTzOffsetMinutes * 60_000)
     d.setUTCHours(0, 0, 0, 0)
-    d.setTime(d.getTime() + tzOffsetMinutes * 60_000)
+    d.setTime(d.getTime() + safeTzOffsetMinutes * 60_000)
     return d
+  }
+
+  const parseLocalDateStart = (value: string): Date | null => {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
+    if (!match) return null
+    const year = Number(match[1])
+    const month = Number(match[2])
+    const day = Number(match[3])
+    if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null
+    const utcMidnight = Date.UTC(year, month - 1, day)
+    return new Date(utcMidnight + safeTzOffsetMinutes * 60_000)
+  }
+
+  const parseLocalDateEnd = (value: string): Date | null => {
+    const start = parseLocalDateStart(value)
+    if (!start) return null
+    return new Date(start.getTime() + (24 * 60 * 60 * 1000) - 1)
   }
 
   let start: Date
@@ -169,49 +190,56 @@ export function getPeriodBoundaries(
       prevEnd = start
       break
     case "thisMonth": {
-      const localNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      const localNow = new Date(now.getTime() - safeTzOffsetMinutes * 60_000)
       start = new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), 1))
-      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+      start.setTime(start.getTime() + safeTzOffsetMinutes * 60_000)
 
       prevStart = new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth() - 1, 1))
-      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevStart.setTime(prevStart.getTime() + safeTzOffsetMinutes * 60_000)
       prevEnd = start
       break
     }
     case "lastMonth": {
-      const lNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      const lNow = new Date(now.getTime() - safeTzOffsetMinutes * 60_000)
       start = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth() - 1, 1))
-      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+      start.setTime(start.getTime() + safeTzOffsetMinutes * 60_000)
       end = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth(), 1))
-      end.setTime(end.getTime() + tzOffsetMinutes * 60_000)
+      end.setTime(end.getTime() + safeTzOffsetMinutes * 60_000)
 
       prevStart = new Date(Date.UTC(lNow.getUTCFullYear(), lNow.getUTCMonth() - 2, 1))
-      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevStart.setTime(prevStart.getTime() + safeTzOffsetMinutes * 60_000)
       prevEnd = start
       break
     }
     case "thisYear": {
-      const lyNow = new Date(now.getTime() - tzOffsetMinutes * 60_000)
+      const lyNow = new Date(now.getTime() - safeTzOffsetMinutes * 60_000)
       start = new Date(Date.UTC(lyNow.getUTCFullYear(), 0, 1))
-      start.setTime(start.getTime() + tzOffsetMinutes * 60_000)
+      start.setTime(start.getTime() + safeTzOffsetMinutes * 60_000)
 
       prevStart = new Date(Date.UTC(lyNow.getUTCFullYear() - 1, 0, 1))
-      prevStart.setTime(prevStart.getTime() + tzOffsetMinutes * 60_000)
+      prevStart.setTime(prevStart.getTime() + safeTzOffsetMinutes * 60_000)
       prevEnd = start
       break
     }
     case "custom":
       if (customStartDate && customEndDate) {
-        start = new Date(customStartDate)
-        end = new Date(customEndDate)
-        end.setHours(23, 59, 59, 999)
+        const parsedStart = parseLocalDateStart(customStartDate)
+        const parsedEnd = parseLocalDateEnd(customEndDate)
+        if (!parsedStart || !parsedEnd || parsedStart > parsedEnd) {
+          start = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000)
+          prevStart = new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000)
+          prevEnd = start
+          break
+        }
+        start = parsedStart
+        end = parsedEnd
         const duration = end.getTime() - start.getTime()
         prevEnd = start
         prevStart = new Date(start.getTime() - duration)
       } else {
-        start = new Date(0)
-        prevStart = new Date(0)
-        prevEnd = new Date(0)
+        start = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000)
+        prevStart = new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000)
+        prevEnd = start
       }
       break
     default:

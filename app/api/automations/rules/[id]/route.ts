@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
@@ -74,6 +75,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "automations", "edit"))) {
     return NextResponse.json({ error: "Missing permission: automations:edit" }, { status: 403 })
@@ -132,6 +137,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "automations", "delete"))) {

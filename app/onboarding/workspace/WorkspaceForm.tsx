@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Loader2 } from "lucide-react"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 export default function WorkspaceForm() {
   const router = useRouter()
@@ -26,7 +27,7 @@ export default function WorkspaceForm() {
     setError('')
 
     try {
-      const res = await fetch('/api/onboarding/workspace', {
+      const res = await fetchWithCsrf('/api/onboarding/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name })

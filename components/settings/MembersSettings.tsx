@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { api } from '@/lib/client/api'
 
 interface CustomRole {
   id: string
@@ -289,7 +290,7 @@ const MembersSettings = () => {
     setLastInviteLink(null)
     try {
       const rolePayload = buildRolePayload(inviteRoleSelection, inviteNewRoleName)
-      const res = await fetch('/api/settings/workspace/members', {
+      const data = await api.request<{ setupLink?: string }>('/api/settings/workspace/members', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -300,13 +301,6 @@ const MembersSettings = () => {
           departmentId: workspaceHasBranches ? (inviteDeptId === 'none' ? null : inviteDeptId) : null,
         }),
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        throw new Error(data.error || 'Failed to invite member')
-      }
 
       if (data.setupLink) {
         setLastInviteLink(data.setupLink)
@@ -333,19 +327,12 @@ const MembersSettings = () => {
   ) => {
     setError(null)
     try {
-      const res = await fetch('/api/settings/workspace/members', {
+      await api.request('/api/settings/workspace/members', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ memberId, ...updates }),
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        throw new Error(data.error || 'Failed to update member')
-      }
       await Promise.all([loadMembers(), loadCustomRoles()])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update member')
@@ -379,17 +366,10 @@ const MembersSettings = () => {
     if (!confirm("Ushbu xodimni olib tashlamoqchimisiz?")) return
     setError(null)
     try {
-      const res = await fetch(`/api/settings/workspace/members?id=${memberId}`, {
+      await api.request(`/api/settings/workspace/members?id=${memberId}`, {
         method: 'DELETE',
         credentials: 'include',
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        throw new Error(data.error || 'Failed to remove member')
-      }
       await loadMembers()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load members')

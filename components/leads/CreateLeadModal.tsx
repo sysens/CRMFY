@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface CreateLeadModalProps {
   onClose: () => void
@@ -50,7 +51,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
     setIsSaving(true)
     try {
-      const res = await fetch('/api/leads', {
+      const res = await fetchWithCsrf('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData)

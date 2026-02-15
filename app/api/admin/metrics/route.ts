@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     include: { user: true }
   })
 
-  if (!session?.user?.isAdmin) {
+  if (!session || session.expiresAt <= new Date() || !session.user?.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 })
   }
 

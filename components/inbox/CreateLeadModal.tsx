@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { DEGREE_OPTIONS } from '@/components/universities/constants';
 import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue, CustomFieldPayload } from '@/lib/types/inbox';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
 
@@ -149,7 +150,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
     
     setLoading(true);
     try {
-      const res = await fetch(`/api/inbox/conversations/${conversationId}/create-lead`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}/create-lead`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -195,7 +196,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
               payload.valueJson = cfValue as { url: string; text?: string };
             }
 
-            await fetch('/api/custom-fields', {
+            await fetchWithCsrf('/api/custom-fields', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
@@ -346,7 +347,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
                   formData.append('file', file);
                   try {
                     setUploadingFieldId(field.id);
-                    const res = await fetch('/api/upload', {
+                    const res = await fetchWithCsrf('/api/upload', {
                       method: 'POST',
                       body: formData
                     });

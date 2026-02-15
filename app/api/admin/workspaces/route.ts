@@ -13,12 +13,24 @@ export async function GET(req: NextRequest) {
     where: {
       isAdmin: false
     },
-    include: {
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      isAdmin: true,
+      createdAt: true,
       memberships: {
-        include: {
-          workspace: true
-        }
-      }
+        select: {
+          workspace: {
+            select: {
+              id: true,
+              name: true,
+              isPaid: true,
+              trialEndsAt: true,
+            },
+          },
+        },
+      },
     },
     orderBy: {
       createdAt: 'desc'
