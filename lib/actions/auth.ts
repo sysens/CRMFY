@@ -91,7 +91,7 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
     }
   } catch (error) {
     console.error("Login error:", error)
-    return { error: "Tizimda xatolik yuz berdi", retryAfter: undefined }
+    return { error: "Tizimda xatolik yuz berdi" }
   }
 }
 

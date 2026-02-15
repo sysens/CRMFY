@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Database Client Module
  * 
  * Bu modul Prisma client'ni boshqaradi va quyidagi xususiyatlarni taqdim etadi:
@@ -296,12 +296,21 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
     })
   }
 
-  // Optimize extension faqat Next.js (API) da; worker da tracing span bo‘lmaydi, shuning uchun o‘chiriladi
+  // Optimize extension faqat production API jarayonida yoqiladi.
+  // Development (bun run dev) da Turbopack/HMR + tracing context farqlari sabab
+  // prisma extension "span is expected" xatolari berishi mumkin.
+  const optimizeApiKey = process.env.OPTIMIZE_API_KEY
   const isWorker = process.env.CRMFY_WORKER === "1"
-  const client =
-    process.env.OPTIMIZE_API_KEY && !isWorker
-      ? (baseClient.$extends(withOptimize({ apiKey: process.env.OPTIMIZE_API_KEY })) as PrismaClient)
-      : baseClient
+  const shouldUseOptimize =
+    Boolean(optimizeApiKey) &&
+    !isWorker &&
+    IS_PRODUCTION &&
+    process.env.PRISMA_OPTIMIZE_ENABLED !== "0"
+
+  let client: PrismaClient = baseClient
+  if (shouldUseOptimize && optimizeApiKey) {
+    client = baseClient.$extends(withOptimize({ apiKey: optimizeApiKey })) as PrismaClient
+  }
 
   baseClient
     .$connect()
@@ -416,3 +425,4 @@ if (typeof process !== "undefined") {
     process.exit(0)
   })
 }
+
