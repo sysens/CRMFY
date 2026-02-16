@@ -23,9 +23,9 @@ export function DashboardSkeleton() {
       <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-2">
         {[1, 2, 3].map((i) => (
           <div key={i} className="rounded-xl border border-border bg-card p-4 space-y-2">
-            <Skeleton className="h-52 w-32" />
-            <Skeleton className="h-52 w-24" />
-            <Skeleton className="h-52 w-20" />
+            <Skeleton className="h-10 w-24" />
+            <Skeleton className="h-10 w-24" />
+            <Skeleton className="h-10 w-24" />
           </div>
         ))}
       </div>

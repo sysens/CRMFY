@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { DEGREE_OPTIONS } from '@/components/universities/constants';
 import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue, CustomFieldPayload } from '@/lib/types/inbox';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { api } from '@/lib/client/api';
 
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
 
@@ -71,7 +72,9 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
 
   useEffect(() => {
     if (open) {
-      fetch('/api/pipelines', { credentials: 'include' }).then(r => r.json()).then((data: { pipelines: Pipeline[] }) => setPipelines(data.pipelines || []));
+      void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines')
+        .then((data) => setPipelines(data.pipelines || []))
+        .catch(() => setPipelines([]));
       fetch('/api/custom-fields/definitions?entityType=deal', { credentials: 'include' })
         .then(res => res.json())
         .then(data => setCustomFields(data.definitions || []))
@@ -101,10 +104,13 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
 
   useEffect(() => {
     if (pipelineId) {
-      fetch(`/api/pipelines/${pipelineId}/stages`).then(r => r.json()).then((data: { stages: Stage[] }) => {
-        setStages(data.stages || []);
-        if (data.stages && data.stages.length > 0) setStageId(data.stages[0].id);
-      });
+      void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
+        .then((data) => {
+          const list = data.stages || [];
+          setStages(list);
+          if (list.length > 0) setStageId(list[0].id);
+        })
+        .catch(() => setStages([]));
     }
   }, [pipelineId]);
 

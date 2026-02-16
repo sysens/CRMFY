@@ -30,6 +30,7 @@ import {
 interface KanbanColumnProps {
   column: DealColumn
   selectedDeals: Set<string>
+  canSelectDeals: boolean
   onSelectDeal: (id: string, selected: boolean) => void
   onDealClick: (dealId: string) => void
   canEditStage: boolean
@@ -49,6 +50,7 @@ interface KanbanColumnProps {
 export const KanbanColumn = React.memo(function KanbanColumn({
   column,
   selectedDeals,
+  canSelectDeals,
   onSelectDeal,
   onDealClick,
   canEditStage,
@@ -179,11 +181,20 @@ export const KanbanColumn = React.memo(function KanbanColumn({
         <SortableContext items={column.deals.map((d: Deal) => d.id)} strategy={verticalListSortingStrategy}>
           <div className="flex flex-col gap-3 p-1">
             {column.deals.map((deal: Deal) => (
-              <div key={deal.id} onClick={() => onDealClick(deal.id)}>
+              <div
+                key={deal.id}
+                onClick={(event) => {
+                  const target = event.target as HTMLElement | null
+                  if (target?.closest('[data-deal-select="true"]')) {
+                    return
+                  }
+                  onDealClick(deal.id)
+                }}
+              >
                 <SortableDealItem 
                   deal={deal} 
                   isSelected={selectedDeals.has(deal.id)}
-                  onSelect={onSelectDeal}
+                  onSelect={canSelectDeals ? onSelectDeal : undefined}
                 />
               </div>
             ))}

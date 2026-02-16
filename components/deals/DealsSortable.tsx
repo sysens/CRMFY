@@ -10,7 +10,7 @@ import { DealCard } from './DealCard'
 interface SortableDealItemProps {
   deal: Deal
   isSelected: boolean
-  onSelect: (id: string, selected: boolean) => void
+  onSelect?: (id: string, selected: boolean) => void
 }
 
 export function SortableDealItem({ deal, isSelected, onSelect }: SortableDealItemProps) {

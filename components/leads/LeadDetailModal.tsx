@@ -22,7 +22,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface LeadDetailModalProps {
@@ -121,14 +121,12 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
 
   const fetchLeadStages = async () => {
     try {
-      const res = await fetch('/api/leads/stages', { credentials: 'include', cache: 'no-store' })
-      if (!res.ok) {
-        setLeadStages([])
-        return
-      }
-      const data = await res.json().catch(() => ({ stages: [] }))
+      const data = await api.request<{ stages?: LeadStageOption[] }>('/api/leads/stages')
       setLeadStages(Array.isArray(data.stages) ? data.stages : [])
-    } catch {
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        toast.error("Lid bosqichlarini yuklab bo'lmadi")
+      }
       setLeadStages([])
     }
   }

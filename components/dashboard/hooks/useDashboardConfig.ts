@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 import { DashboardWidgetConfig, DEFAULT_CONFIG } from '../types'
-import { api } from '@/lib/client/api'
+import { ApiError, api } from '@/lib/client/api'
 
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
 function mergeWithDefault(apiLayout: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
@@ -19,19 +19,43 @@ function mergeWithDefault(apiLayout: DashboardWidgetConfig[]): DashboardWidgetCo
 
 export function useDashboardConfig() {
   const [config, setConfig] = useState<DashboardWidgetConfig[]>(DEFAULT_CONFIG)
+  const inFlightRef = useRef<Promise<void> | null>(null)
+  const nextAllowedFetchAtRef = useRef<number>(0)
 
   const fetchConfig = useCallback(async () => {
-    try {
-      const data = await api.request<{ layout?: DashboardWidgetConfig[] }>('/api/me/dashboard-config')
-      if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
-        setConfig(mergeWithDefault(data.layout as DashboardWidgetConfig[]))
-      } else {
+    const now = Date.now()
+    if (now < nextAllowedFetchAtRef.current) {
+      return
+    }
+
+    if (inFlightRef.current) {
+      await inFlightRef.current
+      return
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const data = await api.request<{ layout?: DashboardWidgetConfig[] }>('/api/me/dashboard-config')
+        if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
+          setConfig(mergeWithDefault(data.layout as DashboardWidgetConfig[]))
+        } else {
+          setConfig(DEFAULT_CONFIG)
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 429) {
+          const retryAfterSeconds = error.retryAfter ?? 10
+          nextAllowedFetchAtRef.current = Date.now() + retryAfterSeconds * 1000
+          return
+        }
+        console.error('Failed to fetch dashboard config:', error)
         setConfig(DEFAULT_CONFIG)
       }
-    } catch (error) {
-      console.error('Failed to fetch dashboard config:', error)
-      setConfig(DEFAULT_CONFIG)
-    }
+    })().finally(() => {
+      inFlightRef.current = null
+    })
+
+    inFlightRef.current = fetchPromise
+    await fetchPromise
   }, [])
 
   const persistConfig = useCallback(

@@ -19,8 +19,8 @@ async function hasStageActionPermission(
   auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
   action: "edit" | "delete"
 ) {
-  if (await hasResourceActionForAuth(auth, "stages", action)) return true
-  return hasResourceActionForAuth(auth, "pipelines", action)
+  if (await hasResourceActionForAuth(auth, "deal_stages", action)) return true
+  return hasResourceActionForAuth(auth, "stages", action)
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -29,7 +29,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasStageActionPermission(auth, "edit"))) {
-    return NextResponse.json({ error: "Missing permission: stages:edit" }, { status: 403 })
+    return NextResponse.json({ error: "Missing permission: deal_stages:edit" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
@@ -70,7 +70,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasStageActionPermission(auth, "delete"))) {
-    return NextResponse.json({ error: "Missing permission: stages:delete" }, { status: 403 })
+    return NextResponse.json({ error: "Missing permission: deal_stages:delete" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {

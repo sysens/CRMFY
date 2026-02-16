@@ -23,7 +23,8 @@ class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public issues?: Record<string, string[]>
+    public issues?: Record<string, string[]>,
+    public retryAfter?: number
   ) {
     super(message)
     this.name = "ApiError"
@@ -80,6 +81,8 @@ const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 const RESOURCE_LABELS: Record<string, string> = {
   settings: "sozlamalar",
   pipelines: "voronkalar",
+  deal_stages: "bitim bosqichlari",
+  lead_stages: "lid bosqichlari",
   stages: "bosqichlar",
   deals: "bitimlar",
   contacts: "kontaktlar",
@@ -102,6 +105,13 @@ const ACTION_LABELS: Record<string, string> = {
   edit: "tahrirlash",
   delete: "o'chirish",
   export: "eksport qilish",
+}
+
+function parseRetryAfterSeconds(value: string | null | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  if (Number.isFinite(parsed) && parsed > 0) return parsed
+  return undefined
 }
 
 function normalizePermissionMessage(message: string | undefined, status: number): string | undefined {
@@ -149,6 +159,8 @@ async function request<T>(
     headers,
   })
 
+  const retryAfter = parseRetryAfterSeconds(res.headers.get("retry-after"))
+
   if (res.status === 403) {
     const errorData = (await res.json().catch(() => ({}))) as {
       error?: string
@@ -180,14 +192,15 @@ async function request<T>(
         throw new ApiError(
           normalizedRetryError || t("errors.serverError"),
           retryRes.status,
-          retryError.issues
+          retryError.issues,
+          parseRetryAfterSeconds(retryRes.headers.get("retry-after"))
         )
       }
       
       return retryRes.json()
     }
     toast.warning(normalizedError || t("errors.forbidden"))
-    throw new ApiError(normalizedError || t("errors.forbidden"), res.status, errorData.issues)
+    throw new ApiError(normalizedError || t("errors.forbidden"), res.status, errorData.issues, retryAfter)
   }
 
   if (!res.ok) {
@@ -202,7 +215,8 @@ async function request<T>(
     throw new ApiError(
       normalizedError || t("errors.serverError"),
       res.status,
-      errorData.issues
+      errorData.issues,
+      retryAfter
     )
   }
 

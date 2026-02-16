@@ -19,10 +19,12 @@ async function hasStageActionPermission(
   auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
   action: "view" | "create"
 ) {
+  if (await hasResourceActionForAuth(auth, "deal_stages", action)) return true
   if (await hasResourceActionForAuth(auth, "stages", action)) return true
-  if (await hasResourceActionForAuth(auth, "pipelines", action)) return true
   if (action === "view") {
-    return hasResourceActionForAuth(auth, "deals", "view")
+    const canViewDeals = await hasResourceActionForAuth(auth, "deals", "view")
+    if (canViewDeals) return true
+    return hasResourceActionForAuth(auth, "deals", "create")
   }
   return false
 }
@@ -33,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasStageActionPermission(auth, "view"))) {
-    return NextResponse.json({ error: "Missing permission: stages:view" }, { status: 403 })
+    return NextResponse.json({ error: "Missing permission: deal_stages:view" }, { status: 403 })
   }
 
   const pipeline = await prisma.pipeline.findUnique({
@@ -55,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   if (!(await hasStageActionPermission(auth, "create"))) {
-    return NextResponse.json({ error: "Missing permission: stages:create" }, { status: 403 })
+    return NextResponse.json({ error: "Missing permission: deal_stages:create" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {

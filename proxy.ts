@@ -9,6 +9,19 @@ export async function middleware(request: NextRequest) {
   return await proxy(request);
 }
 
+function getClientIp(request: NextRequest): string {
+  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown'
+}
+
+function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
+  if (pathname === '/api/dashboard/stats' || pathname === '/api/me/dashboard-config') {
+    return { limit: 300, windowSeconds: 60 }
+  }
+  return { limit: 120, windowSeconds: 60 }
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
@@ -53,10 +66,10 @@ export async function proxy(request: NextRequest) {
 
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api')) {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-               request.headers.get('x-real-ip') ||
-               'unknown'
-    const rl = await checkApiRateLimit(getApiRateLimitId(ip))
+    const ip = getClientIp(request)
+    const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
+    const { limit, windowSeconds } = getApiRateLimitConfig(pathname)
+    const rl = await checkApiRateLimit(getApiRateLimitId(identifier), limit, windowSeconds)
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
@@ -64,7 +77,7 @@ export async function proxy(request: NextRequest) {
           status: 429,
           headers: {
             'Retry-After': (rl.retryAfter || 60).toString(),
-            'X-RateLimit-Limit': '100',
+            'X-RateLimit-Limit': String(limit),
             'X-RateLimit-Remaining': rl.remaining.toString(),
             'X-RateLimit-Reset': rl.resetAt.toISOString(),
           }

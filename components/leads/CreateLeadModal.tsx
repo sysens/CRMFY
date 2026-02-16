@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { api, ApiError } from '@/lib/client/api'
 
 interface CreateLeadModalProps {
   onClose: () => void
@@ -55,18 +56,16 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
   const loadLeadStages = async () => {
     try {
-      const res = await fetch('/api/leads/stages', { credentials: 'include', cache: 'no-store' })
-      if (!res.ok) {
-        setLeadStages([])
-        return
-      }
-      const data = await res.json().catch(() => ({ stages: [] }))
+      const data = await api.request<{ stages?: LeadStage[] }>('/api/leads/stages')
       const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
       setLeadStages(stages)
       if (stages.length > 0 && !stages.some((stage) => stage.id === formData.status)) {
         setFormData((prev) => ({ ...prev, status: stages[0].id }))
       }
-    } catch {
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        toast.error("Bosqichlar ro'yxatini yuklashda xatolik")
+      }
       setLeadStages([])
     }
   }
@@ -84,16 +83,11 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
     setIsCreatingStage(true)
     try {
-      const res = await fetchWithCsrf('/api/leads/stages', {
+      const data = await api.request<{ stage?: LeadStage }>('/api/leads/stages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: stageName }),
       })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        throw new Error(typeof data.error === 'string' ? data.error : "Bosqich yaratilmadi")
-      }
-      const createdStage = data.stage as LeadStage | undefined
+      const createdStage = data.stage
       if (createdStage) {
         setLeadStages((prev) => [...prev, createdStage])
         setFormData((prev) => ({ ...prev, status: createdStage.id }))
@@ -103,7 +97,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       setNewStageName('')
       toast.success("Yangi bosqich yaratildi")
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Bosqich yaratishda xatolik")
+      if (!(error instanceof ApiError)) {
+        toast.error("Bosqich yaratishda xatolik")
+      }
     } finally {
       setIsCreatingStage(false)
     }

@@ -14,6 +14,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { api, ApiError } from '@/lib/client/api'
 import type { 
   Deal, 
   Stage, 
@@ -154,21 +155,16 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
       // Stages (if pipeline exists)
       if (dealData.deal.pipelineId) {
         fetchPromises.push(
-          fetchWithTimeout(
-            `${API_PIPELINES}/${dealData.deal.pipelineId}/stages`,
-            {},
-            FETCH_TIMEOUT_MS
-          )
-            .then(async (stagesRes) => {
-              if (stagesRes.ok) {
-                const stagesData: StagesFetchResponse = await stagesRes.json()
-                if (currentRequestId === requestIdRef.current && isMountedRef.current) {
-                  setStages(stagesData.stages || [])
-                }
+          api.request<StagesFetchResponse>(`${API_PIPELINES}/${dealData.deal.pipelineId}/stages`)
+            .then((stagesData) => {
+              if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+                setStages(stagesData.stages || [])
               }
             })
             .catch((err) => {
-              console.warn('Failed to fetch stages:', err)
+              if (!(err instanceof ApiError)) {
+                console.warn('Failed to fetch stages:', err)
+              }
             })
         )
       }

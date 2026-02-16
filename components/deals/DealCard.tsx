@@ -66,8 +66,15 @@ export const DealCard = ({
         <div className="flex items-center gap-2 mb-1.5 min-w-0">
           {onSelect && (
             <input
+              data-deal-select="true"
               type="checkbox"
               checked={isSelected}
+              onClick={(e) => {
+                e.stopPropagation()
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+              }}
               onChange={(e) => {
                 e.stopPropagation()
                 onSelect(deal.id, e.target.checked)

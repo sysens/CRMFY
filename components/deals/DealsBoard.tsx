@@ -42,6 +42,7 @@ function DealsBoardInner() {
     bulkActions,
     stageManagement,
     dragDrop,
+    canSelectDeals,
     pipelinePermissions,
     selectedDealId,
     setSelectedDealId,
@@ -130,6 +131,7 @@ function DealsBoardInner() {
                   key={col.id}
                   column={col}
                   selectedDeals={bulkActions.selectedDeals}
+                  canSelectDeals={canSelectDeals}
                   onSelectDeal={bulkActions.toggleDealSelection}
                   onDealClick={setSelectedDealId}
                   canEditStage={pipelinePermissions.canEdit}
@@ -161,15 +163,17 @@ function DealsBoardInner() {
 
         </div>
 
-        <BulkActionsBar
-          selectedCount={bulkActions.selectedDeals.size}
-          columns={kanban.columns}
-          onMove={(stageId) => bulkActions.handleBulkAction('move', stageId)}
-          onDelete={() => bulkActions.handleBulkAction('delete')}
-          onCancel={bulkActions.clearSelection}
-          isBulkMoving={bulkActions.isBulkMoving}
-          isBulkDeleting={bulkActions.isBulkDeleting}
-        />
+        {canSelectDeals && (
+          <BulkActionsBar
+            selectedCount={bulkActions.selectedDeals.size}
+            columns={kanban.columns}
+            onMove={(stageId) => bulkActions.handleBulkAction('move', stageId)}
+            onDelete={() => bulkActions.handleBulkAction('delete')}
+            onCancel={bulkActions.clearSelection}
+            isBulkMoving={bulkActions.isBulkMoving}
+            isBulkDeleting={bulkActions.isBulkDeleting}
+          />
+        )}
 
         <DragOverlay dropAnimation={dropAnimation}>
           {dragDrop.activeDeal ? <DealCard deal={dragDrop.activeDeal} /> : null}

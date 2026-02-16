@@ -13,8 +13,8 @@ const createLeadStageSchema = z.object({
 })
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasResourceActionForAuth(auth, "leads", "view"))) {
-    return forbidden("Missing permission: leads:view")
+  if (!(await hasResourceActionForAuth(auth, "lead_stages", "view"))) {
+    return forbidden("Missing permission: lead_stages:view")
   }
 
   const stages = await listLeadStages(auth.workspace.id)
@@ -22,8 +22,8 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasResourceActionForAuth(auth, "leads", "edit"))) {
-    return forbidden("Missing permission: leads:edit")
+  if (!(await hasResourceActionForAuth(auth, "lead_stages", "create"))) {
+    return forbidden("Missing permission: lead_stages:create")
   }
 
   const csrf = await validateCsrfToken(req)

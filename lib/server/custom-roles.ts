@@ -4,9 +4,10 @@ import { prisma } from "./db"
 
 export const ROLE_RESOURCES = [
   "deals",
+  "deal_stages",
   "leads",
+  "lead_stages",
   "contacts",
-  "stages",
   "tasks",
   "inbox",
   "analytics",

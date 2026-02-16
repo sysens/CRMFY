@@ -14,6 +14,7 @@ interface DealsContextType {
   stageManagement: ReturnType<typeof useStageManagement>
   dragDrop: ReturnType<typeof useDealDragDrop>
   userRole: string | null
+  canSelectDeals: boolean
   pipelinePermissions: {
     canCreate: boolean
     canEdit: boolean
@@ -33,7 +34,6 @@ const permissionsFetcher = (url: string) =>
 
 export function DealsProvider({ children }: { children: React.ReactNode }) {
   const kanban = useDealsKanban()
-  const bulkActions = useBulkActions(kanban.fetchBoard)
   const stageManagement = useStageManagement(kanban.fetchBoard)
   const dragDrop = useDealDragDrop(
     kanban.columns,
@@ -50,12 +50,14 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   )
   const userRole = meData?.membership?.role ?? null
   const isAdmin = userRole === 'admin'
-  const stagesPermissions = permissionData?.permissions?.stages
-  const pipelinesPermissions = permissionData?.permissions?.pipelines
+  const dealsPermissions = permissionData?.permissions?.deals
+  const dealStagesPermissions = permissionData?.permissions?.deal_stages ?? permissionData?.permissions?.stages
+  const canSelectDeals = isAdmin || !!dealsPermissions?.delete
+  const bulkActions = useBulkActions(kanban.fetchBoard, canSelectDeals)
   const pipelinePermissions = {
-    canCreate: isAdmin || !!stagesPermissions?.create || !!pipelinesPermissions?.create,
-    canEdit: isAdmin || !!stagesPermissions?.edit || !!pipelinesPermissions?.edit,
-    canDelete: isAdmin || !!stagesPermissions?.delete || !!pipelinesPermissions?.delete,
+    canCreate: isAdmin || !!dealStagesPermissions?.create,
+    canEdit: isAdmin || !!dealStagesPermissions?.edit,
+    canDelete: isAdmin || !!dealStagesPermissions?.delete,
   }
 
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
@@ -66,6 +68,7 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     stageManagement,
     dragDrop,
     userRole,
+    canSelectDeals,
     pipelinePermissions,
     selectedDealId,
     setSelectedDealId,

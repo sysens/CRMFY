@@ -85,6 +85,11 @@ const PERMISSION_TO_RESOURCE_ACTION: Partial<Record<Permission, { resource: stri
   "audit:view": { resource: "analytics", action: "view" },
 }
 
+const LEGACY_RESOURCE_FALLBACKS: Record<string, string[]> = {
+  deal_stages: ["stages"],
+  lead_stages: ["stages"],
+}
+
 export function hasPermission(role: Role, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
 }
@@ -169,20 +174,31 @@ async function resolveResourceActionPermission(
 
   if (!customRole) return null
 
-  const customPermission = await prisma.permission.findUnique({
-    where: {
-      workspaceId_roleId_resource_action: {
-        workspaceId,
-        roleId: customRole.id,
-        resource,
-        action,
+  const findPermission = async (resourceName: string) => {
+    return prisma.permission.findUnique({
+      where: {
+        workspaceId_roleId_resource_action: {
+          workspaceId,
+          roleId: customRole.id,
+          resource: resourceName,
+          action,
+        },
       },
-    },
-    select: { allowed: true },
-  })
+      select: { allowed: true },
+    })
+  }
 
-  if (customPermission) {
-    return customPermission.allowed
+  const directPermission = await findPermission(resource)
+  if (directPermission) {
+    return directPermission.allowed
+  }
+
+  const legacyFallbacks = LEGACY_RESOURCE_FALLBACKS[resource] ?? []
+  for (const fallbackResource of legacyFallbacks) {
+    const fallbackPermission = await findPermission(fallbackResource)
+    if (fallbackPermission) {
+      return fallbackPermission.allowed
+    }
   }
 
   if (normalizedRole === "admin") {

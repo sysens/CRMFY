@@ -55,10 +55,12 @@ type PermissionMatrix = Record<string, Record<string, boolean>>
 
 const RESOURCE_LABELS: Record<string, string> = {
   deals: 'Bitimlar',
+  deal_stages: 'Bitim bosqichlari',
   leads: 'Lidlar',
+  lead_stages: 'Lid bosqichlari',
   applications: 'Arizalar',
   contacts: 'Kontaktlar',
-  stages: 'Bosqichlar',
+  stages: 'Bosqichlar (eski)',
   tasks: 'Vazifalar',
   inbox: 'Xabarlar',
   analytics: 'Analitika',
@@ -94,7 +96,7 @@ export default function RolesSettings() {
 
   const [permissions, setPermissions] = useState<PermissionMatrix>({})
 
-  const buildDefaultPermissions = useCallback((): PermissionMatrix => {
+  const buildEmptyPermissions = useCallback((): PermissionMatrix => {
     const resources = data?.resources || []
     const actions = data?.actions || []
     const matrix: PermissionMatrix = {}
@@ -102,12 +104,20 @@ export default function RolesSettings() {
     for (const resource of resources) {
       matrix[resource] = {}
       for (const action of actions) {
-        matrix[resource][action] = action === 'view'
+        matrix[resource][action] = false
       }
     }
 
     return matrix
   }, [data?.actions, data?.resources])
+
+  const buildDefaultPermissions = useCallback((): PermissionMatrix => {
+    const matrix = buildEmptyPermissions()
+    for (const resource of Object.keys(matrix)) {
+      matrix[resource].view = true
+    }
+    return matrix
+  }, [buildEmptyPermissions])
 
   const { trigger: createRoleTrigger } = useSWRMutation(
     '/api/roles',
@@ -193,11 +203,18 @@ export default function RolesSettings() {
         name: editingRole.name,
         description: editingRole.description || '',
       })
-      
-      const permMap: PermissionMatrix = {}
+
+      const permMap = buildEmptyPermissions()
       for (const perm of editingRole.permissions) {
-        if (!permMap[perm.resource]) permMap[perm.resource] = {}
-        permMap[perm.resource][perm.action] = perm.allowed
+        const targets = perm.resource === 'stages'
+          ? (['deal_stages', 'lead_stages'] as const)
+          : ([perm.resource] as const)
+
+        for (const targetResource of targets) {
+          if (permMap[targetResource]?.[perm.action] !== undefined) {
+            permMap[targetResource][perm.action] = perm.allowed
+          }
+        }
       }
       setPermissions(permMap)
     } else {
@@ -205,13 +222,20 @@ export default function RolesSettings() {
       setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
       setPermissions(buildDefaultPermissions())
     }
-  }, [buildDefaultPermissions, editingRole])
+  }, [buildDefaultPermissions, buildEmptyPermissions, editingRole])
 
   const hydratePermissionsFromRole = (role: CustomRole) => {
-    const permMap: Record<string, Record<string, boolean>> = {}
+    const permMap = buildEmptyPermissions()
     for (const perm of role.permissions) {
-      if (!permMap[perm.resource]) permMap[perm.resource] = {}
-      permMap[perm.resource][perm.action] = perm.allowed
+      const targets = perm.resource === 'stages'
+        ? (['deal_stages', 'lead_stages'] as const)
+        : ([perm.resource] as const)
+
+      for (const targetResource of targets) {
+        if (permMap[targetResource]?.[perm.action] !== undefined) {
+          permMap[targetResource][perm.action] = perm.allowed
+        }
+      }
     }
     setPermissions(permMap)
   }
