@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Skeleton } from '@/components/ui/skeleton'
 
 interface GeneralSettingsProps {
   userRole: string | null
@@ -133,13 +134,26 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="py-6">
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" /> Sozlamalar yuklanmoqda...
-          </div>
-        </CardContent>
-      </Card>
+      <div className="space-y-6">
+        <Card>
+          <CardContent className="py-6 space-y-4">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-20 w-20 rounded-full" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-6 space-y-3">
+            <Skeleton className="h-6 w-64" />
+            <Skeleton className="h-10 w-full max-w-md" />
+          </CardContent>
+        </Card>
+      </div>
     )
   }
 

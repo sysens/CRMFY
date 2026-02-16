@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { TaskColumn } from '../types'
 import { logger } from '@/lib/utils/logger'
-import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
+import { fetchWithCsrfTimeout } from '@/lib/utils/fetchWithCsrfTimeout'
 import { NETWORK_TIMEOUT_MS } from '../constants'
 
 interface UseBulkActionsProps {
@@ -65,7 +65,7 @@ export function useBulkActions({
     
     setIsBulkLoading(true)
     try {
-      const res = await fetchWithTimeout('/api/tasks/bulk', {
+      const res = await fetchWithCsrfTimeout('/api/tasks/bulk', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedTaskIds, done: true }),
@@ -129,7 +129,7 @@ export function useBulkActions({
     
     setIsBulkLoading(true)
     try {
-      const res = await fetchWithTimeout('/api/tasks/bulk', {
+      const res = await fetchWithCsrfTimeout('/api/tasks/bulk', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedTaskIds }),

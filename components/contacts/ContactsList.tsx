@@ -27,6 +27,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -229,8 +230,20 @@ export function ContactsList() {
 
       <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
         {contactsData.loading && contactsData.contacts.length === 0 ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-pulse text-muted-foreground">Kontaktlar yuklanmoqda...</div>
+          <div className="p-4 space-y-3">
+            {Array.from({ length: 8 }).map((_, index) => (
+              <div key={index} className="grid grid-cols-[24px,24px,1.5fr,1.2fr,1fr,1fr,1fr,0.8fr,24px] gap-3 items-center">
+                <Skeleton className="h-4 w-4" />
+                <Skeleton className="h-4 w-4" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-6 w-6" />
+              </div>
+            ))}
           </div>
         ) : contactsData.contacts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">

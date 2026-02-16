@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import useSWR from 'swr';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import {
   DndContext,
   closestCenter,
@@ -30,6 +30,7 @@ import { useDashboardData } from './dashboard/hooks/useDashboardData';
 import { useDashboardConfig } from './dashboard/hooks/useDashboardConfig';
 import { useDashboardRealtime } from './dashboard/hooks/useDashboardRealtime';
 import { renderWidget, WIDGET_SPANS } from './dashboard/WidgetRegistry';
+import { DashboardSkeleton } from './dashboard/DashboardSkeleton';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 
@@ -248,13 +249,9 @@ export default function DashboardPage() {
     router.push(`/deals?${params.toString()}`);
   };
 
-  // Loading state
+  // Loading state — task sahifasidagi kabi skeleton
   if (isLoading && !stats) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   // Hide branch widgets when workspace has no branches

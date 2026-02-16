@@ -5,6 +5,7 @@ import { logger } from "./logger"
 const SECONDS_IN_MINUTE = 60
 const MINUTES_IN_HOUR = 60
 const SECONDS_IN_HOUR = SECONDS_IN_MINUTE * MINUTES_IN_HOUR
+const REDIS_CACHE_TIMEOUT_MS = Number(process.env.REDIS_CACHE_TIMEOUT_MS || "800")
 
 /** Umumiy cache default TTL (sekund) — kattaroq = Redis SET/GET kamroq, ma’lumot uzoqroq yangilanadi */
 export const CACHE_DEFAULT_TTL_SECONDS = 2 * SECONDS_IN_HOUR
@@ -38,9 +39,24 @@ export const CACHE_KEYS = {
 
 const CACHE_TAGS_KEY = "cache:tags"
 
+async function withRedisTimeout<T>(operation: Promise<T>, operationName: string): Promise<T> {
+  let timeoutHandle: NodeJS.Timeout | null = null
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(new Error(`redis_cache_${operationName}_timeout`))
+    }, REDIS_CACHE_TIMEOUT_MS)
+  })
+
+  try {
+    return await Promise.race([operation, timeoutPromise])
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle)
+  }
+}
+
 export async function getCached<T>(key: string): Promise<T | null> {
   try {
-    const data = await redis.get(key)
+    const data = await withRedisTimeout(redis.get(key), "get")
     if (!data) return null
     
     if (typeof data === "object" && data !== null) {
@@ -70,11 +86,11 @@ export async function getCached<T>(key: string): Promise<T | null> {
 
 export async function setCache(key: string, data: unknown, ttlSeconds: number = CACHE_DEFAULT_TTL_SECONDS, tags?: string[]): Promise<void> {
   try {
-    await redis.set(key, JSON.stringify(data), { ex: ttlSeconds })
+    await withRedisTimeout(redis.set(key, JSON.stringify(data), { ex: ttlSeconds }), "set")
     
     if (tags?.length) {
       for (const tag of tags) {
-        await redis.sadd(`${CACHE_TAGS_KEY}:${tag}`, key)
+        await withRedisTimeout(redis.sadd(`${CACHE_TAGS_KEY}:${tag}`, key), "sadd")
       }
     }
   } catch (e) {
@@ -84,7 +100,7 @@ export async function setCache(key: string, data: unknown, ttlSeconds: number = 
 
 export async function invalidateCache(key: string): Promise<void> {
   try {
-    await redis.del(key)
+    await withRedisTimeout(redis.del(key), "del")
   } catch (e) {
     logger.error({ err: e, key }, "Cache invalidate error")
   }
@@ -95,7 +111,7 @@ export async function invalidateByPattern(pattern: string): Promise<number> {
     const keys = await scanKeys(pattern)
     if (keys.length === 0) return 0
     
-    await redis.del(...keys)
+    await withRedisTimeout(redis.del(...keys), "del_pattern")
     return keys.length
   } catch (e) {
     logger.error({ err: e, pattern }, "Cache invalidate by pattern error")
@@ -108,7 +124,10 @@ async function scanKeys(pattern: string): Promise<string[]> {
   let cursor = "0"
 
   do {
-    const [nextCursor, batch] = await redis.scan(cursor, { match: pattern, count: 200 })
+    const [nextCursor, batch] = await withRedisTimeout(
+      redis.scan(cursor, { match: pattern, count: 200 }),
+      "scan"
+    )
     if (batch?.length) {
       keys.push(...batch)
     }
@@ -121,12 +140,12 @@ async function scanKeys(pattern: string): Promise<string[]> {
 export async function invalidateByTag(tag: string): Promise<number> {
   try {
     const tagKey = `${CACHE_TAGS_KEY}:${tag}`
-    const keys = await redis.smembers(tagKey)
+    const keys = await withRedisTimeout(redis.smembers(tagKey), "smembers")
     
     if (keys.length === 0) return 0
     
-    await redis.del(...keys)
-    await redis.del(tagKey)
+    await withRedisTimeout(redis.del(...keys), "del_tag_keys")
+    await withRedisTimeout(redis.del(tagKey), "del_tag")
     
     return keys.length
   } catch (e) {
@@ -187,7 +206,7 @@ export async function withSWRCache<T>(
   const cacheKey = `swr:${key}`
   
     try {
-      const cached = await redis.get<string>(cacheKey)
+      const cached = await withRedisTimeout(redis.get<string>(cacheKey), "swr_get")
       
       if (cached) {
         let entry: SWRCacheEntry<T>
@@ -195,7 +214,7 @@ export async function withSWRCache<T>(
           entry = typeof cached === 'string' ? JSON.parse(cached) : cached as SWRCacheEntry<T>
         } catch (parseErr) {
           logger.warn({ key, err: parseErr }, "SWR cache parse error, invalidating")
-          await redis.del(cacheKey)
+          await withRedisTimeout(redis.del(cacheKey), "swr_del_parse")
           throw parseErr
         }
         const now = Date.now()
@@ -232,11 +251,11 @@ async function setSWRCache<T>(
   }
   
   try {
-    await redis.set(key, JSON.stringify(entry), { ex: staleTtl })
+    await withRedisTimeout(redis.set(key, JSON.stringify(entry), { ex: staleTtl }), "swr_set")
     
     if (tags?.length) {
       for (const tag of tags) {
-        await redis.sadd(`${CACHE_TAGS_KEY}:${tag}`, key)
+        await withRedisTimeout(redis.sadd(`${CACHE_TAGS_KEY}:${tag}`, key), "swr_sadd")
       }
     }
   } catch (e) {

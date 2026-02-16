@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
+
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { StudentsTable, StudentDetailModal } from '@/components/universities'
 import type { ApplicationTableRow } from '@/components/universities'
 
@@ -66,8 +68,14 @@ export default function UniversityStudentsPage() {
           <ArrowLeft className="h-4 w-4 mr-2" />
           Universitetlar
         </Button>
-        <div className="flex items-center justify-center h-64 text-muted-foreground">
-          Yuklanmoqda...
+        <div className="space-y-3">
+          <Skeleton className="h-7 w-72" />
+          <Skeleton className="h-4 w-96" />
+          <div className="rounded-lg border bg-card p-4 space-y-3">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={index} className="h-12 w-full" />
+            ))}
+          </div>
         </div>
       </div>
     )
@@ -87,7 +95,7 @@ export default function UniversityStudentsPage() {
         </Button>
         <div>
           <h1 className="text-2xl font-bold">
-            {universityName ? `${universityName} – o'quvchilar` : "O'quvchilar"}
+            {universityName ? `${universityName} - o'quvchilar` : "O'quvchilar"}
           </h1>
           <p className="text-muted-foreground text-sm">
             Bu universitet bo&apos;yicha ariza topshirgan o&apos;quvchilar ro&apos;yxati

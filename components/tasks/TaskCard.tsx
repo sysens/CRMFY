@@ -174,7 +174,7 @@ export const TaskCard = ({
               <div className="flex flex-wrap gap-1 mt-1">
                 {task.assignees.map(a => (
                   <Badge key={a.id} variant="outline" className="text-[10px] py-0 px-1 text-muted-foreground">
-                    {a.name || 'User'}
+                    {a.name || 'Xodim'}
                   </Badge>
                 ))}
               </div>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Search, Loader2, MoreHorizontal, Download } from 'lucide-react'
+import { Plus, Search, Download } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -35,6 +35,7 @@ import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
+import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
 
 interface Lead {
   id: string
@@ -266,11 +267,7 @@ const LeadsBoardInner = () => {
   }
 
   if (isLoading && columns.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-background h-full">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <BoardLoadingSkeleton title="Lidlar" />
   }
 
   return (
@@ -340,9 +337,9 @@ const LeadsBoardInner = () => {
 export const LeadsBoard = () => {
   const [isMounted, setIsMounted] = useState(false)
   useEffect(() => { setIsMounted(true) }, [])
-  if (!isMounted) return <div className="p-8">Yuklanmoqda...</div>
+  if (!isMounted) return <BoardLoadingSkeleton title="Lidlar" />
   return (
-    <Suspense fallback={<div className="p-8">Yuklanmoqda...</div>}>
+    <Suspense fallback={<BoardLoadingSkeleton title="Lidlar" showSpinner />}>
       <LeadsBoardInner />
     </Suspense>
   )

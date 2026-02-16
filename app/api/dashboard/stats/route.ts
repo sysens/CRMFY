@@ -60,7 +60,9 @@ async function fetchDashboardStatsWithInFlightDedup(
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const canViewAnalytics = await hasResourceActionForAuth(auth, "analytics", "view")
+  const canViewAnalytics = auth.member.role === "admin"
+    ? true
+    : await hasResourceActionForAuth(auth, "analytics", "view")
   if (!canViewAnalytics) {
     return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
   }

@@ -7,6 +7,7 @@
 'use client'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import type { TaskView } from '../types'
 
 export function TaskColumnSkeleton() {
   return (
@@ -38,8 +39,10 @@ export function TaskColumnSkeleton() {
   )
 }
 
-export function TaskColumnsSkeletonLoader({ view }: { view: 'day' | 'week' }) {
-  const columnCount = view === 'day' ? 4 : 7
+export function TaskColumnsSkeletonLoader({ view }: { view: TaskView }) {
+  const now = new Date()
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
+  const columnCount = view === 'day' ? 4 : view === 'week' ? 7 : daysInMonth
 
   return (
     <div className="flex-1 overflow-x-auto bg-muted/30">

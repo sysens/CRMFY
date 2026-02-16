@@ -11,7 +11,7 @@ import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/respo
 type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
 
 const createSchema = z.object({
-  type: z.enum(["call", "email", "meeting", "task", "follow_up", "deadline", "other"]),
+  type: z.nativeEnum(TaskType),
   title: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
   dueAt: z.string().datetime(),
@@ -30,7 +30,7 @@ function parsePreset(value: string | null): TaskPreset | null {
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "tasks", "view"))) {
-    return forbidden("Missing permission: tasks:view")
+    return forbidden("Sizda vazifalarni ko'rish huquqi yo'q")
   }
 
   const url = new URL(req.url)
@@ -56,15 +56,15 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   if (presetParam && !parsePreset(presetParam)) {
-    return badRequest("Invalid preset")
+    return badRequest("Noto'g'ri preset parametri")
   }
 
   if (doneParam === null) {
-    return badRequest("Invalid done param")
+    return badRequest("Noto'g'ri done parametri")
   }
 
   if (Number.isNaN(tzOffsetMinutes)) {
-    return badRequest("Invalid tzOffsetMinutes")
+    return badRequest("Noto'g'ri tzOffsetMinutes qiymati")
   }
 
   const fromParam = url.searchParams.get("from")
@@ -72,7 +72,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const fromDate = fromParam ? new Date(fromParam) : undefined
   const toDate = toParam ? new Date(toParam) : undefined
   if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
-    return badRequest("Invalid date range")
+    return badRequest("Noto'g'ri sana oralig'i")
   }
 
   const result = await taskService.findMany({
@@ -93,29 +93,29 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "tasks", "create"))) {
-    return forbidden("Missing permission: tasks:create")
+    return forbidden("Sizda vazifa yaratish huquqi yo'q")
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("So'rov ma'lumotlari noto'g'ri", parsed.error.flatten() as Record<string, unknown>)
   }
 
   const body = parsed.data
   const workspaceId = auth.workspace.id
   const dueAt = new Date(body.dueAt)
   if (Number.isNaN(dueAt.getTime())) {
-    return badRequest("Invalid dueAt")
+    return badRequest("Noto'g'ri dueAt qiymati")
   }
 
   if (body.contactId) {
     const contact = await taskService.validateContact(body.contactId, workspaceId)
-    if (!contact) return notFound("Contact not found")
+    if (!contact) return notFound("Kontakt topilmadi")
   }
 
   if (body.dealId) {
     const deal = await taskService.validateDeal(body.dealId, workspaceId)
-    if (!deal) return notFound("Deal not found")
+    if (!deal) return notFound("Bitim topilmadi")
   }
 
   let ownerId = body.ownerId ?? auth.user.id
@@ -128,16 +128,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const member = await taskService.validateOwner(ownerId, workspaceId)
-  if (!member) return badRequest("Owner not in workspace")
+  if (!member) return badRequest("Mas'ul xodim ushbu workspace'da topilmadi")
 
   if (body.assigneeIds?.length) {
     const assigneesValid = await taskService.validateAssignees(workspaceId, body.assigneeIds)
-    if (!assigneesValid) return badRequest("One or more assignees are not in workspace")
+    if (!assigneesValid) return badRequest("Bitta yoki bir nechta ijrochi workspace'da topilmadi")
   }
 
   const task = await taskService.create({
     workspaceId,
-    type: body.type as TaskType,
+    type: body.type,
     title: body.title,
     description: body.description?.trim(),
     dueAt,

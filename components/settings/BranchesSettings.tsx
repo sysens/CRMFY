@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Plus, Trash2, Building2, MapPin, Layers, ChevronRight, ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/lib/client/api"
@@ -193,7 +194,11 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
 
           <div className="space-y-4">
             {isLoading ? (
-              <div className="text-center py-4 text-muted-foreground">Yuklanmoqda...</div>
+              <div className="space-y-3">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-16 w-full" />
+                ))}
+              </div>
             ) : branches.length === 0 ? (
               <div className="text-center py-4 text-muted-foreground border rounded-lg border-dashed">
                 Hozircha filiallar mavjud emas.

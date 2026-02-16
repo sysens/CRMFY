@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
@@ -53,8 +54,20 @@ export default function UniversitiesPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        Yuklanmoqda...
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <Skeleton className="h-8 w-52" />
+            <Skeleton className="h-4 w-72" />
+          </div>
+          <Skeleton className="h-10 w-44" />
+        </div>
+        <Skeleton className="h-10 w-full" />
+        <div className="space-y-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <Skeleton key={index} className="h-12 w-full" />
+          ))}
+        </div>
       </div>
     )
   }

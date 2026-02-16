@@ -30,7 +30,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   const [leadSources, setLeadSources] = useState<LeadSource[]>([])
 
   useEffect(() => {
-    fetch('/api/lead-sources')
+    fetch('/api/lead-sources', { credentials: 'include' })
       .then(res => res.json())
       .then(data => {
         if (data.sources && Array.isArray(data.sources)) {
@@ -51,10 +51,17 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
     setIsSaving(true)
     try {
+      const payload = {
+        title: formData.title || null,
+        name: formData.name || null,
+        phone: formData.phone || null,
+        email: formData.email || null,
+        leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
+      }
       const res = await fetchWithCsrf('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       })
       if (!res.ok) throw new Error()
       toast.success('Yangi lid yaratildi')
@@ -118,12 +125,17 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           </div>
           <div className="space-y-1">
             <label className="text-xs font-bold text-muted-foreground uppercase">Manba</label>
-            <Select onValueChange={val => setFormData({...formData, leadSourceId: val})}>
-              <SelectTrigger className="bg-background border-border">
+            <Select
+              value={formData.leadSourceId || undefined}
+              onValueChange={val => setFormData({ ...formData, leadSourceId: val })}
+            >
+              <SelectTrigger className="bg-background border-border w-full">
                 <SelectValue placeholder="Manbani tanlang" />
               </SelectTrigger>
-              <SelectContent>
-                {leadSources.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              <SelectContent className="z-[70]">
+                {leadSources.map(s => (
+                  <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

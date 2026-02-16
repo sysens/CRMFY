@@ -8,7 +8,7 @@ import { useCallback } from 'react'
 import { toast } from 'sonner'
 import type { Task } from '../types'
 import { logger } from '@/lib/utils/logger'
-import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
+import { fetchWithCsrfTimeout } from '@/lib/utils/fetchWithCsrfTimeout'
 import { NETWORK_TIMEOUT_MS } from '../constants'
 
 interface UseTaskActionsProps {
@@ -31,7 +31,7 @@ export function useTaskActions({
   const handleCompleteToggle = useCallback(
     async (task: Task, nextDone: boolean) => {
       try {
-        const res = await fetchWithTimeout(`/api/tasks/${task.id}/complete`, {
+        const res = await fetchWithCsrfTimeout(`/api/tasks/${task.id}/complete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ done: nextDone }),
@@ -68,7 +68,7 @@ export function useTaskActions({
   const handleDelete = useCallback(
     async (task: Task) => {
       try {
-        const res = await fetchWithTimeout(`/api/tasks/${task.id}`, { 
+        const res = await fetchWithCsrfTimeout(`/api/tasks/${task.id}`, {
           method: 'DELETE',
           timeout: NETWORK_TIMEOUT_MS
         })
@@ -126,7 +126,7 @@ export function useTaskActions({
       if ('reminderAt' in payload) body.reminderAt = payload.reminderAt
 
       try {
-        const res = await fetchWithTimeout(`/api/tasks/${task.id}`, {
+        const res = await fetchWithCsrfTimeout(`/api/tasks/${task.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),

@@ -10,12 +10,12 @@ import {
   Users, 
   MessageSquare, 
   Settings as SettingsIcon,
-  Loader2,
   Shield,
   Zap,
   BarChart3
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton'
 
 import GeneralSettings from './GeneralSettings'
 import MembersSettings from './MembersSettings'
@@ -54,6 +54,27 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
           <TikTokSettings />
         </div>
       </section>
+    </div>
+  )
+}
+
+function SettingsPageSkeleton() {
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <div className="space-y-2">
+        <Skeleton className="h-9 w-44" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="flex flex-wrap gap-2 p-1 bg-muted rounded-xl w-fit">
+        {Array.from({ length: 7 }).map((_, index) => (
+          <Skeleton key={index} className="h-9 w-28 rounded-lg" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-36 w-full rounded-xl" />
+        ))}
+      </div>
     </div>
   )
 }
@@ -146,12 +167,7 @@ const SettingsPage = () => {
     return isActiveVisible ? activeTab : (visibleTabs[0].id as TabType)
   }, [activeTab, visibleTabs])
 
-  if (loading) return (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-      <span className="ml-2 text-muted-foreground">Sozlamalar yuklanmoqda...</span>
-    </div>
-  )
+  if (loading) return <SettingsPageSkeleton />
 
   const renderContent = () => {
     const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
@@ -188,7 +204,7 @@ const SettingsPage = () => {
         return <MembersSettings />
       case 'integrations':
         return (
-          <Suspense fallback={<div className="flex items-center justify-center p-12"><Loader2 className="animate-spin" /></div>}>
+          <Suspense fallback={<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-44 w-full rounded-xl" />)}</div>}>
             <IntegrationSettingsContent workspaceId={workspaceId} />
           </Suspense>
         )

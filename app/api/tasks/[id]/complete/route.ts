@@ -15,26 +15,26 @@ const completeSchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
   const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (!csrf.valid) return NextResponse.json({ error: "CSRF token noto'g'ri" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda vazifalarni tahrirlash huquqi yo'q" }, { status: 403 })
   }
 
   const { id } = await params
   const parsed = completeSchema.safeParse(await req.json().catch(() => ({})))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const workspaceId = auth.workspace!.id
   const existingTask = await taskService.findById(id, workspaceId)
-  if (!existingTask) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!existingTask) return NextResponse.json({ error: "Vazifa topilmadi" }, { status: 404 })
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
   if (!canEditAllTasks && existingTask.ownerId !== auth.user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Ushbu vazifani tahrirlash huquqi yo'q" }, { status: 403 })
   }
 
   const done = parsed.data.done ?? true

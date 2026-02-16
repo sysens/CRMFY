@@ -14,22 +14,22 @@ const bulkActionSchema = z.object({
 
 export async function PATCH(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
   const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (!csrf.valid) return NextResponse.json({ error: "CSRF token noto'g'ri" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: tasks:edit" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda vazifalarni tahrirlash huquqi yo'q" }, { status: 403 })
   }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
   if (uniqueIds.length === 0) {
-    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+    return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
   }
   const { done } = parsed.data
   const workspaceId = auth.workspace.id
@@ -38,13 +38,13 @@ export async function PATCH(req: NextRequest) {
     select: { id: true, ownerId: true },
   })
   if (tasks.length !== uniqueIds.length) {
-    return NextResponse.json({ error: "One or more tasks not found" }, { status: 404 })
+    return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
   if (!canEditAllTasks) {
     const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
     if (hasForeignTask) {
-      return NextResponse.json({ error: "Forbidden: No access to one or more tasks" }, { status: 403 })
+      return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
     }
   }
 
@@ -69,27 +69,27 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ count: result.count })
   }
 
-  return NextResponse.json({ error: "No action provided" }, { status: 400 })
+  return NextResponse.json({ error: "Bajariladigan amal ko'rsatilmagan" }, { status: 400 })
 }
 
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
   const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (!csrf.valid) return NextResponse.json({ error: "CSRF token noto'g'ri" }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "tasks", "delete"))) {
-    return NextResponse.json({ error: "Missing permission: tasks:delete" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda vazifalarni o'chirish huquqi yo'q" }, { status: 403 })
   }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
   if (uniqueIds.length === 0) {
-    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+    return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
   }
   const workspaceId = auth.workspace.id
   const tasks = await prisma.task.findMany({
@@ -97,13 +97,13 @@ export async function DELETE(req: NextRequest) {
     select: { id: true, ownerId: true },
   })
   if (tasks.length !== uniqueIds.length) {
-    return NextResponse.json({ error: "One or more tasks not found" }, { status: 404 })
+    return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canDeleteAllTasks = await hasPermissionForAuth(auth, "tasks:delete_all")
   if (!canDeleteAllTasks) {
     const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
     if (hasForeignTask) {
-      return NextResponse.json({ error: "Forbidden: No access to one or more tasks" }, { status: 403 })
+      return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
     }
   }
 

@@ -98,6 +98,7 @@ export function InboxPage() {
 
   const {
     conversations,
+    loading: conversationsLoading,
     fetchConversations,
     updateConversation,
     applyRealtimeMessage,
@@ -463,7 +464,7 @@ export function InboxPage() {
           <ConversationsSidebar
             conversations={filteredConversations}
             selectedId={selectedId}
-            loading={manualRefreshing}
+            loading={manualRefreshing || conversationsLoading}
             searchQuery={searchQuery}
             unreadOnly={unreadOnly}
             onSelectConversation={handleSelectConversation}
