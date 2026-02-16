@@ -78,7 +78,6 @@ export async function GET(req: NextRequest) {
   }
 
   const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId, cursor } = validation.data
-  const canViewAll = await hasPermissionForAuth(auth, "contacts:view_all")
 
   let resolvedLeadSourceId = leadSourceId
   if (leadSource && !leadSourceId) {
@@ -94,9 +93,9 @@ export async function GET(req: NextRequest) {
     page,
     limit,
     cursor,
-    ownerId: canViewAll ? ownerId : auth.user!.id,
+    ownerId,
     leadSourceId: resolvedLeadSourceId,
-    canViewAll,
+    canViewAll: true,
     userId: auth.user!.id,
   })
 

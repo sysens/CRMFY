@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
 
@@ -25,13 +25,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const take = limit
   const workspaceId = auth.workspace.id
 
-  const canViewAll = await hasPermissionForAuth(auth, "contacts:view_all")
-
   const where: Prisma.ContactWhereInput = {
     workspaceId,
     deletedAt: null,
     ...(includeArchived ? {} : { archivedAt: null }),
-    ...(!canViewAll ? { ownerId: auth.user.id } : ownerId ? { ownerId } : {}),
+    ...(ownerId ? { ownerId } : {}),
   }
 
   if (q) {
@@ -127,7 +125,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     prisma.workspaceMember.findMany({
       where: {
         workspaceId,
-        ...(canViewAll ? {} : { userId: auth.user.id }),
       },
       select: {
         user: {

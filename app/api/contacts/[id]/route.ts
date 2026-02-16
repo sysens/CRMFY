@@ -96,10 +96,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const contact = await serializeContact(auth.workspace.id, id)
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
-      throw new ForbiddenError("No access to this contact")
-    }
-
     return NextResponse.json({ contact })
   } catch (error) {
     return handleError(error)

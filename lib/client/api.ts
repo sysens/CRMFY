@@ -77,6 +77,52 @@ export function clearCsrfToken(): void {
 
 const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 
+const RESOURCE_LABELS: Record<string, string> = {
+  settings: "sozlamalar",
+  pipelines: "voronkalar",
+  deals: "bitimlar",
+  contacts: "kontaktlar",
+  leads: "lidlar",
+  inbox: "xabarlar",
+  analytics: "analitika",
+  members: "xodimlar",
+  workflows: "workflowlar",
+  reports: "hisobotlar",
+  universities: "universitetlar",
+  applications: "arizalar",
+  automations: "avtomatizatsiyalar",
+  tasks: "vazifalar",
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  view: "ko'rish",
+  view_all: "barchasini ko'rish",
+  create: "yaratish",
+  edit: "tahrirlash",
+  delete: "o'chirish",
+  export: "eksport qilish",
+}
+
+function normalizePermissionMessage(message: string | undefined, status: number): string | undefined {
+  if (!message) return message
+
+  const trimmed = message.trim()
+  const missingPermissionMatch = /missing permission:?\s*([a-z_]+):([a-z_]+)/i.exec(trimmed)
+  if (missingPermissionMatch) {
+    const resourceKey = missingPermissionMatch[1].toLowerCase()
+    const actionKey = missingPermissionMatch[2].toLowerCase()
+    const resource = RESOURCE_LABELS[resourceKey] ?? resourceKey
+    const action = ACTION_LABELS[actionKey] ?? actionKey
+    return `Sizda ${resource} bo'limini ${action} huquqi yo'q.`
+  }
+
+  if (status === 403 || /forbidden/i.test(trimmed) || /permission/i.test(trimmed)) {
+    return "Sizda bu amalni bajarish huquqi yo'q."
+  }
+
+  return message
+}
+
 async function request<T>(
   url: string,
   options: RequestInit = {}
@@ -107,6 +153,7 @@ async function request<T>(
       error?: string
       issues?: Record<string, string[]>
     }
+    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
     if (errorData.error?.toLowerCase().includes("csrf")) {
       csrfToken = null
       const newToken = await fetchCsrfToken()
@@ -125,11 +172,12 @@ async function request<T>(
           error?: string
           issues?: Record<string, string[]>
         }
+        const normalizedRetryError = normalizePermissionMessage(retryError.error, retryRes.status)
         if (retryRes.status === 401 || retryRes.status === 403) {
-          toast.warning(retryError.error || t("errors.forbidden"))
+          toast.warning(normalizedRetryError || t("errors.forbidden"))
         }
         throw new ApiError(
-          retryError.error || t("errors.serverError"),
+          normalizedRetryError || t("errors.serverError"),
           retryRes.status,
           retryError.issues
         )
@@ -137,8 +185,8 @@ async function request<T>(
       
       return retryRes.json()
     }
-    toast.warning(errorData.error || t("errors.forbidden"))
-    throw new ApiError(errorData.error || t("errors.forbidden"), res.status, errorData.issues)
+    toast.warning(normalizedError || t("errors.forbidden"))
+    throw new ApiError(normalizedError || t("errors.forbidden"), res.status, errorData.issues)
   }
 
   if (!res.ok) {
@@ -146,11 +194,12 @@ async function request<T>(
       error?: string
       issues?: Record<string, string[]>
     }
+    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
     if (res.status === 401 || res.status === 403) {
-      toast.warning(errorData.error || t("errors.forbidden"))
+      toast.warning(normalizedError || t("errors.forbidden"))
     }
     throw new ApiError(
-      errorData.error || t("errors.serverError"),
+      normalizedError || t("errors.serverError"),
       res.status,
       errorData.issues
     )

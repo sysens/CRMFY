@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 const SearchSchema = z.object({
   q: z.string().optional(),
@@ -19,8 +19,6 @@ export async function GET(req: NextRequest) {
   if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
     return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
   }
-  const canViewAll = await hasPermissionForAuth(auth, "contacts:view_all")
-
   const url = new URL(req.url)
   const validation = SearchSchema.safeParse(Object.fromEntries(url.searchParams))
   
@@ -36,7 +34,6 @@ export async function GET(req: NextRequest) {
     workspaceId,
     deletedAt: null,
     archivedAt: null,
-    ...(canViewAll ? {} : { ownerId: auth.user.id }),
   }
 
   if (!q || !q.trim()) {

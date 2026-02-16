@@ -26,9 +26,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     where: { id, workspaceId: auth.workspace.id },
   })
   if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
 
   const notes = await noteService.list({
     workspaceId: auth.workspace.id,

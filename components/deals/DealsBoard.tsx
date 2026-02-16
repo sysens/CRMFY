@@ -4,7 +4,6 @@ import React, { useEffect, useState, Suspense } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -94,11 +93,7 @@ function DealsBoardInner() {
   }
 
   if (kanban.isLoading && kanban.columns.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-background dark:bg-card h-full">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <BoardLoadingSkeleton title="Bitimlar" />
   }
 
   return (

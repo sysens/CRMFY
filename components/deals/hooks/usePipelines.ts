@@ -27,6 +27,7 @@ const pipelinesFetcher = (url: string) =>
 export function usePipelines(): UsePipelinesReturn {
   const { data, isLoading } = useSWR<{ pipelines: Pipeline[] }>('/api/pipelines', pipelinesFetcher, {
     revalidateOnFocus: false,
+    shouldRetryOnError: false,
   })
 
   const pipelines = data?.pipelines ?? []

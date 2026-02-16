@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -19,9 +19,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     where: { id, workspaceId: auth.workspace.id },
   })
   if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
 
   const events = await prisma.timelineEvent.findMany({
     where: { entityId: contact.id, workspaceId: auth.workspace.id },

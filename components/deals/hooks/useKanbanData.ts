@@ -114,6 +114,7 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
 
   const { data, isLoading, mutate } = useSWR(key, fetcher, {
     revalidateOnFocus: false,
+    shouldRetryOnError: false,
   })
 
   useEffect(() => {
