@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useRef, useEffect, useState } from 'react'
+import { useEffect, useMemo } from 'react'
+import useSWR from 'swr'
 import type { DashboardStatsResponse } from '@/components/dashboard/types'
 
 interface DashboardFilters {
@@ -11,12 +12,16 @@ interface DashboardFilters {
   endDate: string
 }
 
-export function useDashboardData(filters: DashboardFilters) {
-  const [stats, setStats] = useState<DashboardStatsResponse | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const requestIdRef = useRef(0)
+const fetchDashboardStats = async (url: string): Promise<DashboardStatsResponse> => {
+  const response = await fetch(url, { cache: 'no-store' })
+  if (!response.ok) {
+    throw new Error(`Dashboard stats fetch failed: ${response.status}`)
+  }
+  return response.json() as Promise<DashboardStatsResponse>
+}
 
-  const fetchStats = useCallback(async () => {
+export function useDashboardData(filters: DashboardFilters) {
+  const key = useMemo(() => {
     const isCustomPeriod = filters.period === 'custom'
     const hasValidCustomRange =
       Boolean(filters.startDate) &&
@@ -24,45 +29,42 @@ export function useDashboardData(filters: DashboardFilters) {
       filters.startDate <= filters.endDate
 
     if (isCustomPeriod && !hasValidCustomRange) {
-      setIsLoading(false)
-      return
+      return null
     }
 
-    const currentRequestId = ++requestIdRef.current
-    setIsLoading(true)
-    
-    try {
-      const params = new URLSearchParams()
-      if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId)
-      if (filters.branchId !== 'all') params.append('branchId', filters.branchId)
-      params.append('period', filters.period)
-      
-      if (filters.period === 'custom') {
-        if (filters.startDate) params.append('startDate', filters.startDate)
-        if (filters.endDate) params.append('endDate', filters.endDate)
-      }
-      params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
+    const params = new URLSearchParams()
+    if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId)
+    if (filters.branchId !== 'all') params.append('branchId', filters.branchId)
+    params.append('period', filters.period)
 
-      const response = await fetch(`/api/dashboard/stats?${params.toString()}`, { cache: 'no-store' })
-      if (!response.ok) {
-        throw new Error(`Dashboard stats fetch failed: ${response.status}`)
-      }
-      if (currentRequestId === requestIdRef.current) {
-        const data = await response.json()
-        setStats(data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch dashboard stats:', error)
-    } finally {
-      if (currentRequestId === requestIdRef.current) {
-        setIsLoading(false)
-      }
+    if (filters.period === 'custom') {
+      if (filters.startDate) params.append('startDate', filters.startDate)
+      if (filters.endDate) params.append('endDate', filters.endDate)
     }
+
+    params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
+    return `/api/dashboard/stats?${params.toString()}`
   }, [filters.pipelineId, filters.branchId, filters.period, filters.startDate, filters.endDate])
 
-  useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
+  const { data, error, isLoading, isValidating, mutate } = useSWR<DashboardStatsResponse>(
+    key,
+    fetchDashboardStats,
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 5000,
+      keepPreviousData: true,
+    }
+  )
 
-  return { stats, isLoading, refresh: fetchStats }
+  useEffect(() => {
+    if (error) {
+      console.error('Failed to fetch dashboard stats:', error)
+    }
+  }, [error])
+
+  return {
+    stats: data ?? null,
+    isLoading: isLoading || isValidating,
+    refresh: () => mutate(),
+  }
 }

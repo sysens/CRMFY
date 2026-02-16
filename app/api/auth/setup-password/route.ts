@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
       userId: onboardingToken.userId,
       isInvited: memberCount > 1
     })
-    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)
+    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
     return res
   } catch (err) {
     const error = err as Error

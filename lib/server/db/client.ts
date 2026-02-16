@@ -301,11 +301,14 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
   // prisma extension "span is expected" xatolari berishi mumkin.
   const optimizeApiKey = process.env.OPTIMIZE_API_KEY
   const isWorker = process.env.CRMFY_WORKER === "1"
+  const optimizeExplicitlyEnabled =
+    process.env.PRISMA_OPTIMIZE_ENABLED === "1" ||
+    process.env.PRISMA_OPTIMIZE_ENABLED === "true"
   const shouldUseOptimize =
     Boolean(optimizeApiKey) &&
     !isWorker &&
     IS_PRODUCTION &&
-    process.env.PRISMA_OPTIMIZE_ENABLED !== "0"
+    optimizeExplicitlyEnabled
 
   let client: PrismaClient = baseClient
   if (shouldUseOptimize && optimizeApiKey) {

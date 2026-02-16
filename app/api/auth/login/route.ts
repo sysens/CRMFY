@@ -109,14 +109,18 @@ export async function POST(req: NextRequest) {
       },
     })
 
-    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)
+    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
 
     const csrfToken = generateCsrfToken()
-    setCsrfCookieOnResponse(res, csrfToken)
+    setCsrfCookieOnResponse(res, csrfToken, req)
 
     if (rememberMe) {
-      const { token, expiresAt } = await createRefreshToken(user.id, req)
-      setRefreshCookie(res, token, expiresAt)
+      try {
+        const { token, expiresAt } = await createRefreshToken(user.id, req)
+        setRefreshCookie(res, token, expiresAt, req)
+      } catch (refreshError) {
+        logger.warn({ err: refreshError, userId: user.id }, "Refresh token creation failed, continuing without remember-me")
+      }
     }
 
     logger.info({ userId: user.id, ip: sessionResult.ipAddress }, "User logged in")

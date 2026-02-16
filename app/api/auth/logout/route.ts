@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
   }
 
   const res = NextResponse.json({ ok: true })
-  clearSessionCookie(res)
-  clearRefreshCookie(res)
+  clearSessionCookie(res, req)
+  clearRefreshCookie(res, req)
   return res
 }

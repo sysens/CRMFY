@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { 
   Building2, 
   GitFork, 
@@ -119,41 +119,39 @@ const SettingsPage = () => {
       .finally(() => setLoading(false))
   }, [])
 
+  const isAdmin = systemRole === 'admin'
+  const can = (resource: string, action: string = 'view') =>
+    isAdmin || !!permissions?.[resource]?.[action]
+
+  const tabs = [
+    { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
+    { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
+    { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
+    ...(hasBranches ? [
+      { id: 'branches', label: 'Filiallar', icon: MapPin, resource: 'settings', action: 'view' },
+      { id: 'departments', label: 'Bo\'limlar', icon: Layers, resource: 'settings', action: 'view' },
+    ] : []),
+    { id: 'members', label: 'Xodimlar', icon: Users, resource: 'members', action: 'view' },
+    { id: 'roles', label: 'Rollar', icon: Shield, resource: 'settings', action: 'view' },
+    { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, resource: 'settings', action: 'view' },
+    { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
+    { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
+    { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
+  ] as const
+
+  const visibleTabs = useMemo(() => tabs.filter((tab) => can(tab.resource, tab.action)), [tabs, systemRole, permissions])
+  const effectiveActiveTab: TabType = useMemo(() => {
+    if (!visibleTabs.length) return activeTab
+    const isActiveVisible = visibleTabs.some((tab) => tab.id === activeTab)
+    return isActiveVisible ? activeTab : (visibleTabs[0].id as TabType)
+  }, [activeTab, visibleTabs])
+
   if (loading) return (
     <div className="flex items-center justify-center min-h-[400px]">
       <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
       <span className="ml-2 text-muted-foreground">Sozlamalar yuklanmoqda...</span>
     </div>
   )
-
-  const isAdmin = systemRole === 'admin'
-  const can = (resource: string, action: string = 'view') =>
-    isAdmin || !!permissions?.[resource]?.[action]
-
-  const tabs = [
-          { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
-          { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
-          { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
-          ...(hasBranches ? [
-            { id: 'branches', label: 'Filiallar', icon: MapPin, resource: 'settings', action: 'view' },
-            { id: 'departments', label: 'Bo\'limlar', icon: Layers, resource: 'settings', action: 'view' },
-          ] : []),
-          { id: 'members', label: 'Xodimlar', icon: Users, resource: 'members', action: 'view' },
-          { id: 'roles', label: 'Rollar', icon: Shield, resource: 'settings', action: 'view' },
-          { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, resource: 'settings', action: 'view' },
-          { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
-          { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
-          { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
-        ] as const
-
-  const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
-
-  useEffect(() => {
-    if (!visibleTabs.length) return
-    if (!visibleTabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab(visibleTabs[0].id as TabType)
-    }
-  }, [activeTab, visibleTabs])
 
   const renderContent = () => {
     const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
@@ -170,12 +168,12 @@ const SettingsPage = () => {
       others: { resource: 'settings', action: 'view' },
     }
 
-    const tabPermission = tabPermissionMap[activeTab]
+    const tabPermission = tabPermissionMap[effectiveActiveTab]
     if (tabPermission && !can(tabPermission.resource, tabPermission.action)) {
       return <div className="p-8 text-center text-muted-foreground">Bu bo'limga kirish huquqingiz yo'q.</div>
     }
 
-    switch (activeTab) {
+    switch (effectiveActiveTab) {
       case 'workspace':
         return <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
       case 'pipelines':
@@ -229,7 +227,7 @@ const SettingsPage = () => {
       <div className="flex flex-wrap gap-1 p-1 bg-muted rounded-xl w-fit">
         {visibleTabs.map((tab) => {
           const Icon = tab.icon
-          const isActive = activeTab === tab.id
+          const isActive = effectiveActiveTab === tab.id
           
           return (
             <button

@@ -11,12 +11,30 @@ import { logger } from "./logger"
 
 /** Bir xil identifier uchun so‘nggi “allowed” ni ~1s saqlab, Redis chaqiruvlarini kamaytiradi */
 const RATE_LIMIT_PASS_CACHE_MS = 800
+const REDIS_RATE_LIMIT_TIMEOUT_MS = Number(process.env.REDIS_RATE_LIMIT_TIMEOUT_MS || "800")
 const rateLimitPassCache = new Map<string, number>()
 
 function cleanupRateLimitPassCache(): void {
   const now = Date.now()
   for (const [k, allowedAt] of rateLimitPassCache.entries()) {
     if (now - allowedAt > RATE_LIMIT_PASS_CACHE_MS) rateLimitPassCache.delete(k)
+  }
+}
+
+async function withRedisTimeout<T>(operation: Promise<T>, operationName: string): Promise<T> {
+  let timeoutHandle: NodeJS.Timeout | null = null
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(new Error(`redis_${operationName}_timeout`))
+    }, REDIS_RATE_LIMIT_TIMEOUT_MS)
+  })
+
+  try {
+    return await Promise.race([operation, timeoutPromise])
+  } finally {
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle)
+    }
   }
 }
 
@@ -62,8 +80,8 @@ export async function checkRateLimit(
 
   try {
     // Get current count
-    const current = await redis.get(key)
-    const count = current ? parseInt(current as string) : 0
+    const current = await withRedisTimeout(redis.get<string>(key), "get")
+    const count = typeof current === "string" ? Number.parseInt(current, 10) || 0 : 0
 
     if (count >= maxRequests) {
       const retryAfter = Math.ceil((windowEnd - now) / 1000)
@@ -84,11 +102,11 @@ export async function checkRateLimit(
     }
 
     // Increment counter
-    const newCount = await redis.incr(key)
+    const newCount = await withRedisTimeout(redis.incr(key), "incr")
     
     // Set expiry on first request in window
     if (newCount === 1) {
-      await redis.pexpire(key, windowMs)
+      await withRedisTimeout(redis.pexpire(key, windowMs), "pexpire")
     }
 
     rateLimitPassCache.set(key, now)
@@ -129,14 +147,17 @@ export async function checkRateLimitSliding(
 
   try {
     // Remove old entries
-    await redis.zremrangebyscore(key, 0, windowStart)
+    await withRedisTimeout(redis.zremrangebyscore(key, 0, windowStart), "zremrangebyscore")
 
     // Count current requests
-    const count = await redis.zcard(key)
+    const count = await withRedisTimeout(redis.zcard(key), "zcard")
 
     if (count >= maxRequests) {
       // Get oldest request timestamp
-      const oldest = await redis.zrange(key, 0, 0, { withScores: true })
+      const oldest = await withRedisTimeout(
+        redis.zrange(key, 0, 0, { withScores: true }),
+        "zrange"
+      )
       let oldestTimestamp = now
       
       if (oldest.length > 0) {
@@ -167,10 +188,10 @@ export async function checkRateLimitSliding(
     }
 
     // Add current request
-    await redis.zadd(key, { score: now, member: `${now}-${Math.random()}` })
+    await withRedisTimeout(redis.zadd(key, { score: now, member: `${now}-${Math.random()}` }), "zadd")
     
     // Set expiry
-    await redis.pexpire(key, windowMs)
+    await withRedisTimeout(redis.pexpire(key, windowMs), "pexpire")
 
     return {
       allowed: true,

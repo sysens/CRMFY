@@ -8,6 +8,7 @@ export {
   clearAllAuthCookies,
   getSessionId,
   getRefreshToken,
+  shouldUseSecureCookies,
 } from "./cookies"
 
 export {
@@ -24,6 +25,7 @@ export {
 
 export {
   getSession,
+  getAuthBySessionId,
   createSession,
   createRefreshToken,
   deleteSession,

@@ -137,8 +137,9 @@ export async function invalidateByTag(tag: string): Promise<number> {
 
 export async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
   await Promise.all([
-    // Dashboard stats SWR cache keys are prefixed with "swr:dashboard:stats:v5:<workspaceId>:*"
+    // Dashboard stats SWR cache keys use versioned prefixes.
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
     invalidateByPattern(`pipelines:${workspaceId}:*`),
     invalidateCache(`workspace:${workspaceId}`),
   ])
@@ -154,6 +155,7 @@ export async function invalidateDealCache(dealId: string, workspaceId: string): 
     // Invalidate dashboard stats for this workspace so "Muvaffaqiyatli arizalar"
     // va boshqa kartalar darhol yangilansin.
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
   ])
 }
 
@@ -203,7 +205,7 @@ export async function withSWRCache<T>(
       }
       
       if (now < entry.timestamp + (staleTtl * 1000)) {
-        revalidateInBackground(cacheKey, entry, freshTtl, staleTtl, query, tags)
+        revalidateInBackground(cacheKey, freshTtl, staleTtl, query, tags)
         return entry.data
       }
     }
@@ -246,7 +248,6 @@ const revalidatingKeys = new Set<string>()
 
 function revalidateInBackground<T>(
   key: string,
-  currentEntry: SWRCacheEntry<T>,
   freshTtl: number,
   staleTtl: number,
   query: () => Promise<T>,
@@ -259,7 +260,7 @@ function revalidateInBackground<T>(
     query()
       .then(data => setSWRCache(key, data, freshTtl, staleTtl, tags))
       .catch(e => logger.error({ err: e, key }, "SWR background revalidation failed"))
-      .finally(() => revalidatingKeys.clear())
+      .finally(() => revalidatingKeys.delete(key))
   }
 
 export const cache = {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getAuth } from "@/lib/server/auth"
+import { getAuth, shouldUseSecureCookies } from "@/lib/server/auth"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
   // code_verifier ni cookie da saqlash (callback da kerak bo'ladi)
   response.cookies.set("tiktok_code_verifier", codeVerifier, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookies(req),
     sameSite: "lax",
     maxAge: 600, // 10 daqiqa
     path: "/",

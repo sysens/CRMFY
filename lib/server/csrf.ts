@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest } from 'next/server'
 import { logger } from './logger'
+import { shouldUseSecureCookies } from './auth/cookies'
 
 const CSRF_TOKEN_NAME = 'csrf_token'
 const CSRF_HEADER_NAME = 'x-csrf-token'
@@ -22,11 +23,11 @@ export async function getCsrfToken(): Promise<string> {
   return token
 }
 
-export async function setCsrfCookie(token: string): Promise<void> {
+export async function setCsrfCookie(token: string, req?: NextRequest): Promise<void> {
   const cookieStore = await cookies()
   cookieStore.set(CSRF_TOKEN_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookies(req),
     sameSite: 'strict',
     path: '/',
     maxAge: CSRF_TOKEN_TTL,
@@ -39,10 +40,14 @@ export async function regenerateCsrfToken(): Promise<string> {
   return newToken
 }
 
-export function setCsrfCookieOnResponse(res: import('next/server').NextResponse, token: string): void {
+export function setCsrfCookieOnResponse(
+  res: import('next/server').NextResponse,
+  token: string,
+  req?: NextRequest
+): void {
   res.cookies.set(CSRF_TOKEN_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookies(req),
     sameSite: 'strict',
     path: '/',
     maxAge: CSRF_TOKEN_TTL,

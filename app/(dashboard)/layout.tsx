@@ -1,8 +1,7 @@
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
-import { SESSION_COOKIE_NAME } from '@/lib/server/auth'
-import { getRedisSession } from '@/lib/server/auth/redis-session'
+import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 
 async function getAuthData() {
   const cookieStore = await cookies()
@@ -12,21 +11,21 @@ async function getAuthData() {
     return null
   }
 
-  const cached = await getRedisSession(sessionId)
-  
-  if (!cached) {
+  const auth = await getAuthBySessionId(sessionId)
+
+  if (!auth) {
     return null
   }
 
   return {
     user: {
-      id: cached.user.id,
-      email: cached.user.email,
-      name: cached.user.name,
+      id: auth.user.id,
+      email: auth.user.email,
+      name: auth.user.name,
     },
-    workspace: cached.workspace ? {
-      id: cached.workspace.id,
-      name: cached.workspace.name,
+    workspace: auth.workspace ? {
+      id: auth.workspace.id,
+      name: auth.workspace.name,
     } : null,
   }
 }

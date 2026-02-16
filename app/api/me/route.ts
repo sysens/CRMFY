@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     const res = NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    clearSessionCookie(res)
+    clearSessionCookie(res, req)
     return res
   }
 

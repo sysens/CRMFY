@@ -12,6 +12,7 @@ import {
 
 const CACHE_FRESH_TTL = 60
 const CACHE_STALE_TTL = 300
+const inFlightDashboardStats = new Map<string, Promise<DashboardStatsResponse>>()
 
 function parseIsoDateOnly(value: string): Date | null {
   const trimmed = value.trim()
@@ -38,6 +39,24 @@ function parseIsoDateOnly(value: string): Date | null {
 
 async function fetchDashboardStats(filters: DashboardFilters): Promise<DashboardStatsResponse> {
   return fetchDashboardStatsOptimized(filters)
+}
+
+async function fetchDashboardStatsWithInFlightDedup(
+  cacheKey: string,
+  filters: DashboardFilters
+): Promise<DashboardStatsResponse> {
+  const existing = inFlightDashboardStats.get(cacheKey)
+  if (existing) return existing
+
+  const promise = fetchDashboardStats(filters).finally(() => {
+    const current = inFlightDashboardStats.get(cacheKey)
+    if (current === promise) {
+      inFlightDashboardStats.delete(cacheKey)
+    }
+  })
+
+  inFlightDashboardStats.set(cacheKey, promise)
+  return promise
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -96,7 +115,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     const response = await withSWRCache(
       cacheKey, 
       { freshTtl: CACHE_FRESH_TTL, staleTtl: CACHE_STALE_TTL, tags: [`workspace:${workspaceId}`] },
-      () => fetchDashboardStats(filters)
+      () => fetchDashboardStatsWithInFlightDedup(cacheKey, filters)
     )
     return NextResponse.json(response)
   } catch (error) {

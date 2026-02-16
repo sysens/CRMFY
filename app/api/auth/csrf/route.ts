@@ -21,6 +21,6 @@ export async function GET(req: NextRequest) {
 
   const token = generateCsrfToken()
   const res = NextResponse.json({ csrfToken: token }, { headers })
-  setCsrfCookieOnResponse(res, token)
+  setCsrfCookieOnResponse(res, token, req)
   return res
 }

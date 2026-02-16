@@ -109,6 +109,6 @@ export async function POST(req: NextRequest) {
     membership: { role: membership.role, customRoleName: "admin", displayRole: "admin" },
   })
 
-  setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt)
+  setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
   return res
 }
