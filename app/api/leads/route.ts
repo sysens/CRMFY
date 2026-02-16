@@ -7,6 +7,7 @@ import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
+import { isValidLeadStage } from "@/lib/server/lead-stages"
 
 export const dynamic = "force-dynamic"
 
@@ -17,9 +18,9 @@ const leadCreateSchema = z.object({
   email: z.string().trim().email().max(255).optional().nullable(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional().nullable(),
-  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"]).optional(),
+  status: z.string().trim().min(1).max(128).optional(),
 })
-const ALLOWED_LEAD_STATUSES = new Set(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"])
+const leadStatusSchema = z.string().trim().min(1).max(128)
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
@@ -33,6 +34,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     const { title, name, phone, email, leadSourceId, ownerId, status } = parsedBody.data
+    const normalizedStatus = typeof status === "string" ? status.trim() : undefined
+    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
+      return badRequest("Lead bosqichi topilmadi")
+    }
     const requestedOwnerId = typeof ownerId === "string" && ownerId.trim() ? ownerId : undefined
     const canEditAllLeads = await hasPermissionForAuth(auth, "leads:edit_all")
 
@@ -77,7 +82,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       email: email ? sanitizeEmail(email) : null,
       leadSourceId: scopedLeadSourceId,
       ownerId: finalOwnerId,
-      status,
+      status: normalizedStatus,
     })
 
     return jsonSuccess(lead)
@@ -99,8 +104,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, page, limit, status, leadSourceId, ownerId } = validation.data
-  if (status && !ALLOWED_LEAD_STATUSES.has(status)) {
-    return badRequest("Invalid status")
+  if (status) {
+    const parsedStatus = leadStatusSchema.safeParse(status)
+    if (!parsedStatus.success) {
+      return badRequest("Invalid status")
+    }
+    if (!(await isValidLeadStage(auth.workspace.id, parsedStatus.data))) {
+      return badRequest("Lead bosqichi topilmadi")
+    }
   }
   const canViewAllLeads = await hasPermissionForAuth(auth, "leads:view_all")
 

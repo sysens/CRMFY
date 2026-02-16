@@ -18,6 +18,13 @@ interface LeadSource {
   name: string
 }
 
+interface LeadStage {
+  id: string
+  name: string
+  color: string
+  isCustom?: boolean
+}
+
 export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) => {
   const [formData, setFormData] = useState({
     title: '',
@@ -25,9 +32,13 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     phone: '',
     email: '',
     leadSourceId: '',
+    status: 'NEW',
   })
   const [isSaving, setIsSaving] = useState(false)
   const [leadSources, setLeadSources] = useState<LeadSource[]>([])
+  const [leadStages, setLeadStages] = useState<LeadStage[]>([])
+  const [newStageName, setNewStageName] = useState('')
+  const [isCreatingStage, setIsCreatingStage] = useState(false)
 
   useEffect(() => {
     fetch('/api/lead-sources', { credentials: 'include' })
@@ -41,6 +52,62 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       })
       .catch(() => setLeadSources([]))
   }, [])
+
+  const loadLeadStages = async () => {
+    try {
+      const res = await fetch('/api/leads/stages', { credentials: 'include', cache: 'no-store' })
+      if (!res.ok) {
+        setLeadStages([])
+        return
+      }
+      const data = await res.json().catch(() => ({ stages: [] }))
+      const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
+      setLeadStages(stages)
+      if (stages.length > 0 && !stages.some((stage) => stage.id === formData.status)) {
+        setFormData((prev) => ({ ...prev, status: stages[0].id }))
+      }
+    } catch {
+      setLeadStages([])
+    }
+  }
+
+  useEffect(() => {
+    void loadLeadStages()
+  }, [])
+
+  const handleCreateStage = async () => {
+    const stageName = newStageName.trim()
+    if (!stageName) {
+      toast.error("Bosqich nomini kiriting")
+      return
+    }
+
+    setIsCreatingStage(true)
+    try {
+      const res = await fetchWithCsrf('/api/leads/stages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: stageName }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(typeof data.error === 'string' ? data.error : "Bosqich yaratilmadi")
+      }
+      const createdStage = data.stage as LeadStage | undefined
+      if (createdStage) {
+        setLeadStages((prev) => [...prev, createdStage])
+        setFormData((prev) => ({ ...prev, status: createdStage.id }))
+      } else {
+        await loadLeadStages()
+      }
+      setNewStageName('')
+      toast.success("Yangi bosqich yaratildi")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Bosqich yaratishda xatolik")
+    } finally {
+      setIsCreatingStage(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -57,6 +124,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
         phone: formData.phone || null,
         email: formData.email || null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
+        status: formData.status,
       }
       const res = await fetchWithCsrf('/api/leads', {
         method: 'POST',
@@ -138,6 +206,39 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Bosqich</label>
+            <Select
+              value={formData.status}
+              onValueChange={val => setFormData({ ...formData, status: val })}
+            >
+              <SelectTrigger className="bg-background border-border w-full">
+                <SelectValue placeholder="Bosqichni tanlang" />
+              </SelectTrigger>
+              <SelectContent className="z-[70]">
+                {leadStages.map((stage) => (
+                  <SelectItem key={stage.id} value={stage.id}>
+                    {stage.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="rounded-md border border-border p-3 space-y-2 bg-muted/20">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Yangi bosqich qo'shish</label>
+            <div className="flex gap-2">
+              <Input
+                value={newStageName}
+                onChange={(e) => setNewStageName(e.target.value)}
+                placeholder="Masalan: Qiziqmoqda"
+                className="bg-background border-border"
+              />
+              <Button type="button" variant="outline" onClick={handleCreateStage} disabled={isCreatingStage}>
+                {isCreatingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : "Qo'shish"}
+              </Button>
+            </div>
           </div>
 
           <div className="pt-4 flex gap-3">

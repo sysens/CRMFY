@@ -5,6 +5,7 @@ import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/r
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import { sanitizeEmail, sanitizePhoneNumber, sanitizeText } from "@/lib/server/sanitize"
+import { isValidLeadStage } from "@/lib/server/lead-stages"
 import { z } from "zod"
 
 export const dynamic = "force-dynamic"
@@ -14,7 +15,7 @@ interface RouteParams {
 }
 
 const updateLeadSchema = z.object({
-  status: z.enum(["NEW", "CONTACTED", "QUALIFIED", "JUNK", "UNQUALIFIED", "CONVERTED"]).optional(),
+  status: z.string().trim().min(1).max(128).optional(),
   title: z.string().trim().max(255).optional(),
   name: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
@@ -76,6 +77,11 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     const sanitizedEmail = parsed.data.email !== undefined && parsed.data.email !== null
       ? sanitizeEmail(parsed.data.email)
       : parsed.data.email
+    const normalizedStatus = parsed.data.status?.trim()
+
+    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
+      return forbidden("Lead bosqichi topilmadi")
+    }
 
     if (parsed.data.ownerId) {
       const ownerMembership = await prisma.workspaceMember.findUnique({
@@ -108,6 +114,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     const updateInput = canEditAll
       ? {
           ...parsed.data,
+          status: normalizedStatus,
           title: sanitizedTitle,
           name: sanitizedName,
           phone: sanitizedPhone,
@@ -115,6 +122,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
         }
       : {
           ...parsed.data,
+          status: normalizedStatus,
           title: sanitizedTitle,
           name: sanitizedName,
           phone: sanitizedPhone,

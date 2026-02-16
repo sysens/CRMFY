@@ -177,7 +177,13 @@ function DealsBoardInner() {
       </DndContext>
 
       {selectedDealId && (
-        <DealDetailModal dealId={selectedDealId} onClose={handleCloseDetail} />
+        <DealDetailModal
+          dealId={selectedDealId}
+          onClose={handleCloseDetail}
+          onUpdated={() => {
+            void kanban.fetchBoard()
+          }}
+        />
       )}
 
       {isCreateModalOpen && kanban.activePipelineId && (

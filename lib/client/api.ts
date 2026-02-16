@@ -80,6 +80,7 @@ const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 const RESOURCE_LABELS: Record<string, string> = {
   settings: "sozlamalar",
   pipelines: "voronkalar",
+  stages: "bosqichlar",
   deals: "bitimlar",
   contacts: "kontaktlar",
   leads: "lidlar",

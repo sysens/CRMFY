@@ -50,10 +50,12 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   )
   const userRole = meData?.membership?.role ?? null
   const isAdmin = userRole === 'admin'
+  const stagesPermissions = permissionData?.permissions?.stages
+  const pipelinesPermissions = permissionData?.permissions?.pipelines
   const pipelinePermissions = {
-    canCreate: isAdmin || !!permissionData?.permissions?.pipelines?.create,
-    canEdit: isAdmin || !!permissionData?.permissions?.pipelines?.edit,
-    canDelete: isAdmin || !!permissionData?.permissions?.pipelines?.delete,
+    canCreate: isAdmin || !!stagesPermissions?.create || !!pipelinesPermissions?.create,
+    canEdit: isAdmin || !!stagesPermissions?.edit || !!pipelinesPermissions?.edit,
+    canDelete: isAdmin || !!stagesPermissions?.delete || !!pipelinesPermissions?.delete,
   }
 
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)

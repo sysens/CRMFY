@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Search, Download } from 'lucide-react'
+import { Plus, Search, Download, Loader2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -102,6 +102,7 @@ const LeadsBoardInner = () => {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [isCreatingStage, setIsCreatingStage] = useState(false)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const [dndKey, setDndKey] = useState(0)
 
@@ -154,6 +155,27 @@ const LeadsBoardInner = () => {
 
   useEffect(() => {
     fetchBoard()
+  }, [fetchBoard])
+
+  const handleCreateLeadStage = useCallback(async () => {
+    const stageName = window.prompt("Yangi lid bosqichi nomini kiriting")
+    if (!stageName || !stageName.trim()) {
+      return
+    }
+
+    setIsCreatingStage(true)
+    try {
+      await api.request('/api/leads/stages', {
+        method: 'POST',
+        body: JSON.stringify({ name: stageName.trim() }),
+      })
+      toast.success("Yangi bosqich yaratildi")
+      await fetchBoard()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bosqich yaratishda xatolik")
+    } finally {
+      setIsCreatingStage(false)
+    }
   }, [fetchBoard])
 
   const leadsById = useMemo(() => {
@@ -288,6 +310,16 @@ const LeadsBoardInner = () => {
           </div>
         </div>
         <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-foreground border-border hover:bg-muted"
+              onClick={() => void handleCreateLeadStage()}
+              disabled={isCreatingStage}
+            >
+              {isCreatingStage ? <Loader2 size={16} className="mr-1 animate-spin" /> : <Plus size={16} className="mr-1" />}
+              Bosqich qo'shish
+            </Button>
             <Button variant="outline" size="sm" className="text-foreground border-border hover:bg-muted" onClick={() => window.location.href = '/api/contacts/export'}>
               <Download size={16} className="mr-1" /> Eksport qilish
             </Button>

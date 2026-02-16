@@ -2,11 +2,17 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { PipelineFilters, PipelineCreateInput, StageCreateInput } from "./pipeline.types"
 
+const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+
 export async function findPipelines(filters: PipelineFilters) {
   const { workspaceId, includeStages = true } = filters
 
   return prisma.pipeline.findMany({
-    where: { workspaceId, deletedAt: null },
+    where: {
+      workspaceId,
+      deletedAt: null,
+      name: { not: LEAD_STAGE_PIPELINE_NAME },
+    },
     include: includeStages ? { 
       stages: { 
         where: { deletedAt: null }, 

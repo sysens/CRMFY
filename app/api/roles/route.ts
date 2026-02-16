@@ -93,7 +93,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const newRole = await ensureCustomRole(auth.workspace.id, {
       name: parsed.data.name,
       description: parsed.data.description,
-      template: "empty",
+      template: "view",
     }, tx)
 
     if (parsed.data.permissions?.length) {

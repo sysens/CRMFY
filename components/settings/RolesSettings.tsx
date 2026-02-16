@@ -51,11 +51,14 @@ interface CustomRole {
   permissions: Permission[]
 }
 
+type PermissionMatrix = Record<string, Record<string, boolean>>
+
 const RESOURCE_LABELS: Record<string, string> = {
   deals: 'Bitimlar',
+  leads: 'Lidlar',
   applications: 'Arizalar',
   contacts: 'Kontaktlar',
-  leads: 'Talabalar',
+  stages: 'Bosqichlar',
   tasks: 'Vazifalar',
   inbox: 'Xabarlar',
   analytics: 'Analitika',
@@ -89,7 +92,22 @@ export default function RolesSettings() {
     description: '',
   })
 
-  const [permissions, setPermissions] = useState<Record<string, Record<string, boolean>>>({})
+  const [permissions, setPermissions] = useState<PermissionMatrix>({})
+
+  const buildDefaultPermissions = useCallback((): PermissionMatrix => {
+    const resources = data?.resources || []
+    const actions = data?.actions || []
+    const matrix: PermissionMatrix = {}
+
+    for (const resource of resources) {
+      matrix[resource] = {}
+      for (const action of actions) {
+        matrix[resource][action] = action === 'view'
+      }
+    }
+
+    return matrix
+  }, [data?.actions, data?.resources])
 
   const { trigger: createRoleTrigger } = useSWRMutation(
     '/api/roles',
@@ -176,7 +194,7 @@ export default function RolesSettings() {
         description: editingRole.description || '',
       })
       
-      const permMap: Record<string, Record<string, boolean>> = {}
+      const permMap: PermissionMatrix = {}
       for (const perm of editingRole.permissions) {
         if (!permMap[perm.resource]) permMap[perm.resource] = {}
         permMap[perm.resource][perm.action] = perm.allowed
@@ -185,9 +203,9 @@ export default function RolesSettings() {
     } else {
       setForm({ name: '', description: '' })
       setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-      setPermissions({})
+      setPermissions(buildDefaultPermissions())
     }
-  }, [editingRole])
+  }, [buildDefaultPermissions, editingRole])
 
   const hydratePermissionsFromRole = (role: CustomRole) => {
     const permMap: Record<string, Record<string, boolean>> = {}
@@ -203,7 +221,7 @@ export default function RolesSettings() {
 
     if (value === NEW_ROLE_VALUE) {
       setForm({ name: '', description: '' })
-      setPermissions({})
+      setPermissions(buildDefaultPermissions())
       return
     }
 
@@ -316,7 +334,7 @@ export default function RolesSettings() {
             setEditingRole(null)
             setForm({ name: '', description: '' })
             setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-            setPermissions({})
+            setPermissions(buildDefaultPermissions())
             setActiveTab('details')
             setIsDialogOpen(true)
           }}
@@ -391,7 +409,7 @@ export default function RolesSettings() {
             setEditingRole(null)
             setForm({ name: '', description: '' })
             setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-            setPermissions({})
+            setPermissions(buildDefaultPermissions())
             setActiveTab('details')
           }
         }}

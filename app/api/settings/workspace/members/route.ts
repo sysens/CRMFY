@@ -121,7 +121,7 @@ async function resolveRoleAssignment(
       workspaceId,
       {
         name: roleInput.customRoleName,
-        template: "empty",
+        template: "view",
       },
       tx
     )

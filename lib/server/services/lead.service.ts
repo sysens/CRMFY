@@ -10,12 +10,15 @@
 import { type Prisma } from "@prisma/client"
 import { prisma } from "../db"
 import { logger } from "../logger"
+import { listLeadStages } from "../lead-stages"
 
 /** Lead status definitions for kanban board */
 export const LEAD_STATUSES = [
   { id: "NEW", name: "Yangi", color: "#3b82f6" },
   { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b" },
   { id: "QUALIFIED", name: "Saralandi", color: "#10b981" },
+  { id: "UNQUALIFIED", name: "Saralanmagan", color: "#f97316" },
+  { id: "CONVERTED", name: "Bitimga o'tgan", color: "#8b5cf6" },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
 ] as const
 
@@ -195,6 +198,7 @@ export class LeadService {
    * Includes overdue task count for each lead
    */
   async getKanbanData(workspaceId: string, ownerId?: string) {
+    const leadStages = await listLeadStages(workspaceId)
     const leads = await prisma.lead.findMany({
       where: {
         workspaceId,
@@ -218,7 +222,14 @@ export class LeadService {
       overdueTaskCount: l.tasks.length
     }))
 
-    return { statuses: LEAD_STATUSES, leads: mappedLeads }
+    return {
+      statuses: leadStages.map((stage) => ({
+        id: stage.id,
+        name: stage.name,
+        color: stage.color,
+      })),
+      leads: mappedLeads,
+    }
   }
 
   /**

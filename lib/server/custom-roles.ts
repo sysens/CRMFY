@@ -4,8 +4,9 @@ import { prisma } from "./db"
 
 export const ROLE_RESOURCES = [
   "deals",
-  "contacts",
   "leads",
+  "contacts",
+  "stages",
   "tasks",
   "inbox",
   "analytics",
@@ -23,11 +24,15 @@ export const ROLE_ACTIONS = ["view", "create", "edit", "delete", "export"] as co
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
-function getTemplatePermissions(template: "admin" | "empty"): Array<{ resource: string; action: string }> {
+function getTemplatePermissions(template: "admin" | "view" | "empty"): Array<{ resource: string; action: string }> {
   if (template === "admin") {
     return ROLE_RESOURCES.flatMap((resource) =>
       ROLE_ACTIONS.map((action) => ({ resource, action }))
     )
+  }
+
+  if (template === "view") {
+    return ROLE_RESOURCES.map((resource) => ({ resource, action: "view" }))
   }
 
   return []
@@ -55,7 +60,7 @@ export async function ensureCustomRole(
     name: string
     description?: string | null
     isDefault?: boolean
-    template?: "admin" | "empty"
+    template?: "admin" | "view" | "empty"
   },
   db: DbClient = prisma
 ) {
