@@ -5,7 +5,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 ## Tech Stack
 
 - **Framework**: Next.js 16 (App Router)
-- **Database**: NeonDB (PostgreSQL)
+- **Database**: PostgreSQL (Neon / Supabase / Self-hosted)
 - **ORM**: Prisma
 - **Cache**: Redis
 - **Realtime**: Pusher
@@ -49,7 +49,10 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `DATABASE_URL` | NeonDB PostgreSQL connection string | Yes |
+| `DATABASE_URL` | PostgreSQL runtime URL (pooler tavsiya) | Yes |
+| `DIRECT_URL` | PostgreSQL direct URL (Prisma migrations) | Yes |
+| `DATABASE_USE_PGBOUNCER` | Pooler mode yoqish (`true/false`) | Optional |
+| `DATABASE_SSLMODE` | Default sslmode (`require/disable`) | Optional |
 | `REDIS_URL` | Redis connection URL | Yes |
 | `SESSION_SECRET` | 64-char hex secret for sessions | Yes |
 | `APP_URL` | Application URL | Yes |
@@ -138,6 +141,9 @@ The application is designed to run on Vercel with:
 - NeonDB for PostgreSQL
 - Redis for Redis
 - Cloudflare R2 for file storage
+
+Dokploy + self-hosted Supabase cutover qo'llanmasi:
+- `docs/deployment/dokploy-supabase-cutover.md`
 
 ## License
 

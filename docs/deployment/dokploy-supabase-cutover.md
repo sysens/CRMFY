@@ -1,0 +1,117 @@
+# Dokploy: Neon'dan Self-hosted Supabase'ga ko'chirish (CRMFY)
+
+Bu yo'riqnoma Dokploy panelidagi real UI qadamlar + migratsiya komandalarini beradi.
+
+## 1) Dokploy ichida Supabase service yaratish
+
+Sizdagi UI oqimi to'g'ri:
+- `Create Service` ichida alohida `Compose` va `Templates` tablari bor.
+- Supabase `Templates` ichidan tanlanadi.
+
+1. Dokploy panelga kiring.
+2. Mavjud `CRMFY` projectingizni oching (yangi project shart emas).
+3. `Create Service` tugmasini bosing.
+4. `Templates` tabini tanlang.
+5. `Supabase` templatega bosing.
+6. Service nomini kiriting (masalan: `supabase`), keyin `Create`.
+7. Service ichida `Environment` tabini oching.
+8. Supabase template so'ragan barcha envlarni to'ldiring (kamida:
+    `POSTGRES_PASSWORD`, `JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY`,
+    `SITE_URL`, `API_EXTERNAL_URL`, `SUPABASE_PUBLIC_URL`).
+9. `Save` ni bosing.
+10. O'ng yuqoridan `Deploy` ni bosing.
+11. `Logs` tabda barcha containerlar `healthy` bo'lganini tekshiring.
+
+Izoh:
+- `crmfy-compose` ichiga service qo'shilmaydi.
+- Yangi `supabase` service shu projectning yonida (parallel) turadi.
+
+## 2) Supabase env dublikatlarini tozalash (muhim)
+
+Supabase template envida bir xil kalitlar bir necha marta bo'lsa, odatda oxirgi qiymat ishlaydi.
+Shu sabab bu kalitlar faqat 1 martadan qolishi kerak:
+- `SITE_URL`
+- `ADDITIONAL_REDIRECT_URLS`
+- `API_EXTERNAL_URL`
+- `SUPABASE_PUBLIC_URL`
+- `STUDIO_DEFAULT_ORGANIZATION`
+- `STUDIO_DEFAULT_PROJECT`
+- `FUNCTIONS_VERIFY_JWT`
+- `LOGFLARE_API_KEY`
+
+`localhost` yoki `traefik.me` qiymatlari qolib ketmasin, prod domenlarda qoldiring.
+
+## 3) CRMFY envlarini Supabase uchun tayyorlash
+
+CRMFY service (`web`, `worker`, `telegram-service`) uchun Dokploy `Environment` da:
+
+- `DATABASE_URL`:
+  pooler URL (runtime querylar uchun). Misol:
+  `postgresql://postgres:<password>@supabase-pooler:6543/postgres?pgbouncer=true&sslmode=disable`
+- `DIRECT_URL`:
+  direct Postgres URL (migratsiya uchun). Misol:
+  `postgresql://postgres:<password>@supabase-db:5432/postgres?sslmode=disable`
+- `DATABASE_USE_PGBOUNCER=true` (agar pooler ishlatsangiz)
+- `DATABASE_SSLMODE=disable` (ichki tarmoq/TLS yo'q bo'lsa)
+
+Izoh:
+- Agar TLS bilan ishlatsangiz `sslmode=require` qiling.
+- `DATABASE_URL` va `DIRECT_URL` 3 ta service uchun bir xil bo'lsin.
+
+## 4) Data migration (Neon -> Supabase)
+
+### 3.1 Maintenance
+1. CRMFY yozuvlarini vaqtincha to'xtating:
+   - `web`, `worker`, `telegram-service` ni stop qiling
+   - yoki maintenance page yoqing
+
+### 3.2 Dump olish
+Serverda envlarni bering:
+
+```bash
+export NEON_DIRECT_URL='postgresql://...'
+export SUPABASE_DIRECT_URL='postgresql://...'
+```
+
+Dump:
+
+```bash
+bun run scripts/migrate-neon-to-supabase.ts --mode=dump --dump-file=./backups/crmfy.dump
+```
+
+### 3.3 Restore
+
+```bash
+bun run scripts/migrate-neon-to-supabase.ts --mode=restore --dump-file=./backups/crmfy.dump --yes
+```
+
+### 3.4 Count tekshiruvi
+
+```bash
+bun run scripts/verify-db-cutover.ts
+```
+
+## 5) Prisma migration deploy
+
+CRMFY app container ichida:
+
+```bash
+bunx prisma migrate deploy --schema=prisma/schema
+```
+
+## 6) Cutover
+
+1. CRMFY service envlarida Supabase URLlar saqlanganini qayta tekshiring.
+2. `web`, `worker`, `telegram-service` ni `Deploy`/`Restart` qiling.
+3. Smoke-test:
+   - login
+   - dashboard
+   - deals/leads/contacts CRUD
+   - inbox realtime
+   - worker queue
+
+## 7) Rollback (zarur bo'lsa)
+
+1. Dokploy envlarda `DATABASE_URL` va `DIRECT_URL` ni Neon qiymatiga qaytaring.
+2. Service'larni qayta deploy qiling.
+3. Muammo bartaraf etilgach Supabase cutoverni qayta urinib ko'ring.

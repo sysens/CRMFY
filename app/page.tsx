@@ -175,6 +175,15 @@ export default function LandingPage() {
                   Tariflarni ko'rish
                 </Link>
               </div>
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+                <span className="font-medium">Legal:</span>
+                <Link className="underline underline-offset-4 hover:text-foreground" href="/terms-of-service">
+                  Terms of Service
+                </Link>
+                <Link className="underline underline-offset-4 hover:text-foreground" href="/privacy-policy">
+                  Privacy Policy
+                </Link>
+              </div>
             </div>
 
             <div className="min-h-[400px] relative w-full" style={{ height: 400 }}>
@@ -474,10 +483,10 @@ export default function LandingPage() {
           <p className="text-muted-foreground">© 2026 CRMFY. Barcha huquqlar himoyalangan.</p>
           <div className="md:ml-auto flex items-center gap-4">
             <Link className="text-muted-foreground hover:text-foreground hover:underline" href="/terms-of-service">
-              Foydalanish shartlari
+              Terms of Service
             </Link>
             <Link className="text-muted-foreground hover:text-foreground hover:underline" href="/privacy-policy">
-              Maxfiylik siyosati
+              Privacy Policy
             </Link>
           </div>
         </div>

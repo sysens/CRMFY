@@ -24,20 +24,6 @@ WHERE wm."workspaceId" = cr."workspaceId"
   AND wm."role"::text = 'admin'
   AND wm."customRoleId" IS DISTINCT FROM cr."id";
 
--- Normalize all non-admin members to custom role.
-UPDATE "WorkspaceMember" wm
-SET
-  "role" = 'custom'::"Role"
-WHERE wm."role"::text <> 'admin';
-
--- Clear legacy fixed customRole references for non-admin members.
-UPDATE "WorkspaceMember" wm
-SET "customRoleId" = NULL
-FROM "CustomRole" cr
-WHERE wm."customRoleId" = cr."id"
-  AND wm."role"::text = 'custom'
-  AND LOWER(cr."name") IN ('agent', 'manager', 'member', 'custom');
-
 -- Remove legacy custom role names once they are no longer in use.
 DELETE FROM "CustomRole" cr
 WHERE LOWER(cr."name") IN ('agent', 'manager', 'member', 'custom')

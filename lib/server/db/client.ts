@@ -74,6 +74,10 @@ const RETRY_CONFIG = {
 const ENV = process.env.NODE_ENV || "development"
 const IS_PRODUCTION = ENV === "production"
 const IS_NEON = process.env.DATABASE_URL?.includes("neon.tech") ?? false
+const FORCE_PGBOUNCER =
+  process.env.DATABASE_USE_PGBOUNCER === "1" ||
+  process.env.DATABASE_USE_PGBOUNCER === "true"
+const DEFAULT_SSLMODE = process.env.DATABASE_SSLMODE?.trim() || "require"
 const IS_SERVERLESS: boolean = IS_NEON
 
 const POOL_CONFIG: PoolConfig = IS_PRODUCTION
@@ -243,10 +247,10 @@ function buildConnectionUrl(isReadReplica = false): string {
   url.searchParams.set("connect_timeout", String(POOL_CONFIG.connectTimeout))
 
   if (!url.searchParams.has("sslmode")) {
-    url.searchParams.set("sslmode", "require")
+    url.searchParams.set("sslmode", DEFAULT_SSLMODE)
   }
 
-  if (IS_NEON) {
+  if (IS_NEON || FORCE_PGBOUNCER) {
     url.searchParams.set("pgbouncer", "true")
     url.searchParams.set("statement_cache_size", "0")
   }
