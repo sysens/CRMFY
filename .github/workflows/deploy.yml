@@ -58,8 +58,8 @@ jobs:
         if: ${{ env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
         run: curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
 
-      - name: Show image refs
-        run: |
-          echo "IMAGE_LATEST=${{ steps.meta.outputs.image_latest }}"
-          echo "IMAGE_SHA=${{ steps.meta.outputs.image_sha }}"
-          echo "APP_IMAGE=${{ steps.meta.outputs.image_sha }}" >> $GITHUB_STEP_SUMMARY
+      # - name: Show image refs
+      #   run: |
+      #     echo "IMAGE_LATEST=${{ steps.meta.outputs.image_latest }}"
+      #     echo "IMAGE_SHA=${{ steps.meta.outputs.image_sha }}"
+      #     echo "APP_IMAGE=${{ steps.meta.outputs.image_sha }}" >> $GITHUB_STEP_SUMMARY

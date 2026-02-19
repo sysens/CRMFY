@@ -5,7 +5,6 @@ services:
     command: ["bun", "run", "start"]
     environment:
       NODE_ENV: production
-      PORT: 3000
       TELEGRAM_SERVICE_URL: http://telegram-service:3002
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
