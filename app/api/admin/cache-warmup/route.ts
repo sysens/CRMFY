@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getAuth } from "@/lib/server/auth"
-import { validateCsrfToken } from "@/lib/server/csrf"
+
+export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
+  const { getAuth } = await import("@/lib/server/auth")
   const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -14,10 +15,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const { getAuth } = await import("@/lib/server/auth")
   const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const { validateCsrfToken } = await import("@/lib/server/csrf")
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
