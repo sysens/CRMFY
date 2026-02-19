@@ -2,7 +2,10 @@ services:
   web:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
+    pull_policy: always
     command: ["bun", "run", "start"]
+    env_file:
+      - .env
     environment:
       NODE_ENV: production
       TELEGRAM_SERVICE_URL: http://telegram-service:3002
@@ -14,7 +17,10 @@ services:
   worker:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
+    pull_policy: always
     command: ["bun", "run", "worker"]
+    env_file:
+      - .env
     environment:
       NODE_ENV: production
     volumes:
@@ -23,7 +29,10 @@ services:
   telegram-service:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
+    pull_policy: always
     command: ["node", "telegram-service/dist/server.js"]
+    env_file:
+      - .env
     environment:
       NODE_ENV: production
       PORT: 3002
