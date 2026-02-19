@@ -1,4 +1,4 @@
-name: Build & Push Image (Dokploy)
+name: Deploy To Dokploy (GitHub Build)
 on:
   push:
     branches: ["main"]
@@ -9,7 +9,7 @@ permissions:
   packages: write
 
 jobs:
-  build-push:
+  build-and-deploy:
     runs-on: ubuntu-latest
 
     steps:
@@ -48,6 +48,15 @@ jobs:
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Set image metadata
+        id: meta
+        run: |
+          REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${REPO_LOWER}"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "image_sha=${IMAGE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image_latest=${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+
       - name: Login GHCR
         uses: docker/login-action@v3
         with:
@@ -62,8 +71,8 @@ jobs:
           file: ./Dockerfile.runtime
           push: true
           tags: |
-            ghcr.io/1sfandyor/educrm:latest
-            ghcr.io/1sfandyor/educrm:${{ github.sha }}
+            ${{ steps.meta.outputs.image_latest }}
+            ${{ steps.meta.outputs.image_sha }}
 
       - name: Trigger Dokploy (optional)
         if: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}

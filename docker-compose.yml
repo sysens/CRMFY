@@ -1,0 +1,35 @@
+services:
+  web:
+    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    restart: unless-stopped
+    command: ["bun", "run", "start"]
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TELEGRAM_SERVICE_URL: http://telegram-service:3002
+    volumes:
+      - whatsapp_sessions:/app/.whatsapp-sessions
+    depends_on:
+      - telegram-service
+
+  worker:
+    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    restart: unless-stopped
+    command: ["bun", "run", "worker"]
+    environment:
+      NODE_ENV: production
+    volumes:
+      - whatsapp_sessions:/app/.whatsapp-sessions
+
+  telegram-service:
+    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    restart: unless-stopped
+    command: ["sh", "-c", "cd telegram-service && bun run start"]
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+
+volumes:
+  whatsapp_sessions:
