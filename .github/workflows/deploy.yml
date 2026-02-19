@@ -1,143 +1,70 @@
-name: Deploy (Bun + PM2)
+name: Build & Push Image (Dokploy)
+  on:
+    push:
+      branches: ["main"]
+    workflow_dispatch:
 
-on:
-  push:
-    branches: ["main"]
+  permissions:
+    contents: read
+    packages: write
 
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  jobs:
+    build-push:
+      runs-on: ubuntu-latest
 
-    steps:
-      - uses: actions/checkout@v4
+      steps:
+        - uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "latest"
+        - name: Setup Bun
+          uses: oven-sh/setup-bun@v2
+          with:
+            bun-version: "1.3.9"
 
-      - name: Install deps
-        run: bun install --frozen-lockfile
+        - name: Install deps
+          run: bun install --frozen-lockfile
 
-      - name: Build
-        run: bun run build
-        env:
-          NEXT_DISABLE_TURBOPACK: "1"
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          REDIS_URL: ${{ secrets.REDIS_URL }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
-          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
-          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
-          NEXT_PUBLIC_PUSHER_KEY: ${{ secrets.NEXT_PUBLIC_PUSHER_KEY }}
-          NEXT_PUBLIC_PUSHER_CLUSTER: ${{ secrets.NEXT_PUBLIC_PUSHER_CLUSTER }}
-          R2_PUBLIC_DOMAIN: ${{ secrets.R2_PUBLIC_DOMAIN }}
+        - name: Build web
+          run: bun run build
+          env:
+            NEXT_DISABLE_TURBOPACK: "1"
+            DATABASE_URL: ${{ secrets.DATABASE_URL }}
+            DIRECT_URL: ${{ secrets.DIRECT_URL }}
+            REDIS_URL: ${{ secrets.REDIS_URL }}
+            R2_PUBLIC_DOMAIN: ${{ secrets.R2_PUBLIC_DOMAIN }}
+            NEXT_PUBLIC_PUSHER_KEY: ${{ secrets.NEXT_PUBLIC_PUSHER_KEY }}
+            NEXT_PUBLIC_PUSHER_CLUSTER: ${{ secrets.NEXT_PUBLIC_PUSHER_CLUSTER }}
+            NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+            SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+            SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+            SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
 
-      - name: Build telegram-service
-        run: |
-          bun install --frozen-lockfile
-          cd telegram-service
-          bun install --frozen-lockfile
-          bun run build
-          ls -la dist || true
-          ls -la dist/server.js || true
+        - name: Build telegram-service
+          run: |
+            cd telegram-service
+            bun install --frozen-lockfile
+            bun run build
+            test -f dist/server.js
 
-      - name: Debug build outputs
-        run: |
-          ls -la
-          ls -la .next || true
-          ls -la telegram-service || true
-  
-      - name: Upload release to server
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          port: ${{ secrets.SSH_PORT }}
-          key: ${{ secrets.SSH_KEY }}
-          source: ".next/**,public/**,package.json,bun.lock,next.config.ts,prisma/**,scripts/**,ecosystem.config.cjs,telegram-service/**"
+        - name: Setup Docker Buildx
+          uses: docker/setup-buildx-action@v3
 
-          target: ${{ secrets.DEPLOY_PATH }}/releases/${{ github.sha }}
+        - name: Login GHCR
+          uses: docker/login-action@v3
+          with:
+            registry: ghcr.io
+            username: ${{ github.actor }}
+            password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Activate + install prod deps + reload PM2
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          port: ${{ secrets.SSH_PORT }}
-          key: ${{ secrets.SSH_KEY }}
-          script: |
-            set -euo pipefail
-            export PATH="$HOME/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+        - name: Build & Push image
+          uses: docker/build-push-action@v6
+          with:
+            context: .
+            file: ./Dockerfile.runtime
+            push: true
+            tags: |
+              ghcr.io/1sfandyor/educrm:latest
+              ghcr.io/1sfandyor/educrm:${{ github.sha }}
 
-            # nvm OPTIONAL (strict mode bilan yiqilmasin)
-            export PROVIDED_VERSION=""
-
-            export NVM_DIR="$HOME/.nvm"
-            if [ -s "$NVM_DIR/nvm.sh" ]; then
-              set +u
-              . "$NVM_DIR/nvm.sh"
-              command -v nvm >/dev/null 2>&1 && nvm use --lts >/dev/null || true
-              set -u
-            fi
-
-            DEPLOY_PATH="${{ secrets.DEPLOY_PATH }}"
-            RELEASE="$DEPLOY_PATH/releases/${{ github.sha }}"
-
-            mkdir -p "$DEPLOY_PATH/releases" "$DEPLOY_PATH/shared"
-
-            # .env lar shared’da bo‘lsin (repoga qo‘ymaysan)
-            if [ -f "$DEPLOY_PATH/shared/.env" ]; then
-              ln -sf "$DEPLOY_PATH/shared/.env" "$RELEASE/.env"
-            fi
-            if [ -f "$DEPLOY_PATH/shared/telegram-service/.env" ]; then
-              ln -sf "$DEPLOY_PATH/shared/telegram-service/.env" "$RELEASE/telegram-service/.env"
-            fi
-
-            # Install prod deps
-            cd "$RELEASE"
-            bun install --production --frozen-lockfile || bun install --production
-
-            # telegram-service uchun ham (agar u alohida package bo‘lsa)
-            if [ -f "$RELEASE/telegram-service/package.json" ]; then
-              cd "$RELEASE/telegram-service"
-              bun install --production --frozen-lockfile || bun install --production
-              cd "$RELEASE"
-            fi
-
-            #Fix Next traced alias symlinks (Bun install bilan ba'zan target path yo'qoladi)
-            NEXT_NM="$RELEASE/.next/node_modules"
-            if [ -d "$NEXT_NM" ]; then
-              for link in $(find "$NEXT_NM" -maxdepth 1 -xtype l \( -name 'require-in-the-middle-*' -o -name 'import-in-the-middle-*' \)); do
-                rel_target="$(readlink "$link")"
-                abs_target="$(realpath -m "$(dirname "$link")/$rel_target")"
-
-                if [ ! -e "$abs_target" ]; then
-                  case "$(basename "$link")" in
-                    require-in-the-middle-*) src="$RELEASE/node_modules/require-in-the-middle" ;;
-                    import-in-the-middle-*)  src="$RELEASE/node_modules/import-in-the-middle" ;;
-                    *) src="" ;;
-                  esac
-
-                  if [ -n "$src" ] && [ -e "$src" ]; then
-                    mkdir -p "$(dirname "$abs_target")"
-                    rel_src="$(realpath --relative-to="$(dirname "$abs_target")" "$src")"
-                    ln -sfn "$rel_src" "$abs_target"
-                  fi
-                fi
-              done
-            fi
-
-            # current symlink
-            ln -sfn "$RELEASE" "$DEPLOY_PATH/current"
-
-            # PM2 reload (cwd muammosi bo‘lmasligi uchun current ichida turib)
-            cd "$DEPLOY_PATH/current"
-            pm2 startOrReload ecosystem.config.cjs --update-env
-            pm2 save
-
-            echo "=== sanity ==="
-            ls -la "$RELEASE/.next/BUILD_ID" || (echo "NO BUILD_ID" && exit 1)
-            test -f "$RELEASE/.next/BUILD_ID"
-            test -d "$RELEASE/.next/server"
-            curl -fsS --retry 30 --retry-delay 2 --retry-connrefused --max-time 3 http://127.0.0.1:3000 >/dev/null
+        - name: Trigger Dokploy (optional)
+          if: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
+          run: curl -fsS -X POST "${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}"
