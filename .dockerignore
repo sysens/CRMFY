@@ -10,4 +10,4 @@ test-results
 logs
 releases
 *.log
-.next/cache
+.next
