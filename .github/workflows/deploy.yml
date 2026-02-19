@@ -11,6 +11,8 @@ permissions:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      DOKPLOY_DEPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}
 
     steps:
       - uses: actions/checkout@v4
@@ -75,5 +77,5 @@ jobs:
             ${{ steps.meta.outputs.image_sha }}
 
       - name: Trigger Dokploy (optional)
-        if: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
-        run: curl -fsS -X POST "${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}"
+        if: ${{ env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
+        run: curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
