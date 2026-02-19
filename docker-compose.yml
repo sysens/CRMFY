@@ -26,7 +26,7 @@ services:
   telegram-service:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
-    command: ["sh", "-c", "cd telegram-service && bun run start"]
+    command: ["node", "telegram-service/dist/server.js"]
     environment:
       NODE_ENV: production
       PORT: 3002

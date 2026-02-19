@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
-import { runCacheWarmup, getWarmupStatus } from "@/scripts/cache-warmup"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 export async function GET(req: NextRequest) {
@@ -9,6 +8,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
+  const { getWarmupStatus } = await import("@/scripts/cache-warmup")
   const status = await getWarmupStatus()
   return NextResponse.json(status)
 }
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { runCacheWarmup } = await import("@/scripts/cache-warmup")
     const stats = await runCacheWarmup({ activeOnly: true, limit: 50 })
     return NextResponse.json({ success: true, stats })
   } catch (error) {
