@@ -19,6 +19,17 @@ FROM deps AS builder
 
 COPY . .
 
+ENV DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+ENV DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+ENV REDIS_URL=redis://127.0.0.1:6379
+ENV SESSION_SECRET=0123456789abcdef0123456789abcdef
+ENV TELEGRAM_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+ENV INTERNAL_SECRET=dummy_internal_secret
+ENV CRON_SECRET=dummy_cron_secret
+ENV NEXT_PUBLIC_PUSHER_KEY=dummy_key
+ENV NEXT_PUBLIC_PUSHER_CLUSTER=eu
+ENV PUSHER_APP_ID=dummy_app_id
+ENV PUSHER_SECRET=dummy_secret
 ENV NEXT_DISABLE_TURBOPACK=1
 RUN bun run build
 RUN cd telegram-service && bun run build
