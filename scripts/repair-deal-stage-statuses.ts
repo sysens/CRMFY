@@ -35,7 +35,6 @@ async function main() {
       status: true,
       closedAt: true,
       stageChangedAt: true,
-      updatedAt: true,
       stage: {
         select: {
           name: true,
@@ -51,7 +50,7 @@ async function main() {
     const effectiveStatus = getEffectiveDealStatus(deal.stage?.stageType ?? null, deal.stage?.name ?? null)
     const shouldBeClosed = effectiveStatus === "won" || effectiveStatus === "lost"
     const nextClosedAt = shouldBeClosed
-      ? (deal.closedAt ?? deal.stageChangedAt ?? deal.updatedAt)
+      ? (deal.closedAt ?? deal.stageChangedAt ?? new Date())
       : null
 
     if (deal.status !== effectiveStatus || String(deal.closedAt) !== String(nextClosedAt)) {
