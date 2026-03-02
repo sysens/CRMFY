@@ -7,7 +7,8 @@ import { cache, invalidateDealCache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { DealStatus, getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 
 const CACHE_TTL = 300
 
@@ -66,7 +67,8 @@ export class DealService {
     }
 
     const stageType = (stage as { stageType?: string }).stageType ?? null
-    const initialStatus = getStatusFromStageType(stageType)
+    const stageName = (stage as { name?: string }).name ?? null
+    const initialStatus = getEffectiveDealStatus(stageType, stageName)
     const createData: Prisma.DealUncheckedCreateInput = {
       ...data,
       workspaceId,
@@ -147,7 +149,10 @@ export class DealService {
     }
 
     // Determine new status from stage type (normal/won/lost)
-    const targetStatus = getStatusFromStageType((stage as any).stageType ?? null)
+    const targetStatus = getEffectiveDealStatus(
+      (stage as { stageType?: string }).stageType ?? null,
+      (stage as { name?: string }).name ?? null
+    )
     const currentStatus = (deal as any).status as DealStatus | undefined
     const statusChanged = !currentStatus || currentStatus !== targetStatus
 

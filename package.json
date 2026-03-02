@@ -27,6 +27,7 @@
     "apply-message-status-read": "bun run scripts/apply-message-status-read.ts",
     "migrate:roles": "bun run scripts/migrate-legacy-roles-to-custom.ts",
     "fix-prisma-migration-checksums": "bun run scripts/fix-prisma-migration-checksums.ts",
+    "repair:deal-stage-statuses": "bun run scripts/repair-deal-stage-statuses.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",

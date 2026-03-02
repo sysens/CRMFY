@@ -173,11 +173,11 @@ async function main() {
     })
     
     const stages = [
-      { name: 'Yangi', color: '#3B82F6', order: 0 },
-      { name: 'Aloqa qilindi', color: '#F59E0B', order: 1 },
-      { name: 'Muzokara jarayonida', color: '#8B5CF6', order: 3 },
-      { name: 'Yopildi (Muvaffaqiyatli)', color: '#10B981', order: 4 },
-      { name: 'Yopildi (Rad etildi)', color: '#EF4444', order: 5 },
+      { name: 'Yangi', color: '#3B82F6', order: 0, stageType: 'normal' },
+      { name: 'Aloqa qilindi', color: '#F59E0B', order: 1, stageType: 'normal' },
+      { name: 'Muzokara jarayonida', color: '#8B5CF6', order: 3, stageType: 'normal' },
+      { name: 'Yopildi (Muvaffaqiyatli)', color: '#10B981', order: 4, stageType: 'won' },
+      { name: 'Yopildi (Rad etildi)', color: '#EF4444', order: 5, stageType: 'lost' },
     ]
     
     for (const stage of stages) {

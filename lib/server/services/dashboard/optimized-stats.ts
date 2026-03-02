@@ -22,6 +22,7 @@ import {
   DEFAULT_RECENT_ACTIVITIES_LIMIT,
   DEFAULT_FORECAST_DAYS,
 } from "./constants"
+import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
 
 interface DateFilters {
   createdAtFilter: Prisma.DealWhereInput
@@ -114,7 +115,16 @@ async function fetchDealGroupStats(
   const priorities = new Map<string, number>()
   const stages = new Map<string, { count: number; valueCents: bigint; pipelineId: string }>()
 
-  const openDealsWhere: Prisma.DealWhereInput = { ...baseWhere, ...createdAtFilter, status: "open" }
+  const openDealsWhere: Prisma.DealWhereInput = {
+    ...baseWhere,
+    ...createdAtFilter,
+    NOT: {
+      OR: [
+        { status: { in: ["won", "lost"] } },
+        { stage: buildClosedStageWhere() },
+      ],
+    },
+  }
   const allDealsWhere: Prisma.DealWhereInput = { ...baseWhere, ...createdAtFilter }
 
   const [managerRows, sourceRows, branchRows, priorityRows, stageRows] = await Promise.all([
@@ -399,8 +409,32 @@ async function fetchDealAggregates(
   createdAtFilter: Prisma.DealWhereInput,
   closedAtFilter: Prisma.DealWhereInput
 ): Promise<DealAggregates> {
-  const wonDealsWhere: Prisma.DealWhereInput = { ...baseWhere, ...closedAtFilter, status: "won" }
-  const openDealsWhere: Prisma.DealWhereInput = { ...baseWhere, ...createdAtFilter, status: "open" }
+  const wonDealsWhere: Prisma.DealWhereInput = {
+    ...baseWhere,
+    ...closedAtFilter,
+    OR: [
+      { status: "won" },
+      { stage: buildWonStageWhere() },
+    ],
+  }
+  const lostDealsWhere: Prisma.DealWhereInput = {
+    ...baseWhere,
+    ...closedAtFilter,
+    OR: [
+      { status: "lost" },
+      { stage: buildLostStageWhere() },
+    ],
+  }
+  const openDealsWhere: Prisma.DealWhereInput = {
+    ...baseWhere,
+    ...createdAtFilter,
+    NOT: {
+      OR: [
+        { status: { in: ["won", "lost"] } },
+        { stage: buildClosedStageWhere() },
+      ],
+    },
+  }
 
   const [wonAggregate, wonByBranchRows, lostCount, openAggregate] = await Promise.all([
     prisma.deal.aggregate({
@@ -413,7 +447,7 @@ async function fetchDealAggregates(
       where: wonDealsWhere,
       _sum: { valueCents: true },
     }),
-    prisma.deal.count({ where: { ...baseWhere, ...closedAtFilter, status: "lost" } }),
+    prisma.deal.count({ where: lostDealsWhere }),
     prisma.deal.aggregate({
       where: openDealsWhere,
       _count: { id: true },
@@ -448,7 +482,6 @@ async function fetchWonAvgDealDurationDays(
   const conditions: Prisma.Sql[] = [
     Prisma.sql`d."workspaceId" = ${filters.workspaceId}`,
     Prisma.sql`d."deletedAt" IS NULL`,
-    Prisma.sql`d."status" = 'won'`,
     Prisma.sql`d."closedAt" IS NOT NULL`,
   ]
 
@@ -470,10 +503,24 @@ async function fetchWonAvgDealDurationDays(
   }
 
   const whereSql = Prisma.join(conditions, " AND ")
+  const wonNamePartsSql = Prisma.join([
+    Prisma.sql`s."name" ILIKE '%won%'`,
+    Prisma.sql`s."name" ILIKE '%closed won%'`,
+    Prisma.sql`s."name" ILIKE '%muvaffaq%'`,
+    Prisma.sql`s."name" ILIKE '%yopildi (muvaffaq%'`,
+    Prisma.sql`s."name" ILIKE '%yutildi%'`,
+  ], " OR ")
+
   const rows = await prisma.$queryRaw<Array<{ avgDays: number | string | null }>>(Prisma.sql`
     SELECT AVG(EXTRACT(EPOCH FROM (d."closedAt" - d."createdAt")) / 86400.0)::float8 AS "avgDays"
     FROM "Deal" d
+    LEFT JOIN "Stage" s ON s."id" = d."stageId"
     WHERE ${whereSql}
+      AND (
+        d."status" = 'won'
+        OR s."stageType" = 'won'::"StageType"
+        OR (${wonNamePartsSql})
+      )
   `)
 
   const avgDaysRaw = rows[0]?.avgDays
@@ -488,12 +535,28 @@ async function fetchPrevPeriodStats(
 ) {
   const [prevWonAgg, prevOpenCount] = await Promise.all([
     prisma.deal.aggregate({
-      where: { ...baseWhere, ...prevClosedAtFilter, status: "won" },
+      where: {
+        ...baseWhere,
+        ...prevClosedAtFilter,
+        OR: [
+          { status: "won" },
+          { stage: buildWonStageWhere() },
+        ],
+      },
       _count: { id: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.count({
-      where: { ...baseWhere, ...prevCreatedAtFilter, status: "open" },
+      where: {
+        ...baseWhere,
+        ...prevCreatedAtFilter,
+        NOT: {
+          OR: [
+            { status: { in: ["won", "lost"] } },
+            { stage: buildClosedStageWhere() },
+          ],
+        },
+      },
     }),
   ])
 
