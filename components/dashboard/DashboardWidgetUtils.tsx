@@ -82,6 +82,8 @@ export interface DashboardStatsResponse {
   branches: BranchStats[];
   priorityStats: { priority: string; count: number }[];
   errorStats: ErrorStats;
+  wonCount: number;
+  wonCountTrend: number;
   wonValueCents: number;
   wonValueTrend: number;
   totalOpenValueCents: number;

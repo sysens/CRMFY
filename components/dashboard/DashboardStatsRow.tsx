@@ -14,13 +14,16 @@ interface DashboardStatsRowProps {
 export function DashboardStatsRow({ stats, period, navigateToDeals }: DashboardStatsRowProps) {
   const totalDealsValue = stats?.totalOpenValueCents ?? 0
   const totalDealsCount = stats?.totalOpenCount ?? 0
+  const wonDealsCount = stats?.wonCount ?? 0
+  const wonDealsValue = stats?.wonValueCents ?? 0
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-2">
       <StatCard
         title="MUVAFFAQIYATLI ARIZALAR"
-        value={`$${(stats?.wonValueCents ? stats.wonValueCents / 100 : 0).toLocaleString()}`}
-        trendValue={stats?.wonValueTrend}
+        value={wonDealsCount.toLocaleString()}
+        subtitle={`$${(wonDealsValue / 100).toLocaleString()}`}
+        trendValue={stats?.wonCountTrend}
         trendPeriod={PERIOD_LABEL_MAP[period]}
         textColor="text-green-500"
         subtextLineColor="bg-green-500/30"

@@ -489,6 +489,7 @@ async function fetchPrevPeriodStats(
   const [prevWonAgg, prevOpenCount] = await Promise.all([
     prisma.deal.aggregate({
       where: { ...baseWhere, ...prevClosedAtFilter, status: "won" },
+      _count: { id: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.count({
@@ -497,6 +498,7 @@ async function fetchPrevPeriodStats(
   ])
 
   return {
+    prevWonCount: prevWonAgg._count.id || 0,
     prevWonValueCents: Number(prevWonAgg._sum.valueCents || 0),
     prevOpenCount,
   }
@@ -763,6 +765,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
   const afterSecondaryQueriesAt = Date.now()
 
   const wonValueCents = Number(dealAggregates.wonValueCents)
+  const wonCountTrend = calcTrend(dealAggregates.wonCount, prevPeriodStats.prevWonCount)
   const winRate = dealAggregates.wonCount + dealAggregates.lostCount > 0 
     ? (dealAggregates.wonCount / (dealAggregates.wonCount + dealAggregates.lostCount)) * 100 
     : 0
@@ -804,6 +807,8 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     branches: branchData.branches,
     priorityStats,
     errorStats,
+    wonCount: dealAggregates.wonCount,
+    wonCountTrend,
     wonValueCents,
     wonValueTrend,
     totalOpenValueCents: Number(dealAggregates.openValueCents),
