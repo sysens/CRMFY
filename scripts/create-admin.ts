@@ -1,4 +1,4 @@
-import { PrismaClient, Role } from '@prisma/client'
+import { PrismaClient, Role, StageType } from '@prisma/client'
 import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
@@ -172,12 +172,12 @@ async function main() {
       }
     })
     
-    const stages = [
-      { name: 'Yangi', color: '#3B82F6', order: 0, stageType: 'normal' },
-      { name: 'Aloqa qilindi', color: '#F59E0B', order: 1, stageType: 'normal' },
-      { name: 'Muzokara jarayonida', color: '#8B5CF6', order: 3, stageType: 'normal' },
-      { name: 'Yopildi (Muvaffaqiyatli)', color: '#10B981', order: 4, stageType: 'won' },
-      { name: 'Yopildi (Rad etildi)', color: '#EF4444', order: 5, stageType: 'lost' },
+    const stages: Array<{ name: string; color: string; order: number; stageType: StageType }> = [
+      { name: 'Yangi', color: '#3B82F6', order: 0, stageType: StageType.normal },
+      { name: 'Aloqa qilindi', color: '#F59E0B', order: 1, stageType: StageType.normal },
+      { name: 'Muzokara jarayonida', color: '#8B5CF6', order: 3, stageType: StageType.normal },
+      { name: 'Yopildi (Muvaffaqiyatli)', color: '#10B981', order: 4, stageType: StageType.won },
+      { name: 'Yopildi (Rad etildi)', color: '#EF4444', order: 5, stageType: StageType.lost },
     ]
     
     for (const stage of stages) {
