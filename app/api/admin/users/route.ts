@@ -5,6 +5,7 @@ import { getAuth, createResetToken, hashPassword } from "@/lib/server/auth"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { resolveAppUrl } from "@/lib/server/app-url"
 import crypto from "crypto"
 
 function sanitizeText(text: string): string {
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
       }
     })
 
-    const appUrl = (process.env.APP_URL || req.nextUrl.origin).replace(/\/$/, '')
+    const appUrl = resolveAppUrl(req)
     const magicLink = `${appUrl}/setup-password?token=${token}`
 
     const emailResult = await sendEmail({

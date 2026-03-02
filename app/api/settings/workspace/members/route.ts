@@ -8,6 +8,7 @@ import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { resolveAppUrl } from "@/lib/server/app-url"
 import crypto from "crypto"
 
 const addMemberSchema = z.object({
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
         }
       })
 
-      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      const appUrl = resolveAppUrl(req)
       setupLink = `${appUrl}/setup-password?token=${token}`
 
       // Send email

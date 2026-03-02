@@ -6,6 +6,7 @@ import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
+import { resolveAppUrl } from "@/lib/server/app-url"
 
 const updateMeSchema = z.object({
   name: z.string().max(100).optional(),
@@ -76,7 +77,7 @@ export async function PATCH(req: NextRequest) {
         }
       })
 
-      const appUrl = process.env.APP_URL || req.nextUrl.origin
+      const appUrl = resolveAppUrl(req)
       const verifyLink = `${appUrl}/api/auth/verify-email?token=${token}`
 
       await sendEmail({
