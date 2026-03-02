@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
-
+import { validateCsrfToken } from "@/lib/server/csrf"
 const MAX_BULK_ITEMS = 100
 
 const bulkActionSchema = z.object({
@@ -13,30 +13,45 @@ const bulkActionSchema = z.object({
 })
 
 export async function PATCH(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "CSRF token noto'g'ri" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "edit"))) {
+    return NextResponse.json({ error: "Sizda vazifalarni tahrirlash huquqi yo'q" }, { status: 403 })
+  }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { ids, done } = parsed.data
+  const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
+  }
+  const { done } = parsed.data
   const workspaceId = auth.workspace.id
+  const tasks = await prisma.task.findMany({
+    where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
+    select: { id: true, ownerId: true },
+  })
+  if (tasks.length !== uniqueIds.length) {
+    return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
+  }
+  const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
+  if (!canEditAllTasks) {
+    const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
+    if (hasForeignTask) {
+      return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
+    }
+  }
 
   if (done !== undefined) {
     const result = await prisma.task.updateMany({
       where: {
-        id: { in: ids },
+        id: { in: uniqueIds },
         workspaceId,
       },
       data: { isDone: done },
@@ -46,7 +61,7 @@ export async function PATCH(req: NextRequest) {
       action: AuditAction.UPDATE,
       entityType: "task",
       entityId: "bulk",
-      payload: { ids, done },
+      payload: { ids: uniqueIds, done },
       userId: auth.user.id,
       workspaceId,
     })
@@ -54,33 +69,47 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ count: result.count })
   }
 
-  return NextResponse.json({ error: "No action provided" }, { status: 400 })
+  return NextResponse.json({ error: "Bajariladigan amal ko'rsatilmagan" }, { status: 400 })
 }
 
 export async function DELETE(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "CSRF token noto'g'ri" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "tasks", "delete"))) {
+    return NextResponse.json({ error: "Sizda vazifalarni o'chirish huquqi yo'q" }, { status: 403 })
+  }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { ids } = parsed.data
+  const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
+  }
   const workspaceId = auth.workspace.id
+  const tasks = await prisma.task.findMany({
+    where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
+    select: { id: true, ownerId: true },
+  })
+  if (tasks.length !== uniqueIds.length) {
+    return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
+  }
+  const canDeleteAllTasks = await hasPermissionForAuth(auth, "tasks:delete_all")
+  if (!canDeleteAllTasks) {
+    const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
+    if (hasForeignTask) {
+      return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
+    }
+  }
 
   const result = await prisma.task.updateMany({
     where: {
-      id: { in: ids },
+      id: { in: uniqueIds },
       workspaceId,
     },
     data: { deletedAt: new Date() },
@@ -90,7 +119,7 @@ export async function DELETE(req: NextRequest) {
     action: AuditAction.DELETE,
     entityType: "task",
     entityId: "bulk",
-    payload: { ids },
+    payload: { ids: uniqueIds },
     userId: auth.user.id,
     workspaceId,
   })

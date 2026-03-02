@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useState, useCallback } from "react"
-import { Loader2, Phone, Key, CheckCircle, Trash2, Send } from "lucide-react"
+import { Loader2, Phone, Key, Send, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { cn } from "@/lib/utils"
+import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
+import { getAuthToken } from "@/lib/client/api"
 import { toast } from "sonner"
 
 interface TelegramAccount {
@@ -45,7 +46,20 @@ const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit, ti
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    return await fetch(input, { ...init, signal: controller.signal })
+    const method = (init?.method ?? "GET").toUpperCase()
+    const headers = new Headers(init?.headers)
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !headers.has("x-csrf-token")) {
+      const csrfToken = await getAuthToken()
+      if (csrfToken) {
+        headers.set("x-csrf-token", csrfToken)
+      }
+    }
+    return await fetch(input, {
+      ...init,
+      credentials: init?.credentials ?? "include",
+      headers,
+      signal: controller.signal,
+    })
   } finally {
     clearTimeout(timeoutId)
   }
@@ -71,6 +85,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
   const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
   const [isOnline, setIsOnline] = useState(false)
+  const [connectionError, setConnectionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -131,7 +146,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
   useEffect(() => {
     void loadStatus()
-  }, [])
+  }, [workspaceId])
 
   useEffect(() => {
     if (!waitSeconds || waitSeconds <= 0) return
@@ -141,8 +156,9 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     return () => clearInterval(interval)
   }, [waitSeconds])
 
-  const loadStatus = async () => {
+  const loadStatus = useCallback(async () => {
     setError(null)
+    setLoading(true)
     try {
       const { res, body } = await fetchTelegramStatus()
       if (res.status === 404) {
@@ -150,6 +166,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setTelegramSession(null)
         setConnectedUser(null)
         setIsOnline(false)
+        setConnectionError(null)
         setStep("idle")
       } else if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
@@ -158,6 +175,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setTelegramSession(body.telegramSession || null)
         setConnectedUser(body.connectedUser || null)
         setIsOnline(body.isOnline || false)
+        setConnectionError(body.connectionError ?? null)
 
         if (body.account?.status === "connected" || body.account?.status === "active") {
           setStep("connected")
@@ -176,7 +194,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   const handleSendCode = async () => {
     if (!phone.trim()) {
@@ -211,25 +229,6 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       setChannelAccountId(body.channelAccountId)
       setStep("enter_code")
     } catch (err) {
-      if ((err as { name?: string })?.name === "AbortError") {
-        try {
-          const { res: statusRes, body: statusBody } = await fetchTelegramStatus()
-          if (statusRes.ok && statusBody.account?.status === "pending_code") {
-            setChannelAccountId(statusBody.account.id)
-            setStep("enter_code")
-            setError("Kod yuborilgan bo'lishi mumkin. SMS kodni kiriting.")
-            return
-          }
-          if (statusRes.ok && statusBody.account?.status === "pending_2fa") {
-            setChannelAccountId(statusBody.account.id)
-            setStep("enter_2fa")
-            setError("2FA parolini kiriting.")
-            return
-          }
-        } catch {
-          // ignore and fallback to generic error
-        }
-      }
       setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
     } finally {
       setConnecting(false)
@@ -321,7 +320,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     setDeleting(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/telegram/status", { method: "DELETE" })
+      const res = await fetchWithTimeout("/api/integrations/telegram/status", { method: "DELETE" })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         throw new Error(body.error || "Uzishda xatolik")
@@ -344,165 +343,138 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }
 
   const isConnected = step === "connected" && account
+  const showAction = !loading && !isConnected && step === "idle"
+  const telegramDescription = isConnected
+    ? (connectedUser?.phone || connectedUser?.firstName || account?.name || '')
+    : 'Shaxsiy hisob'
+  const username = isConnected && (connectedUser?.username ?? telegramSession?.connectedUsername)
+  const telegramStatusSubtitle = username ? `@${username}` : undefined
+  const hasConnectedIdentity = Boolean(
+    connectedUser?.id || connectedUser?.username || connectedUser?.firstName || telegramSession?.connectedUsername || telegramSession?.connectedFirstName
+  )
+  const footerNote = isConnected && !hasConnectedIdentity && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
+    ? (connectionError || 'Real-time ulanish muvaffaqiyatsiz.')
+    : undefined
 
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-border bg-card p-6 transition-all hover:shadow-lg hover:shadow-blue-500/5 dark:hover:shadow-blue-500/10">
-      <div className="absolute inset-0 bg-linear-to-br from-blue-500/5 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
-      
-      <div className="relative space-y-4">
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-linear-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/20">
-              <Send className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-foreground">Telegram</h3>
-              <p className="text-sm text-muted-foreground">Shaxsiy hisob</p>
-            </div>
-          </div>
-          
-          {isConnected && (
-            <div className="flex items-center gap-2">
-              <span className={cn(
-                "h-2 w-2 rounded-full",
-                isOnline ? "bg-green-500 animate-pulse" : "bg-amber-500"
-              )} />
-              <span className="text-xs text-muted-foreground">
-                {isOnline ? "Online" : "Offline"}
-              </span>
+    <TelegramCard
+      icon={<Send className="h-4 w-4 text-white" />}
+      title="Telegram"
+      description={telegramDescription}
+      statusSubtitle={telegramStatusSubtitle}
+      status={isConnected ? ((isOnline || hasConnectedIdentity) ? "online" : "offline") : "offline"}
+      loading={loading}
+      onDisconnect={isConnected ? handleDisconnect : undefined}
+      onAction={step === "idle" ? undefined : (showAction ? handleSendCode : undefined)}
+      actionLabel={
+        waitSeconds !== null && waitSeconds > 0
+          ? `Qayta urinish ${formatDuration(waitSeconds)}`
+          : "Ulash"
+      }
+      actionDisabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
+      disconnectDisabled={deleting}
+      footerNote={footerNote}
+      children={
+        <>
+          {error && (
+            <div className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
+              {error}
             </div>
           )}
-        </div>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span>Yuklanmoqda...</span>
-          </div>
-        ) : isConnected ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-xl bg-green-500/10 p-4">
-              <CheckCircle className="h-5 w-5 text-green-500" />
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-foreground truncate">
-                  {connectedUser?.firstName || connectedUser?.username || account.name}
-                </p>
-                {connectedUser?.username && (
-                  <p className="text-sm text-muted-foreground">@{connectedUser.username}</p>
-                )}
-                {telegramSession?.phone && (
-                  <p className="text-xs text-muted-foreground mt-1">{telegramSession.phone}</p>
-                )}
+          {!loading && !isConnected && step === "enter_2fa" && (
+            <div className="space-y-2">
+              <p className="text-xs text-amber-600 dark:text-amber-400">2FA parol</p>
+              <div className="flex rounded-md border border-input bg-background shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleVerify2FA() } }}
+                  placeholder="Parol"
+                  className="h-8 text-sm rounded-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 flex-1 min-w-0"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 rounded-none border-l border-input text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                  onClick={() => { setStep("idle"); setPassword("") }}
+                  aria-label="Bekor qilish"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 rounded-none bg-primary text-primary-foreground hover:bg-primary/90"
+                  onClick={() => void handleVerify2FA()}
+                  disabled={connecting}
+                  aria-label="Tasdiqlash"
+                >
+                  {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                </Button>
               </div>
             </div>
+          )}
 
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void handleDisconnect()}
-              disabled={deleting}
-              className="w-full text-destructive hover:text-destructive hover:bg-destructive/10"
-            >
-              {deleting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
-              Uzish
-            </Button>
-          </div>
-        ) : step === "enter_2fa" ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
-              <Key className="h-4 w-4 text-amber-500" />
-              <span className="text-sm text-amber-600 dark:text-amber-400">2FA parol talab qilinmoqda</span>
+          {!loading && !isConnected && step === "enter_code" && (
+            <div className="space-y-2">
+              <div className="flex rounded-md border border-input bg-background shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
+                <Input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleVerifyCode() } }}
+                  placeholder={`Kod ${phone} ga yuborildi`}
+                  maxLength={10}
+                  className="h-8 text-sm rounded-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 flex-1 min-w-0"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 bg-red-500 rounded-none border-l border-input text-white hover:text-white hover:bg-red-600"
+                  onClick={() => { setStep("idle"); setCode("") }}
+                  aria-label="Bekor qilish"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  className="h-8 w-8 shrink-0 rounded-none bg-primary text-primary-foreground hover:bg-primary/90"
+                  onClick={() => void handleVerifyCode()}
+                  disabled={connecting}
+                  aria-label="Tasdiqlash"
+                >
+                  {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                </Button>
+              </div>
             </div>
-            <Input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  void handleVerify2FA()
-                }
-              }}
-              placeholder="2FA parolingiz"
-              className="bg-background"
-            />
-            <div className="flex gap-2">
-              <Button onClick={() => void handleVerify2FA()} disabled={connecting} className="flex-1">
-                {connecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Tasdiqlash
-              </Button>
-              <Button variant="outline" onClick={() => { setStep("idle"); setPassword("") }}>
-                Bekor
-              </Button>
-            </div>
-          </div>
-        ) : step === "enter_code" ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 rounded-lg bg-blue-500/10 px-3 py-2">
-              <Phone className="h-4 w-4 text-blue-500" />
-              <span className="text-sm text-blue-600 dark:text-blue-400">Kod {phone} ga yuborildi</span>
-            </div>
-            <Input
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  void handleVerifyCode()
-                }
-              }}
-              placeholder="SMS kod"
-              maxLength={10}
-              className="bg-background"
-            />
-            <div className="flex gap-2">
-              <Button onClick={() => void handleVerifyCode()} disabled={connecting} className="flex-1">
-                {connecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Tasdiqlash
-              </Button>
-              <Button variant="outline" onClick={() => { setStep("idle"); setCode("") }}>
-                Bekor
-              </Button>
-            </div>
-          </div>
-          ) : (
-            <div className="space-y-4">
+          )}
+
+          {!loading && !isConnected && step === "idle" && (
+            <div className="flex gap-2 items-center">
               <Input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault()
-                    void handleSendCode()
-                  }
-                }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleSendCode() } }}
                 placeholder="+998901234567"
-                className="bg-background"
+                className="h-8 text-sm bg-background flex-1 min-w-0"
               />
-              <Button 
-                onClick={() => void handleSendCode()} 
+              <Button
+                size="sm"
+                onClick={() => void handleSendCode()}
                 disabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
-                className="w-full bg-linear-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+                className="h-8 shrink-0 bg-linear-to-r from-blue-500 to-blue-600"
               >
-                {connecting ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Phone className="mr-2 h-4 w-4" />
-                )}
-                {waitSeconds !== null && waitSeconds > 0
-                  ? `Qayta urinish ${formatDuration(waitSeconds)}`
-                  : "Ulash"}
+                {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {waitSeconds !== null && waitSeconds > 0 ? `Qayta ${formatDuration(waitSeconds)}` : "Ulash"}
               </Button>
             </div>
           )}
-      </div>
-    </div>
+        </>
+      }
+    />
   )
 }
 

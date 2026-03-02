@@ -12,9 +12,9 @@ export async function GET(req: NextRequest) {
 
   const verifyToken = process.env.FACEBOOK_VERIFY_TOKEN
 
-  if (mode === "subscribe" && token === verifyToken) {
+  if (mode === "subscribe" && challenge != null && token != null && verifyToken != null && token === verifyToken) {
     logger.info("[facebook webhook] verified")
-    return new NextResponse(challenge, { status: 200 })
+    return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain" } })
   }
 
   return NextResponse.json({ error: "Forbidden" }, { status: 403 })

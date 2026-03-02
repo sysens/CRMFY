@@ -2,14 +2,79 @@ import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import { redis } from "@/lib/server/redis"
 import { requireRole } from "@/lib/server/tenant"
-import { getMe, disconnectTelegramClient } from "@/lib/server/telegram-client"
-import { logger } from "@/lib/server/logger"
+import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
+
+interface ConnectedUserPayload {
+  id: string
+  username?: string
+  firstName?: string
+  lastName?: string
+  phone?: string
+}
+
+function buildConnectedUserFromSession(session: {
+  connectedUserId?: string | null
+  connectedUsername?: string | null
+  connectedFirstName?: string | null
+  phone?: string | null
+} | null | undefined): ConnectedUserPayload | null {
+  if (!session) return null
+  const hasIdentity = Boolean(session.connectedUserId || session.connectedUsername || session.connectedFirstName)
+  if (!hasIdentity) return null
+  return {
+    id: session.connectedUserId || "unknown",
+    username: session.connectedUsername || undefined,
+    firstName: session.connectedFirstName || undefined,
+    phone: session.phone || undefined,
+  }
+}
+
+function isAuthErrorMessage(message: string): boolean {
+  return (
+    message.includes("AUTH_KEY_UNREGISTERED") ||
+    message.includes("SESSION_REVOKED") ||
+    message.includes("USER_DEACTIVATED") ||
+    message.includes("PHONE_NUMBER_INVALID")
+  )
+}
+
+function getConnectionErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : ""
+  const lower = message.toLowerCase()
+
+  if (message.includes("Client not found")) {
+    return "Telegram client topilmadi. Qayta ulanishni urinib ko'ring."
+  }
+
+  if (lower.includes("timeout") || lower.includes("timed out")) {
+    return "Telegram xizmati javobi kechikdi. Qayta urinib ko'ring."
+  }
+
+  if (lower.includes("redis")) {
+    return "Redis ulanishida xatolik. Tarmoq yoki konfiguratsiyani tekshiring."
+  }
+
+  if (
+    message.includes("Invalid encrypted data format") ||
+    message.includes("authenticate data")
+  ) {
+    return "TELEGRAM_ENCRYPTION_KEY CRM va telegram-service da bir xil emas."
+  }
+
+  if (message.includes("Channel or session not found")) {
+    return "telegram-service DATABASE_URL asosiy CRM bazasidan farq qiladi."
+  }
+
+  return "Telegram bilan live ulanish muvaffaqiyatsiz."
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -65,49 +130,149 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  let connectedUser = null
+  let connectedUser: ConnectedUserPayload | null = null
   let isOnline = false
+  let connectionError: string | null = null
+  let telegramSessionPayload = account.telegramSession
+    ? {
+        phone: account.telegramSession.phone,
+        status: account.telegramSession.status,
+        connectedUsername: account.telegramSession.connectedUsername,
+        connectedFirstName: account.telegramSession.connectedFirstName,
+        lastSyncAt: account.telegramSession.lastSyncAt,
+      }
+    : null
+
+  const storedConnectedUser = buildConnectedUserFromSession(account.telegramSession)
+  if (storedConnectedUser) {
+    connectedUser = storedConnectedUser
+    if (account.status === "connected" || account.status === "active") {
+      isOnline = true
+    }
+  }
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
-      isOnline = true
       const me = await getMe(account.id)
-      if (me) {
-        connectedUser = {
-          id: me.id?.toString(),
-          username: me.username,
-          firstName: me.firstName,
-          lastName: me.lastName,
-          phone: me.phone,
-        }
-      }
-    } catch (error) {
-      logger.error({ error, accountId: account.id }, "Error getting connected user info")
-      const message = error instanceof Error ? error.message : ""
-      isOnline = false
 
-      if (message.includes("Client not found") || message.includes("AUTH_KEY_UNREGISTERED")) {
-        await prisma.channelAccount.update({
-          where: { id: account.id },
-          data: { status: "disconnected" },
+      if (!me) {
+        throw new Error("Telegram getMe returned empty response")
+      }
+
+      connectedUser = {
+        id: me.id?.toString() || "unknown",
+        username: me.username,
+        firstName: me.firstName,
+        lastName: me.lastName,
+        phone: me.phone,
+      }
+      isOnline = true
+
+      await prisma.telegramSession.updateMany({
+        where: { channelAccountId: account.id },
+        data: {
+          status: "connected",
+          connectedUserId: connectedUser.id,
+          connectedUsername: connectedUser.username || null,
+          connectedFirstName: connectedUser.firstName || null,
+          lastSyncAt: new Date(),
+        },
+      })
+      telegramSessionPayload = {
+        phone: account.telegramSession.phone,
+        status: "connected",
+        connectedUsername: connectedUser.username ?? null,
+        connectedFirstName: connectedUser.firstName ?? null,
+        lastSyncAt: new Date(),
+      }
+
+      await prisma.channelAccount.update({
+        where: { id: account.id },
+        data: {
+          status: "active",
+          externalId: connectedUser.id !== "unknown" ? connectedUser.id : undefined,
+          name: connectedUser.firstName || connectedUser.username || account.name,
+        },
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ""
+
+      if (message.includes("Client not found")) {
+        try {
+          await activateTelegramClient(account.id)
+          const me = await getMe(account.id)
+          if (!me) {
+            throw new Error("Telegram getMe returned empty response after activation")
+          }
+
+          connectedUser = {
+            id: me.id?.toString() || "unknown",
+            username: me.username,
+            firstName: me.firstName,
+            lastName: me.lastName,
+            phone: me.phone,
+          }
+          isOnline = true
+
+          await prisma.telegramSession.updateMany({
+            where: { channelAccountId: account.id },
+            data: {
+              status: "connected",
+              connectedUserId: connectedUser.id,
+              connectedUsername: connectedUser.username || null,
+              connectedFirstName: connectedUser.firstName || null,
+              lastSyncAt: new Date(),
+            },
+          })
+          telegramSessionPayload = {
+            phone: account.telegramSession.phone,
+            status: "connected",
+            connectedUsername: connectedUser.username ?? null,
+            connectedFirstName: connectedUser.firstName ?? null,
+            lastSyncAt: new Date(),
+          }
+
+          await prisma.channelAccount.update({
+            where: { id: account.id },
+            data: {
+              status: "active",
+              externalId: connectedUser.id !== "unknown" ? connectedUser.id : undefined,
+              name: connectedUser.firstName || connectedUser.username || account.name,
+            },
+          })
+        } catch (activationError) {
+          logger.warn(
+            { accountId: account.id, err: activationError },
+            "Telegram activation/getMe failed after client not found",
+          )
+          if (!storedConnectedUser) {
+            connectionError = getConnectionErrorMessage(activationError)
+          }
+        }
+      } else if (isAuthErrorMessage(message)) {
+        logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, removing account")
+
+        await prisma.telegramSession.deleteMany({
+          where: { channelAccountId: account.id },
         })
 
-        if (account.telegramSession) {
-          await prisma.telegramSession.update({
-            where: { channelAccountId: account.id },
-            data: { status: "disconnected" },
-          })
-        }
+        await prisma.channelAccount.delete({
+          where: { id: account.id },
+        })
 
         await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
         await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
-        account = {
-          ...account,
-          status: "disconnected",
-          telegramSession: account.telegramSession
-            ? { ...account.telegramSession, status: "disconnected" }
-            : account.telegramSession,
+        return NextResponse.json({
+          account: null,
+          telegramSession: null,
+          connectedUser: null,
+          isOnline: false,
+        })
+      } else {
+        logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
+        if (!storedConnectedUser) {
+          connectionError = getConnectionErrorMessage(error)
         }
       }
     }
@@ -120,23 +285,20 @@ export async function GET(req: NextRequest) {
       status: account.status,
       createdAt: account.createdAt,
     },
-    telegramSession: account.telegramSession
-      ? {
-          phone: account.telegramSession.phone,
-          status: account.telegramSession.status,
-          connectedUsername: account.telegramSession.connectedUsername,
-          connectedFirstName: account.telegramSession.connectedFirstName,
-          lastSyncAt: account.telegramSession.lastSyncAt,
-        }
-      : null,
+    telegramSession: telegramSessionPayload,
     connectedUser,
     isOnline,
+    connectionError: connectionError ?? undefined,
   })
 }
 
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   requireRole(auth, Role.admin)
 
   const account = await prisma.channelAccount.findFirst({

@@ -106,7 +106,7 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
       {isOpen && (
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
           {loading ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Loading members...</div>
+            <div className="px-3 py-2 text-xs text-muted-foreground">Yuklanmoqda...</div>
           ) : filteredMembers.length > 0 ? (
             <div>
               {filteredMembers.map((m) => (

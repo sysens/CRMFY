@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: EduCRM API
+  title: CRMFY API
   description: |
     Education CRM API for managing contacts, deals, leads, tasks, and messaging.
     
@@ -16,8 +16,8 @@ info:
     - Export: 2 requests/hour
   version: 1.0.0
   contact:
-    name: CyberAcademy
-    email: support@cyberacademy.uz
+    name: CRMFY
+    email: support@crmfy.uz
 
 servers:
   - url: /api

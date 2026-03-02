@@ -4,7 +4,6 @@ import React, { useEffect, useState, Suspense } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -28,7 +27,6 @@ import { KanbanColumn, AddStageButton } from './KanbanColumn'
 import { BulkActionsBar } from './BulkActionsBar'
 import { BoardToolbar } from './components/BoardToolbar'
 import { BoardLoadingSkeleton } from './components/BoardLoadingSkeleton'
-import { UnsortedPanel } from './components/UnsortedPanel'
 import { AddStageDialog, type StageType } from './components/AddStageDialog'
 import { 
   useDealsKanban, 
@@ -39,16 +37,15 @@ import {
 import { DealsProvider, useDealsContext } from './context/DealsContext'
 
 function DealsBoardInner() {
-  const { 
-    kanban, 
-    bulkActions, 
-    stageManagement, 
-    dragDrop, 
-    userRole, 
-    isUnsortedPanelOpen, 
-    setIsUnsortedPanelOpen,
+  const {
+    kanban,
+    bulkActions,
+    stageManagement,
+    dragDrop,
+    canSelectDeals,
+    pipelinePermissions,
     selectedDealId,
-    setSelectedDealId
+    setSelectedDealId,
   } = useDealsContext()
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -97,11 +94,7 @@ function DealsBoardInner() {
   }
 
   if (kanban.isLoading && kanban.columns.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-background dark:bg-card h-full">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <BoardLoadingSkeleton title="Bitimlar" />
   }
 
   return (
@@ -114,8 +107,6 @@ function DealsBoardInner() {
         setSearchQuery={kanban.setSearchQuery}
         showClosedDeals={kanban.showClosedDeals}
         setShowClosedDeals={kanban.setShowClosedDeals}
-        isUnsortedPanelOpen={isUnsortedPanelOpen}
-        setIsUnsortedPanelOpen={setIsUnsortedPanelOpen}
         onCreateDeal={handleCreateDeal}
       />
 
@@ -140,9 +131,11 @@ function DealsBoardInner() {
                   key={col.id}
                   column={col}
                   selectedDeals={bulkActions.selectedDeals}
+                  canSelectDeals={canSelectDeals}
                   onSelectDeal={bulkActions.toggleDealSelection}
                   onDealClick={setSelectedDealId}
-                  userRole={userRole}
+                  canEditStage={pipelinePermissions.canEdit}
+                  canDeleteStage={pipelinePermissions.canDelete}
                   editingStageId={stageManagement.editingStageId}
                   stageNameInput={stageManagement.stageNameInput}
                   stageTypeInput={stageManagement.stageTypeInput}
@@ -162,28 +155,25 @@ function DealsBoardInner() {
 
               <AddStageButton 
                 isAddingStage={stageManagement.isAddingStage}
-                userRole={userRole}
-                onClick={() => userRole === 'admin' && stageManagement.setIsStageModalOpen(true)}
+                canCreateStage={pipelinePermissions.canCreate}
+                onClick={() => pipelinePermissions.canCreate && stageManagement.setIsStageModalOpen(true)}
               />
             </div>
           </div>
 
-          <UnsortedPanel
-            isOpen={isUnsortedPanelOpen}
-            onClose={() => setIsUnsortedPanelOpen(false)}
-            onAccepted={kanban.fetchBoard}
-          />
         </div>
 
-        <BulkActionsBar
-          selectedCount={bulkActions.selectedDeals.size}
-          columns={kanban.columns}
-          onMove={(stageId) => bulkActions.handleBulkAction('move', stageId)}
-          onDelete={() => bulkActions.handleBulkAction('delete')}
-          onCancel={bulkActions.clearSelection}
-          isBulkMoving={bulkActions.isBulkMoving}
-          isBulkDeleting={bulkActions.isBulkDeleting}
-        />
+        {canSelectDeals && (
+          <BulkActionsBar
+            selectedCount={bulkActions.selectedDeals.size}
+            columns={kanban.columns}
+            onMove={(stageId) => bulkActions.handleBulkAction('move', stageId)}
+            onDelete={() => bulkActions.handleBulkAction('delete')}
+            onCancel={bulkActions.clearSelection}
+            isBulkMoving={bulkActions.isBulkMoving}
+            isBulkDeleting={bulkActions.isBulkDeleting}
+          />
+        )}
 
         <DragOverlay dropAnimation={dropAnimation}>
           {dragDrop.activeDeal ? <DealCard deal={dragDrop.activeDeal} /> : null}
@@ -191,7 +181,13 @@ function DealsBoardInner() {
       </DndContext>
 
       {selectedDealId && (
-        <DealDetailModal dealId={selectedDealId} onClose={handleCloseDetail} />
+        <DealDetailModal
+          dealId={selectedDealId}
+          onClose={handleCloseDetail}
+          onUpdated={() => {
+            void kanban.fetchBoard()
+          }}
+        />
       )}
 
       {isCreateModalOpen && kanban.activePipelineId && (

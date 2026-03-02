@@ -174,8 +174,7 @@ describe('Constants', () => {
     it('should have correct role values', () => {
       expect(USER_ROLE.OWNER).toBe('OWNER')
       expect(USER_ROLE.ADMIN).toBe('ADMIN')
-      expect(USER_ROLE.MANAGER).toBe('MANAGER')
-      expect(USER_ROLE.AGENT).toBe('AGENT')
+      expect(USER_ROLE.CUSTOM).toBe('CUSTOM')
     })
 
     it('should have corresponding labels', () => {

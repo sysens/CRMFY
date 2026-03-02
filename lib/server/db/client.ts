@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Database Client Module
  * 
  * Bu modul Prisma client'ni boshqaradi va quyidagi xususiyatlarni taqdim etadi:
@@ -8,7 +8,7 @@
  * - Circuit breaker pattern (database xatolarini boshqarish)
  * - Automatic retry with exponential backoff
  * - Read replica support
- * - Serverless environment optimization (Vercel, AWS Lambda)
+ * - Serverless / managed platform optimization (Railway, Neon, Lambda)
  * - Connection warmup for cold starts
  * - Slow query logging (development mode)
  * 
@@ -30,6 +30,7 @@
  */
 
 import { PrismaClient, Prisma } from "@prisma/client"
+import { withOptimize } from "@prisma/extension-optimize"
 import { logger } from "../logger"
 
 declare global {
@@ -37,6 +38,11 @@ declare global {
   var __prismaWarmupDone: boolean | undefined
   var __readReplica: PrismaClient | undefined
   var __circuitBreaker: CircuitBreaker | undefined
+  /** Log "Database connected" faqat bir marta (Next.js dev da route almashtirganda qayta log chiqmasin) */
+  var __prismaConnectionLogged: boolean | undefined
+  var __prismaWarmupLogged: boolean | undefined
+  /** Neon pooled URL ogohlantirishi bir marta chiqishi uchun */
+  var __neonPoolerWarned: boolean | undefined
 }
 
 interface PoolConfig {
@@ -68,6 +74,10 @@ const RETRY_CONFIG = {
 const ENV = process.env.NODE_ENV || "development"
 const IS_PRODUCTION = ENV === "production"
 const IS_NEON = process.env.DATABASE_URL?.includes("neon.tech") ?? false
+const FORCE_PGBOUNCER =
+  process.env.DATABASE_USE_PGBOUNCER === "1" ||
+  process.env.DATABASE_USE_PGBOUNCER === "true"
+const DEFAULT_SSLMODE = process.env.DATABASE_SSLMODE?.trim() || "require"
 const IS_SERVERLESS: boolean = IS_NEON
 
 const POOL_CONFIG: PoolConfig = IS_PRODUCTION
@@ -221,16 +231,26 @@ function buildConnectionUrl(isReadReplica = false): string {
     throw new Error("DATABASE_URL environment variable is required")
   }
 
+  if (!IS_PRODUCTION && !isReadReplica && baseUrl.includes("neon.tech") && !baseUrl.includes("pooler")) {
+    if (!global.__neonPoolerWarned) {
+      global.__neonPoolerWarned = true
+      logger.warn(
+        "Neon ishlatilmoqda, lekin DATABASE_URL da pooled endpoint yo'q (host *-pooler.*.neon.tech bo'lishi kerak). " +
+          "Connection Closed xatolarini kamaytirish uchun Neon dashboarddan pooled URL ni oling."
+      )
+    }
+  }
+
   const url = new URL(baseUrl)
   url.searchParams.set("connection_limit", String(POOL_CONFIG.connectionLimit))
   url.searchParams.set("pool_timeout", String(POOL_CONFIG.poolTimeout))
   url.searchParams.set("connect_timeout", String(POOL_CONFIG.connectTimeout))
 
   if (!url.searchParams.has("sslmode")) {
-    url.searchParams.set("sslmode", "require")
+    url.searchParams.set("sslmode", DEFAULT_SSLMODE)
   }
 
-  if (IS_NEON) {
+  if (IS_NEON || FORCE_PGBOUNCER) {
     url.searchParams.set("pgbouncer", "true")
     url.searchParams.set("statement_cache_size", "0")
   }
@@ -247,7 +267,10 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
       "warmup"
     )
     global.__prismaWarmupDone = true
-    logger.info("Database connection warmed up")
+    if (!global.__prismaWarmupLogged) {
+      global.__prismaWarmupLogged = true
+      logger.info("Database connection warmed up")
+    }
   } catch (error) {
     logger.warn({ err: error }, "Database warmup failed, will retry on first query")
   }
@@ -256,20 +279,47 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
 const createPrismaClient = (isReadReplica = false): PrismaClient => {
   const connectionUrl = buildConnectionUrl(isReadReplica)
 
-  const client: PrismaClient = new PrismaClient({
+  const baseClient = new PrismaClient({
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
-        { level: "query", emit: "event" },
-        { level: "error", emit: "stdout" },
-        { level: "warn", emit: "stdout" },
-      ],
+          { level: "query", emit: "event" },
+          { level: "error", emit: "event" },
+          { level: "warn", emit: "stdout" },
+        ],
     datasources: {
       db: { url: connectionUrl },
     },
   })
 
-  client
+  if (!IS_PRODUCTION) {
+    baseClient.$on("error", (e: Prisma.LogEvent) => {
+      const msg = e.message ?? ""
+      if (/Connection.*Closed|kind:\s*Closed|Error in PostgreSQL connection/.test(msg)) return
+      logger.error({ message: msg }, "Prisma error")
+    })
+  }
+
+  // Optimize extension faqat production API jarayonida yoqiladi.
+  // Development (bun run dev) da Turbopack/HMR + tracing context farqlari sabab
+  // prisma extension "span is expected" xatolari berishi mumkin.
+  const optimizeApiKey = process.env.OPTIMIZE_API_KEY
+  const isWorker = process.env.CRMFY_WORKER === "1"
+  const optimizeExplicitlyEnabled =
+    process.env.PRISMA_OPTIMIZE_ENABLED === "1" ||
+    process.env.PRISMA_OPTIMIZE_ENABLED === "true"
+  const shouldUseOptimize =
+    Boolean(optimizeApiKey) &&
+    !isWorker &&
+    IS_PRODUCTION &&
+    optimizeExplicitlyEnabled
+
+  let client: PrismaClient = baseClient
+  if (shouldUseOptimize && optimizeApiKey) {
+    client = baseClient.$extends(withOptimize({ apiKey: optimizeApiKey })) as PrismaClient
+  }
+
+  baseClient
     .$connect()
     .then(() => {
       logger.info({
@@ -277,7 +327,7 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
         poolSize: POOL_CONFIG.connectionLimit,
         isServerless: IS_SERVERLESS,
       }, `Database ${isReadReplica ? "(read replica) " : ""}connected successfully`)
-      if (!isReadReplica) warmupConnection(client)
+      if (!isReadReplica) warmupConnection(baseClient)
     })
     .catch((err: Error) => {
       logger.error({ err }, `Failed to connect to database${isReadReplica ? " (read replica)" : ""}`)
@@ -382,3 +432,4 @@ if (typeof process !== "undefined") {
     process.exit(0)
   })
 }
+

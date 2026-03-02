@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
+import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 
 const workspaceSchema = z.object({
   name: z.string().trim().min(1, "Workspace nomi majburiy").max(100),
@@ -11,6 +13,10 @@ export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const body = await req.json().catch(() => null)
@@ -46,11 +52,13 @@ export async function POST(req: NextRequest) {
     })
 
     // Add user as admin member
+    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
     await prisma.workspaceMember.create({
       data: {
         workspaceId: workspace.id,
         userId: auth.user.id,
-        role: 'admin'
+        role: 'admin',
+        customRoleId: adminRole.id,
       }
     })
 

@@ -1,13 +1,15 @@
 import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 
 function buildWebhookUrl(req: NextRequest) {
-  const origin = process.env.APP_URL || new URL(req.url).origin
-  return `${origin.replace(/\/$/, "")}/api/public/whatsapp/webhook`
+  const origin = getAppUrlBase(new URL(req.url).origin)
+  return `${origin}/api/public/whatsapp/webhook`
 }
 
 export async function GET(req: NextRequest) {
@@ -47,6 +49,10 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   requireRole(auth, Role.admin)
 
   const account = await prisma.channelAccount.findFirst({

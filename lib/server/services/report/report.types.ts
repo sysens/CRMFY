@@ -13,7 +13,7 @@ export interface ReportFilter {
 }
 
 export interface ReportConfig {
-  entity: "applications" | "deals" | "contacts" | "commissions"
+  entity: "applications" | "deals" | "contacts"
   columns?: string[]
   filters?: ReportFilter[]
   groupBy?: string[]

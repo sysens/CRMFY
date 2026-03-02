@@ -507,7 +507,7 @@ async function parseStatusPage(statusHtml: string): Promise<void> {
           },
           {
             retries: 2,
-            onFailedAttempt: (error) => {
+            onFailedAttempt: (error: { attemptNumber: number; error: unknown }) => {
               console.log(`⚠️ Login urinish ${error.attemptNumber} xato: ${error.error}`);
             }
           }

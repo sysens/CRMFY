@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 const SearchSchema = z.object({
   q: z.string().optional(),
@@ -14,7 +15,10 @@ const SearchSchema = z.object({
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
+  }
   const url = new URL(req.url)
   const validation = SearchSchema.safeParse(Object.fromEntries(url.searchParams))
   
@@ -25,11 +29,18 @@ export async function GET(req: NextRequest) {
   const { q, page, limit } = validation.data
   const skip = (page - 1) * limit
 
-  if (!q) {
+  const workspaceId = auth.workspace.id
+  const baseWhere = {
+    workspaceId,
+    deletedAt: null,
+    archivedAt: null,
+  }
+
+  if (!q || !q.trim()) {
     const [total, contacts] = await Promise.all([
-      prisma.contact.count({ where: { workspaceId: auth.workspace.id, archivedAt: null } }),
+      prisma.contact.count({ where: baseWhere }),
       prisma.contact.findMany({
-        where: { workspaceId: auth.workspace.id, archivedAt: null },
+        where: baseWhere,
         include: { identities: true },
         orderBy: { createdAt: "desc" },
         skip,
@@ -39,30 +50,31 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ contacts, total, page, limit })
   }
 
-  const query = q.split(/\s+/).filter(Boolean).join(" | ")
+  const searchTerm = q.trim()
+  const whereWithSearch = {
+    ...baseWhere,
+    OR: [
+      { name: { contains: searchTerm, mode: "insensitive" as const } },
+      { phone: { contains: searchTerm, mode: "insensitive" as const } },
+      { email: { contains: searchTerm, mode: "insensitive" as const } },
+      {
+        identities: {
+          some: {
+            OR: [
+              { externalId: { contains: searchTerm, mode: "insensitive" as const } },
+              { username: { contains: searchTerm, mode: "insensitive" as const } },
+              { phone: { contains: searchTerm, mode: "insensitive" as const } },
+            ],
+          },
+        },
+      },
+    ],
+  }
 
   const [total, contacts] = await Promise.all([
-    prisma.contact.count({
-      where: {
-        workspaceId: auth.workspace.id,
-        archivedAt: null,
-        OR: [
-          { name: { search: query } },
-          { phone: { search: query } },
-          { email: { search: query } },
-        ],
-      },
-    }),
+    prisma.contact.count({ where: whereWithSearch }),
     prisma.contact.findMany({
-      where: {
-        workspaceId: auth.workspace.id,
-        archivedAt: null,
-        OR: [
-          { name: { search: query } },
-          { phone: { search: query } },
-          { email: { search: query } },
-        ],
-      },
+      where: whereWithSearch,
       include: { identities: true },
       orderBy: { createdAt: "desc" },
       skip,

@@ -1,15 +1,20 @@
 import { Role } from "@prisma/client"
 import type { AuthContext } from "./auth"
 
-const roleRank: Record<Role, number> = {
-  [Role.agent]: 1,
-  [Role.manager]: 2,
-  [Role.admin]: 3,
+const roleRank = {
+  custom: 1,
+  admin: 2,
+} as const
+
+function normalizeRole(role: Role): keyof typeof roleRank {
+  return role === Role.admin ? "admin" : "custom"
 }
 
 export function hasRole(auth: AuthContext, minRole: Role) {
   if (!auth.membership) return false
-  return roleRank[auth.membership.role] >= roleRank[minRole]
+  const currentRole = normalizeRole(auth.membership.role)
+  const requiredRole = normalizeRole(minRole)
+  return roleRank[currentRole] >= roleRank[requiredRole]
 }
 
 export function requireRole(auth: AuthContext, minRole: Role) {
@@ -24,14 +29,4 @@ export function requireWorkspace(auth: AuthContext, workspaceId: string) {
     throw new Error("workspace_mismatch")
   }
   return auth
-}
-
-export function isAgent(auth: AuthContext) {
-  if (!auth.membership) return false
-  return auth.membership.role === Role.agent
-}
-
-export function isManagerOrAdmin(auth: AuthContext) {
-  if (!auth.membership) return false
-  return auth.membership.role === Role.manager || auth.membership.role === Role.admin
 }

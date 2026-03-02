@@ -12,16 +12,11 @@ import {
 } from "../lib/server/webhooks"
 import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob } from "../lib/server/outbound"
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
-import { captureError } from "../lib/server/monitoring"
 import { logger } from "../lib/server/logger"
+import { PDF_PROCESSING_QUEUE, processPdfProcessingJob, type PdfProcessingJob } from "../lib/server/pdf-processing"
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
-
-interface JobWrapper<T> {
-  id?: string
-  data: T
-}
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
@@ -69,19 +64,29 @@ const timeBasedWorker = createWorker<TimeBasedAutomationJob>(TIME_BASED_AUTOMATI
   await processTimeBasedAutomation(data)
 })
 
-const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(OUTBOUND_MESSAGE_QUEUE, async (data) => {
-  try {
-    await processOutboundMessage(data as OutboundMessageJob)
-  } catch (err) {
-    logger.error({ err }, "[outbound] job failed")
-    throw err
-  }
+const pdfWorker = createWorker<PdfProcessingJob>(PDF_PROCESSING_QUEUE, async (data) => {
+  await processPdfProcessingJob(data)
 })
+
+// Real-time chiquvchi xabarlar uchun tezroq poll (300ms) – useBlocking: false va pollInterval: 300
+const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(
+  OUTBOUND_MESSAGE_QUEUE,
+  async (data) => {
+    try {
+      await processOutboundMessage(data as OutboundMessageJob)
+    } catch (err) {
+      logger.error({ err }, "[outbound] job failed")
+      throw err
+    }
+  },
+  { pollInterval: 300, useBlocking: false }
+)
 
 worker.start()
 inboundWorker.start()
 webhookWorker.start()
 timeBasedWorker.start()
+pdfWorker.start()
 outboundWorker.start()
 
 logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
@@ -89,6 +94,7 @@ logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
 logger.info({ queue: WEBHOOK_DELIVERY_QUEUE }, "[webhooks] listening on queue")
 logger.info({ queue: OUTBOUND_MESSAGE_QUEUE }, "[outbound] listening on queue")
 logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] listening on queue")
+logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -128,6 +134,7 @@ async function shutdown() {
     inboundWorker.close(),
     webhookWorker.close(),
     timeBasedWorker.close(),
+    pdfWorker.close(),
     outboundWorker.close(),
   ])
   process.exit(0)

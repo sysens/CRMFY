@@ -1,4 +1,18 @@
-export type TaskBucket = "overdue" | "today" | "tomorrow" | "next_week" | `day-${number}`
+export type TaskBucket =
+  | "overdue"
+  | "today"
+  | "tomorrow"
+  | "next_week"
+  | `day-${number}`
+  | `date-${string}`
+
+export type TaskView = "day" | "week" | "month"
+
+export interface CustomTaskStage {
+  id: `date-${string}`
+  title: string
+  date: string
+}
 
 export interface Task {
   id: string

@@ -4,22 +4,36 @@ import { Provider } from "@prisma/client"
 import { exchangeTikTokCodeForToken } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { encryptSecret } from "@/lib/server/crypto"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { logger } from "@/lib/server/logger"
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const code = searchParams.get("code")
   const stateB64 = searchParams.get("state")
+  const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  if (!appUrl) {
+    return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
+  }
+  const origin = appUrl
 
   // PKCE: code_verifier ni cookie dan olish
   const codeVerifier = req.cookies.get("tiktok_code_verifier")?.value
 
+  const redirectWithError = (message: string) => {
+    const response = NextResponse.redirect(
+      `${origin}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(message)}`
+    )
+    response.cookies.delete("tiktok_code_verifier")
+    return response
+  }
+
   if (!code || !stateB64) {
-    return NextResponse.json({ error: "Kod yoki state topilmadi" }, { status: 400 })
+    return redirectWithError("Kod yoki state topilmadi")
   }
 
   if (!codeVerifier) {
-    return NextResponse.json({ error: "Code verifier topilmadi" }, { status: 400 })
+    return redirectWithError("Code verifier topilmadi")
   }
 
     try {
@@ -32,16 +46,16 @@ export async function GET(req: NextRequest) {
       const decoded = JSON.parse(stateJson) as { payload?: { workspaceId: string; userId: string; ts?: number }, sig?: string }
 
       if (!decoded.payload || !decoded.sig) {
-        return NextResponse.json({ error: "State format invalid" }, { status: 400 })
+        return redirectWithError("State format invalid")
       }
 
       const payloadJson = JSON.stringify(decoded.payload)
       const expectedSig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
       if (expectedSig.length !== decoded.sig.length) {
-        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+        return redirectWithError("State signature invalid")
       }
       if (!crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(decoded.sig))) {
-        return NextResponse.json({ error: "State signature invalid" }, { status: 400 })
+        return redirectWithError("State signature invalid")
       }
 
       const { workspaceId, userId } = decoded.payload
@@ -53,9 +67,7 @@ export async function GET(req: NextRequest) {
         throw new Error("TikTok Client Key yoki Secret topilmadi")
       }
 
-      const protocol = req.headers.get("x-forwarded-proto") || "http"
-      const host = req.headers.get("host")
-      const redirectUri = `${protocol}://${host}/api/integrations/tiktok/callback`
+      const redirectUri = `${origin}/api/integrations/tiktok/callback`
 
     // 1. Exchange code for token (PKCE bilan)
     const tokenData = await exchangeTikTokCodeForToken(code, clientKey, clientSecret, redirectUri, codeVerifier)
@@ -90,14 +102,22 @@ export async function GET(req: NextRequest) {
         provider: Provider.tiktok,
         externalId: openId,
       },
+      select: {
+        id: true,
+        workspaceId: true,
+      },
     })
 
     if (existingAccount) {
+      if (existingAccount.workspaceId !== workspaceId) {
+        throw new Error("Bu TikTok akkaunt boshqa workspace'ga ulangan")
+      }
+
       await prisma.channelAccount.update({
         where: { id: existingAccount.id },
         data: {
           accessTokenEncrypted: encryptSecret(access_token),
-          status: "active",
+          status: "connected",
           name: displayName,
           workspaceId,
           userId,
@@ -112,21 +132,19 @@ export async function GET(req: NextRequest) {
           externalId: openId,
           name: displayName,
           accessTokenEncrypted: encryptSecret(access_token),
-          status: "active",
+          status: "connected",
         },
       })
     }
 
     // 4. Redirect back to settings (cookie ni o'chirish bilan)
-    const response = NextResponse.redirect(`${protocol}://${host}/settings?tab=integrations&tiktok=success`)
+    const response = NextResponse.redirect(`${origin}/settings?tab=integrations&tiktok=success`)
     response.cookies.delete("tiktok_code_verifier")
     return response
   } catch (error) {
     logger.error({ err: error }, "[tiktok callback error]")
-    const protocol = req.headers.get("x-forwarded-proto") || "http"
-    const host = req.headers.get("host")
     const message = error instanceof Error ? error.message : "Xatolik yuz berdi"
-    const response = NextResponse.redirect(`${protocol}://${host}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(message)}`)
+    const response = NextResponse.redirect(`${origin}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(message)}`)
     response.cookies.delete("tiktok_code_verifier")
     return response
   }

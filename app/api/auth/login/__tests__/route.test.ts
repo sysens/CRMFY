@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { Role, type WorkspaceMember, type Workspace } from '@prisma/client'
 import { NextRequest } from 'next/server'
 import { POST } from '../route'
 
@@ -38,7 +39,7 @@ vi.mock('@/lib/server/logger', () => ({
 vi.mock('@/lib/server/csrf', () => ({
   generateCsrfToken: vi.fn(() => 'test-csrf-token'),
   setCsrfCookieOnResponse: vi.fn(),
-  validateCsrfToken: vi.fn(() => ({ valid: true })),
+  validateCsrfToken: vi.fn(async () => ({ valid: true })),
 }))
 
 describe('POST /api/auth/login', () => {
@@ -48,7 +49,7 @@ describe('POST /api/auth/login', () => {
 
   it('should reject request without valid CSRF token', async () => {
     const { validateCsrfToken } = await import('@/lib/server/csrf')
-    vi.mocked(validateCsrfToken).mockReturnValue({ valid: false, reason: 'missing_header' })
+    vi.mocked(validateCsrfToken).mockResolvedValue({ valid: false, reason: 'missing_header' })
 
     const req = new NextRequest('http://localhost:3000/api/auth/login', {
       method: 'POST',
@@ -170,29 +171,28 @@ describe('POST /api/auth/login', () => {
 
     vi.mocked(verifyPassword).mockResolvedValue(true)
 
-    vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([
-      {
-        id: 'member-1',
-        userId: 'user-1',
-        workspaceId: 'workspace-1',
-        role: 'MEMBER' as any,
+    const membership: WorkspaceMember & { workspace: Workspace } = {
+      id: 'member-1',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+      role: Role.custom,
+      createdAt: new Date(),
+      branchId: null,
+      departmentId: null,
+      customRoleId: null,
+      lastAssignedAt: null,
+      workspace: {
+        id: 'workspace-1',
+        name: 'Test Workspace',
         createdAt: new Date(),
-        branchId: null,
-        departmentId: null,
-        customRoleId: null,
-        lastAssignedAt: null,
-        workspace: {
-          id: 'workspace-1',
-          name: 'Test Workspace',
-          createdAt: new Date(),
-          expiresAt: null,
-          isPaid: false,
-          hasBranches: false,
-          trialEndsAt: null,
-          autoAssignLeads: false,
-        },
-      } as any,
-    ])
+        expiresAt: null,
+        isPaid: false,
+        hasBranches: false,
+        trialEndsAt: null,
+        autoAssignLeads: false,
+      },
+    }
+    vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([membership])
 
     vi.mocked(createSession).mockResolvedValue({
       session: {

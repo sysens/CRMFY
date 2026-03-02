@@ -226,14 +226,22 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     }
   } else if (provider === Provider.instagram) {
     try {
-      const creds = conversation.channelAccount.credentials as { accessToken?: string; igUserId?: string } | null
-      if (!creds?.accessToken || !creds?.igUserId) {
+      const creds = conversation.channelAccount.credentials as {
+        igUserId?: string
+        instagramAccountId?: string
+      } | null
+      const igUserId =
+        creds?.igUserId ||
+        creds?.instagramAccountId ||
+        conversation.channelAccount.externalId ||
+        undefined
+      if (!igUserId || !conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("Instagram credentials missing")
       }
 
-      let accessToken = creds.accessToken
+      let accessToken = conversation.channelAccount.accessTokenEncrypted
       try {
-        accessToken = decryptSecret(creds.accessToken)
+        accessToken = decryptSecret(conversation.channelAccount.accessTokenEncrypted)
       } catch {
         // use raw if decryption fails
       }
@@ -241,7 +249,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       const recipientId = conversation.externalChatId
 
       const res = await fetch(
-        `https://graph.facebook.com/v21.0/${creds.igUserId}/messages`,
+        `https://graph.facebook.com/v21.0/${igUserId}/messages`,
         {
           method: "POST",
           headers: {
@@ -326,9 +334,15 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     }
   } else if (provider === Provider.tiktok) {
     try {
-      const accessToken = conversation.channelAccount.accessTokenEncrypted
-      if (!accessToken) {
+      if (!conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("TikTok access token missing")
+      }
+
+      let accessToken = conversation.channelAccount.accessTokenEncrypted
+      try {
+        accessToken = decryptSecret(conversation.channelAccount.accessTokenEncrypted)
+      } catch {
+        // use raw token value if decryption fails
       }
 
       const { sendTikTokMessage } = await import("./tiktok-client")

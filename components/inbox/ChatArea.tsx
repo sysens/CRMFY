@@ -22,6 +22,10 @@ export interface ChatAreaProps {
   onDelete: () => void
   onArchive: () => void
   onBlock: () => void
+  /** Real-time contact status (Pusher) */
+  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
+  /** CRM dan "o'qildi" deb belgilash tugmasi uchun handler */
+  onMarkAsRead?: () => void
 }
 
 export function ChatArea({
@@ -41,6 +45,8 @@ export function ChatArea({
   onDelete,
   onArchive,
   onBlock,
+  contactStatusOverride,
+  onMarkAsRead,
 }: ChatAreaProps) {
   if (!conversation) {
     return <EmptyChatArea />
@@ -52,6 +58,7 @@ export function ChatArea({
         conversation={conversation}
         showInfo={showInfo}
         onToggleInfo={onToggleInfo}
+        contactStatusOverride={contactStatusOverride}
       />
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -68,6 +75,7 @@ export function ChatArea({
             sending={sending}
             templates={templates}
             filteredTemplates={filteredTemplates}
+            onMarkAsRead={onMarkAsRead}
           />
         </div>
 

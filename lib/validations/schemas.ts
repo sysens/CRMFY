@@ -107,6 +107,7 @@ export const dealCreateSchema = z.object({
   pipelineId: z.string().min(1),
   stageId: z.string().min(1),
   contactId: z.string().optional(),
+  contactName: z.string().trim().min(1).optional(),
   ownerId: z.string().optional(),
   valueCents: z.number().int().optional(),
   currency: z.string().trim().min(1).max(10).optional(),
@@ -119,6 +120,8 @@ export const dealCreateSchema = z.object({
   utmTerm: z.string().optional(),
   utmContent: z.string().optional(),
 })
+
+export type DealCreateInput = z.infer<typeof dealCreateSchema>
 
 export const paginationSchema = z.object({
   page: z.coerce.number().min(1).default(1),

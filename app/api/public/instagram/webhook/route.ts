@@ -8,6 +8,8 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
+import { decryptSecret } from "@/lib/server/crypto"
+import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -43,6 +45,27 @@ const webhookSchema = z.object({
 
 function isDuplicateError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+}
+
+function inferMimeTypeFromAttachmentType(type: string | undefined): string | undefined {
+  if (!type) return undefined
+  const normalized = type.toLowerCase()
+  if (normalized === "image") return "image/jpeg"
+  if (normalized === "video") return "video/mp4"
+  if (normalized === "audio") return "audio/ogg"
+  if (normalized === "file") return "application/octet-stream"
+  if (normalized.includes("/")) return normalized
+  return undefined
+}
+
+function placeholderFromAttachmentType(type: string | undefined): string {
+  const normalized = (type || "").toLowerCase()
+  if (normalized === "image") return "[Image]"
+  if (normalized === "video") return "[Video]"
+  if (normalized === "audio") return "[Audio]"
+  if (normalized === "sticker") return "[Sticker]"
+  if (normalized === "file") return "[File]"
+  return "[Media]"
 }
 
 async function recordWebhookLog(params: {
@@ -132,6 +155,12 @@ export async function POST(req: NextRequest) {
       if (!account) continue
 
       const workspaceId = account.workspaceId
+      let accessToken: string | null = null
+      try {
+        accessToken = account.accessTokenEncrypted ? decryptSecret(account.accessTokenEncrypted) : null
+      } catch {
+        accessToken = account.accessTokenEncrypted ?? null
+      }
       const messaging = entry.messaging ?? []
 
       for (const event of messaging) {
@@ -168,16 +197,42 @@ export async function POST(req: NextRequest) {
         }
 
         const messageAt = event.timestamp ? new Date(event.timestamp) : new Date()
-        const text = event.message.text ?? ""
-        
+
         // Handle Media/Attachments
         const attachments = event.message.attachments ?? []
         let mediaUrl = null
         let mediaType = null
-        if (attachments.length > 0) {
-          mediaUrl = attachments[0].payload?.url || null
-          mediaType = attachments[0].type || null
+        const firstAttachment = attachments.find((attachment) => {
+          const rawUrl = attachment.payload?.url
+          return typeof rawUrl === "string" && rawUrl.trim().length > 0
+        })
+        if (firstAttachment?.payload?.url) {
+          const uploaded = await uploadRemoteMediaToR2({
+            workspaceId,
+            provider: "instagram",
+            remoteUrl: firstAttachment.payload.url,
+            mediaTypeHint: inferMimeTypeFromAttachmentType(firstAttachment.type),
+            sourceId: externalEventId,
+            folder: "inbound",
+            requestInit: accessToken
+              ? {
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                  },
+                }
+              : undefined,
+          })
+          if (uploaded) {
+            mediaUrl = uploaded.url
+            mediaType = uploaded.mediaType
+          } else {
+            mediaType = inferMimeTypeFromAttachmentType(firstAttachment.type) || firstAttachment.type || null
+          }
         }
+
+        const textFromMessage = event.message.text?.trim() ?? ""
+        const text = textFromMessage || (firstAttachment ? placeholderFromAttachmentType(firstAttachment.type) : "")
+        if (!text && !mediaUrl) continue
 
         try {
           let contactIdentity = await prisma.contactIdentity.findUnique({
@@ -257,10 +312,10 @@ export async function POST(req: NextRequest) {
             metadata: {
               conversationId: conversation.id,
               messageId: savedMessage.id,
-              senderId,
-              hasMedia: !!mediaUrl,
-            },
-          })
+                senderId,
+                hasMedia: Boolean(mediaUrl),
+              },
+            })
 
           await recordTimelineEvent({
             workspaceId,

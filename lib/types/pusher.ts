@@ -9,8 +9,19 @@ export interface MessageReceivedEvent {
   conversationId: string
   messageId: string
   text?: string
-  direction: 'in' | 'out'
-  createdAt: string
+  direction?: 'in' | 'out'
+  message?: {
+    id?: string
+    text?: string
+    mediaType?: string | null
+    mediaUrl?: string | null
+    hasMedia?: boolean
+    direction?: 'in' | 'out'
+    createdAt?: string
+    callType?: 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled' | null
+    callDurationSeconds?: number | null
+  }
+  createdAt?: string
 }
 
 export interface MessageSentEvent {
@@ -53,6 +64,14 @@ export interface ConversationUpdatedEvent {
     text: string
     createdAt: string
   }
+}
+
+// Telegram user status (online / last seen)
+export interface UserStatusEvent {
+  userId: string
+  channelAccountId?: string
+  isOnline: boolean
+  lastSeen?: number
 }
 
 // Contact Event

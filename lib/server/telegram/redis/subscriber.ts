@@ -97,14 +97,13 @@ export async function waitForResponse(
     throw new TelegramConnectionError('Redis subscriber not available')
   }
 
-  logger.debug({ channel, timeoutMs }, '[DEBUG] Waiting for response on channel')
+  logger.info({ channel, timeoutMs }, '[Telegram Redis] waitForResponse boshlandi – channel=' + channel)
 
-  // Subscribe to channel first (critical!)
   try {
     await sub.subscribe(channel)
-    logger.info({ channel }, '[DEBUG] Subscribed to channel for response')
+    logger.info({ channel }, '[Telegram Redis] Kanalga obuna bo‘ldi – javob kutilmoqda')
   } catch (error) {
-    logger.error({ err: error, channel }, '[DEBUG] Failed to subscribe to channel')
+    logger.error({ err: error, channel }, '[Telegram Redis] Kanalga obuna bo‘lish xato – Redis/prefix tekshirilsin')
     throw new TelegramConnectionError(`Failed to subscribe to ${channel}`)
   }
 
@@ -139,26 +138,24 @@ export async function waitForResponse(
       if (!isResolved) {
         isResolved = true
         await cleanup()
-        logger.error({ channel, timeoutMs }, '[DEBUG] Timeout waiting for response - telegram-service ishlamayotgan bo\'lishi mumkin!')
+        logger.error(
+          { channel, timeoutMs },
+          '[Telegram Redis] Timeout – javob kelmadi. Sabab: telegram-service javob yubormadi yoki TELEGRAM_REDIS_PREFIX Railway va Render da bir xil emas. channel=' + channel,
+        )
         reject(new TelegramTimeoutError(channel, timeoutMs))
       }
     }, timeoutMs)
 
     // Message handler
     handler = (ch: string, message: string) => {
-      logger.debug({ ch, channel, messageLength: message.length }, '[DEBUG] Received message on channel')
+      logger.info({ ch, channel, messageLength: message.length }, '[Telegram Redis] Kanaldan xabar keldi')
       if (isResolved) return
 
       if (ch === channel) {
         try {
           const data = JSON.parse(message) as TelegramResponse
-          logger.info({ channel, data }, '[DEBUG] Parsed Telegram response')
-
           if (filter(data)) {
-            logger.info(
-              { channel, action: data.action, sessionId: data.sessionId },
-              'Filter matched, resolving'
-            )
+            logger.info({ channel, requestId: (data as { requestId?: string }).requestId }, '[Telegram Redis] Filter mos keldi – javob qaytarilmoqda')
             isResolved = true
             cleanup()
             resolve(data)

@@ -1,4 +1,4 @@
-# EduCRM API Documentation
+# CRMFY API Documentation
 
 ## Base URL
 ```

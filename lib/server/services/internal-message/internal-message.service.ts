@@ -21,9 +21,9 @@ export class InternalMessageService {
       if (validUserIds.length > 0) {
         const entityType = data.contactId ? "contact" : "deal"
         const entityId = data.contactId || data.dealId || ""
-        const entityName = data.contactId 
-          ? (message as any).contact?.name 
-          : (message as any).deal?.title
+        const entityName = (data.contactId
+          ? message.contact?.name
+          : message.deal?.title) ?? null
 
         await repo.createMentionNotifications({
           workspaceId: data.workspaceId,

@@ -1,12 +1,47 @@
 /**
  * Randevu Repository
- * 
- * Database operations for randevu checks
+ * Database operations for randevu checks.
+ * RandevuCheck modeli prisma/schema/07_randevu.prisma da; prisma generate qilingach @prisma/client dan import qilish mumkin.
  */
 
 import { injectable } from 'tsyringe';
 import { prisma } from '@/lib/server/db';
-import type { RandevuCheck } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+
+/** Prisma sxemasidagi RandevuCheck modeliga mos tip (prisma generate qilinmaguncha ishlatiladi) */
+export interface RandevuCheck {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  basvuruNo: string;
+  pasaportBelgeNo: string;
+  checkType: string;
+  success: boolean;
+  status: string | null;
+  permitType: string | null;
+  dates: string | null;
+  pttBarcode: string | null;
+  error: string | null;
+  attempts: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** prisma.randevuCheck delegate tipi (07_randevu.prisma modeli mavjud bo'lganda generatsiya qilinadi) */
+type RandevuCheckDelegate = {
+  create: (args: { data: CreateRandevuCheckData }) => Promise<RandevuCheck>;
+  findUnique: (args: { where: { id: string }; include?: { user: { select: { id: boolean; name: boolean; email: boolean } } } }) => Promise<(RandevuCheck & { user?: { id: string; name: string | null; email: string | null } }) | null>;
+  findMany: (args: { where: Record<string, unknown>; orderBy: { createdAt: 'desc' }; take: number; include?: { user: { select: { id: boolean; name: boolean; email: boolean } } } }) => Promise<(RandevuCheck & { user?: { id: string; name: string | null; email: string | null } })[]>;
+  findFirst: (args: { where: { basvuruNo: string; workspaceId: string }; orderBy: { createdAt: 'desc' } }) => Promise<RandevuCheck | null>;
+  count: (args: { where: Record<string, unknown> }) => Promise<number>;
+  aggregate: (args: { where: Record<string, unknown>; _avg: { attempts: true } }) => Promise<{ _avg: { attempts: number | null } }>;
+  delete: (args: { where: { id: string } }) => Promise<RandevuCheck>;
+  deleteMany: (args: { where: { createdAt: { lt: Date } } }) => Promise<{ count: number }>;
+};
+
+type PrismaClientWithRandevu = PrismaClient & { randevuCheck: RandevuCheckDelegate };
+
+const db = prisma as PrismaClientWithRandevu;
 
 export interface CreateRandevuCheckData {
   workspaceId: string;
@@ -38,7 +73,7 @@ export class RandevuRepository {
    * Randevu check yaratish
    */
   async create(data: CreateRandevuCheckData): Promise<RandevuCheck> {
-    return await prisma.randevuCheck.create({
+    return await db.randevuCheck.create({
       data,
     });
   }
@@ -46,8 +81,8 @@ export class RandevuRepository {
   /**
    * ID bo'yicha topish
    */
-  async findById(id: string): Promise<RandevuCheck | null> {
-    return await prisma.randevuCheck.findUnique({
+  async findById(id: string): Promise<(RandevuCheck & { user?: { id: string; name: string | null; email: string | null } }) | null> {
+    return await db.randevuCheck.findUnique({
       where: { id },
       include: {
         user: {
@@ -64,8 +99,8 @@ export class RandevuRepository {
   /**
    * Filter bilan topish
    */
-  async findMany(filters: RandevuCheckFilters, limit = 50): Promise<RandevuCheck[]> {
-    const where: any = {};
+  async findMany(filters: RandevuCheckFilters, limit = 50): Promise<(RandevuCheck & { user?: { id: string; name: string | null; email: string | null } })[]> {
+    const where: Record<string, unknown> = {};
 
     if (filters.workspaceId) where.workspaceId = filters.workspaceId;
     if (filters.userId) where.userId = filters.userId;
@@ -73,12 +108,12 @@ export class RandevuRepository {
     if (filters.success !== undefined) where.success = filters.success;
 
     if (filters.startDate || filters.endDate) {
-      where.createdAt = {};
-      if (filters.startDate) where.createdAt.gte = filters.startDate;
-      if (filters.endDate) where.createdAt.lte = filters.endDate;
+      (where as Record<string, Record<string, Date>>).createdAt = {};
+      if (filters.startDate) (where.createdAt as Record<string, Date>).gte = filters.startDate;
+      if (filters.endDate) (where.createdAt as Record<string, Date>).lte = filters.endDate;
     }
 
-    return await prisma.randevuCheck.findMany({
+    return await db.randevuCheck.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       take: limit,
@@ -101,7 +136,7 @@ export class RandevuRepository {
     basvuruNo: string,
     workspaceId: string
   ): Promise<RandevuCheck | null> {
-    return await prisma.randevuCheck.findFirst({
+    return await db.randevuCheck.findFirst({
       where: {
         basvuruNo,
         workspaceId,
@@ -114,19 +149,19 @@ export class RandevuRepository {
    * Statistika olish
    */
   async getStats(workspaceId: string, startDate?: Date, endDate?: Date) {
-    const where: any = { workspaceId };
+    const where: Record<string, unknown> = { workspaceId };
 
     if (startDate || endDate) {
-      where.createdAt = {};
-      if (startDate) where.createdAt.gte = startDate;
-      if (endDate) where.createdAt.lte = endDate;
+      (where as Record<string, Record<string, Date>>).createdAt = {};
+      if (startDate) (where.createdAt as Record<string, Date>).gte = startDate;
+      if (endDate) (where.createdAt as Record<string, Date>).lte = endDate;
     }
 
     const [total, successful, failed, avgAttempts] = await Promise.all([
-      prisma.randevuCheck.count({ where }),
-      prisma.randevuCheck.count({ where: { ...where, success: true } }),
-      prisma.randevuCheck.count({ where: { ...where, success: false } }),
-      prisma.randevuCheck.aggregate({
+      db.randevuCheck.count({ where }),
+      db.randevuCheck.count({ where: { ...where, success: true } }),
+      db.randevuCheck.count({ where: { ...where, success: false } }),
+      db.randevuCheck.aggregate({
         where,
         _avg: { attempts: true },
       }),
@@ -145,7 +180,7 @@ export class RandevuRepository {
    * O'chirish
    */
   async delete(id: string): Promise<void> {
-    await prisma.randevuCheck.delete({
+    await db.randevuCheck.delete({
       where: { id },
     });
   }
@@ -157,7 +192,7 @@ export class RandevuRepository {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - daysOld);
 
-    const result = await prisma.randevuCheck.deleteMany({
+    const result = await db.randevuCheck.deleteMany({
       where: {
         createdAt: {
           lt: cutoffDate,

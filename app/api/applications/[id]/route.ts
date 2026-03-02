@@ -1,15 +1,15 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, DocumentsStatus, PaymentType, PaymentStatus } from "@prisma/client"
+import { ApplicationStatus, VisaStatus, PaymentType, PaymentStatus } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),
   visaStatus: z.nativeEnum(VisaStatus).optional(),
-  documentsStatus: z.nativeEnum(DocumentsStatus).optional(),
   rejectionReason: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
 })
@@ -26,6 +26,10 @@ const paymentCreateSchema = z.object({
 type Params = { id: string }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "view"))) {
+    return forbidden("Missing permission: applications:view")
+  }
+
   const application = await prisma.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
     include: {
@@ -41,6 +45,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const parsed = applicationUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -78,6 +86,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "delete"))) {
+    return forbidden("Missing permission: applications:delete")
+  }
+
   const application = await prisma.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
@@ -88,6 +100,10 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const url = new URL(req.url)
   const action = url.searchParams.get("action")
 

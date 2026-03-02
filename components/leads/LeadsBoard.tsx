@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Search, Loader2, MoreHorizontal, Download } from 'lucide-react'
+import { Plus, Search, Download, Loader2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -34,6 +34,8 @@ import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
+import { api } from '@/lib/client/api'
+import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
 
 interface Lead {
   id: string
@@ -100,7 +102,9 @@ const LeadsBoardInner = () => {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [isCreatingStage, setIsCreatingStage] = useState(false)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
+  const [dndKey, setDndKey] = useState(0)
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -151,6 +155,27 @@ const LeadsBoardInner = () => {
 
   useEffect(() => {
     fetchBoard()
+  }, [fetchBoard])
+
+  const handleCreateLeadStage = useCallback(async () => {
+    const stageName = window.prompt("Yangi lid bosqichi nomini kiriting")
+    if (!stageName || !stageName.trim()) {
+      return
+    }
+
+    setIsCreatingStage(true)
+    try {
+      await api.request('/api/leads/stages', {
+        method: 'POST',
+        body: JSON.stringify({ name: stageName.trim() }),
+      })
+      toast.success("Yangi bosqich yaratildi")
+      await fetchBoard()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bosqich yaratishda xatolik")
+    } finally {
+      setIsCreatingStage(false)
+    }
   }, [fetchBoard])
 
   const leadsById = useMemo(() => {
@@ -230,14 +255,14 @@ const LeadsBoardInner = () => {
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
       try {
-        const res = await fetch(`/api/leads/${activeId}`, {
+        await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: overColumnId })
         })
-        if (!res.ok) throw new Error('Failed to update status')
         toast.success('Lid holati yangilandi')
+        setDndKey((k) => k + 1)
       } catch (err) {
+        console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         toast.error('Xatolik yuz berdi')
         await fetchBoard()
       }
@@ -264,11 +289,7 @@ const LeadsBoardInner = () => {
   }
 
   if (isLoading && columns.length === 0) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-background h-full">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <BoardLoadingSkeleton title="Lidlar" />
   }
 
   return (
@@ -289,6 +310,16 @@ const LeadsBoardInner = () => {
           </div>
         </div>
         <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-foreground border-border hover:bg-muted"
+              onClick={() => void handleCreateLeadStage()}
+              disabled={isCreatingStage}
+            >
+              {isCreatingStage ? <Loader2 size={16} className="mr-1 animate-spin" /> : <Plus size={16} className="mr-1" />}
+              Bosqich qo'shish
+            </Button>
             <Button variant="outline" size="sm" className="text-foreground border-border hover:bg-muted" onClick={() => window.location.href = '/api/contacts/export'}>
               <Download size={16} className="mr-1" /> Eksport qilish
             </Button>
@@ -298,7 +329,7 @@ const LeadsBoardInner = () => {
         </div>
       </div>
 
-      <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
+      <DndContext key={dndKey} sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
         <div className="flex-1 flex overflow-hidden bg-muted/30">
           <div className="flex-1 overflow-x-auto">
             <div className="flex h-full min-w-max p-4 gap-4">
@@ -338,9 +369,9 @@ const LeadsBoardInner = () => {
 export const LeadsBoard = () => {
   const [isMounted, setIsMounted] = useState(false)
   useEffect(() => { setIsMounted(true) }, [])
-  if (!isMounted) return <div className="p-8">Yuklanmoqda...</div>
+  if (!isMounted) return <BoardLoadingSkeleton title="Lidlar" />
   return (
-    <Suspense fallback={<div className="p-8">Yuklanmoqda...</div>}>
+    <Suspense fallback={<BoardLoadingSkeleton title="Lidlar" showSpinner />}>
       <LeadsBoardInner />
     </Suspense>
   )

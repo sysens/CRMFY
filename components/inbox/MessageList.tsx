@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useLayoutEffect } from 'react';
 import { Loader2, MessageCircle } from 'lucide-react';
 import type { Message } from '@/lib/types/inbox';
 import { MessageBubble } from './MessageBubble';
@@ -13,8 +13,16 @@ interface MessageListProps {
 export function MessageList({ messages, loading }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  useLayoutEffect(() => {
+    if (loading) return;
+    const nextLength = messages.length;
+    if (nextLength === 0) {
+      return;
+    }
+
+    // Chat ochilganda (0 -> N) ham, yangi xabar kelganda ham instant pastga tushamiz
+    // va foydalanuvchi topdan pastga "animatsiya"ni ko'rmaydi.
+    messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages]);
 
   const groupedMessages = React.useMemo(() => {

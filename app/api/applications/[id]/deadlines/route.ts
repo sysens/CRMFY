@@ -4,7 +4,8 @@ import { DeadlineType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const deadlineCreateSchema = z.object({
   type: z.nativeEnum(DeadlineType),
@@ -24,6 +25,10 @@ const deadlineUpdateSchema = z.object({
 type Params = { id: string }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "view"))) {
+    return forbidden("Missing permission: applications:view")
+  }
+
   const application = await prisma.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
@@ -38,6 +43,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const parsed = deadlineCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -62,6 +71,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
+    return forbidden("Missing permission: applications:edit")
+  }
+
   const url = new URL(req.url)
   const deadlineId = url.searchParams.get("deadlineId")
 
@@ -106,6 +119,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "delete"))) {
+    return forbidden("Missing permission: applications:delete")
+  }
+
   const url = new URL(req.url)
   const deadlineId = url.searchParams.get("deadlineId")
 

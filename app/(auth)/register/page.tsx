@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Loader2 } from 'lucide-react'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface RegisterFormData {
   email: string
@@ -45,7 +46,7 @@ export default function RegisterPage() {
     setError(null)
 
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await fetchWithCsrf('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
@@ -69,7 +70,7 @@ export default function RegisterPage() {
   return (
     <Card className="w-full max-w-md mx-auto">
       <CardHeader className="text-center">
-          <CardTitle className="text-3xl font-bold tracking-tight">EduCRM</CardTitle>
+          <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
           <CardDescription>Agentligingiz uchun CRM tizimini ishga tushiring</CardDescription>
         </CardHeader>
 

@@ -1,11 +1,12 @@
-import { Role, StageType } from "@prisma/client"
+import { StageType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { invalidateCache } from "@/lib/server/cache"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -14,14 +15,27 @@ const createSchema = z.object({
   stageType: z.enum(["normal", "won", "lost"]).optional(),
 })
 
+async function hasStageActionPermission(
+  auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
+  action: "view" | "create"
+) {
+  if (await hasResourceActionForAuth(auth, "deal_stages", action)) return true
+  if (await hasResourceActionForAuth(auth, "stages", action)) return true
+  if (action === "view") {
+    const canViewDeals = await hasResourceActionForAuth(auth, "deals", "view")
+    if (canViewDeals) return true
+    return hasResourceActionForAuth(auth, "deals", "create")
+  }
+  return false
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasStageActionPermission(auth, "view"))) {
+    return NextResponse.json({ error: "Missing permission: deal_stages:view" }, { status: 403 })
   }
 
   const pipeline = await prisma.pipeline.findUnique({
@@ -41,10 +55,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasStageActionPermission(auth, "create"))) {
+    return NextResponse.json({ error: "Missing permission: deal_stages:create" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

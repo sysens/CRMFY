@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { Provider, Role } from "@prisma/client"
 import { requireRole } from "@/lib/server/tenant"
 import {
@@ -46,6 +48,10 @@ const pagesKey = (state: string) => `oauth:facebook:pages:${state}`
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
   requireRole(auth, Role.admin)
 
   const body = await req.json().catch(() => ({}))
@@ -60,7 +66,8 @@ export async function POST(req: NextRequest) {
 
   const clientId = process.env.FACEBOOK_APP_ID
   const clientSecret = process.env.FACEBOOK_APP_SECRET
-  const appUrl = process.env.APP_URL || (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
+  // fallback: dev da localhost, prod da "" — getAppUrlBase avval process.env.APP_URL ni oladi
+  const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
   if (!appUrl) {
     return NextResponse.json({ error: "APP_URL not configured" }, { status: 500 })
   }

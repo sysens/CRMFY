@@ -4,14 +4,14 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 
 type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
 
 const createSchema = z.object({
-  type: z.enum(["call", "email", "meeting", "task", "follow_up", "deadline", "other"]),
+  type: z.nativeEnum(TaskType),
   title: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
   dueAt: z.string().datetime(),
@@ -29,6 +29,10 @@ function parsePreset(value: string | null): TaskPreset | null {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "tasks", "view"))) {
+    return forbidden("Sizda vazifalarni ko'rish huquqi yo'q")
+  }
+
   const url = new URL(req.url)
   const presetParam = url.searchParams.get("preset")
   const includeDone = url.searchParams.get("includeDone") === "true"
@@ -40,40 +44,46 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const dealId = url.searchParams.get("dealId") || undefined
   const ownerId = url.searchParams.get("ownerId") || undefined
   const limitParam = Number(url.searchParams.get("limit") || 200)
+  const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
 
   if (presetParam === "all_buckets") {
     const result = await taskService.findAllBuckets(
       auth.workspace.id,
-      isAgent(auth) ? auth.user.id : undefined,
+      canViewAllTasks ? undefined : auth.user.id,
       tzOffsetMinutes
     )
     return jsonSuccess(result)
   }
 
   if (presetParam && !parsePreset(presetParam)) {
-    return badRequest("Invalid preset")
+    return badRequest("Noto'g'ri preset parametri")
   }
 
   if (doneParam === null) {
-    return badRequest("Invalid done param")
+    return badRequest("Noto'g'ri done parametri")
   }
 
   if (Number.isNaN(tzOffsetMinutes)) {
-    return badRequest("Invalid tzOffsetMinutes")
+    return badRequest("Noto'g'ri tzOffsetMinutes qiymati")
   }
 
   const fromParam = url.searchParams.get("from")
   const toParam = url.searchParams.get("to")
+  const fromDate = fromParam ? new Date(fromParam) : undefined
+  const toDate = toParam ? new Date(toParam) : undefined
+  if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
+    return badRequest("Noto'g'ri sana oralig'i")
+  }
 
   const result = await taskService.findMany({
     workspaceId: auth.workspace.id,
     contactId,
     dealId,
-    ownerId: isAgent(auth) ? auth.user.id : ownerId,
+    ownerId: canViewAllTasks ? ownerId : auth.user.id,
     isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
     preset: parsePreset(presetParam) || undefined,
-    from: fromParam ? new Date(fromParam) : undefined,
-    to: toParam ? new Date(toParam) : undefined,
+    from: fromDate,
+    to: toDate,
     tzOffsetMinutes,
     limit: limitParam,
   })
@@ -82,42 +92,52 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "tasks", "create"))) {
+    return forbidden("Sizda vazifa yaratish huquqi yo'q")
+  }
+
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("So'rov ma'lumotlari noto'g'ri", parsed.error.flatten() as Record<string, unknown>)
   }
 
   const body = parsed.data
   const workspaceId = auth.workspace.id
   const dueAt = new Date(body.dueAt)
   if (Number.isNaN(dueAt.getTime())) {
-    return badRequest("Invalid dueAt")
+    return badRequest("Noto'g'ri dueAt qiymati")
   }
 
   if (body.contactId) {
     const contact = await taskService.validateContact(body.contactId, workspaceId)
-    if (!contact) return notFound("Contact not found")
+    if (!contact) return notFound("Kontakt topilmadi")
   }
 
   if (body.dealId) {
     const deal = await taskService.validateDeal(body.dealId, workspaceId)
-    if (!deal) return notFound("Deal not found")
+    if (!deal) return notFound("Bitim topilmadi")
   }
 
   let ownerId = body.ownerId ?? auth.user.id
-  if (isAgent(auth)) {
+  const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
+  if (!canEditAllTasks) {
     if (ownerId !== auth.user.id) {
-      return forbidden("Agents can only create their own tasks")
+      return forbidden("Siz faqat o'zingizga biriktiriladigan vazifa yarata olasiz")
     }
     ownerId = auth.user.id
   }
 
   const member = await taskService.validateOwner(ownerId, workspaceId)
-  if (!member) return badRequest("Owner not in workspace")
+  if (!member) return badRequest("Mas'ul xodim ushbu workspace'da topilmadi")
+
+  if (body.assigneeIds?.length) {
+    const assigneesValid = await taskService.validateAssignees(workspaceId, body.assigneeIds)
+    if (!assigneesValid) return badRequest("Bitta yoki bir nechta ijrochi workspace'da topilmadi")
+  }
 
   const task = await taskService.create({
     workspaceId,
-    type: body.type as TaskType,
+    type: body.type,
     title: body.title,
     description: body.description?.trim(),
     dueAt,

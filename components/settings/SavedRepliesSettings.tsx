@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface InboxTemplate {
   id: string
@@ -71,7 +72,7 @@ const SavedRepliesSettings = () => {
     setCreating(true)
     setError(null)
     try {
-      const res = await fetch("/api/inbox-templates", {
+      const res = await fetchWithCsrf("/api/inbox-templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -101,7 +102,7 @@ const SavedRepliesSettings = () => {
     setSavingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/inbox-templates/${id}`, {
+      const res = await fetchWithCsrf(`/api/inbox-templates/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -126,7 +127,7 @@ const SavedRepliesSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/inbox-templates/${id}`, { method: "DELETE" })
+      const res = await fetchWithCsrf(`/api/inbox-templates/${id}`, { method: "DELETE" })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Shablonni o'chirishda xatolik")
       await loadTemplates()

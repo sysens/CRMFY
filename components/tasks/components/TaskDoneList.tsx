@@ -72,7 +72,7 @@ export function TaskDoneList({
               <TableHead className="text-[10px] font-bold uppercase text-right">Amallar</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody style={{ position: 'relative' }}>
             {tasks.length === 0 && !loading ? (
               <TableRow>
                 <TableCell colSpan={4} className="h-24 text-center text-muted-foreground text-sm italic">
@@ -80,70 +80,76 @@ export function TaskDoneList({
                 </TableCell>
               </TableRow>
             ) : (
-              <tr>
-                <td colSpan={4} style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative' }}>
-                  {virtualizer.getVirtualItems().map((virtualRow) => {
-                    const task = tasks[virtualRow.index]
-                    return (
-                      <TableRow
-                        key={task.id}
-                        className="group absolute w-full"
-                        style={{
-                          transform: `translateY(${virtualRow.start}px)`,
-                        }}
-                      >
-                        <TableCell>
-                          <span className="text-[10px] font-bold uppercase px-2 py-1 rounded bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                            {getTaskTypeLabel(task.type)}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-bold text-sm line-through opacity-50">{task.title}</span>
-                            {task.description && (
-                              <span className="text-xs text-muted-foreground line-clamp-1">{task.description}</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            {task.contact && (
-                              <span className="text-xs font-medium flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                {task.contact.name}
-                              </span>
-                            )}
-                            {task.deal && (
-                              <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                                {task.deal.title}
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            onClick={() => onCompleteToggle(task, false)}
-                            className="h-8 text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                          >
-                            Qaytarish
-                          </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="icon" 
-                            onClick={() => onDelete(task)}
-                            className="h-8 w-8 text-muted-foreground hover:text-red-600"
-                          >
-                            <Trash2 size={14} />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </td>
-              </tr>
+              <>
+                <TableRow>
+                  <TableCell
+                    colSpan={4}
+                    className="p-0 border-0 h-0 align-baseline"
+                    style={{ height: `${virtualizer.getTotalSize()}px`, padding: 0, lineHeight: 0, border: 0 }}
+                  />
+                </TableRow>
+                {virtualizer.getVirtualItems().map((virtualRow) => {
+                  const task = tasks[virtualRow.index]
+                  return (
+                    <TableRow
+                      key={task.id}
+                      className="group absolute left-0 right-0 w-full table-row"
+                      style={{
+                        top: virtualRow.start,
+                        position: 'absolute',
+                      }}
+                    >
+                      <TableCell>
+                        <span className="text-[10px] font-bold uppercase px-2 py-1 rounded bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                          {getTaskTypeLabel(task.type)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-bold text-sm line-through opacity-50">{task.title}</span>
+                          {task.description && (
+                            <span className="text-xs text-muted-foreground line-clamp-1">{task.description}</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col gap-1">
+                          {task.contact && (
+                            <span className="text-xs font-medium flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                              {task.contact.name}
+                            </span>
+                          )}
+                          {task.deal && (
+                            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                              {task.deal.title}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
+                          onClick={() => onCompleteToggle(task, false)}
+                          className="h-8 text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                        >
+                          Qaytarish
+                        </Button>
+                        <Button 
+                          variant="ghost" 
+                          size="icon" 
+                          onClick={() => onDelete(task)}
+                          className="h-8 w-8 text-muted-foreground hover:text-red-600"
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </>
             )}
           </TableBody>
         </Table>

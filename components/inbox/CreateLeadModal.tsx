@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Loader2, X, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +20,19 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { DEGREE_OPTIONS } from '@/components/universities/constants';
 import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue, CustomFieldPayload } from '@/lib/types/inbox';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { api } from '@/lib/client/api';
+
+type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
+
+const LEAD_STATUS_OPTIONS: Array<{ value: LeadStatus; label: string }> = [
+  { value: 'NEW', label: 'Yangi' },
+  { value: 'CONTACTED', label: "Bog'lanildi" },
+  { value: 'QUALIFIED', label: 'Saralandi' },
+  { value: 'JUNK', label: 'Keraksiz' },
+];
 
 interface CreateLeadModalProps {
   open: boolean;
@@ -29,11 +41,21 @@ interface CreateLeadModalProps {
   onCreated: () => void;
 }
 
+interface UniversityOption {
+  id: string;
+  name: string;
+  faculties: Array<{ id: string; name: string }>;
+  programs: Array<{ id: string; name: string; degree: string }>;
+}
+
 export function CreateLeadModal({ open, onClose, conversationId, onCreated }: CreateLeadModalProps) {
+  const [entityType, setEntityType] = useState<'lead' | 'deal'>('deal');
   const [contactName, setContactName] = useState('');
+  const [contactAge, setContactAge] = useState('');
   const [dealTitle, setDealTitle] = useState('');
   const [pipelineId, setPipelineId] = useState('');
   const [stageId, setStageId] = useState('');
+  const [leadStatus, setLeadStatus] = useState<LeadStatus>('NEW');
   const [valueCents, setValueCents] = useState('0');
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
@@ -41,85 +63,155 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldValue>>({});
   const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
+  const [universities, setUniversities] = useState<UniversityOption[]>([]);
+  const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityOption | null>(null);
+  const [universityId, setUniversityId] = useState('');
+  const [facultyId, setFacultyId] = useState('');
+  const [programDegree, setProgramDegree] = useState('');
+  const [programId, setProgramId] = useState('');
 
   useEffect(() => {
     if (open) {
-      fetch('/api/pipelines').then(r => r.json()).then((data: { pipelines: Pipeline[] }) => setPipelines(data.pipelines || []));
-      fetch('/api/custom-fields/definitions?entityType=deal')
+      void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines')
+        .then((data) => setPipelines(data.pipelines || []))
+        .catch(() => setPipelines([]));
+      fetch('/api/custom-fields/definitions?entityType=deal', { credentials: 'include' })
         .then(res => res.json())
         .then(data => setCustomFields(data.definitions || []))
         .catch(err => console.warn('[CreateLeadModal] Custom fields yuklashda xatolik:', err));
+      fetch('/api/universities?includeInactive=true', { credentials: 'include' })
+        .then(r => r.json())
+        .then((data: { universities?: UniversityOption[] }) => setUniversities(data.universities || []))
+        .catch(err => console.warn('[CreateLeadModal] Universitetlar yuklashda xatolik:', err));
     } else {
+      setSelectedUniversityDetails(null);
+      setEntityType('deal');
       setContactName('');
+      setContactAge('');
       setDealTitle('');
       setPipelineId('');
       setStageId('');
+      setLeadStatus('NEW');
       setValueCents('0');
       setCustomFieldValues({});
       setUploadingFieldId(null);
+      setUniversityId('');
+      setFacultyId('');
+      setProgramDegree('');
+      setProgramId('');
     }
   }, [open]);
 
   useEffect(() => {
     if (pipelineId) {
-      fetch(`/api/pipelines/${pipelineId}/stages`).then(r => r.json()).then((data: { stages: Stage[] }) => {
-        setStages(data.stages || []);
-        if (data.stages && data.stages.length > 0) setStageId(data.stages[0].id);
-      });
+      void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
+        .then((data) => {
+          const list = data.stages || [];
+          setStages(list);
+          if (list.length > 0) setStageId(list[0].id);
+        })
+        .catch(() => setStages([]));
     }
   }, [pipelineId]);
 
+  useEffect(() => {
+    if (!universityId) {
+      setSelectedUniversityDetails(null);
+      setFacultyId('');
+      setProgramDegree('');
+      setProgramId('');
+      return;
+    }
+    setFacultyId('');
+    setProgramDegree('');
+    setProgramId('');
+    fetch(`/api/universities/${universityId}`, { credentials: 'include' })
+      .then(r => r.json())
+      .then((data: { university?: UniversityOption }) => {
+        if (data.university) setSelectedUniversityDetails(data.university);
+        else setSelectedUniversityDetails(null);
+      })
+      .catch(() => setSelectedUniversityDetails(null));
+  }, [universityId]);
+
+  const faculties = selectedUniversityDetails?.faculties ?? [];
+  const programs = selectedUniversityDetails?.programs ?? [];
+
+  useEffect(() => {
+    setProgramId('');
+  }, [programDegree]);
+
+  const programsByDegree = programDegree ? programs.filter((p) => p.degree === programDegree) : programs;
+
   const handleSubmit = async () => {
-    if (!dealTitle || !pipelineId || !stageId) return;
+    // Validate based on entity type
+    if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
+      toast.error('Bitim nomi, voronka va bosqichni to\'ldiring');
+      return;
+    }
+    if (entityType === 'lead' && !dealTitle) {
+      toast.error('Lid nomini kiriting');
+      return;
+    }
+    
     setLoading(true);
     try {
-      const res = await fetch(`/api/inbox/conversations/${conversationId}/create-lead`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}/create-lead`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          entityType,
           contactName: contactName || undefined,
+          contactAge: contactAge ? parseInt(contactAge, 10) : undefined,
           dealTitle,
-          pipelineId,
-          stageId,
-          valueCents: parseInt(valueCents, 10) || 0,
+          leadStatus: entityType === 'lead' ? leadStatus : undefined,
+          pipelineId: entityType === 'deal' ? pipelineId : undefined,
+          stageId: entityType === 'deal' ? stageId : undefined,
+          valueCents: entityType === 'deal' ? ((parseInt(valueCents, 10) || 0) * 100) : 0,
+          universityId: universityId || undefined,
+          programId: programId || undefined,
         }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        toast.error(data.error || 'Lid yaratishda xatolik yuz berdi');
+        toast.error(data.error || `${entityType === 'lead' ? 'Lid' : 'Bitim'} yaratishda xatolik yuz berdi`);
         return;
       }
-      const { deal } = await res.json();
+      const responseData = await res.json();
+      const entityId = entityType === 'lead' ? responseData.lead?.id : responseData.deal?.id;
       
-      for (const field of customFields) {
-        const cfValue = customFieldValues[field.id];
-        if (cfValue !== undefined && cfValue !== '' && cfValue !== null) {
-          const payload: CustomFieldPayload = { fieldId: field.id, entityType: 'deal', entityId: deal.id };
-          if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
-            payload.valueString = cfValue as string;
-          } else if (field.type === 'number') {
-            payload.valueNumber = parseFloat(String(cfValue));
-          } else if (field.type === 'boolean') {
-            payload.valueBool = cfValue as boolean;
-          } else if (field.type === 'date') {
-            payload.valueDate = cfValue as string;
-          } else if (field.type === 'single_select') {
-            payload.valueString = cfValue as string;
-          } else if (field.type === 'multi_select') {
-            payload.valueJson = cfValue as string[];
-          } else if (field.type === 'file') {
-            payload.valueJson = cfValue as { url: string; text?: string };
-          }
+      // Add custom fields only for deals
+      if (entityType === 'deal' && entityId) {
+        for (const field of customFields) {
+          const cfValue = customFieldValues[field.id];
+          if (cfValue !== undefined && cfValue !== '' && cfValue !== null) {
+            const payload: CustomFieldPayload = { fieldId: field.id, entityType: 'deal', entityId };
+            if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
+              payload.valueString = cfValue as string;
+            } else if (field.type === 'number') {
+              payload.valueNumber = parseFloat(String(cfValue));
+            } else if (field.type === 'boolean') {
+              payload.valueBool = cfValue as boolean;
+            } else if (field.type === 'date') {
+              payload.valueDate = cfValue as string;
+            } else if (field.type === 'single_select') {
+              payload.valueString = cfValue as string;
+            } else if (field.type === 'multi_select') {
+              payload.valueJson = cfValue as string[];
+            } else if (field.type === 'file') {
+              payload.valueJson = cfValue as { url: string; text?: string };
+            }
 
-          await fetch('/api/custom-fields', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
+            await fetchWithCsrf('/api/custom-fields', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+          }
         }
       }
       
-      toast.success('Lid muvaffaqiyatli yaratildi');
+      toast.success(entityType === 'lead' ? 'Lid muvaffaqiyatli yaratildi' : 'Bitim muvaffaqiyatli yaratildi');
       onCreated();
       onClose();
     } catch (err) {
@@ -261,7 +353,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
                   formData.append('file', file);
                   try {
                     setUploadingFieldId(field.id);
-                    const res = await fetch('/api/upload', {
+                    const res = await fetchWithCsrf('/api/upload', {
                       method: 'POST',
                       body: formData
                     });
@@ -307,69 +399,228 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md rounded-3xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <DialogTitle>Chatdan lid yaratish</DialogTitle>
+          <DialogTitle>Chatdan yaratish</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-4 overflow-y-auto">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Kontakt ismi</Label>
-            <Input 
-              value={contactName} 
-              onChange={(e) => setContactName(e.target.value)} 
-              placeholder="Ixtiyoriy"
-              className="rounded-xl"
-            />
+          {/* Entity Type Selection */}
+          <div className="space-y-2">
+            <Label className="text-xs font-bold uppercase text-muted-foreground">Yaratish turi *</Label>
+            <div className="flex gap-3 p-3 bg-muted/30 rounded-xl">
+              <label className={cn(
+                "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
+                entityType === 'lead' 
+                  ? "bg-primary/10 border-primary text-primary font-bold" 
+                  : "bg-background border-border hover:border-primary/50"
+              )}>
+                <input
+                  type="radio"
+                  name="entityType"
+                  value="lead"
+                  checked={entityType === 'lead'}
+                  onChange={(e) => setEntityType(e.target.value as 'lead' | 'deal')}
+                  className="sr-only"
+                />
+                <div className={cn(
+                  "w-4 h-4 rounded-full border-2 flex items-center justify-center",
+                  entityType === 'lead' ? "border-primary" : "border-muted-foreground"
+                )}>
+                  {entityType === 'lead' && <div className="w-2 h-2 rounded-full bg-primary" />}
+                </div>
+                <span className="text-sm">Lid</span>
+              </label>
+              <label className={cn(
+                "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
+                entityType === 'deal' 
+                  ? "bg-primary/10 border-primary text-primary font-bold" 
+                  : "bg-background border-border hover:border-primary/50"
+              )}>
+                <input
+                  type="radio"
+                  name="entityType"
+                  value="deal"
+                  checked={entityType === 'deal'}
+                  onChange={(e) => setEntityType(e.target.value as 'lead' | 'deal')}
+                  className="sr-only"
+                />
+                <div className={cn(
+                  "w-4 h-4 rounded-full border-2 flex items-center justify-center",
+                  entityType === 'deal' ? "border-primary" : "border-muted-foreground"
+                )}>
+                  {entityType === 'deal' && <div className="w-2 h-2 rounded-full bg-primary" />}
+                </div>
+                <span className="text-sm">Bitim</span>
+              </label>
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim nomi *</Label>
-            <Input 
-              value={dealTitle} 
-              onChange={(e) => setDealTitle(e.target.value)} 
-              placeholder="Bitim nomini kiriting"
-              className="rounded-xl"
-            />
-          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Voronka *</Label>
-              <Select value={pipelineId} onValueChange={setPipelineId}>
-                <SelectTrigger className="rounded-xl">
-                  <SelectValue placeholder="Tanlang" />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl">
-                  {pipelines.map(p => (
-                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Mijozning ismi</Label>
+              <Input
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                placeholder="Ixtiyoriy"
+                className="rounded-xl"
+              />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Bosqich *</Label>
-              <Select value={stageId} onValueChange={setStageId} disabled={!pipelineId}>
-                <SelectTrigger className="rounded-xl">
-                  <SelectValue placeholder="Tanlang" />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl">
-                  {stages.map(s => (
-                    <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Mijozning yoshi</Label>
+              <Input
+                type="number"
+                min={1}
+                max={120}
+                value={contactAge}
+                onChange={(e) => setContactAge(e.target.value)}
+                placeholder="Ixtiyoriy"
+                className="rounded-xl"
+              />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Qiymat (tiyinda)</Label>
-            <Input 
-              type="number"
-              value={valueCents} 
-              onChange={(e) => setValueCents(e.target.value)} 
-              placeholder="0"
-              className="rounded-xl"
-            />
+
+          {entityType === 'lead' && (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Lid nomi *</Label>
+                <Input
+                  value={dealTitle}
+                  onChange={(e) => setDealTitle(e.target.value)}
+                  placeholder="Lid nomini kiriting"
+                  className="rounded-xl"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Lid bosqichi</Label>
+                <Select value={leadStatus} onValueChange={(v) => setLeadStatus(v as LeadStatus)}>
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Bosqichni tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {LEAD_STATUS_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {entityType === 'deal' && (
+            <>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim qiymati ($)</Label>
+                <Input
+                  type="number"
+                  value={valueCents}
+                  onChange={(e) => setValueCents(e.target.value)}
+                  placeholder="0"
+                  className="rounded-xl"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim nomi *</Label>
+                <Input
+                  value={dealTitle}
+                  onChange={(e) => setDealTitle(e.target.value)}
+                  placeholder="Bitim nomini kiriting"
+                  className="rounded-xl"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold uppercase text-muted-foreground">Voronka *</Label>
+                  <Select value={pipelineId} onValueChange={setPipelineId}>
+                    <SelectTrigger className="rounded-xl">
+                      <SelectValue placeholder="Tanlang" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl">
+                      {pipelines.map(p => (
+                        <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold uppercase text-muted-foreground">Bosqich *</Label>
+                  <Select value={stageId} onValueChange={setStageId} disabled={!pipelineId}>
+                    <SelectTrigger className="rounded-xl">
+                      <SelectValue placeholder="Tanlang" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-xl">
+                      {stages.map(s => (
+                        <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="space-y-3 pt-2 border-t border-border">
+            <Label className="text-xs font-bold uppercase text-muted-foreground">Universitet va dastur</Label>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5 col-span-2 sm:col-span-1">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Universitet nomi</Label>
+                <Select value={universityId} onValueChange={setUniversityId}>
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {universities.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 col-span-2 sm:col-span-1">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Fakultet</Label>
+                <Select value={facultyId} onValueChange={setFacultyId} disabled={!universityId}>
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {faculties.map((f) => (
+                      <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5 col-span-2 sm:col-span-1">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Dastur darajasi</Label>
+                <Select value={programDegree} onValueChange={setProgramDegree} disabled={!universityId}>
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {DEGREE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 col-span-2 sm:col-span-1">
+                <Label className="text-xs font-bold uppercase text-muted-foreground">Dastur nomi</Label>
+                <Select value={programId} onValueChange={setProgramId} disabled={!universityId || !programDegree}>
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl">
+                    {programsByDegree.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
           </div>
-          
-          {customFields.length > 0 && (
+
+          {entityType === 'deal' && customFields.length > 0 && (
             <div className="space-y-3 pt-2 border-t border-border">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Qo'shimcha maydonlar</Label>
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Qo&apos;shimcha maydonlar</Label>
               <div className="grid grid-cols-2 gap-3">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
@@ -380,14 +631,14 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
               </div>
             </div>
           )}
-          
+
           <Button 
             onClick={handleSubmit} 
-            disabled={loading || !dealTitle || !pipelineId || !stageId} 
+            disabled={loading || !dealTitle || (entityType === 'deal' && (!pipelineId || !stageId))} 
             className="w-full rounded-xl h-12"
           >
             {loading ? <Loader2 className="animate-spin mr-2" size={16} /> : null}
-            Lid yaratish
+            {entityType === 'lead' ? 'Lid yaratish' : 'Bitim yaratish'}
           </Button>
         </div>
       </DialogContent>

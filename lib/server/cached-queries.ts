@@ -40,6 +40,7 @@ export async function getCachedUniversities(workspaceId: string) {
       return prisma.university.findMany({
         where: { workspaceId, isActive: true },
         include: {
+          faculties: { orderBy: { name: "asc" } },
           programs: {
             where: { isActive: true },
             orderBy: { name: "asc" },

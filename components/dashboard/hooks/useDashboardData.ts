@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useRef, useEffect, useState } from 'react'
+import { useEffect, useMemo } from 'react'
+import useSWR, { type SWRConfiguration } from 'swr'
 import type { DashboardStatsResponse } from '@/components/dashboard/types'
 
 interface DashboardFilters {
@@ -11,44 +12,116 @@ interface DashboardFilters {
   endDate: string
 }
 
-export function useDashboardData(filters: DashboardFilters) {
-  const [stats, setStats] = useState<DashboardStatsResponse | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const requestIdRef = useRef(0)
+class DashboardFetchError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public retryAfter?: number
+  ) {
+    super(message)
+    this.name = 'DashboardFetchError'
+  }
+}
 
-  const fetchStats = useCallback(async () => {
-    const currentRequestId = ++requestIdRef.current
-    setIsLoading(true)
-    
-    try {
-      const params = new URLSearchParams()
-      if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId)
-      if (filters.branchId !== 'all') params.append('branchId', filters.branchId)
-      params.append('period', filters.period)
-      
-      if (filters.period === 'custom') {
-        if (filters.startDate) params.append('startDate', filters.startDate)
-        if (filters.endDate) params.append('endDate', filters.endDate)
-      }
-      params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
+function parseRetryAfterSeconds(value: string | null | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  if (Number.isFinite(parsed) && parsed > 0) return parsed
+  return undefined
+}
 
-      const response = await fetch(`/api/dashboard/stats?${params.toString()}`)
-      if (response.ok && currentRequestId === requestIdRef.current) {
-        const data = await response.json()
-        setStats(data)
-      }
-    } catch (error) {
-      console.error('Failed to fetch dashboard stats:', error)
-    } finally {
-      if (currentRequestId === requestIdRef.current) {
-        setIsLoading(false)
-      }
+const fetchDashboardStats = async (url: string): Promise<DashboardStatsResponse> => {
+  const response = await fetch(url, { cache: 'no-store' })
+  if (!response.ok) {
+    const retryAfterFromHeader = parseRetryAfterSeconds(response.headers.get('retry-after'))
+    const errorPayload = (await response.json().catch(() => ({}))) as {
+      error?: string
+      retryAfter?: number
     }
+    const retryAfter =
+      retryAfterFromHeader ??
+      (typeof errorPayload.retryAfter === 'number' && errorPayload.retryAfter > 0
+        ? errorPayload.retryAfter
+        : undefined)
+    const message = errorPayload.error || `Dashboard stats fetch failed: ${response.status}`
+    throw new DashboardFetchError(message, response.status, retryAfter)
+  }
+  return response.json() as Promise<DashboardStatsResponse>
+}
+
+export function useDashboardData(filters: DashboardFilters) {
+  const key = useMemo(() => {
+    const isCustomPeriod = filters.period === 'custom'
+    const hasValidCustomRange =
+      Boolean(filters.startDate) &&
+      Boolean(filters.endDate) &&
+      filters.startDate <= filters.endDate
+
+    if (isCustomPeriod && !hasValidCustomRange) {
+      return null
+    }
+
+    const params = new URLSearchParams()
+    if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId)
+    if (filters.branchId !== 'all') params.append('branchId', filters.branchId)
+    params.append('period', filters.period)
+
+    if (filters.period === 'custom') {
+      if (filters.startDate) params.append('startDate', filters.startDate)
+      if (filters.endDate) params.append('endDate', filters.endDate)
+    }
+
+    params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
+    return `/api/dashboard/stats?${params.toString()}`
   }, [filters.pipelineId, filters.branchId, filters.period, filters.startDate, filters.endDate])
 
-  useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
+  const onErrorRetry: NonNullable<
+    SWRConfiguration<DashboardStatsResponse, DashboardFetchError>['onErrorRetry']
+  > = (err, _key, _config, revalidate, opts) => {
+    if (opts.retryCount >= 3) return
+    if (err.status !== 429 && err.status < 500) return
+    const waitMs = err.status === 429 ? Math.max((err.retryAfter ?? 10) * 1000, 1000) : 8000
+    setTimeout(() => {
+      void revalidate({ retryCount: opts.retryCount + 1 })
+    }, waitMs)
+  }
 
-  return { stats, isLoading, refresh: fetchStats }
+  const { data, error, isLoading, isValidating, mutate } = useSWR<
+    DashboardStatsResponse,
+    DashboardFetchError
+  >(
+    key,
+    fetchDashboardStats,
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 5000,
+      keepPreviousData: true,
+      shouldRetryOnError: (err) => {
+        if (err.status === 429) return true
+        return err.status >= 500
+      },
+      errorRetryInterval: 8000,
+      errorRetryCount: 3,
+      onErrorRetry,
+    }
+  )
+
+  useEffect(() => {
+    if (error) {
+      if (error.status === 429) {
+        console.warn('Dashboard stats rate limited, retrying later', {
+          retryAfter: error.retryAfter,
+        })
+        return
+      }
+      console.error('Failed to fetch dashboard stats:', error)
+    }
+  }, [error])
+
+  return {
+    stats: data ?? null,
+    isLoading: !data && (isLoading || isValidating),
+    refresh: () => mutate(),
+  }
 }

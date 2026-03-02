@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 const TRIGGER_TYPES = [
   { value: 'stage_entry', label: 'Bosqichga kirish' },
@@ -50,7 +51,7 @@ const CHANGE_FIELDS = [
   { value: 'leadSource', label: 'Lid manbasi' },
   { value: 'status', label: 'Holat' },
   { value: 'stageId', label: 'Bosqich' },
-  { value: 'valueCents', label: 'Qiymat (tiyinda)' },
+  { value: 'valueCents', label: 'Narxi ($)' },
 ] as const
 
 interface Stage {
@@ -346,7 +347,7 @@ const AutomationsSettings = () => {
         payload.stageId = triggerConfig.stageId ?? undefined
       }
 
-      const res = await fetch('/api/automations/rules', {
+      const res = await fetchWithCsrf('/api/automations/rules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -367,7 +368,7 @@ const AutomationsSettings = () => {
     setTogglingId(rule.id)
     setError(null)
     try {
-      const res = await fetch(`/api/automations/rules/${rule.id}`, {
+      const res = await fetchWithCsrf(`/api/automations/rules/${rule.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !rule.enabled }),
@@ -386,7 +387,7 @@ const AutomationsSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/automations/rules/${id}`, { method: 'DELETE' })
+      const res = await fetchWithCsrf(`/api/automations/rules/${id}`, { method: 'DELETE' })
       const body: RuleResponse = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || 'Failed to delete rule')
       await loadInitial()

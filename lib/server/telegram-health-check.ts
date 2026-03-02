@@ -20,7 +20,7 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
     const redisUrl = process.env.REDIS_URL!
     const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     healthCheckSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+      tls: redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
     })
@@ -188,3 +188,5 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
   activeHealthChecks.set(requestId, promise)
   return promise
 }
+
+

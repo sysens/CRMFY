@@ -3,10 +3,12 @@ import { prisma } from "@/lib/server/db"
 import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
 import { logger } from "@/lib/server/logger"
-import { cache } from "@/lib/server/cache"
+import { cache, invalidateDealCache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 
 const CACHE_TTL = 300
 
@@ -64,12 +66,19 @@ export class DealService {
       throw new Error("Stage does not belong to pipeline")
     }
 
+    const stageType = (stage as { stageType?: string }).stageType ?? null
+    const stageName = (stage as { name?: string }).name ?? null
+    const initialStatus = getEffectiveDealStatus(stageType, stageName)
+    const createData: Prisma.DealUncheckedCreateInput = {
+      ...data,
+      workspaceId,
+      status: initialStatus,
+      ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
+    }
+
     const deal = await prisma.$transaction(async (tx) => {
       const newDeal = await tx.deal.create({
-        data: {
-          ...data,
-          workspaceId,
-        },
+        data: createData,
         include: {
           contact: { select: { id: true, name: true, email: true, phone: true } },
           owner: { select: { id: true, name: true, email: true } },
@@ -95,6 +104,7 @@ export class DealService {
 
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
+    await invalidateDealCache(deal.id, workspaceId)
 
     logger.info({
       type: "business_event",
@@ -138,9 +148,32 @@ export class DealService {
       throw new Error("Stage does not belong to pipeline")
     }
 
-    const updated = await repo.updateDeal(id, workspaceId, { stageId })
+    // Determine new status from stage type (normal/won/lost)
+    const targetStatus = getEffectiveDealStatus(
+      (stage as { stageType?: string }).stageType ?? null,
+      (stage as { name?: string }).name ?? null
+    )
+    const currentStatus = (deal as any).status as DealStatus | undefined
+    const statusChanged = !currentStatus || currentStatus !== targetStatus
 
-    await cache.del(`deal:${id}`)
+    const updateData: Prisma.DealUncheckedUpdateInput = {
+      stageId,
+      stageChangedAt: new Date(),
+    }
+
+    if (statusChanged) {
+      updateData.status = targetStatus
+      // Moving into closing status → set closedAt. Moving back to open → reset closedAt.
+      if (isClosingStatus(targetStatus)) {
+        updateData.closedAt = new Date()
+      } else if (currentStatus && isClosingStatus(currentStatus)) {
+        updateData.closedAt = null
+      }
+    }
+
+    const updated = await repo.updateDeal(id, workspaceId, updateData)
+
+    await invalidateDealCache(id, workspaceId)
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${deal.pipelineId}`)
 
@@ -215,14 +248,11 @@ export class DealService {
   }
 
   async getKanbanBoard(filters: DealKanbanFilters) {
-    const { workspaceId, pipelineId, limit = 50, cursor, search, ownerId, branchId, stageId } = filters
-    
-    // Include filters in cache key
-    const cacheKey = getCacheKey("kanban", workspaceId, pipelineId || 'all', limit.toString(), cursor || 'none', search || 'none', ownerId || 'none', branchId || 'none', stageId || 'none')
-    
-    // Only cache first page without filters
-    const shouldCache = !cursor && !search && !ownerId && !branchId && !stageId
-    
+    const { workspaceId, pipelineId, limit = 50 } = filters
+
+    // Kanban board juda interaktiv bo'lgani uchun bu yerda cache ishlatmaymiz.
+    // Har safar eng so'nggi ma'lumotni DB dan olamiz, aks holda stage o'zgarishlari
+    // vaqtincha "orqaga qaytib ketishi" mumkin.
     const fetchBoard = async () => {
       const [stages, deals, aggregations] = await Promise.all([
         pipelineId ? repo.findStages(pipelineId) : Promise.resolve([]),
@@ -232,9 +262,7 @@ export class DealService {
       return { stages, deals, aggregations }
     }
 
-    const { stages, deals, aggregations } = shouldCache
-      ? await cachedQuery(cacheKey, fetchBoard, { ttl: 60, tags: [`deals:${workspaceId}`] })
-      : await fetchBoard()
+    const { stages, deals, aggregations } = await fetchBoard()
 
     const dealsByStage = new Map<string, typeof deals>()
     for (const stage of stages) {
@@ -304,10 +332,6 @@ export class DealService {
     })
 
     return result
-  }
-
-  async getUnsorted(workspaceId: string) {
-    return repo.findUnsortedDeals(workspaceId)
   }
 
   async export(workspaceId: string, filters: DealExportFilters): Promise<ExportedDeal[]> {

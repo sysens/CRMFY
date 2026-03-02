@@ -14,12 +14,15 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+type JsonObject = { [key: string]: JsonValue }
+
 interface AuditLog {
   id: string;
   action: string;
   entityType: string | null;
   entityId: string | null;
-  payload: Record<string, unknown> | null;
+  payload: JsonObject | null;
   ipAddress: string | null;
   createdAt: string;
   user: {
@@ -36,6 +39,25 @@ export default function AuditLogPage() {
   const [entityType, setEntityType] = useState('');
   const [action, setAction] = useState('');
   const limit = 20;
+  const REDACTED_KEYS = new Set(['password', 'passwordHash', 'token', 'secret', 'accessToken', 'refreshToken', 'authorization'])
+
+  const sanitizePayload = (value: JsonValue, depth: number = 0): JsonValue => {
+    if (depth > 6) return '[depth-limited]'
+    if (typeof value === 'string') {
+      return value.length > 400 ? `${value.slice(0, 400)}...[truncated]` : value
+    }
+    if (Array.isArray(value)) {
+      return value.slice(0, 30).map((entry) => sanitizePayload(entry, depth + 1))
+    }
+    if (value && typeof value === 'object') {
+      const sanitized: { [key: string]: JsonValue } = {}
+      for (const [key, val] of Object.entries(value)) {
+        sanitized[key] = REDACTED_KEYS.has(key) ? '[REDACTED]' : sanitizePayload(val as JsonValue, depth + 1)
+      }
+      return sanitized
+    }
+    return value
+  }
 
     const fetchLogs = async () => {
       setLoading(true);
@@ -87,7 +109,7 @@ export default function AuditLogPage() {
     };
 
     const getEntityTypeLabel = (entityType: string | null) => {
-      if (!entityType) return '—';
+      if (!entityType) return '-';
       switch (entityType) {
         case 'contact': return 'Kontakt';
         case 'deal': return 'Bitim';
@@ -101,12 +123,12 @@ export default function AuditLogPage() {
       }
     };
 
-    const parseDetails = (payload: Record<string, unknown> | null): string => {
-      if (!payload) return '—';
+    const parseDetails = (payload: JsonObject | null): string => {
+      if (!payload) return '-';
       try {
-        return JSON.stringify(payload, null, 2);
+        return JSON.stringify(sanitizePayload(payload), null, 2);
       } catch {
-        return '—';
+        return '-';
       }
     };
 
@@ -199,7 +221,7 @@ export default function AuditLogPage() {
                           </div>
                           <div>
                               <div className="font-medium">{log.user?.name || "Noma'lum"}</div>
-                            <div className="text-[10px] text-muted-foreground">{log.user?.email || '—'}</div>
+                            <div className="text-[10px] text-muted-foreground">{log.user?.email || '-'}</div>
                           </div>
                         </div>
                       </td>
@@ -212,7 +234,7 @@ export default function AuditLogPage() {
                         {getEntityTypeLabel(log.entityType)}
                       </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
-                      {log.entityId || '—'}
+                      {log.entityId || '-'}
                     </td>
                     <td className="px-4 py-3">
                           {log.payload ? (
@@ -228,7 +250,7 @@ export default function AuditLogPage() {
                                 </Card>
                               </div>
                             </div>
-                          ) : '—'}
+                          ) : '-'}
                         </td>
                   </tr>
                 ))

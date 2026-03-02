@@ -11,7 +11,7 @@ type RequestUrlSource = {
 
 const ENV_URL_KEYS = ["APP_URL", "NEXT_PUBLIC_APP_URL"] as const
 
-function normalizeUrl(value?: string | null) {
+function normalizeUrl(value?: string | null): string | null {
   if (!value) {
     return null
   }
@@ -29,7 +29,18 @@ function normalizeUrl(value?: string | null) {
   }
 }
 
-function getFirstHeaderValue(value: string | null) {
+function getConfiguredAppUrl(): string | null {
+  for (const key of ENV_URL_KEYS) {
+    const envUrl = normalizeUrl(process.env[key])
+    if (envUrl) {
+      return envUrl
+    }
+  }
+
+  return null
+}
+
+function getFirstHeaderValue(value: string | null): string | null {
   if (!value) {
     return null
   }
@@ -38,7 +49,7 @@ function getFirstHeaderValue(value: string | null) {
   return firstValue || null
 }
 
-function getRequestOrigin(source: RequestUrlSource) {
+function getRequestOrigin(source: RequestUrlSource): string | null {
   if (source.nextUrl?.origin) {
     return normalizeUrl(source.nextUrl.origin)
   }
@@ -54,7 +65,7 @@ function getRequestOrigin(source: RequestUrlSource) {
   }
 }
 
-function getRequestProtocol(source: RequestUrlSource) {
+function getRequestProtocol(source: RequestUrlSource): string | null {
   const forwardedProto = getFirstHeaderValue(source.headers.get("x-forwarded-proto"))
   if (forwardedProto) {
     return forwardedProto.replace(/:$/, "")
@@ -75,12 +86,23 @@ function getRequestProtocol(source: RequestUrlSource) {
   }
 }
 
-export function resolveAppUrl(source?: RequestUrlSource) {
-  for (const key of ENV_URL_KEYS) {
-    const envUrl = normalizeUrl(process.env[key])
-    if (envUrl) {
-      return envUrl
-    }
+export function getAppUrlBase(fallback = ""): string {
+  return getConfiguredAppUrl() || normalizeUrl(fallback) || ""
+}
+
+export function getAppUrlBaseForInternalFetch(requestOrigin?: string): string {
+  const base = getAppUrlBase(requestOrigin || "")
+  if (process.env.NODE_ENV === "development" && base.startsWith("https://")) {
+    return base.replace(/^https:\/\//, "http://")
+  }
+
+  return base
+}
+
+export function resolveAppUrl(source?: RequestUrlSource): string {
+  const configuredUrl = getConfiguredAppUrl()
+  if (configuredUrl) {
+    return configuredUrl
   }
 
   if (source) {

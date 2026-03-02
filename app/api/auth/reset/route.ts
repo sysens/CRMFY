@@ -11,7 +11,7 @@ const schema = z.object({
 })
 
 export async function POST(req: NextRequest) {
-  const csrf = validateCsrfToken(req)
+  const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
@@ -45,6 +45,6 @@ export async function POST(req: NextRequest) {
   await invalidateAllUserSessions(reset.userId)
 
   const res = NextResponse.json({ ok: true })
-  clearSessionCookie(res)
+  clearSessionCookie(res, req)
   return res
 }

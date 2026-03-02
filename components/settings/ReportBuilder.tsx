@@ -40,6 +40,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { api } from '@/lib/client/api'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
@@ -65,10 +66,8 @@ interface SavedReport {
 type ReportFormType = 'TABLE' | 'CHART' | 'PIVOT' | 'SUMMARY'
 
 const ENTITY_OPTIONS = [
-  { value: 'applications', label: 'Arizalar', icon: FileText },
   { value: 'deals', label: 'Bitimlar', icon: BarChart3 },
   { value: 'contacts', label: 'Kontaktlar', icon: FileText },
-  { value: 'commissions', label: 'Komissiyalar', icon: BarChart3 },
 ]
 
 const REPORT_TYPES = [
@@ -86,18 +85,41 @@ const OPERATORS = [
   { value: 'lte', label: 'Kichik yoki teng' },
 ]
 
+/** Nested object da path orqali qiymat olish (masalan "contact.name") */
+function getNestedValue(obj: unknown, path: string): unknown {
+  const parts = path.split('.')
+  let cur: unknown = obj
+  for (const p of parts) {
+    cur = cur != null && typeof cur === 'object' && p in (cur as object)
+      ? (cur as Record<string, unknown>)[p]
+      : undefined
+  }
+  return cur
+}
+
+/** Sana/vaqt qiymatini "2026-01-30 09:42" formatida ko'rsatish */
+function formatCellValue(val: unknown): string {
+  if (val == null) return '-'
+  if (typeof val === 'object' && val !== null && 'name' in (val as object)) {
+    return String((val as { name?: string }).name ?? '-')
+  }
+  if (typeof val === 'object') return JSON.stringify(val)
+  const str = String(val)
+  const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
+  if (isoMatch) return `${isoMatch[1]} ${isoMatch[2]}`
+  const date = new Date(str)
+  if (!Number.isNaN(date.getTime())) {
+    const y = date.getFullYear()
+    const m = String(date.getMonth() + 1).padStart(2, '0')
+    const d = String(date.getDate()).padStart(2, '0')
+    const h = String(date.getHours()).padStart(2, '0')
+    const min = String(date.getMinutes()).padStart(2, '0')
+    return `${y}-${m}-${d} ${h}:${min}`
+  }
+  return str
+}
+
 const ENTITY_COLUMNS: Record<string, Array<{ field: string; label: string }>> = {
-  applications: [
-    { field: 'id', label: 'ID' },
-    { field: 'status', label: 'Status' },
-    { field: 'visaStatus', label: 'Viza status' },
-    { field: 'contact.name', label: 'Talaba' },
-    { field: 'university.name', label: 'Universitet' },
-    { field: 'program.name', label: 'Dastur' },
-    { field: 'createdAt', label: 'Yaratilgan' },
-    { field: 'submittedAt', label: 'Topshirilgan' },
-    { field: 'acceptedAt', label: 'Qabul qilingan' },
-  ],
   deals: [
     { field: 'id', label: 'ID' },
     { field: 'title', label: 'Sarlavha' },
@@ -116,16 +138,6 @@ const ENTITY_COLUMNS: Record<string, Array<{ field: string; label: string }>> = 
     { field: 'phone', label: 'Telefon' },
     { field: 'createdAt', label: 'Yaratilgan' },
   ],
-  commissions: [
-    { field: 'id', label: 'ID' },
-    { field: 'amount', label: 'Summa' },
-    { field: 'currency', label: 'Valyuta' },
-    { field: 'status', label: 'Status' },
-    { field: 'application.contact.name', label: 'Talaba' },
-    { field: 'application.university.name', label: 'Universitet' },
-    { field: 'expectedDate', label: 'Kutilgan sana' },
-    { field: 'receivedDate', label: 'Qabul qilingan sana' },
-  ],
 }
 
 export default function ReportBuilder() {
@@ -134,14 +146,17 @@ export default function ReportBuilder() {
   const [editingReport, setEditingReport] = useState<SavedReport | null>(null)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
-  const [reportData, setReportData] = useState<unknown[] | null>(null)
+  const [runResult, setRunResult] = useState<{
+    data: unknown[]
+    report: { config: { entity: string; columns?: string[] } }
+  } | null>(null)
   const [showResults, setShowResults] = useState(false)
 
   const [form, setForm] = useState({
     name: '',
     description: '',
     type: 'TABLE' as ReportFormType,
-    entity: 'applications',
+    entity: 'deals',
     columns: [] as string[],
     isPublic: false,
   })
@@ -162,7 +177,7 @@ export default function ReportBuilder() {
         (editingReport.config.filters as Array<{ field: string; operator: string; value: string }>) || []
       )
     } else {
-      setForm({ name: '', description: '', type: 'TABLE', entity: 'applications', columns: [], isPublic: false })
+      setForm({ name: '', description: '', type: 'TABLE', entity: 'deals', columns: [], isPublic: false })
       setFilters([])
     }
   }, [editingReport])
@@ -205,9 +220,8 @@ export default function ReportBuilder() {
       }
 
       if (editingReport) {
-        await fetch(`/api/reports?id=${editingReport.id}`, {
+        await api.request(`/api/reports?id=${editingReport.id}`, {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: form.name,
             description: form.description || null,
@@ -217,9 +231,8 @@ export default function ReportBuilder() {
         })
         toast.success('Hisobot yangilandi')
       } else {
-        await fetch('/api/reports', {
+        await api.request('/api/reports', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: form.name,
             description: form.description || null,
@@ -244,10 +257,16 @@ export default function ReportBuilder() {
   const handleRun = async (id: string) => {
     setRunning(true)
     try {
-      const res = await fetch(`/api/reports?action=run&id=${id}`, { method: 'POST' })
-      const result = await res.json()
-      setReportData(result.data || [])
-      setShowResults(true)
+      const result = await api.request<{
+        data?: unknown[]
+        report?: { config: { entity: string; columns?: string[] } }
+      }>(`/api/reports?action=run&id=${id}`, { method: 'POST' })
+      if (result?.data && result?.report) {
+        setRunResult({ data: result.data, report: result.report })
+        setShowResults(true)
+      } else {
+        setRunResult(null)
+      }
       mutate('/api/reports')
     } catch {
       toast.error('Hisobotni ishga tushirishda xatolik')
@@ -259,7 +278,7 @@ export default function ReportBuilder() {
   const handleDelete = async (id: string) => {
     if (!confirm('Hisobotni o\'chirishni xohlaysizmi?')) return
 
-    await fetch(`/api/reports?id=${id}`, { method: 'DELETE' })
+    await api.request(`/api/reports?id=${id}`, { method: 'DELETE' })
     mutate('/api/reports')
     toast.success('Hisobot o\'chirildi')
   }
@@ -559,32 +578,45 @@ export default function ReportBuilder() {
             <DialogTitle>Hisobot natijalari</DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-auto">
-            {reportData && reportData.length > 0 ? (
-              <table className="w-full text-sm border-collapse">
-                <thead className="bg-muted sticky top-0">
-                  <tr>
-                    {Object.keys(reportData[0] as object).slice(0, 6).map(key => (
-                      <th key={key} className="text-left p-2 border font-medium">
-                        {key}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportData.slice(0, 100).map((row, i) => (
-                    <tr key={i} className="border-b hover:bg-muted/50">
-                      {Object.values(row as object).slice(0, 6).map((val, j) => (
-                        <td key={j} className="p-2 border">
-                          {typeof val === 'object' ? JSON.stringify(val) : String(val ?? '-')}
-                        </td>
+            {runResult && runResult.data.length > 0 ? (
+              (() => {
+                const config = runResult.report.config
+                const entity = config.entity || 'deals'
+                const columns = config.columns?.length ? config.columns : (ENTITY_COLUMNS[entity]?.map(c => c.field) ?? [])
+                const columnLabels = columns.map(field =>
+                  ENTITY_COLUMNS[entity]?.find(c => c.field === field)?.label ?? field
+                )
+                return (
+                  <table className="w-full text-sm border-collapse">
+                    <thead className="bg-muted sticky top-0">
+                      <tr>
+                        {columnLabels.map((label, idx) => (
+                          <th key={idx} className="text-left p-2 border font-medium">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {runResult.data.slice(0, 100).map((row, i) => (
+                        <tr key={i} className="border-b hover:bg-muted/50">
+                          {columns.map((field, j) => {
+                            const val = getNestedValue(row, field)
+                            return (
+                              <td key={j} className="p-2 border">
+                                {formatCellValue(val)}
+                              </td>
+                            )
+                          })}
+                        </tr>
                       ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                    </tbody>
+                  </table>
+                )
+              })()
             ) : (
               <div className="text-center py-8 text-muted-foreground">
-                Ma'lumotlar topilmadi
+                {runResult?.data?.length === 0 ? 'Ma\'lumotlar topilmadi' : 'Hisobotni ishga tushiring'}
               </div>
             )}
           </div>

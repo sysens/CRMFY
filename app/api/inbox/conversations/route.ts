@@ -2,21 +2,55 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
-import { isAgent } from "@/lib/server/tenant"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
+
+function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
+  const trimmed = externalChatId.trim()
+  const candidates = new Set<string>()
+  if (trimmed) candidates.add(trimmed)
+
+  const unsigned = trimmed.startsWith("-") ? trimmed.slice(1) : trimmed
+  if (unsigned) candidates.add(unsigned)
+
+  const digitsOnly = unsigned.replace(/\D/g, "")
+  if (digitsOnly) {
+    candidates.add(digitsOnly)
+    if (digitsOnly.startsWith("100") && digitsOnly.length > 3) {
+      candidates.add(digitsOnly.slice(3))
+    }
+  }
+
+  if (unsigned.startsWith("100") && unsigned.length > 3) {
+    candidates.add(unsigned.slice(3))
+  }
+
+  return Array.from(candidates)
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+  }
 
   const url = new URL(req.url)
-  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10), 100)
+  const limitRaw = Number(url.searchParams.get("limit") ?? "50")
+  const limit =
+    Number.isFinite(limitRaw) && limitRaw > 0
+      ? Math.min(Math.trunc(limitRaw), 100)
+      : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
   const contactId = url.searchParams.get("contactId") ?? undefined
   const dealId = url.searchParams.get("dealId") ?? undefined
   const unreadOnly = url.searchParams.get("unreadOnly") === "true"
+  const includeStatus = url.searchParams.get("includeStatus") !== "false"
   const workspaceId = auth.workspace.id
 
-  const isUserAgent = auth.membership && isAgent(auth)
+  const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+  const restrictToCurrentUser = !canViewAllConversations
 
   const { conversations, nextCursor } = await getCachedConversations(
     workspaceId,
@@ -24,24 +58,43 @@ export async function GET(req: NextRequest) {
       contactId,
       dealId,
       unreadOnly,
-      userId: isUserAgent ? auth.user.id : undefined,
-      isAgent: isUserAgent ?? undefined,
+      userId: restrictToCurrentUser ? auth.user.id : undefined,
+      restrictToCurrentUser: restrictToCurrentUser || undefined,
     },
     cursor,
     limit
   )
 
+  const withStatus = await Promise.all(
+    conversations.map(async (c) => {
+      let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
+      if (includeStatus && c.channelAccount?.provider === "telegram" && c.channelAccount?.id) {
+        const lookupIds = buildTelegramStatusLookupCandidates(c.externalChatId)
+        for (const lookupId of lookupIds) {
+          contactStatus = await getTelegramUserStatus(
+            workspaceId,
+            c.channelAccount.id,
+            lookupId
+          )
+          if (contactStatus) break
+        }
+      }
+      return {
+        id: c.id,
+        externalChatId: c.externalChatId,
+        unreadCount: c.unreadCount,
+        lastMessageAt: c.lastMessageAt,
+        contact: c.contact,
+        deal: c.deal,
+        channel: c.channelAccount,
+        lastMessage: c.messages[0] ?? null,
+        contactStatus: contactStatus ?? undefined,
+      }
+    })
+  )
+
   return NextResponse.json({
-    conversations: conversations.map((c) => ({
-      id: c.id,
-      externalChatId: c.externalChatId,
-      unreadCount: c.unreadCount,
-      lastMessageAt: c.lastMessageAt,
-      contact: c.contact,
-      deal: c.deal,
-      channel: c.channelAccount,
-      lastMessage: c.messages[0] ?? null,
-    })),
+    conversations: withStatus,
     nextCursor,
   })
 }

@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
@@ -68,7 +69,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
   const handleCreate = async () => {
     setSaving(true)
     try {
-      const res = await fetch(`/api/applications/${applicationId}/deadlines`, {
+      const res = await fetchWithCsrf(`/api/applications/${applicationId}/deadlines`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -89,7 +90,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
   }
 
   const handleToggle = async (id: string, isCompleted: boolean) => {
-    await fetch(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
+    await fetchWithCsrf(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isCompleted: !isCompleted }),
@@ -101,7 +102,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
   const handleDelete = async (id: string) => {
     if (!confirm('Muddatni o\'chirishni xohlaysizmi?')) return
     
-    await fetch(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
+    await fetchWithCsrf(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
       method: 'DELETE',
     })
     mutate(`/api/applications/${applicationId}/deadlines`)

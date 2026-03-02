@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   CONFIRM_DELETE_DEALS_TEXT,
   SUCCESS_DEAL_DELETED,
@@ -22,25 +23,37 @@ interface UseBulkActionsReturn {
   isBulkDeleting: boolean
 }
 
-export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsReturn {
+export function useBulkActions(
+  onSuccess: () => Promise<void>,
+  canSelectDeals: boolean
+): UseBulkActionsReturn {
   const [selectedDeals, setSelectedDeals] = useState<Set<string>>(new Set())
   const [isBulkMoving, setIsBulkMoving] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
+  useEffect(() => {
+    if (!canSelectDeals && selectedDeals.size > 0) {
+      setSelectedDeals(new Set())
+    }
+  }, [canSelectDeals, selectedDeals.size])
+
   const toggleDealSelection = useCallback((id: string, selected: boolean) => {
+    if (!canSelectDeals) return
+
     setSelectedDeals(prev => {
       const next = new Set(prev)
       if (selected) next.add(id)
       else next.delete(id)
       return next
     })
-  }, [])
+  }, [canSelectDeals])
 
   const clearSelection = useCallback(() => {
     setSelectedDeals(new Set())
   }, [])
 
   const handleBulkAction = useCallback(async (action: 'delete' | 'move', targetStageId?: string) => {
+    if (!canSelectDeals) return
     if (selectedDeals.size === 0) return
     
     if (action === 'delete') {
@@ -51,7 +64,7 @@ export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsRe
           onClick: async () => {
             setIsBulkDeleting(true)
             try {
-              const res = await fetch('/api/deals/bulk', {
+              const res = await fetchWithCsrf('/api/deals/bulk', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -85,7 +98,7 @@ export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsRe
       setIsBulkMoving(true)
       
       try {
-        const res = await fetch('/api/deals/bulk', {
+        const res = await fetchWithCsrf('/api/deals/bulk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -113,7 +126,7 @@ export function useBulkActions(onSuccess: () => Promise<void>): UseBulkActionsRe
         setIsBulkMoving(false)
       }
     }
-  }, [selectedDeals, onSuccess, clearSelection])
+  }, [canSelectDeals, selectedDeals, onSuccess, clearSelection])
 
   return {
     selectedDeals,

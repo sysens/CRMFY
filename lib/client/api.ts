@@ -17,12 +17,14 @@ import type {
   Note,
 } from "@/lib/types/api"
 import { t } from "@/lib/i18n"
+import { toast } from "sonner"
 
 class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public issues?: Record<string, string[]>
+    public issues?: Record<string, string[]>,
+    public retryAfter?: number
   ) {
     super(message)
     this.name = "ApiError"
@@ -66,26 +68,88 @@ async function getCsrfToken(): Promise<string | null> {
   return fetchCsrfToken()
 }
 
+export async function getAuthToken(): Promise<string | null> {
+  return getCsrfToken()
+}
+
 export function clearCsrfToken(): void {
   csrfToken = null
 }
 
 const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 
+const RESOURCE_LABELS: Record<string, string> = {
+  settings: "sozlamalar",
+  pipelines: "voronkalar",
+  deal_stages: "bitim bosqichlari",
+  lead_stages: "lid bosqichlari",
+  stages: "bosqichlar",
+  deals: "bitimlar",
+  contacts: "kontaktlar",
+  leads: "lidlar",
+  inbox: "xabarlar",
+  analytics: "analitika",
+  members: "xodimlar",
+  workflows: "workflowlar",
+  reports: "hisobotlar",
+  universities: "universitetlar",
+  applications: "arizalar",
+  automations: "avtomatizatsiyalar",
+  tasks: "vazifalar",
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  view: "ko'rish",
+  view_all: "barchasini ko'rish",
+  create: "yaratish",
+  edit: "tahrirlash",
+  delete: "o'chirish",
+  export: "eksport qilish",
+}
+
+function parseRetryAfterSeconds(value: string | null | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  if (Number.isFinite(parsed) && parsed > 0) return parsed
+  return undefined
+}
+
+function normalizePermissionMessage(message: string | undefined, status: number): string | undefined {
+  if (!message) return message
+
+  const trimmed = message.trim()
+  const missingPermissionMatch = /missing permission:?\s*([a-z_]+):([a-z_]+)/i.exec(trimmed)
+  if (missingPermissionMatch) {
+    const resourceKey = missingPermissionMatch[1].toLowerCase()
+    const actionKey = missingPermissionMatch[2].toLowerCase()
+    const resource = RESOURCE_LABELS[resourceKey] ?? resourceKey
+    const action = ACTION_LABELS[actionKey] ?? actionKey
+    return `Sizda ${resource} bo'limini ${action} huquqi yo'q.`
+  }
+
+  if (status === 403 || /forbidden/i.test(trimmed) || /permission/i.test(trimmed)) {
+    return "Sizda bu amalni bajarish huquqi yo'q."
+  }
+
+  return message
+}
+
 async function request<T>(
   url: string,
   options: RequestInit = {}
 ): Promise<T> {
   const method = options.method?.toUpperCase() || "GET"
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
+  const bodyIsFormData = typeof FormData !== "undefined" && options.body instanceof FormData
+  const headers = new Headers(options.headers)
+
+  if (!bodyIsFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
   }
 
-  if (MUTATING_METHODS.includes(method)) {
+  if (MUTATING_METHODS.includes(method) && !headers.has("x-csrf-token")) {
     const token = await getCsrfToken()
     if (token) {
-      headers["x-csrf-token"] = token
+      headers.set("x-csrf-token", token)
     }
   }
 
@@ -95,14 +159,20 @@ async function request<T>(
     headers,
   })
 
+  const retryAfter = parseRetryAfterSeconds(res.headers.get("retry-after"))
+
   if (res.status === 403) {
-    const errorData = await res.json().catch(() => ({}))
+    const errorData = (await res.json().catch(() => ({}))) as {
+      error?: string
+      issues?: Record<string, string[]>
+    }
+    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
     if (errorData.error?.toLowerCase().includes("csrf")) {
       csrfToken = null
       const newToken = await fetchCsrfToken()
-        if (newToken) {
-          headers["x-csrf-token"] = newToken
-        }
+      if (newToken) {
+        headers.set("x-csrf-token", newToken)
+      }
       
       const retryRes = await fetch(url, {
         ...options,
@@ -111,25 +181,42 @@ async function request<T>(
       })
       
       if (!retryRes.ok) {
-        const retryError = await retryRes.json().catch(() => ({}))
+        const retryError = (await retryRes.json().catch(() => ({}))) as {
+          error?: string
+          issues?: Record<string, string[]>
+        }
+        const normalizedRetryError = normalizePermissionMessage(retryError.error, retryRes.status)
+        if (retryRes.status === 401 || retryRes.status === 403) {
+          toast.warning(normalizedRetryError || t("errors.forbidden"))
+        }
         throw new ApiError(
-          retryError.error || t("errors.serverError"),
+          normalizedRetryError || t("errors.serverError"),
           retryRes.status,
-          retryError.issues
+          retryError.issues,
+          parseRetryAfterSeconds(retryRes.headers.get("retry-after"))
         )
       }
       
       return retryRes.json()
     }
-    throw new ApiError(errorData.error || t("errors.forbidden"), res.status, errorData.issues)
+    toast.warning(normalizedError || t("errors.forbidden"))
+    throw new ApiError(normalizedError || t("errors.forbidden"), res.status, errorData.issues, retryAfter)
   }
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}))
+    const errorData = (await res.json().catch(() => ({}))) as {
+      error?: string
+      issues?: Record<string, string[]>
+    }
+    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
+    if (res.status === 401 || res.status === 403) {
+      toast.warning(normalizedError || t("errors.forbidden"))
+    }
     throw new ApiError(
-      errorData.error || t("errors.serverError"),
+      normalizedError || t("errors.serverError"),
       res.status,
-      errorData.issues
+      errorData.issues,
+      retryAfter
     )
   }
 
@@ -170,7 +257,7 @@ export const api = {
       return request<DealsListResponse>(`/api/deals?${searchParams}`)
     },
     get: (id: string) => request<Deal>(`/api/deals/${id}`),
-    create: (data: Partial<Deal>) =>
+    create: (data: import("@/lib/validations/schemas").DealCreateInput) =>
       request<Deal>("/api/deals", { method: "POST", body: JSON.stringify(data) }),
     update: (id: string, data: Partial<Deal>) =>
       request<Deal>(`/api/deals/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
@@ -222,7 +309,7 @@ export const api = {
     delete: (id: string) =>
       request<{ success: boolean }>(`/api/tasks/${id}`, { method: "DELETE" }),
     complete: (id: string, isDone: boolean) =>
-      request<Task>(`/api/tasks/${id}/complete`, { method: "POST", body: JSON.stringify({ isDone }) }),
+      request<Task>(`/api/tasks/${id}/complete`, { method: "POST", body: JSON.stringify({ done: isDone }) }),
   },
 
   inbox: {
@@ -278,30 +365,20 @@ export const api = {
       formData.append("file", file)
       if (entityType) formData.append("entityType", entityType)
       if (entityId) formData.append("entityId", entityId)
-
-        const token = await getCsrfToken()
-        
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          credentials: "include",
-          headers: token ? {
-            "x-csrf-token": token,
-          } : {},
-          body: formData,
-        })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new ApiError(errorData.error || t("errors.serverError"), res.status)
-      }
-
-      return res.json()
+      return request<{ url: string; processing?: boolean }>("/api/upload", {
+        method: "POST",
+        body: formData,
+      })
     },
   },
 
   csrf: {
     refresh: () => fetchCsrfToken(),
   },
+
+  // Utility methods
+  request: <T>(url: string, options?: RequestInit) => request<T>(url, options),
+  getAuthToken: () => getAuthToken(),
 }
 
 export { ApiError }

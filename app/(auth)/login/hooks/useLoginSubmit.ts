@@ -6,10 +6,10 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { loginAction } from '@/lib/actions/auth'
 import { z } from 'zod'
 import * as Sentry from '@sentry/nextjs'
 import { broadcastLogin } from '@/lib/client/storage-sync'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { LoginFormData, LoginFormErrors } from '../types'
 import { 
   REQUEST_TIMEOUT_MS,
@@ -47,6 +47,11 @@ interface UseLoginSubmitReturn {
   handleSubmit: (e: React.FormEvent, formData: LoginFormData) => Promise<void>
   dismissError: () => void
   copyErrorToClipboard: () => Promise<void>
+}
+
+interface LoginApiErrorResponse {
+  error?: string
+  retryAfter?: number
 }
 
 export function useLoginSubmit({
@@ -208,90 +213,103 @@ export function useLoginSubmit({
         level: 'info'
       })
 
-      const res = await loginAction({ 
-        ...formData, 
-        email: formData.email.trim().toLowerCase(),
-        csrfToken 
+      const response = await fetchWithCsrf('/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-csrf-token': csrfToken,
+        },
+        body: JSON.stringify({
+          ...formData,
+          email: formData.email.trim().toLowerCase(),
+        }),
       })
 
       clearTimeout(timeoutId)
 
-      if (res?.error) {
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as LoginApiErrorResponse
+        const errorMessage = payload.error || "Tizimga kirishda xatolik yuz berdi."
+
         // Add to local attempts
         onAddAttempt()
         
         // Network error differentiation
-        if (res.error.includes('Database') || res.error.includes('connection')) {
+        if (errorMessage.includes('Database') || errorMessage.includes('connection')) {
           setError('Server bilan aloqa yo\'q. Keyinroq urinib ko\'ring.')
-        } else if (res.error.includes('timeout')) {
+        } else if (errorMessage.includes('timeout')) {
           setError('So\'rov vaqti tugadi. Internetingizni tekshiring.')
         } else {
-          setError(res.error)
+          setError(errorMessage)
         }
         
         // Handle rate limiting
-        if (res.retryAfter) {
-          onSetRetryAfter(res.retryAfter)
-        } else if (res.error.includes('many')) {
+        const retryAfterHeader = response.headers.get('Retry-After')
+        const retryAfterFromHeader = retryAfterHeader ? Number(retryAfterHeader) : NaN
+        if (typeof payload.retryAfter === 'number' && payload.retryAfter > 0) {
+          onSetRetryAfter(payload.retryAfter)
+        } else if (Number.isFinite(retryAfterFromHeader) && retryAfterFromHeader > 0) {
+          onSetRetryAfter(retryAfterFromHeader)
+        } else if (response.status === 429 || errorMessage.toLowerCase().includes('many')) {
           onSetRetryAfter(DEFAULT_RETRY_AFTER_SECONDS)
         }
         
         Sentry.captureMessage('Login failed', {
           level: 'warning',
           tags: { component: 'LoginPage' },
-          extra: { error: res.error }
+          extra: { error: errorMessage, status: response.status }
         })
         return
       }
 
-      if (res?.success) {
-        // Clear local attempts on success
-        onClearAttempts()
-        setSuccess(true)
-        setFieldErrors({}) // Reset field errors on success
-        
-        // Broadcast login to other tabs
-        broadcastLogin()
-        
-        Sentry.addBreadcrumb({
-          category: 'auth',
-          message: 'Login successful',
-          level: 'info'
-        })
+      // Success
+      onClearAttempts()
+      setSuccess(true)
+      setFieldErrors({})
+      
+      // Broadcast login to other tabs
+      broadcastLogin()
+      
+      Sentry.addBreadcrumb({
+        category: 'auth',
+        message: 'Login successful',
+        level: 'info'
+      })
 
-        // Ensure minimum loading duration for UX
-        const elapsed = Date.now() - startTime
-        if (elapsed < MIN_LOADING_DURATION_MS) {
-          await new Promise(resolve => 
-            setTimeout(resolve, MIN_LOADING_DURATION_MS - elapsed)
-          )
-        }
+      // Ensure minimum loading duration for UX
+      const elapsed = Date.now() - startTime
+      if (elapsed < MIN_LOADING_DURATION_MS) {
+        await new Promise(resolve => 
+          setTimeout(resolve, MIN_LOADING_DURATION_MS - elapsed)
+        )
+      }
 
-        await new Promise(resolve => setTimeout(resolve, SUCCESS_REDIRECT_DELAY_MS))
-        
-        // Redirect with return URL support and error handling
-        try {
-          // Always redirect to dashboard first for better UX
-          // Admin can navigate to /administrator from there
-          const safeReturnUrl = (() => {
-            if (returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
-              if (!returnUrl.includes('://')) {
-                return returnUrl
-              }
+      await new Promise(resolve => setTimeout(resolve, SUCCESS_REDIRECT_DELAY_MS))
+      
+      // Redirect with return URL support va brauzer-level fallback
+      try {
+        const safeReturnUrl = (() => {
+          if (returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
+            if (!returnUrl.includes('://')) {
+              return returnUrl
             }
-            return DEFAULT_RETURN_URL
-          })()
+          }
+          return DEFAULT_RETURN_URL
+        })()
+
+        if (typeof window !== 'undefined') {
+          window.location.href = safeReturnUrl
+        } else {
           router.push(safeReturnUrl)
           router.refresh()
-        } catch (routerError) {
-          // Fallback if router fails
-          setError("Yo'naltirish xatosi. Sahifani yangilang.")
-          Sentry.captureException(routerError, {
-            tags: { component: 'LoginPage', action: 'router-redirect' }
-          })
-        } finally {
-          submitAttempted.current = true
         }
+      } catch (routerError) {
+        setError("Yo'naltirish xatosi. Sahifani yangilang.")
+        Sentry.captureException(routerError, {
+          tags: { component: 'LoginPage', action: 'router-redirect' }
+        })
+      } finally {
+        submitAttempted.current = true
       }
     } catch (error) {
       clearTimeout(timeoutId)

@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
-import { Loader2, RefreshCw } from 'lucide-react';
+import React, { useEffect, useRef, useCallback } from 'react';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import useSWR from 'swr';
+import { RefreshCw } from 'lucide-react';
 import {
   DndContext,
   closestCenter,
@@ -27,7 +28,10 @@ import { DashboardPersonalization } from './DashboardPersonalization';
 import { DashboardFilters } from './dashboard/DashboardFilters';
 import { useDashboardData } from './dashboard/hooks/useDashboardData';
 import { useDashboardConfig } from './dashboard/hooks/useDashboardConfig';
+import { useDashboardRealtime } from './dashboard/hooks/useDashboardRealtime';
 import { renderWidget, WIDGET_SPANS } from './dashboard/WidgetRegistry';
+import { DashboardSkeleton } from './dashboard/DashboardSkeleton';
+import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 
 interface SortableWidgetProps {
@@ -69,19 +73,112 @@ function SortableWidget({ id, className, children }: SortableWidgetProps) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const pathname = usePathname() ?? '/';
+  const searchParams = useSearchParams();
+  const urlPipelineId = searchParams.get('pipelineId') ?? 'all';
+  const urlBranchId = searchParams.get('branchId') ?? 'all';
+  const urlPeriod = searchParams.get('period') ?? 'last7days';
+  const urlStartDate = searchParams.get('startDate') ?? '';
+  const urlEndDate = searchParams.get('endDate') ?? '';
 
-  // Filter state
-  const [pipelineId, setPipelineId] = React.useState<string>('all');
-  const [branchId, setBranchId] = React.useState<string>('all');
-  const [period, setPeriod] = React.useState<string>('last7days');
+  // Filter state: URL dan o'qiladi (reload da saqlanadi)
+  const [pipelineId, setPipelineIdState] = React.useState<string>('all');
+  const [branchId, setBranchIdState] = React.useState<string>('all');
+  const [period, setPeriodState] = React.useState<string>('last7days');
   const [startDate, setStartDate] = React.useState<string>('');
   const [endDate, setEndDate] = React.useState<string>('');
+
+  useEffect(() => {
+    setPipelineIdState(urlPipelineId);
+    setBranchIdState(urlBranchId);
+    setPeriodState(urlPeriod);
+    setStartDate(urlStartDate);
+    setEndDate(urlEndDate);
+  }, [urlPipelineId, urlBranchId, urlPeriod, urlStartDate, urlEndDate]);
+
+  const updateUrlParams = useCallback(
+    (updater: (params: URLSearchParams) => void) => {
+      const params = new URLSearchParams(searchParams.toString());
+      updater(params);
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  const setPipelineId = useCallback(
+    (id: string) => {
+      setPipelineIdState(id);
+      updateUrlParams((params) => {
+        if (id === 'all') params.delete('pipelineId');
+        else params.set('pipelineId', id);
+      });
+    },
+    [updateUrlParams]
+  );
+  const setBranchId = useCallback(
+    (id: string) => {
+      setBranchIdState(id);
+      updateUrlParams((params) => {
+        if (id === 'all') params.delete('branchId');
+        else params.set('branchId', id);
+      });
+    },
+    [updateUrlParams]
+  );
+  const setPeriod = useCallback(
+    (p: string) => {
+      setPeriodState(p);
+      if (p !== 'custom') {
+        setStartDate('');
+        setEndDate('');
+      }
+      updateUrlParams((params) => {
+        params.set('period', p);
+        if (p !== 'custom') {
+          params.delete('startDate');
+          params.delete('endDate');
+        }
+      });
+    },
+    [updateUrlParams]
+  );
+
+  const setCustomStartDate = useCallback(
+    (value: string) => {
+      setStartDate(value);
+      if (period !== 'custom') return;
+      updateUrlParams((params) => {
+        if (value) params.set('startDate', value);
+        else params.delete('startDate');
+      });
+    },
+    [period, updateUrlParams]
+  );
+
+  const setCustomEndDate = useCallback(
+    (value: string) => {
+      setEndDate(value);
+      if (period !== 'custom') return;
+      updateUrlParams((params) => {
+        if (value) params.set('endDate', value);
+        else params.delete('endDate');
+      });
+    },
+    [period, updateUrlParams]
+  );
 
   // Custom hooks
   const { stats, isLoading, refresh } = useDashboardData({
     pipelineId, branchId, period, startDate, endDate
   });
-  const { config, setConfig, fetchConfig, saveConfig } = useDashboardConfig();
+  const { config, setConfig, fetchConfig, saveConfig, saveConfigSilently } = useDashboardConfig();
+  const { data: meData } = useSWR<{ workspace?: { id: string } }>(
+    '/api/me',
+    (url: string) => api.request<{ workspace?: { id: string } }>(url),
+    { revalidateOnFocus: false }
+  );
+  const workspaceId = meData?.workspace?.id;
 
   // DnD sensors
   const sensors = useSensors(
@@ -96,6 +193,7 @@ export default function DashboardPage() {
 
   // Polling for real-time updates
   const refreshRef = useRef(refresh);
+  const dragSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
@@ -105,6 +203,17 @@ export default function DashboardPage() {
     return () => clearInterval(intervalId);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (dragSaveTimeoutRef.current) {
+        clearTimeout(dragSaveTimeoutRef.current);
+        dragSaveTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
+  useDashboardRealtime(workspaceId, refresh);
+
   // Drag and drop handler
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -113,7 +222,13 @@ export default function DashboardPage() {
         const oldIndex = items.findIndex((item) => item.id === active.id);
         const newIndex = items.findIndex((item) => item.id === over.id);
         const newConfig = arrayMove(items, oldIndex, newIndex);
-        saveConfig(newConfig);
+        if (dragSaveTimeoutRef.current) {
+          clearTimeout(dragSaveTimeoutRef.current);
+        }
+        dragSaveTimeoutRef.current = setTimeout(() => {
+          dragSaveTimeoutRef.current = null;
+          void saveConfigSilently(newConfig);
+        }, 350);
         return newConfig;
       });
     }
@@ -134,34 +249,36 @@ export default function DashboardPage() {
     router.push(`/deals?${params.toString()}`);
   };
 
-  // Loading state
+  // Loading state — task sahifasidagi kabi skeleton
   if (isLoading && !stats) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
+
+  // Hide branch widgets when workspace has no branches
+  const hasBranches = (stats?.allBranches?.length ?? 0) > 0
+  const visibleConfig = config
+    .filter((c) => c.visible)
+    .filter((c) => !(c.id === 'branch_performance' && !hasBranches))
 
   return (
     <div className="space-y-6">
       <IntegrationStatusAlerts />
 
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <DashboardFilters
-          period={period}
-          setPeriod={setPeriod}
-          pipelineId={pipelineId}
-          setPipelineId={setPipelineId}
-          branchId={branchId}
-          setBranchId={setBranchId}
-          startDate={startDate}
-          setStartDate={setStartDate}
-          endDate={endDate}
-          setEndDate={setEndDate}
-          allPipelines={stats?.allPipelines ?? []}
-          allBranches={stats?.allBranches ?? []}
-        />
+          <DashboardFilters
+            period={period}
+            setPeriod={setPeriod}
+            pipelineId={pipelineId}
+            setPipelineId={setPipelineId}
+            branchId={branchId}
+            setBranchId={setBranchId}
+            startDate={startDate}
+            setStartDate={setCustomStartDate}
+            endDate={endDate}
+            setEndDate={setCustomEndDate}
+            allPipelines={stats?.allPipelines ?? []}
+            allBranches={stats?.allBranches ?? []}
+          />
 
         <div className="flex items-center gap-2">
           <DashboardPersonalization config={config} onSave={saveConfig} />
@@ -178,11 +295,11 @@ export default function DashboardPage() {
         onDragEnd={handleDragEnd}
       >
         <SortableContext
-          items={config.filter(c => c.visible).map(c => c.id)}
+          items={visibleConfig.map(c => c.id)}
           strategy={rectSortingStrategy}
         >
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2">
-            {config.filter(c => c.visible).map(c => (
+            {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
                 {renderWidget(c.id, { stats, period, pipelineId, navigateToDeals })}
               </SortableWidget>

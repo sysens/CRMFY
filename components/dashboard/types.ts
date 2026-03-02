@@ -97,13 +97,14 @@ export interface DashboardStatsResponse {
   branches: BranchStats[]
   priorityStats: PriorityStats[]
   errorStats: ErrorStats
+  wonCount: number
+  wonCountTrend: number
   wonValueCents: number
   wonValueTrend: number
   totalOpenValueCents: number
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
-  unsortedCount: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]
@@ -119,12 +120,12 @@ export interface DashboardWidgetConfig {
 export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'row1_stats', label: 'Asosiy statistika', visible: true },
   { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
-  { id: 'deal_duration', label: 'O\'rtacha ariza muddati', visible: true },
+  { id: 'deal_duration', label: 'O\'rtacha bitim muddati', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
   { id: 'pipeline_distribution', label: 'Voronkalar bo\'yicha taqsimot', visible: true },
   { id: 'lead_sources', label: 'Talaba manbalari', visible: true },
-  { id: 'top_deals', label: 'Eng yaxshi arizalar', visible: true },
-  { id: 'sales_activity', label: 'Arizalar faolligi', visible: true },
+  { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
+  { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
   { id: 'recent_activity', label: 'Oxirgi harakatlar', visible: true },

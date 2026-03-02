@@ -1,0 +1,101 @@
+'use client'
+
+import { useState } from 'react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import type { University } from './types'
+import { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
+
+interface AddProgramDialogProps {
+  university: University | null
+  onOpenChange: (open: boolean) => void
+  onSubmit: (universityId: string, formData: FormData) => Promise<boolean>
+}
+
+export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProgramDialogProps) {
+  const [degree, setDegree] = useState('BACHELOR')
+  const [currency, setCurrency] = useState('USD')
+
+  if (!university) return null
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    formData.set('degree', degree)
+    formData.set('currency', currency)
+    const ok = await onSubmit(university.id, formData)
+    if (ok) onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={!!university} onOpenChange={() => onOpenChange(false)}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Dastur qo&apos;shish — {university.name}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="program-name">Dastur nomi *</Label>
+            <Input id="program-name" name="name" required placeholder="Masalan: Kompyuter injiniringi" />
+          </div>
+          <div className="space-y-2">
+            <Label>Daraja *</Label>
+            <Select value={degree} onValueChange={setDegree}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Tanlang" />
+              </SelectTrigger>
+              <SelectContent>
+                {DEGREE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="program-language">Til</Label>
+              <Input id="program-language" name="language" defaultValue="Turkish" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="program-duration">Davomiyligi (yil)</Label>
+              <Input id="program-duration" name="durationYears" type="number" min={1} max={10} defaultValue={4} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="program-tuition">Stipendiya / to&apos;lov (ixtiyoriy)</Label>
+              <Input id="program-tuition" name="tuitionFee" type="number" min={0} placeholder="0" />
+            </div>
+            <div className="space-y-2">
+              <Label>Valyuta</Label>
+              <Select value={currency} onValueChange={setCurrency}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Tanlang" />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCY_OPTIONS.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <Button type="submit" className="w-full">Qo&apos;shish</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,62 +1,48 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import Pusher from 'pusher-js'
+import { usePusher } from '@/lib/client/use-pusher'
 
-const PUSHER_KEY = process.env.NEXT_PUBLIC_PUSHER_KEY!
-const PUSHER_CLUSTER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER!
-
-const DASHBOARD_EVENTS = [
-  'deal:created',
-  'deal:updated', 
-  'deal:deleted',
-  'deal_updated',
-  'lead:created',
-  'lead:updated',
-  'lead:converted',
-  'task:created',
-  'task:completed',
-  'new_message',
-  'contact_updated'
-]
-
-let pusherInstance: Pusher | null = null
-
-function getPusher(): Pusher {
-  if (!pusherInstance) {
-    pusherInstance = new Pusher(PUSHER_KEY, {
-      cluster: PUSHER_CLUSTER,
-    })
-  }
-  return pusherInstance
-}
+const DASHBOARD_REFRESH_THROTTLE_MS = 12000
 
 export function useDashboardRealtime(workspaceId: string | undefined, onUpdate: () => void) {
   const onUpdateRef = useRef(onUpdate)
+  const cooldownUntilRef = useRef<number>(0)
+  const scheduledRef = useRef<NodeJS.Timeout | null>(null)
   
   useEffect(() => {
     onUpdateRef.current = onUpdate
   }, [onUpdate])
 
-  useEffect(() => {
-    if (!workspaceId || !PUSHER_KEY) return
-
-    const pusher = getPusher()
-    const channel = pusher.subscribe(`workspace-${workspaceId}`)
-
-    const handler = () => {
+  const triggerRefresh = () => {
+    const now = Date.now()
+    if (now >= cooldownUntilRef.current) {
+      cooldownUntilRef.current = now + DASHBOARD_REFRESH_THROTTLE_MS
       onUpdateRef.current()
+      return
     }
 
-    DASHBOARD_EVENTS.forEach(event => {
-      channel.bind(event, handler)
-    })
+    if (scheduledRef.current) return
+    const waitMs = Math.max(0, cooldownUntilRef.current - now)
+    scheduledRef.current = setTimeout(() => {
+      scheduledRef.current = null
+      cooldownUntilRef.current = Date.now() + DASHBOARD_REFRESH_THROTTLE_MS
+      onUpdateRef.current()
+    }, waitMs)
+  }
 
+  usePusher({
+    workspaceId: workspaceId ?? null,
+    enabled: Boolean(workspaceId),
+    onDealUpdate: triggerRefresh,
+  })
+
+  useEffect(() => {
     return () => {
-      DASHBOARD_EVENTS.forEach(event => {
-        channel.unbind(event, handler)
-      })
-      channel.unsubscribe()
+      if (scheduledRef.current) {
+        clearTimeout(scheduledRef.current)
+        scheduledRef.current = null
+      }
     }
-  }, [workspaceId])
+  }, [])
 }

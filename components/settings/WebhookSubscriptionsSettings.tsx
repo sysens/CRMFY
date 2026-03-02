@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 import { Checkbox } from "@/components/ui/checkbox"
+import { api } from "@/lib/client/api"
 
 interface WebhookSubscription {
   id: string
@@ -68,13 +69,11 @@ const WebhookSubscriptionsSettings = () => {
     setCreating(true)
     setError(null)
     try {
-      const res = await fetch("/api/webhook-subscriptions", {
+      const body = await api.request<{ webhookSubscription: WebhookSubscription }>("/api/webhook-subscriptions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: newSub.url.trim(), events: newSub.events, enabled: newSub.enabled }),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to create webhook subscription")
       const created = body.webhookSubscription as WebhookSubscription
       setDetail(created)
       setSelectedId(created.id)
@@ -120,13 +119,11 @@ const WebhookSubscriptionsSettings = () => {
     setSavingDetail(true)
     setError(null)
     try {
-      const res = await fetch(`/api/webhook-subscriptions/${detail.id}`, {
+      const body = await api.request<{ webhookSubscription: WebhookSubscription }>(`/api/webhook-subscriptions/${detail.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: detail.url.trim(), events: detail.events, enabled: detail.enabled }),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to update subscription")
       setDetail(body.webhookSubscription as WebhookSubscription)
       await loadSubscriptions()
     } catch (err) {
@@ -141,13 +138,11 @@ const WebhookSubscriptionsSettings = () => {
     setRegenerating(true)
     setError(null)
     try {
-      const res = await fetch(`/api/webhook-subscriptions/${detail.id}`, {
+      const body = await api.request<{ webhookSubscription: WebhookSubscription }>(`/api/webhook-subscriptions/${detail.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ regenerateSecret: true }),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to regenerate secret")
       setDetail(body.webhookSubscription as WebhookSubscription)
       await loadSubscriptions()
     } catch (err) {
@@ -161,9 +156,7 @@ const WebhookSubscriptionsSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/webhook-subscriptions/${id}`, { method: "DELETE" })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to delete subscription")
+      await api.request(`/api/webhook-subscriptions/${id}`, { method: "DELETE" })
       await loadSubscriptions()
       if (selectedId === id) {
         setSelectedId(null)

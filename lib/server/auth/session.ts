@@ -36,8 +36,9 @@ import {
   needsSessionRotation,
   rotateSession,
   CachedSession,
+  SESSION_TTL_SECONDS,
 } from "./redis-session"
-import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from "./cookies"
+import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
 
 interface AuthUser {
   id: string
@@ -61,6 +62,8 @@ interface AuthMembership {
   userId: string
   role: Role
   branchId: string | null
+  customRoleId?: string | null
+  customRoleName?: string | null
 }
 
 interface AuthSession {
@@ -82,6 +85,125 @@ export interface AuthContext {
 interface CreateSessionOptions {
   invalidateExisting?: boolean
   maxConcurrentSessions?: number
+}
+
+const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+const REDIS_SESSION_OP_TIMEOUT_MS = Number(process.env.REDIS_SESSION_OP_TIMEOUT_MS || "2000")
+const REDIS_SESSION_ID_REGEX = /^[a-f0-9]{64}$/i
+
+function sanitizeCustomRoleName(name?: string | null): string | null {
+  const normalized = (name ?? "").trim()
+  if (!normalized) return null
+  if (LEGACY_RESERVED_ROLE_NAMES.has(normalized.toLowerCase())) return null
+  return normalized
+}
+
+function getDisplayRole(role: Role, customRoleName?: string | null): string | undefined {
+  if (role === Role.admin) return "admin"
+  return sanitizeCustomRoleName(customRoleName) ?? undefined
+}
+
+function isRedisBackedSessionId(sessionId: string): boolean {
+  return REDIS_SESSION_ID_REGEX.test(sessionId)
+}
+
+async function withOperationTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  operationName: string
+): Promise<T> {
+  let timeoutHandle: NodeJS.Timeout | null = null
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(new Error(`${operationName}_timeout`))
+    }, timeoutMs)
+  })
+
+  try {
+    return await Promise.race([operation, timeoutPromise])
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle)
+  }
+}
+
+async function getDbAuthBySessionId(sessionId: string): Promise<AuthContext | null> {
+  const dbSession = await prisma.session.findUnique({
+    where: { id: sessionId },
+    include: {
+      user: {
+        include: {
+          memberships: {
+            include: {
+              workspace: true,
+              customRole: { select: { id: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  if (!dbSession) return null
+
+  if (dbSession.expiresAt < new Date()) {
+    await prisma.session.deleteMany({ where: { id: sessionId } })
+    return null
+  }
+
+  const membership = dbSession.workspaceId
+    ? dbSession.user.memberships.find((m) => m.workspaceId === dbSession.workspaceId) ?? null
+    : (dbSession.user.memberships[0] ?? null)
+
+  if (dbSession.workspaceId && !membership) {
+    logger.warn(
+      { sessionId, workspaceId: dbSession.workspaceId, userId: dbSession.userId },
+      "[Session] DB session membership not found, invalidating"
+    )
+    await prisma.session.deleteMany({ where: { id: sessionId } })
+    return null
+  }
+
+  const workspace = membership?.workspace ?? null
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
+
+  return {
+    session: {
+      id: dbSession.id,
+      userId: dbSession.userId,
+      workspaceId: dbSession.workspaceId,
+      ipAddress: dbSession.ipAddress ?? "unknown",
+      userAgent: dbSession.userAgent ?? "unknown",
+      expiresAt: dbSession.expiresAt,
+    },
+    user: {
+      id: dbSession.user.id,
+      email: dbSession.user.email,
+      name: dbSession.user.name,
+      avatarUrl: dbSession.user.avatarUrl,
+      isAdmin: dbSession.user.isAdmin,
+      createdAt: dbSession.user.createdAt,
+    },
+    workspace: workspace
+      ? {
+          id: workspace.id,
+          name: workspace.name,
+          hasBranches: workspace.hasBranches,
+          autoAssignLeads: workspace.autoAssignLeads,
+          createdAt: workspace.createdAt,
+        }
+      : null,
+    membership: membership
+      ? {
+          workspaceId: membership.workspaceId,
+          userId: membership.userId,
+          role: membership.role,
+          branchId: membership.branchId,
+          customRoleId: membership.customRoleId ?? null,
+          customRoleName: cleanedCustomRoleName,
+        }
+      : null,
+  }
 }
 
 function cachedToAuthContext(cached: CachedSession): AuthContext {
@@ -114,7 +236,96 @@ function cachedToAuthContext(cached: CachedSession): AuthContext {
       userId: cached.membership.userId,
       role: cached.membership.role as Role,
       branchId: cached.membership.branchId,
+      customRoleId: cached.membership.customRoleId ?? null,
+      customRoleName: sanitizeCustomRoleName(cached.membership.customRoleName ?? null),
     } : null,
+  }
+}
+
+async function syncCachedMembership(
+  sessionId: string,
+  cached: CachedSession
+): Promise<CachedSession | null> {
+  const workspaceId = cached.session.workspaceId
+  if (!workspaceId) return cached
+
+  try {
+    const membership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: cached.user.id,
+        },
+      },
+      include: {
+        workspace: true,
+        customRole: {
+          select: { id: true, name: true },
+        },
+      },
+    })
+
+    if (!membership) {
+      logger.info(
+        { sessionId, workspaceId, userId: cached.user.id },
+        "[Session] Membership not found, invalidating session"
+      )
+      await deleteRedisSession(sessionId)
+      return null
+    }
+
+    const cleanedCustomRoleName = sanitizeCustomRoleName(membership.customRole?.name ?? null)
+    const workspaceInfo = {
+      id: membership.workspace.id,
+      name: membership.workspace.name,
+      hasBranches: membership.workspace.hasBranches,
+      autoAssignLeads: membership.workspace.autoAssignLeads ?? false,
+    }
+    const membershipInfo = {
+      workspaceId: membership.workspaceId,
+      userId: membership.userId,
+      role: membership.role,
+      branchId: membership.branchId,
+      customRoleId: membership.customRoleId,
+      customRoleName: cleanedCustomRoleName,
+    }
+
+    const cachedRoleName = sanitizeCustomRoleName(cached.membership?.customRoleName ?? null)
+    const shouldRefreshCache =
+      !cached.workspace ||
+      !cached.membership ||
+      cached.workspace.id !== workspaceInfo.id ||
+      cached.workspace.name !== workspaceInfo.name ||
+      cached.workspace.hasBranches !== workspaceInfo.hasBranches ||
+      (cached.workspace.autoAssignLeads ?? false) !== workspaceInfo.autoAssignLeads ||
+      cached.membership.workspaceId !== membershipInfo.workspaceId ||
+      cached.membership.userId !== membershipInfo.userId ||
+      cached.membership.role !== membershipInfo.role ||
+      (cached.membership.branchId ?? null) !== (membershipInfo.branchId ?? null) ||
+      (cached.membership.customRoleId ?? null) !== (membershipInfo.customRoleId ?? null) ||
+      cachedRoleName !== membershipInfo.customRoleName
+
+    if (!shouldRefreshCache) {
+      return cached
+    }
+
+    await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
+
+    return {
+      ...cached,
+      session: {
+        ...cached.session,
+        workspaceId: workspaceInfo.id,
+      },
+      workspace: workspaceInfo,
+      membership: membershipInfo,
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, sessionId, workspaceId, userId: cached.user.id },
+      "[Session] Failed to sync cached membership"
+    )
+    return cached
   }
 }
 
@@ -123,16 +334,58 @@ export async function getSession() {
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
   if (!sessionId) return null
 
-  const cached = await getRedisSession(sessionId)
-  if (!cached) return null
+  if (isRedisBackedSessionId(sessionId)) {
+    try {
+      const cached = await withOperationTimeout(
+        getRedisSession(sessionId),
+        REDIS_SESSION_OP_TIMEOUT_MS,
+        "get_redis_session"
+      )
+      if (cached) {
+        return {
+          id: cached.user.id,
+          email: cached.user.email,
+          name: cached.user.name,
+          avatarUrl: cached.user.avatarUrl,
+          isAdmin: cached.user.isAdmin,
+        }
+      }
+    } catch (error) {
+      logger.warn({ err: error, sessionId }, "[Session] Redis getSession failed, trying DB fallback")
+    }
+  }
+
+  const dbAuth = await getDbAuthBySessionId(sessionId)
+  if (!dbAuth) return null
 
   return {
-    id: cached.user.id,
-    email: cached.user.email,
-    name: cached.user.name,
-    avatarUrl: cached.user.avatarUrl,
-    isAdmin: cached.user.isAdmin,
+    id: dbAuth.user.id,
+    email: dbAuth.user.email,
+    name: dbAuth.user.name,
+    avatarUrl: dbAuth.user.avatarUrl,
+    isAdmin: dbAuth.user.isAdmin,
   }
+}
+
+export async function getAuthBySessionId(sessionId: string): Promise<AuthContext | null> {
+  if (isRedisBackedSessionId(sessionId)) {
+    try {
+      const cached = await withOperationTimeout(
+        getRedisSession(sessionId),
+        REDIS_SESSION_OP_TIMEOUT_MS,
+        "get_auth_by_session_id_redis"
+      )
+      if (cached) {
+        const syncedCached = await syncCachedMembership(sessionId, cached)
+        if (!syncedCached) return null
+        return cachedToAuthContext(syncedCached)
+      }
+    } catch (error) {
+      logger.warn({ err: error, sessionId }, "[Session] Redis lookup failed in getAuthBySessionId, trying DB fallback")
+    }
+  }
+
+  return getDbAuthBySessionId(sessionId)
 }
 
 export async function createSession(
@@ -147,8 +400,13 @@ export async function createSession(
   const userAgent = req?.headers.get("user-agent") || "unknown"
 
   if (invalidateExisting) {
-    await deleteAllUserSessions(userId)
-    await deleteAllUserRefreshTokens(userId)
+    void deleteAllUserSessions(userId).catch((error) => {
+      logger.warn({ err: error, userId }, "[Session] Failed to invalidate Redis sessions")
+    })
+    void deleteAllUserRefreshTokens(userId).catch((error) => {
+      logger.warn({ err: error, userId }, "[Session] Failed to invalidate Redis refresh tokens")
+    })
+    await prisma.session.deleteMany({ where: { userId } })
 
     logger.info({ userId }, "[Session Security] Invalidated existing sessions for user")
   }
@@ -158,7 +416,12 @@ export async function createSession(
     include: {
       memberships: {
         where: workspaceId ? { workspaceId } : undefined,
-        include: { workspace: true },
+        include: {
+          workspace: true,
+          customRole: {
+            select: { id: true, name: true },
+          },
+        },
         take: 1,
       },
     },
@@ -186,22 +449,47 @@ export async function createSession(
     autoAssignLeads: workspace.autoAssignLeads,
   } : null
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
   const membershipInfo = membership ? {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: cleanedCustomRoleName,
   } : null
 
-  const sessionData = await createRedisSession(
-    userId,
-    workspaceId,
-    userInfo,
-    workspaceInfo,
-    membershipInfo,
-    ipAddress,
-    userAgent
-  )
+  let sessionData: { id: string; expiresAt: string }
+  try {
+    sessionData = await withOperationTimeout(
+      createRedisSession(
+        userId,
+        workspaceId,
+        userInfo,
+        workspaceInfo,
+        membershipInfo,
+        ipAddress,
+        userAgent
+      ),
+      REDIS_SESSION_OP_TIMEOUT_MS,
+      "create_redis_session"
+    )
+  } catch (error) {
+    logger.warn({ err: error, userId }, "[Session] Redis unavailable, falling back to DB session")
+    const now = new Date()
+    const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000)
+    const dbSession = await prisma.session.create({
+      data: {
+        userId,
+        workspaceId,
+        expiresAt,
+        ipAddress,
+        userAgent,
+      },
+      select: { id: true, expiresAt: true },
+    })
+    sessionData = { id: dbSession.id, expiresAt: dbSession.expiresAt.toISOString() }
+  }
 
   return {
     session: {
@@ -221,12 +509,18 @@ export async function createRefreshToken(userId: string, req?: NextRequest) {
 }
 
 export async function deleteSession(sessionId: string) {
-  await deleteRedisSession(sessionId)
+  await Promise.allSettled([
+    deleteRedisSession(sessionId),
+    prisma.session.deleteMany({ where: { id: sessionId } }),
+  ])
 }
 
 export async function invalidateAllUserSessions(userId: string) {
-  await deleteAllUserSessions(userId)
-  await deleteAllUserRefreshTokens(userId)
+  await Promise.allSettled([
+    deleteAllUserSessions(userId),
+    deleteAllUserRefreshTokens(userId),
+    prisma.session.deleteMany({ where: { userId } }),
+  ])
 }
 
 function validateSessionContext(cached: CachedSession, req: NextRequest): { valid: boolean; reason?: string } {
@@ -255,34 +549,54 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
   const sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value
 
   if (sessionId) {
-    const cached = await getRedisSession(sessionId)
-    if (cached) {
-      const contextCheck = validateSessionContext(cached, req)
-      if (!contextCheck.valid) {
-        logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
-        await deleteRedisSession(sessionId)
-        return null
-      }
-
-      if (needsSessionRotation(cached)) {
-        const rotated = await rotateSession(sessionId)
-        if (rotated) {
-          try {
-            const cookieStore = await cookies()
-            cookieStore.set(SESSION_COOKIE_NAME, rotated.newSessionId, {
-              httpOnly: true,
-              secure: process.env.NODE_ENV === "production",
-              sameSite: "strict",
-              path: "/",
-              expires: new Date(rotated.session.session.expiresAt),
-            })
-          } catch (error) {
-            logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
+    if (isRedisBackedSessionId(sessionId)) {
+      try {
+        const cached = await withOperationTimeout(
+          getRedisSession(sessionId),
+          REDIS_SESSION_OP_TIMEOUT_MS,
+          "get_auth_redis_session"
+        )
+        if (cached) {
+          const syncedCached = await syncCachedMembership(sessionId, cached)
+          if (!syncedCached) {
+            return null
           }
-          return cachedToAuthContext(rotated.session)
+
+          const contextCheck = validateSessionContext(syncedCached, req)
+          if (!contextCheck.valid) {
+            logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
+            await deleteRedisSession(sessionId)
+            return null
+          }
+
+          if (needsSessionRotation(syncedCached)) {
+            const rotated = await rotateSession(sessionId)
+            if (rotated) {
+              try {
+                const cookieStore = await cookies()
+                cookieStore.set(SESSION_COOKIE_NAME, rotated.newSessionId, {
+                  httpOnly: true,
+                  secure: shouldUseSecureCookies(req),
+                  sameSite: "strict",
+                  path: "/",
+                  expires: new Date(rotated.session.session.expiresAt),
+                })
+              } catch (error) {
+                logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
+              }
+              return cachedToAuthContext(rotated.session)
+            }
+          }
+          return cachedToAuthContext(syncedCached)
         }
+      } catch (error) {
+        logger.warn({ err: error, sessionId }, "[Session] Redis auth lookup failed, trying DB fallback")
       }
-      return cachedToAuthContext(cached)
+    }
+
+    const dbAuth = await getDbAuthBySessionId(sessionId)
+    if (dbAuth) {
+      return dbAuth
     }
   }
 
@@ -307,7 +621,12 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     where: { id: refreshData.userId },
     include: {
       memberships: {
-        include: { workspace: true },
+        include: {
+          workspace: true,
+          customRole: {
+            select: { id: true, name: true },
+          },
+        },
         take: 1,
       },
     },
@@ -338,11 +657,14 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     autoAssignLeads: workspace.autoAssignLeads,
   } : null
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
   const membershipInfo = membership ? {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: cleanedCustomRoleName,
   } : null
 
   const sessionData = await createRedisSession(
@@ -359,7 +681,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     const cookieStore = await cookies()
     cookieStore.set(SESSION_COOKIE_NAME, sessionData.id, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookies(req),
       sameSite: "strict",
       path: "/",
       expires: new Date(sessionData.expiresAt),
@@ -397,6 +719,8 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       userId: membership.userId,
       role: membership.role,
       branchId: membership.branchId,
+      customRoleId: membership.customRoleId,
+      customRoleName: cleanedCustomRoleName,
     } : null,
   }
 }
@@ -404,7 +728,12 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
 export async function switchWorkspace(sessionId: string, workspaceId: string, userId: string): Promise<boolean> {
   const membership = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
-    include: { workspace: true },
+    include: {
+      workspace: true,
+      customRole: {
+        select: { id: true, name: true },
+      },
+    },
   })
 
   if (!membership) {
@@ -417,17 +746,35 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     hasBranches: membership.workspace.hasBranches,
   }
 
+  const cleanedCustomRoleName = sanitizeCustomRoleName(membership.customRole?.name ?? null)
   const membershipInfo = {
     workspaceId: membership.workspaceId,
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    customRoleId: membership.customRoleId,
+    customRoleName: cleanedCustomRoleName,
   }
 
-  return updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
+  let updatedRedis = false
+  try {
+    updatedRedis = await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
+  } catch (error) {
+    logger.warn({ err: error, sessionId, userId }, "[Session] Redis workspace switch failed, trying DB fallback")
+  }
+  if (updatedRedis) return true
+
+  const updated = await prisma.session.updateMany({
+    where: { id: sessionId, userId },
+    data: { workspaceId },
+  })
+
+  return updated.count > 0
 }
 
 export function sanitizeAuth(auth: AuthContext) {
+  const cleanedCustomRoleName = sanitizeCustomRoleName(auth.membership?.customRoleName ?? null)
+
   return {
     user: {
       id: auth.user.id,
@@ -447,14 +794,16 @@ export function sanitizeAuth(auth: AuthContext) {
       workspaceId: auth.membership.workspaceId,
       role: auth.membership.role,
       userId: auth.membership.userId,
+      customRoleId: auth.membership.customRoleId,
+      customRoleName: cleanedCustomRoleName,
+      displayRole: getDisplayRole(auth.membership.role, cleanedCustomRoleName),
     } : null,
   }
 }
 
 export const ROLE_RANK: Record<Role, number> = {
-  [Role.agent]: 1,
-  [Role.manager]: 2,
-  [Role.admin]: 3,
-}
+  custom: 1,
+  admin: 2,
+} as const
 
 export const getAuthSession = getSession

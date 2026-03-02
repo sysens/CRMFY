@@ -5,6 +5,7 @@ import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-reac
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton'
 import { 
   Table, 
   TableBody, 
@@ -23,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { api } from '@/lib/client/api';
 
 interface TrashItem {
   id: string;
@@ -65,19 +67,13 @@ export default function TrashPage() {
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      const res = await fetch('/api/admin/trash/restore', {
+      await api.request('/api/admin/trash/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-
-      if (res.ok) {
-        toast.success('Element muvaffaqiyatli tiklandi');
-        fetchTrash();
-      } else {
-        const data = await res.json();
-        toast.error(data.error || 'Elementni tiklashda xatolik');
-      }
+      toast.success('Element muvaffaqiyatli tiklandi');
+      void fetchTrash();
     } catch {
       toast.error('Tiklashda xatolik');
     } finally {
@@ -89,19 +85,13 @@ export default function TrashPage() {
   const handlePurge = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      const res = await fetch('/api/admin/trash/purge', {
+      await api.request('/api/admin/trash/purge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-
-      if (res.ok) {
-        toast.success('Element butunlay o\'chirildi');
-        fetchTrash();
-      } else {
-        const data = await res.json();
-        toast.error(data.error || 'O\'chirishda xatolik');
-      }
+      toast.success('Element butunlay o\'chirildi');
+      void fetchTrash();
     } catch {
       toast.error('O\'chirishda xatolik');
     } finally {
@@ -211,9 +201,19 @@ export default function TrashPage() {
           </TableHeader>
           <TableBody>
             {loading ? (
-              <TableRow>
-                <TableCell colSpan={4} className="text-center py-10">Yuklanmoqda...</TableCell>
-              </TableRow>
+              Array.from({ length: 6 }).map((_, index) => (
+                <TableRow key={`trash-loading-${index}`}>
+                  <TableCell><Skeleton className="h-5 w-40" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-20" /></TableCell>
+                  <TableCell><Skeleton className="h-5 w-36" /></TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Skeleton className="h-8 w-20" />
+                      <Skeleton className="h-8 w-20" />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
             ) : filteredItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">

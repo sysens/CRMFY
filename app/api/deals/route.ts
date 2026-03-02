@@ -2,11 +2,13 @@ import { TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateDealCache } from "@/lib/server/cache"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
-import { isAgent } from "@/lib/server/tenant"
 import { autoAssignDeal } from "@/lib/server/assignment"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
@@ -32,6 +34,10 @@ async function serializeDeal(workspaceId: string, dealId: string) {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "deals", "view"))) {
+    return forbidden("Missing permission: deals:view")
+  }
+
   const url = new URL(req.url)
   const validation = dealSearchSchema.safeParse(Object.fromEntries(url.searchParams))
 
@@ -40,13 +46,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, page, limit, pipelineId, stageId, contactId, ownerId, status, leadSource, leadSourceId } = validation.data
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
 
   const result = await dealService.findMany({
     workspaceId: auth.workspace.id,
     pipelineId,
     stageId,
     contactId,
-    ownerId: isAgent(auth) ? auth.user.id : ownerId,
+    ownerId: canViewAllDeals ? ownerId : auth.user.id,
     status,
     q: q ? sanitizeSearchQuery(q) : undefined,
     leadSource: leadSource ? slugifyLeadSource(leadSource) : undefined,
@@ -67,6 +74,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "deals", "create"))) {
+    return forbidden("Missing permission: deals:create")
+  }
+
   const parsed = dealCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -83,18 +94,30 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Stage does not belong to pipeline")
   }
 
+  let contactId = body.contactId
   if (body.contactId) {
     const contact = await prisma.contact.findFirst({ where: { id: body.contactId, workspaceId } })
     if (!contact) return notFound("Contact not found")
+  } else if (body.contactName?.trim()) {
+    const contact = await prisma.contact.create({
+      data: {
+        workspaceId,
+        name: body.contactName.trim(),
+      },
+    })
+    contactId = contact.id
   }
 
   let ownerId = body.ownerId
-  if (isAgent(auth)) {
+  const canEditAllDeals = await hasPermissionForAuth(auth, "deals:edit_all")
+  if (!canEditAllDeals) {
     if (ownerId && ownerId !== auth.user.id) {
-      return forbidden("Agents can only create their own deals")
+      return forbidden("Siz faqat o'zingizga biriktiriladigan bitim yarata olasiz")
     }
     ownerId = auth.user.id
   }
+  // Yaratuvchi ko'rinishi uchun: owner tanlanmasa, joriy foydalanuvchi owner qilinadi
+  if (ownerId == null) ownerId = auth.user.id
 
   if (ownerId) {
     const member = await prisma.workspaceMember.findUnique({
@@ -116,12 +139,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     leadSourceSlug = source.slug
   }
 
+  const initialStatus = getStatusFromStageType(stage.stageType)
   const deal = await prisma.deal.create({
     data: {
       workspaceId,
       pipelineId: body.pipelineId,
       stageId: stage.id,
-      contactId: body.contactId,
+      contactId: contactId ?? undefined,
       ownerId,
       title: body.title.charAt(0).toUpperCase() + body.title.slice(1),
       valueCents: body.valueCents ?? 0,
@@ -133,6 +157,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       utmCampaign: body.utmCampaign,
       utmTerm: body.utmTerm,
       utmContent: body.utmContent,
+      status: initialStatus,
+      ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     },
   })
 
@@ -168,6 +194,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     entityId: deal.id,
     payload: { pipelineId: deal.pipelineId, stageId: deal.stageId, leadSourceId: deal.leadSourceId },
   })
+
+  await invalidateDealCache(deal.id, workspaceId)
 
   const result = await serializeDeal(workspaceId, deal.id)
   return jsonSuccess({ deal: result })

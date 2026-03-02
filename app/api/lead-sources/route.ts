@@ -1,10 +1,10 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { requireRole } from "@/lib/server/tenant"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { leadSourceService, slugifyLeadSource } from "@/lib/server/services"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -33,10 +33,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.manager)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))

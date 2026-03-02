@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Loader2 } from "lucide-react"
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 function SetupPasswordForm() {
   const router = useRouter()
@@ -36,7 +37,7 @@ function SetupPasswordForm() {
     setError('')
 
     try {
-      const res = await fetch('/api/auth/setup-password', {
+      const res = await fetchWithCsrf('/api/auth/setup-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password })

@@ -1,7 +1,7 @@
 'use client'
 
-import React, { createContext, useContext, useState, useEffect } from 'react'
-import * as Sentry from '@sentry/nextjs'
+import React, { createContext, useContext, useState } from 'react'
+import useSWR from 'swr'
 import { useDealsKanban } from '../hooks/useDealsKanban'
 import { useBulkActions } from '../hooks/useBulkActions'
 import { useStageManagement } from '../hooks/useStageManagement'
@@ -14,17 +14,26 @@ interface DealsContextType {
   stageManagement: ReturnType<typeof useStageManagement>
   dragDrop: ReturnType<typeof useDealDragDrop>
   userRole: string | null
-  isUnsortedPanelOpen: boolean
-  setIsUnsortedPanelOpen: (open: boolean) => void
+  canSelectDeals: boolean
+  pipelinePermissions: {
+    canCreate: boolean
+    canEdit: boolean
+    canDelete: boolean
+  }
   selectedDealId: string | null
   setSelectedDealId: (id: string | null) => void
 }
 
 const DealsContext = createContext<DealsContextType | undefined>(undefined)
 
+const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))))
+
+const permissionsFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))))
+
 export function DealsProvider({ children }: { children: React.ReactNode }) {
   const kanban = useDealsKanban()
-  const bulkActions = useBulkActions(kanban.fetchBoard)
   const stageManagement = useStageManagement(kanban.fetchBoard)
   const dragDrop = useDealDragDrop(
     kanban.columns,
@@ -33,26 +42,25 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     kanban.fetchBoard
   )
 
-  const [userRole, setUserRole] = useState<string | null>(null)
-  const [isUnsortedPanelOpen, setIsUnsortedPanelOpen] = useState(false)
-  const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
+  const { data: meData } = useSWR<{ membership?: { role: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
+  const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
+    '/api/me/permissions',
+    permissionsFetcher,
+    { revalidateOnFocus: false }
+  )
+  const userRole = meData?.membership?.role ?? null
+  const isAdmin = userRole === 'admin'
+  const dealsPermissions = permissionData?.permissions?.deals
+  const dealStagesPermissions = permissionData?.permissions?.deal_stages ?? permissionData?.permissions?.stages
+  const canSelectDeals = isAdmin || !!dealsPermissions?.delete
+  const bulkActions = useBulkActions(kanban.fetchBoard, canSelectDeals)
+  const pipelinePermissions = {
+    canCreate: isAdmin || !!dealStagesPermissions?.create,
+    canEdit: isAdmin || !!dealStagesPermissions?.edit,
+    canDelete: isAdmin || !!dealStagesPermissions?.delete,
+  }
 
-  useEffect(() => {
-    async function getMe() {
-      try {
-        const res = await fetch('/api/me')
-        if (res.ok) {
-          const data = await res.json()
-          setUserRole(data.membership.role)
-        }
-      } catch (err) {
-        Sentry.captureException(err, {
-          tags: { component: 'DealsContext', action: 'fetch-user-info' },
-        })
-      }
-    }
-    getMe()
-  }, [])
+  const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
 
   const value = {
     kanban,
@@ -60,10 +68,10 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     stageManagement,
     dragDrop,
     userRole,
-    isUnsortedPanelOpen,
-    setIsUnsortedPanelOpen,
+    canSelectDeals,
+    pipelinePermissions,
     selectedDealId,
-    setSelectedDealId
+    setSelectedDealId,
   }
 
   return (

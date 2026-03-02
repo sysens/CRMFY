@@ -348,7 +348,7 @@ describe('LoginPage', () => {
     it('should render all required form elements', () => {
       render(<LoginPage />)
 
-      expect(screen.getByText('EduCRM')).toBeInTheDocument()
+      expect(screen.getByText('CRMFY')).toBeInTheDocument()
       expect(screen.getByText("Ta'lim agentligingiz hisobiga kiring")).toBeInTheDocument()
       expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
       expect(screen.getByLabelText(/parol/i)).toBeInTheDocument()

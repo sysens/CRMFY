@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, canAccessEntity, isAgent } from "@/lib/server/permissions"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { recordTimelineEvent } from "@/lib/server/events"
@@ -42,22 +43,19 @@ const updateSchema = z.object({
   customFields: z.array(customFieldValueSchema).optional(),
 })
 
-import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
-
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ip = getIP(req)
-  const rateLimit = await checkApiRateLimit(`deal_get:${ip}`, 100, 60) // 100 requests per minute
-  if (!rateLimit.allowed) return NextResponse.json({ error: "Too many requests", retryAfter: rateLimit.retryAfter }, { status: 429 })
-
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "view"))) {
+    return NextResponse.json({ error: "Missing permission: deals:view" }, { status: 403 })
+  }
 
   const { id } = await params
   const deal = await serializeDeal(auth.workspace.id, id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  if (!canAccessEntity(auth, deal, "deals:view_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden: No access to this deal" }, { status: 403 })
   }
 
@@ -69,6 +67,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: deals:edit" }, { status: 403 })
+  }
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -80,9 +83,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const deal = await prisma.deal.findFirst({ where: { id: id, workspaceId, deletedAt: null } })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  if (!canAccessEntity(auth, deal, "deals:edit_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
   }
+  const canEditAllDeals = await hasPermissionForAuth(auth, "deals:edit_all")
 
   // Handle versioning/optimistic locking
   const currentVersion = parseInt(req.headers.get("x-deal-version") || "0")
@@ -134,7 +138,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   // Helper for owner
   const handleOwner = async () => {
     if (body.ownerId === undefined) return {}
-    if (isAgent(auth) && body.ownerId !== auth.user.id) throw new Error("Agents cannot reassign deals")
+    if (!canEditAllDeals && body.ownerId !== auth.user.id) {
+      throw new Error("Siz faqat o'zingizga biriktirilgan bitimni tanlashingiz mumkin")
+    }
     if (body.ownerId === null) return { owner: { disconnect: true } }
     const member = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: body.ownerId } },
@@ -230,6 +236,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (!(await hasResourceActionForAuth(auth, "deals", "delete"))) {
+    return NextResponse.json({ error: "Missing permission: deals:delete" }, { status: 403 })
+  }
 
   const workspaceId = auth.workspace.id
   const deal = await prisma.deal.findFirst({
@@ -237,7 +248,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   
-  if (!canAccessEntity(auth, deal, "deals:delete_all")) {
+  if (!(await canAccessEntity(auth, deal, "deals:delete_all"))) {
     return NextResponse.json({ error: "Forbidden: No delete access" }, { status: 403 })
   }
 

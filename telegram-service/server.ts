@@ -1,4 +1,6 @@
-import 'dotenv/config'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { config as loadDotenv } from 'dotenv'
 import { handleAuthRequest } from './handlers/auth'
 import { handleActivateClient } from './handlers/activate-client'
 import { initializeTelegramClients, startTempClientCleanup } from './clients'
@@ -10,10 +12,26 @@ import { startHttpServer } from './http-server'
 import { logger } from './utils/logger'
 import { initRedis, telegramChannels } from './utils/redis'
 import { handleDownloadMedia } from './handlers/download-media'
+import { handleDownloadProfilePhoto } from './handlers/download-profile-photo'
 import { handleSendMessage } from './handlers/send'
+import { handleMarkChatRead } from './handlers/mark-read'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
 import { updateActivity } from './utils/connection-manager'
+function loadEnvironment(): void {
+  const candidates = [
+    resolve(process.cwd(), '.env'),
+    resolve(process.cwd(), '..', '.env'),
+  ]
+
+  for (const envPath of candidates) {
+    if (!existsSync(envPath)) continue
+    loadDotenv({ path: envPath, override: false })
+  }
+}
+
+loadEnvironment()
+
 
 // ✅ Validate encryption key on startup
 const ENCRYPTION_KEY = process.env.TELEGRAM_ENCRYPTION_KEY
@@ -69,7 +87,9 @@ if (subscriber) {
     channels.getMe,
     channels.disconnect,
     channels.downloadMedia,
+    channels.downloadProfilePhoto,
     channels.activateClient,
+    channels.markRead,
     (err) => {
       if (err) {
         logger.error('Failed to subscribe:', err)
@@ -80,7 +100,7 @@ if (subscriber) {
   )
 
   messageHandler = async (channel: string, message: string) => {
-    // ✅ Track operation for graceful shutdown
+    logger.info(`[Telegram Redis] Kelgan xabar – channel=${channel} messageLength=${message.length} (prefix Railway va Render da bir xil bo‘lishi kerak)`)
     const operation = (async () => {
       try {
         const data = JSON.parse(message)
@@ -109,8 +129,14 @@ if (subscriber) {
           case channels.downloadMedia:
             await handleDownloadMedia(publisher, data)
             break
+          case channels.downloadProfilePhoto:
+            await handleDownloadProfilePhoto(publisher, data)
+            break
           case channels.activateClient:
             await handleActivateClient(publisher, data)
+            break
+          case channels.markRead:
+            await handleMarkChatRead(publisher, data)
             break
         }
 
@@ -250,6 +276,12 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 
 process.on('unhandledRejection', (reason, promise) => {
+  const msg = reason instanceof Error ? reason.message : String(reason)
+  // TIMEOUT (GramJS update loop) – process o'chmasin, client reconnect qiladi
+  if (msg === 'TIMEOUT') {
+    logger.warn('Unhandled TIMEOUT (update loop), service continues')
+    return
+  }
   logger.error('Unhandled Rejection at:', promise, 'reason:', reason)
 })
 
@@ -257,3 +289,4 @@ process.on('uncaughtException', (error) => {
   logger.error('Uncaught Exception:', error)
   process.exit(1)
 })
+

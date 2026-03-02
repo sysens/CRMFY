@@ -4,7 +4,7 @@ import { uploadFile } from "@/lib/server/storage"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { scanFile } from "@/lib/server/scanner"
 import { logger } from "@/lib/server/logger"
-import { inngest } from "@/lib/server/inngest/client"
+import { enqueuePdfProcessingJob, type PdfEntityType } from "@/lib/server/pdf-processing"
 
 const ALLOWED_MIME_TYPES = [
   "image/jpeg",
@@ -21,6 +21,10 @@ const ALLOWED_MIME_TYPES = [
 
 const DANGEROUS_EXTENSIONS = [".html", ".htm", ".svg", ".exe", ".js", ".php", ".sh", ".bat"]
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+
+function isPdfEntityType(value: string): value is PdfEntityType {
+  return value === "contact" || value === "deal" || value === "lead"
+}
 
 export const POST = withAuth(async (req, auth) => {
   const ip = getIP(req)
@@ -73,17 +77,14 @@ export const POST = withAuth(async (req, auth) => {
     const filename = `uploads/${auth.workspace?.id || "public"}/${Date.now()}-${sanitizedName}`
     const url = await uploadFile(buffer, filename, file.type)
 
-    if (file.type === "application/pdf" && entityType && entityId && auth.workspace) {
-      await inngest.send({
-        name: "crm/file.process-pdf",
-        data: {
-          workspaceId: auth.workspace.id,
-          fileUrl: url,
-          fileName: file.name,
-          entityType: entityType as "contact" | "deal" | "lead",
-          entityId,
-          fieldDefinitionId: fieldDefinitionId || undefined,
-        },
+    if (file.type === "application/pdf" && entityType && entityId && auth.workspace && isPdfEntityType(entityType)) {
+      await enqueuePdfProcessingJob({
+        workspaceId: auth.workspace.id,
+        fileUrl: url,
+        fileName: file.name,
+        entityType,
+        entityId,
+        fieldDefinitionId: fieldDefinitionId || undefined,
       })
     }
 

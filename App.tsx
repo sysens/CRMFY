@@ -8,7 +8,6 @@ import DashboardPage from './components/DashboardPage';
 import { DealsBoard } from './components/DealsBoard';
 import { InboxPage } from './components/InboxPage';
 import { TasksPage } from './components/TasksPage';
-import { ListsPage } from './components/ListsPage';
 
 export default function App() {
   // In a real Next.js app, this state would be handled by the URL via usePathname
@@ -20,7 +19,6 @@ export default function App() {
       {currentView === 'deals' && <DealsBoard />}
       {currentView === 'inbox' && <InboxPage />}
       {currentView === 'tasks' && <TasksPage />}
-      {currentView === 'lists' && <ListsPage />}
     </MainLayout>
   );
 }

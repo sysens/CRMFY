@@ -246,20 +246,6 @@ export class ReportService {
           take: QUERY_LIMIT,
         })
 
-      case "commissions":
-        return prisma.commissionEarning.findMany({
-          where: where as Prisma.CommissionEarningWhereInput,
-          include: {
-            application: {
-              include: {
-                contact: { select: { id: true, name: true } },
-                university: { select: { id: true, name: true } },
-              },
-            },
-          },
-          take: QUERY_LIMIT,
-        })
-
       default:
         return []
     }

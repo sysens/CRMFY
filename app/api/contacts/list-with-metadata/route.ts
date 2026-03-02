@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermission } from "@/lib/server/permissions"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
+  }
+
   const url = new URL(req.url)
   const validation = contactSearchSchema.safeParse(Object.fromEntries(url.searchParams))
   if (!validation.success) {
@@ -21,13 +25,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const take = limit
   const workspaceId = auth.workspace.id
 
-  const canViewAll = hasPermission(auth.member.role, "contacts:view_all")
-
   const where: Prisma.ContactWhereInput = {
     workspaceId,
     deletedAt: null,
     ...(includeArchived ? {} : { archivedAt: null }),
-    ...(!canViewAll ? { ownerId: auth.user.id } : ownerId ? { ownerId } : {}),
+    ...(ownerId ? { ownerId } : {}),
   }
 
   if (q) {
@@ -67,6 +69,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         name: true,
         email: true,
         phone: true,
+        avatarUrl: true,
         archivedAt: true,
         createdAt: true,
         ownerId: true,
@@ -120,7 +123,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       orderBy: { order: "asc" },
     }),
     prisma.workspaceMember.findMany({
-      where: { workspaceId },
+      where: {
+        workspaceId,
+      },
       select: {
         user: {
           select: {

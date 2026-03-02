@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Upload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import {
   FileTypeSelector,
   CheckTypeSelector,
@@ -42,7 +43,7 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
 
   const handleUpload = async () => {
     if (!file) return;
-
+    
     setUploading(true);
     setError('');
     setResult(null);
@@ -63,58 +64,74 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
   const handleRandevuUpload = async () => {
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      // Get file as buffer
+      const buffer = await file.arrayBuffer();
+      const blob = new Blob([buffer], { type: file.type });
+      
+      const formData = new FormData();
+      formData.append('file', blob, file.name);
+      const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
+        method: 'POST',
+        body: formData,
+      });
 
-    const res = await fetch('/api/randevu/parse-pdf', {
-      method: 'POST',
-      body: formData,
-    });
+      const data = await res.json();
 
-    const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
+      }
 
-    if (!res.ok) {
-      throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
-    }
+      const mappedResult: RandevuCheckResult = {
+        success: data.success,
+        extractedData: data.data,
+        checkType,
+        error: data.errors?.join(', '),
+      };
 
-    const mappedResult: RandevuCheckResult = {
-      success: data.success,
-      extractedData: data.data,
-      checkType,
-      error: data.errors?.join(', '),
-    };
+      setResult(mappedResult);
 
-    setResult(mappedResult);
-
-    if (data.success && onSuccess) {
-      onSuccess(mappedResult);
+      if (data.success && onSuccess) {
+        onSuccess(mappedResult);
+      }
+    } catch (err) {
+      console.error('[RandevuUpload] Xato:', err);
+      throw err;
     }
   };
 
   const handleRegularUpload = async () => {
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      // Get file as buffer
+      const buffer = await file.arrayBuffer();
+      const blob = new Blob([buffer], { type: file.type });
+      
+      const formData = new FormData();
+      formData.append('file', blob, file.name);
+      const res = await fetchWithCsrf('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
 
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Yuklash xato');
+      }
 
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || 'Yuklash xato');
+      setResult({
+        success: true,
+        extractedData: {
+          registrationNumber: '',
+          documentNumber: '',
+        },
+        checkType: 'phone',
+      });
+    } catch (err) {
+      console.error('[RandevuUpload] Regular upload xato:', err);
+      throw err;
     }
-
-    setResult({
-      success: true,
-      extractedData: {
-        registrationNumber: '',
-        documentNumber: '',
-      },
-      checkType: 'phone',
-    });
   };
 
   const handleReset = () => {

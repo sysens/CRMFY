@@ -210,12 +210,15 @@ export function LoginForm() {
     return <LoginSkeleton />
   }
 
-  const isDisabled = loading || retryAfter > 0 || localBlocked || csrfLoading
+  // Forma maydonlari faqat real blok holatlarda o‘chiriladi
+  // (loading, rate-limit yoki lokal brute-force blok). CSRF yuklanayotganda
+  // foydalanuvchiga email/parol kiritishga ruxsat beramiz.
+  const isDisabled = loading || retryAfter > 0 || localBlocked
 
   return (
     <Card className="w-full max-w-md mx-auto" onKeyDown={handleKeyDown}>
       <CardHeader className="text-center">
-        <CardTitle className="text-3xl font-bold tracking-tight">EduCRM</CardTitle>
+        <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
         <CardDescription>Ta'lim agentligingiz hisobiga kiring</CardDescription>
       </CardHeader>
 

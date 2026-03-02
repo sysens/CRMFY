@@ -38,7 +38,7 @@ vi.mock('../server/webhooks', () => ({
 }))
 
 vi.mock('../server/email', () => ({
-  hasSmtpConfig: vi.fn(),
+  hasResendConfig: vi.fn(),
   sendEmail: vi.fn(),
 }))
 

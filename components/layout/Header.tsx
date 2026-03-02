@@ -23,6 +23,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
 import { useRealtime } from '@/components/realtime-provider';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 interface SearchContact {
   id: string;
@@ -117,7 +118,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   }, []);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetchWithCsrf('/api/auth/logout', { method: 'POST' });
     router.push('/login');
     router.refresh();
   };
@@ -137,7 +138,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
         <Button variant="ghost" size="icon" className="lg:hidden text-muted-foreground" onClick={onMenuClick}>
           <Menu size={24} />
         </Button>
-        <h1 className="text-2xl font-black text-primary tracking-tight hidden sm:block">CRMPro</h1>
+        <h1 className="text-2xl font-black text-primary tracking-tight hidden sm:block">CRMFY</h1>
         <h1 className="text-lg font-bold text-foreground tracking-tight sm:hidden">{title}</h1>
       </div>
 

@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 import { Checkbox } from "@/components/ui/checkbox"
+import { api } from "@/lib/client/api"
 
 interface LeadSource {
   id: string
@@ -79,7 +80,7 @@ const LeadSourcesSettings = () => {
       setCreating(true)
       setError(null)
       try {
-        const res = await fetch('/api/lead-sources', {
+        await api.request('/api/lead-sources', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -88,8 +89,6 @@ const LeadSourcesSettings = () => {
             active: newSource.active,
           }),
         })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to create lead source')
       setNewSource(defaultNewSource)
       await loadSources()
     } catch (err) {
@@ -111,13 +110,11 @@ const LeadSourcesSettings = () => {
     setSavingId(source.id)
     setError(null)
     try {
-      const res = await fetch(`/api/lead-sources/${source.id}`, {
+      await api.request(`/api/lead-sources/${source.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to update lead source')
       await loadSources()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update lead source')
@@ -130,9 +127,7 @@ const LeadSourcesSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/lead-sources/${id}`, { method: 'DELETE' })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to delete lead source')
+      await api.request(`/api/lead-sources/${id}`, { method: 'DELETE' })
       await loadSources()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete lead source')

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@prisma/client"
 
@@ -14,6 +15,9 @@ export async function GET(req: NextRequest) {
       workspaceId: auth.workspace.id,
       provider: Provider.tiktok,
       userId: auth.session.userId,
+    },
+    orderBy: {
+      createdAt: "desc",
     },
     select: {
       id: true,
@@ -31,6 +35,10 @@ export async function DELETE(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
 
   const { searchParams } = new URL(req.url)
   const id = searchParams.get("id")
@@ -39,13 +47,17 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "ID topilmadi" }, { status: 400 })
   }
 
-  await prisma.channelAccount.delete({
+  const deleted = await prisma.channelAccount.deleteMany({
     where: {
       id,
       workspaceId: auth.workspace.id,
       userId: auth.session.userId,
     },
   })
+
+  if (deleted.count === 0) {
+    return NextResponse.json({ error: "TikTok akkaunt topilmadi" }, { status: 404 })
+  }
 
   return NextResponse.json({ ok: true })
 }

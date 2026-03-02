@@ -1,0 +1,68 @@
+import { NextRequest } from "next/server"
+
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
+import { prisma } from "@/lib/server/db"
+import { jsonSuccess } from "@/lib/server/responses"
+
+type PermissionMatrix = Record<string, Record<string, boolean>>
+
+function buildEmptyPermissions(): PermissionMatrix {
+  const matrix: PermissionMatrix = {}
+  for (const resource of ROLE_RESOURCES) {
+    matrix[resource] = {}
+    for (const action of ROLE_ACTIONS) {
+      matrix[resource][action] = false
+    }
+  }
+  return matrix
+}
+
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+  const permissions = buildEmptyPermissions()
+
+  let roleId = auth.member.customRoleId ?? null
+  if (!roleId) {
+    const fallbackRoleName = auth.member.role === "admin" ? "admin" : "custom"
+    const fallbackRole = await prisma.customRole.findFirst({
+      where: {
+        workspaceId: auth.workspace.id,
+        name: fallbackRoleName,
+      },
+      select: { id: true },
+    })
+    roleId = fallbackRole?.id ?? null
+  }
+
+  if (roleId) {
+    const rolePermissions = await prisma.permission.findMany({
+      where: {
+        workspaceId: auth.workspace.id,
+        roleId,
+      },
+      select: {
+        resource: true,
+        action: true,
+        allowed: true,
+      },
+    })
+
+    for (const permission of rolePermissions) {
+      if (permissions[permission.resource]?.[permission.action] !== undefined) {
+        permissions[permission.resource][permission.action] = permission.allowed
+      }
+    }
+  }
+
+  if (auth.member.role === "admin") {
+    for (const resource of ROLE_RESOURCES) {
+      for (const action of ROLE_ACTIONS) {
+        permissions[resource][action] = true
+      }
+    }
+  }
+
+  return jsonSuccess({
+    permissions,
+  })
+})

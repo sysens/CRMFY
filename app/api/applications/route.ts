@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, DocumentsStatus, Prisma } from "@prisma/client"
+import { ApplicationStatus, VisaStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
 const applicationCreateSchema = z.object({
   contactId: z.string().cuid(),
@@ -24,6 +25,10 @@ const applicationSearchSchema = z.object({
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "view"))) {
+    return forbidden("Missing permission: applications:view")
+  }
+
   const url = new URL(req.url)
   const validation = applicationSearchSchema.safeParse(Object.fromEntries(url.searchParams))
 
@@ -50,6 +55,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         university: { select: { id: true, name: true, city: true } },
         program: { select: { id: true, name: true, degree: true } },
         payments: true,
+        deal: {
+          select: {
+            id: true,
+            title: true,
+            stageId: true,
+            stage: { select: { id: true, name: true, color: true } },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       skip,
@@ -67,6 +80,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "applications", "create"))) {
+    return forbidden("Missing permission: applications:create")
+  }
+
   const parsed = applicationCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)

@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest } from 'next/server'
 import { logger } from './logger'
+import { shouldUseSecureCookies } from './auth/cookies'
 
 const CSRF_TOKEN_NAME = 'csrf_token'
 const CSRF_HEADER_NAME = 'x-csrf-token'
@@ -22,11 +23,11 @@ export async function getCsrfToken(): Promise<string> {
   return token
 }
 
-export async function setCsrfCookie(token: string): Promise<void> {
+export async function setCsrfCookie(token: string, req?: NextRequest): Promise<void> {
   const cookieStore = await cookies()
   cookieStore.set(CSRF_TOKEN_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookies(req),
     sameSite: 'strict',
     path: '/',
     maxAge: CSRF_TOKEN_TTL,
@@ -39,10 +40,14 @@ export async function regenerateCsrfToken(): Promise<string> {
   return newToken
 }
 
-export function setCsrfCookieOnResponse(res: import('next/server').NextResponse, token: string): void {
+export function setCsrfCookieOnResponse(
+  res: import('next/server').NextResponse,
+  token: string,
+  req?: NextRequest
+): void {
   res.cookies.set(CSRF_TOKEN_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookies(req),
     sameSite: 'strict',
     path: '/',
     maxAge: CSRF_TOKEN_TTL,
@@ -59,9 +64,32 @@ interface CsrfValidationResult {
   reason?: 'missing_header' | 'missing_cookie' | 'length_mismatch' | 'token_mismatch'
 }
 
-export function validateCsrfToken(req: NextRequest): CsrfValidationResult {
-  const headerToken = req.headers.get(CSRF_HEADER_NAME)
+export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidationResult> {
+  // Try to get token from header first
+  let headerToken = req.headers.get(CSRF_HEADER_NAME)
+
+  const contentType = req.headers.get('content-type') || ''
   const cookieToken = req.cookies.get(CSRF_TOKEN_NAME)?.value
+
+  // If no header token, try to get from FormData (for file uploads)
+  if (!headerToken) {
+    if (contentType.includes('multipart/form-data')) {
+      try {
+        // Clone the request to avoid consuming the body
+        const clonedReq = req.clone()
+        const formData = await clonedReq.formData()
+        const formToken = formData.get('csrfToken')
+        if (typeof formToken === 'string') {
+          headerToken = formToken
+        }
+      } catch {
+        logger.warn(
+          { method: req.method, path: req.nextUrl.pathname },
+          "[CSRF] FormData parsing failed while reading csrfToken"
+        )
+      }
+    }
+  }
 
   if (!headerToken) {
     logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing header token")
@@ -96,8 +124,9 @@ export function validateCsrfToken(req: NextRequest): CsrfValidationResult {
   }
 }
 
-export function validateCsrfTokenSimple(req: NextRequest): boolean {
-  return validateCsrfToken(req).valid
+export async function validateCsrfTokenSimple(req: NextRequest): Promise<boolean> {
+  const result = await validateCsrfToken(req)
+  return result.valid
 }
 
 export function isMutatingMethod(method: string): boolean {

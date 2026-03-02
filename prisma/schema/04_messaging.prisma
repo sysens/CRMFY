@@ -14,6 +14,10 @@ model Message {
   mediaUrl          String?
   mediaType         String?
   status            MessageStatus @default(pending)
+  /** Telegram qo'ng'iroq turi: outgoing, incoming, missed, declined, canceled */
+  callType          String?
+  /** Qo'ng'iroq davomiyligi (sekund) */
+  callDurationSeconds Int?
   deletedAt         DateTime?
   createdAt         DateTime      @default(now())
   conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)

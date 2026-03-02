@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useMemo } from "react"
 import {
   Bar,
   BarChart,
@@ -13,10 +13,12 @@ import {
   PieChart,
   ResponsiveContainer,
   Tooltip,
+  type TooltipContentProps,
   XAxis,
   YAxis,
 } from "recharts"
 import { Download, RefreshCcw, TrendingUp, DollarSign, Zap, Activity } from "lucide-react"
+import useSWR from "swr"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -29,7 +31,12 @@ interface RoiDataItem {
   profit: number
   roi: number
   dealCount: number
-  [key: string]: string | number
+}
+
+interface StageDealItem {
+  id: string
+  title: string
+  daysInStage: number
 }
 
 interface StageStats {
@@ -37,6 +44,7 @@ interface StageStats {
   stageName: string
   avgDaysInStage: number
   dealCount: number
+  deals: StageDealItem[]
 }
 
 interface VelocityData {
@@ -50,62 +58,146 @@ interface HeatmapDataItem {
   count: number
 }
 
-const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"]
+interface LeadSourceDataItem {
+  source: string
+  leadCount: number
+  dealCount: number
+  percentage: number
+}
 
+interface RoiResponse {
+  roiData: RoiDataItem[]
+  leadSourceData: LeadSourceDataItem[]
+  leadSourceMode: "lead" | "deal"
+}
+
+const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"]
 const WEEKDAYS = ["Dush", "Sesh", "Chor", "Pay", "Jum", "Shan", "Yak"]
 
+const usdFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+})
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`${url} so'rovida xatolik: ${response.status}`)
+  }
+  return (await response.json()) as T
+}
+
+const fetchRoi = (url: string) => fetchJson<RoiResponse>(url)
+const fetchVelocity = (url: string) => fetchJson<VelocityData>(url)
+const fetchHeatmap = (url: string) => fetchJson<HeatmapDataItem[]>(url)
+
+function toNumericValue(value: number | string | ReadonlyArray<number | string> | undefined): number {
+  if (Array.isArray(value)) return Number(value[0] ?? 0)
+  return Number(value ?? 0)
+}
+
+function formatUsd(value: number): string {
+  return usdFormatter.format(Number.isFinite(value) ? value : 0)
+}
+
+function StageTooltip({
+  active,
+  payload,
+  label,
+}: Partial<TooltipContentProps<number, string>>) {
+  if (!active || !payload?.length) return null
+  const row = payload[0]?.payload as StageStats | undefined
+  if (!row) return null
+
+  const topDeals = row.deals.slice(0, 5)
+
+  return (
+    <div className="rounded-lg border bg-background/95 p-3 shadow-lg max-w-xs">
+      <p className="font-semibold text-sm">{label}</p>
+      <p className="text-xs text-muted-foreground mt-1">O'rtacha vaqt: {row.avgDaysInStage.toFixed(1)} kun</p>
+      <p className="text-xs text-muted-foreground">Bitimlar soni: {row.dealCount}</p>
+      {topDeals.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          <p className="text-xs font-medium">Bitimlar:</p>
+          {topDeals.map((deal) => (
+            <p key={deal.id} className="text-xs text-muted-foreground truncate" title={deal.title}>
+              {deal.title} ({deal.daysInStage.toFixed(1)} kun)
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export default function AnalyticsPage() {
-  const [loading, setLoading] = useState(true)
-  const [roiData, setRoiData] = useState<RoiDataItem[]>([])
-  const [velocityData, setVelocityData] = useState<VelocityData | null>(null)
-  const [heatmapData, setHeatmapData] = useState<HeatmapDataItem[]>([])
+  const {
+    data: roiResponse,
+    isLoading: roiLoading,
+    isValidating: roiValidating,
+    mutate: refreshRoi,
+  } = useSWR<RoiResponse>("/api/analytics/roi", fetchRoi, {
+    revalidateOnFocus: false,
+  })
 
-  const fetchData = async () => {
-    setLoading(true)
-    try {
-      const [roiRes, velocityRes, heatmapRes] = await Promise.all([
-        fetch("/api/analytics/roi"),
-        fetch("/api/analytics/sales-velocity"),
-        fetch("/api/analytics/activity-heatmap"),
-      ])
+  const {
+    data: velocityData,
+    isLoading: velocityLoading,
+    isValidating: velocityValidating,
+    mutate: refreshVelocity,
+  } = useSWR<VelocityData>("/api/analytics/sales-velocity", fetchVelocity, {
+    revalidateOnFocus: false,
+  })
 
-        const roiJson = await roiRes.json()
-        const velocityJson = await velocityRes.json()
-        const heatmapJson = await heatmapRes.json()
+  const {
+    data: heatmapData = [],
+    isLoading: heatmapLoading,
+    isValidating: heatmapValidating,
+    mutate: refreshHeatmap,
+  } = useSWR<HeatmapDataItem[]>("/api/analytics/activity-heatmap", fetchHeatmap, {
+    revalidateOnFocus: false,
+  })
 
-        if (roiRes.ok) {
-          setRoiData(roiJson.roiData || [])
-        }
-        if (velocityRes.ok && velocityJson.averageVelocityDays !== undefined) {
-          setVelocityData(velocityJson)
-        }
-        if (heatmapRes.ok && Array.isArray(heatmapJson)) {
-          setHeatmapData(heatmapJson)
-        }
-    } catch (error) {
-      console.error("Analitikani yuklashda xatolik:", error)
-    } finally {
-      setLoading(false)
-    }
+  const roiData = roiResponse?.roiData ?? []
+  const leadSourceData = roiResponse?.leadSourceData ?? []
+  const leadSourceMode = roiResponse?.leadSourceMode ?? "lead"
+  const leadValueKey: "leadCount" | "dealCount" = leadSourceMode === "lead" ? "leadCount" : "dealCount"
+
+  const totalRevenue = useMemo(() => roiData.reduce((acc, curr) => acc + curr.revenue, 0), [roiData])
+  const totalSpend = useMemo(() => roiData.reduce((acc, curr) => acc + curr.spend, 0), [roiData])
+  const totalProfit = useMemo(() => roiData.reduce((acc, curr) => acc + curr.profit, 0), [roiData])
+  const totalWonDeals = useMemo(() => roiData.reduce((acc, curr) => acc + curr.dealCount, 0), [roiData])
+  const overallRoi = totalSpend > 0 ? (totalProfit / totalSpend) * 100 : null
+
+  const isInitialLoading =
+    (roiLoading || velocityLoading || heatmapLoading) &&
+    !roiResponse &&
+    !velocityData &&
+    heatmapData.length === 0
+
+  const isRefreshing = roiValidating || velocityValidating || heatmapValidating
+
+  const refreshAll = async () => {
+    await Promise.all([refreshRoi(), refreshVelocity(), refreshHeatmap()])
   }
 
-  useEffect(() => {
-    fetchData()
-  }, [])
-
-  if (loading) {
+  if (isInitialLoading) {
     return (
       <div className="p-8 space-y-8">
         <div className="flex justify-between items-center">
           <Skeleton className="h-10 w-48" />
           <Skeleton className="h-10 w-32" />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <Skeleton className="h-32" />
           <Skeleton className="h-32" />
           <Skeleton className="h-32" />
           <Skeleton className="h-32" />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <Skeleton className="h-[400px]" />
+          <Skeleton className="h-[400px]" />
           <Skeleton className="h-[400px]" />
           <Skeleton className="h-[400px]" />
         </div>
@@ -121,8 +213,8 @@ export default function AnalyticsPage() {
           <p className="text-muted-foreground">Savdo samaradorligi va marketing ROI bo'yicha batafsil tahlil.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchData}>
-            <RefreshCcw className="mr-2 h-4 w-4" /> Yangilash
+          <Button variant="outline" size="sm" onClick={refreshAll} disabled={isRefreshing}>
+            <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Yangilash
           </Button>
           <Button size="sm">
             <Download className="mr-2 h-4 w-4" /> Eksport
@@ -130,7 +222,6 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* KPI kartalar */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
@@ -140,48 +231,42 @@ export default function AnalyticsPage() {
             <CardTitle className="text-2xl">{velocityData?.averageVelocityDays?.toFixed(1) || 0} kun</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">Bitimni yopish uchun o'rtacha vaqt</p>
+            <p className="text-xs text-muted-foreground">Bitimni yopish uchun ortacha vaqt</p>
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <DollarSign className="h-4 w-4 text-green-500" /> Jami daromad
             </CardDescription>
-            <CardTitle className="text-2xl">
-              {roiData.reduce((acc, curr) => acc + curr.revenue, 0).toLocaleString()} so'm
-            </CardTitle>
+            <CardTitle className="text-2xl">{formatUsd(totalRevenue)}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-muted-foreground">Yutilgan bitimlardan</p>
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-yellow-500" /> ROI
             </CardDescription>
-            <CardTitle className="text-2xl">
-                {(() => {
-                  const totalSpend = roiData.reduce((acc, curr) => acc + curr.spend, 0)
-                  const totalProfit = roiData.reduce((acc, curr) => acc + curr.profit, 0)
-                  if (totalSpend <= 0) return "—"
-                  return `${((totalProfit / totalSpend) * 100).toFixed(0)}%`
-                })()}
-              </CardTitle>
+            <CardTitle className="text-2xl">{overallRoi === null ? "Hisoblanmadi" : `${overallRoi.toFixed(0)}%`}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">O'rtacha marketing daromadi</p>
+            <p className="text-xs text-muted-foreground">
+              {totalSpend > 0 ? "ROI = (Daromad - Xarajat) / Xarajat" : "ROI uchun marketing xarajati kiritilishi kerak"}
+            </p>
           </CardContent>
         </Card>
+
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-purple-500" /> Konversiya
             </CardDescription>
-            <CardTitle className="text-2xl">
-              {roiData.reduce((acc, curr) => acc + curr.dealCount, 0)} ta yutilgan
-            </CardTitle>
+            <CardTitle className="text-2xl">{totalWonDeals} ta yutilgan</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-muted-foreground">Muvaffaqiyatli konversiyalar</p>
@@ -190,11 +275,12 @@ export default function AnalyticsPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Manba bo'yicha ROI */}
         <Card className="col-span-1">
           <CardHeader>
             <CardTitle>Manba bo'yicha marketing ROI</CardTitle>
-            <CardDescription>Turli kanallar bo'yicha daromad va xarajatlar</CardDescription>
+            <CardDescription>
+              Formula: ROI = (daromad - xarajat) / xarajat x 100. Agar manba topilmasa u &quot;To'g'ridan-to'g'ri&quot; deb belgilanadi.
+            </CardDescription>
           </CardHeader>
           <CardContent className="h-[350px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -202,10 +288,13 @@ export default function AnalyticsPage() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="source" />
                 <YAxis />
-                <Tooltip 
-                    formatter={(value: number | undefined) => value !== undefined ? [`${value.toLocaleString()} so'm`, ""] : ["", ""]}
-                    contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }}
-                  />
+                <Tooltip
+                  formatter={(value: number | string | ReadonlyArray<number | string> | undefined) => [
+                    formatUsd(toNumericValue(value)),
+                    "",
+                  ]}
+                  contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }}
+                />
                 <Legend />
                 <Bar dataKey="revenue" name="Daromad" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="spend" name="Xarajat" fill="#ef4444" radius={[4, 4, 0, 0]} />
@@ -214,11 +303,10 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        {/* Bosqich bo'yicha vaqt */}
         <Card className="col-span-1">
           <CardHeader>
             <CardTitle>Bosqichdagi vaqt</CardTitle>
-            <CardDescription>Bitimlar har bir bosqichda o'rtacha qancha vaqt turadi</CardDescription>
+            <CardDescription>Bitimlar har bir bosqichda ortacha qancha vaqt turadi</CardDescription>
           </CardHeader>
           <CardContent className="h-[350px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -226,16 +314,13 @@ export default function AnalyticsPage() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="stageName" />
                 <YAxis />
-                <Tooltip 
-                    formatter={(value: number | undefined) => value !== undefined ? [`${value.toFixed(1)} kun`, "O'rtacha vaqt"] : ["", ""]}
-                    contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }}
-                  />
+                <Tooltip content={<StageTooltip />} />
                 <Legend />
-                <Line 
-                  type="monotone" 
-                  dataKey="avgDaysInStage" 
-                  name="O'rtacha kun" 
-                  stroke="#8b5cf6" 
+                <Line
+                  type="monotone"
+                  dataKey="avgDaysInStage"
+                  name="O'rtacha kun"
+                  stroke="#8b5cf6"
                   strokeWidth={2}
                   dot={{ r: 4 }}
                   activeDot={{ r: 6 }}
@@ -245,37 +330,48 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        {/* Lead manbalari */}
         <Card className="col-span-1">
           <CardHeader>
             <CardTitle>Lead manbalari</CardTitle>
-            <CardDescription>Leadlar qayerdan kelmoqda</CardDescription>
+            <CardDescription>
+              {leadSourceMode === "lead"
+                ? "Leadlar soni bo'yicha manbalar taqsimoti"
+                : "Leadlar topilmagani uchun bitimlar bo'yicha fallback taqsimot"}
+            </CardDescription>
           </CardHeader>
           <CardContent className="h-[350px] flex items-center justify-center">
+            {leadSourceData.length === 0 ? (
+              <div className="text-sm text-muted-foreground">Lead manbalari bo'yicha ma'lumot yo'q</div>
+            ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={roiData}
-                    dataKey="dealCount"
+                    data={leadSourceData}
+                    dataKey={leadValueKey}
                     nameKey="source"
                     cx="50%"
                     cy="50%"
                     outerRadius={100}
                     fill="#8884d8"
-                    label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                >
-                  {roiData.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
+                  >
+                    {leadSourceData.map((_, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: number | string | ReadonlyArray<number | string> | undefined) => {
+                      const numeric = toNumericValue(value)
+                      const unit = leadSourceMode === "lead" ? "lead" : "bitim"
+                      return [`${numeric} ${unit}`, "Soni"]
+                    }}
+                  />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </CardContent>
         </Card>
 
-        {/* Faollik xaritasi */}
         <Card className="col-span-1">
           <CardHeader>
             <CardTitle>Faollik xaritasi</CardTitle>
@@ -283,23 +379,24 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px]">
             {(() => {
-              const maxCount = Math.max(...heatmapData.map(d => d.count), 1)
+              const maxCount = Math.max(...heatmapData.map((d) => d.count), 1)
               return (
                 <div className="flex flex-col h-full">
                   <div className="flex-1 grid grid-rows-[repeat(24,1fr)] gap-[2px]">
                     {Array.from({ length: 24 }).map((_, hour) => (
                       <div key={hour} className="grid grid-cols-7 gap-[2px]">
                         {Array.from({ length: 7 }).map((_, day) => {
-                          const count = heatmapData.find(d => d.day === day && d.hour === hour)?.count || 0
+                          const count = heatmapData.find((d) => d.day === day && d.hour === hour)?.count || 0
                           const intensity = count / maxCount
                           return (
                             <div
                               key={day}
                               className="w-full h-full rounded-[2px] min-h-[8px]"
                               style={{
-                                backgroundColor: count > 0 
-                                  ? `rgba(59, 130, 246, ${0.15 + intensity * 0.85})` 
-                                  : "hsl(var(--muted))"
+                                backgroundColor:
+                                  count > 0
+                                    ? `rgba(59, 130, 246, ${0.15 + intensity * 0.85})`
+                                    : "hsl(var(--muted))",
                               }}
                               title={`${WEEKDAYS[day]}, ${hour}:00 - ${count} faollik`}
                             />
@@ -310,7 +407,9 @@ export default function AnalyticsPage() {
                   </div>
                   <div className="flex justify-between mt-2 text-[10px] text-muted-foreground">
                     {WEEKDAYS.map((day) => (
-                      <span key={day} className="flex-1 text-center">{day}</span>
+                      <span key={day} className="flex-1 text-center">
+                        {day}
+                      </span>
                     ))}
                   </div>
                 </div>

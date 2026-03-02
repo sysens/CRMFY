@@ -1,8 +1,10 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import useSWR, { mutate as globalMutate } from 'swr'
 import { toast } from 'sonner'
-import type { Contact, ContactsResponse, CustomFieldDefinition } from '@/lib/types/contact'
+import { api, ApiError } from '@/lib/client/api'
+import type { Contact, CustomFieldDefinition } from '@/lib/types/contact'
 
 const LIMIT = 25
 
@@ -10,6 +12,36 @@ interface ContactsMetadata {
   leadSources: { id: string; name: string; slug: string }[]
   customFields: CustomFieldDefinition[]
   members: { user: { id: string; name: string | null; email: string } }[]
+}
+
+interface ListWithMetadataResponse {
+  contacts: Contact[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  metadata?: ContactsMetadata
+}
+
+const contactsFetcher = (url: string) =>
+  fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) =>
+    res.ok ? res.json() as Promise<ListWithMetadataResponse> : Promise.reject(new Error('Failed to fetch'))
+  )
+
+function buildContactsKey(
+  page: number,
+  debouncedSearch: string,
+  includeArchived: boolean,
+  selectedLeadSource: string
+): string {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(LIMIT),
+    ...(debouncedSearch && { q: debouncedSearch.trim() }),
+    ...(includeArchived && { includeArchived: 'true' }),
+    ...(selectedLeadSource && selectedLeadSource !== 'all' && { leadSourceId: selectedLeadSource }),
+  })
+  return `/api/contacts/list-with-metadata?${params.toString()}`
 }
 
 interface UseContactsReturn {
@@ -28,95 +60,76 @@ interface UseContactsReturn {
   setSearch: (search: string) => void
   setIncludeArchived: (archived: boolean) => void
   setSelectedLeadSource: (sourceId: string) => void
-  fetchContacts: (reset?: boolean) => Promise<void>
+  fetchContacts: (reset?: boolean) => void | Promise<unknown>
   updateContact: (updated: Contact) => void
 }
 
 export function useContacts(): UseContactsReturn {
-  const [contacts, setContacts] = useState<Contact[]>([])
-  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [includeArchived, setIncludeArchived] = useState(false)
   const [selectedLeadSource, setSelectedLeadSource] = useState('all')
-  const [leadSources, setLeadSources] = useState<{ id: string; name: string }[]>([])
-  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
-  const [users, setUsers] = useState<{ user: { id: string; name: string | null; email: string } }[]>([])
-  const [metadataLoaded, setMetadataLoaded] = useState(false)
-
-  const totalPages = Math.ceil(total / LIMIT)
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search)
-    }, 500)
+    const timer = setTimeout(() => setDebouncedSearch(search), 500)
     return () => clearTimeout(timer)
   }, [search])
 
-  const fetchContacts = useCallback(async (reset = false) => {
-    setLoading(true)
-    try {
-      const currentPage = reset ? 1 : page
-      const currentOffset = (currentPage - 1) * LIMIT
-      
-      const params = new URLSearchParams({
-        limit: String(LIMIT),
-        offset: String(currentOffset),
-        ...(debouncedSearch && { q: debouncedSearch }),
-        ...(includeArchived && { includeArchived: 'true' }),
-        ...(selectedLeadSource && selectedLeadSource !== 'all' && { leadSourceId: selectedLeadSource }),
-      })
-      
-      const endpoint = metadataLoaded 
-        ? `/api/contacts?${params}` 
-        : `/api/contacts/list-with-metadata?${params}`
-      
-      const res = await fetch(endpoint)
-      if (!res.ok) throw new Error('Failed to fetch')
-      
-      const data = await res.json()
-      setContacts(data.contacts)
-      setTotal(data.total)
-      
-      if (data.metadata && !metadataLoaded) {
-        setLeadSources(data.metadata.leadSources || [])
-        setCustomFields(data.metadata.customFields || [])
-        setUsers(data.metadata.members || [])
-        setMetadataLoaded(true)
-      }
-      
+  const key = useMemo(
+    () => buildContactsKey(page, debouncedSearch, includeArchived, selectedLeadSource),
+    [page, debouncedSearch, includeArchived, selectedLeadSource]
+  )
+
+  const { data, isLoading, mutate } = useSWR<ListWithMetadataResponse>(key, contactsFetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 2000,
+  })
+
+  const contacts = data?.contacts ?? []
+  const total = data?.total ?? 0
+  const totalPages = Math.ceil(total / LIMIT)
+  const metadata = data?.metadata
+
+  const leadSources = useMemo(
+    () => (metadata?.leadSources ?? []).map((ls) => ({ id: ls.id, name: ls.name })),
+    [metadata?.leadSources]
+  )
+  const customFields = metadata?.customFields ?? []
+  const users = metadata?.members ?? []
+
+  const fetchContacts = useCallback(
+    (reset = false) => {
       if (reset) {
         setPage(1)
+        const keyFirst = buildContactsKey(1, debouncedSearch, includeArchived, selectedLeadSource)
+        void globalMutate(keyFirst)
+      } else {
+        void mutate()
       }
-    } catch (err) {
-      console.error('Failed to load contacts:', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [page, debouncedSearch, includeArchived, selectedLeadSource, metadataLoaded])
+    },
+    [debouncedSearch, includeArchived, selectedLeadSource, mutate]
+  )
 
-  useEffect(() => {
-    fetchContacts(true)
-  }, [debouncedSearch, includeArchived, selectedLeadSource])
-
-  useEffect(() => {
-    if (page > 1) {
-      fetchContacts(false)
-    }
-  }, [page])
-
-  const updateContact = useCallback((updated: Contact) => {
-    setContacts(prev => prev.map(c => c.id === updated.id ? updated : c))
-  }, [])
+  const updateContact = useCallback(
+    (updated: Contact) => {
+      void mutate(
+        (prev) =>
+          prev
+            ? { ...prev, contacts: prev.contacts.map((c) => (c.id === updated.id ? updated : c)) }
+            : prev,
+        false
+      )
+    },
+    [mutate]
+  )
 
   return {
     contacts,
     total,
     page,
     totalPages,
-    loading,
+    loading: isLoading,
     search,
     includeArchived,
     selectedLeadSource,
@@ -150,8 +163,8 @@ export function useContactActions(): UseContactActionsReturn {
   const [isBulkActionLoading, setIsBulkActionLoading] = useState(false)
 
   const toggleSelect = useCallback((id: string) => {
-    setSelectedIds(prev => 
-      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
     )
   }, [])
 
@@ -159,71 +172,53 @@ export function useContactActions(): UseContactActionsReturn {
     if (selectedIds.length === contacts.length) {
       setSelectedIds([])
     } else {
-      setSelectedIds(contacts.map(c => c.id))
+      setSelectedIds(contacts.map((c) => c.id))
     }
   }, [selectedIds.length])
 
-  const clearSelection = useCallback(() => {
-    setSelectedIds([])
-  }, [])
+  const clearSelection = useCallback(() => setSelectedIds([]), [])
 
   const handleArchive = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const isArchived = !!contact.archivedAt
     try {
-      const res = await fetch(`/api/contacts/${contact.id}`, {
+      await api.request(`/api/contacts/${contact.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ archived: !isArchived }),
       })
-      if (res.ok) {
-        toast.success(isArchived ? 'Kontakt tiklandi' : 'Kontakt arxivlandi')
-        onSuccess()
-      }
+      toast.success(isArchived ? 'Kontakt tiklandi' : 'Kontakt arxivlandi')
+      onSuccess()
     } catch (err) {
-      toast.error('Kontaktni yangilashda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Kontaktni yangilashda xatolik')
     }
   }, [])
 
   const handleDelete = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const name = contact.name || contact.email || contact.phone || 'Kontakt'
-    if (!window.confirm(`${name}ni o'chirishni xohlaysizmi?`)) {
+    if (!window.confirm(`${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) {
       return
     }
-
     try {
-      const res = await fetch(`/api/contacts/${contact.id}`, {
-        method: 'DELETE',
-      })
-      if (res.ok) {
-        toast.success('Kontakt o\'chirildi')
-        onSuccess()
-      } else {
-        const data = await res.json()
-        toast.error(data.error || 'Kontaktni o\'chirishda xatolik')
-      }
+      await api.request(`/api/contacts/${contact.id}`, { method: 'DELETE' })
+      toast.success('Kontakt ro\'yxatdan va bazadan o\'chirildi')
+      onSuccess()
     } catch (err) {
-      toast.error('Kontaktni o\'chirishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Kontaktni o\'chirishda xatolik')
     }
   }, [])
 
   const handleBulkDelete = useCallback(async (onSuccess: () => void) => {
-    if (!window.confirm(`${selectedIds.length} ta kontaktni o'chirishni xohlaysizmi?`)) return
+    if (!window.confirm(`${selectedIds.length} ta kontaktni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) return
     setIsBulkActionLoading(true)
     try {
-      const res = await fetch('/api/contacts/bulk', {
+      await api.request('/api/contacts/bulk', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedIds }),
       })
-      if (res.ok) {
-        toast.success(`${selectedIds.length} ta kontakt o'chirildi`)
-        setSelectedIds([])
-        onSuccess()
-      } else {
-        toast.error('Ommaviy o\'chirishda xatolik')
-      }
+      toast.success(`${selectedIds.length} ta kontakt o'chirildi`)
+      setSelectedIds([])
+      onSuccess()
     } catch (err) {
-      toast.error('Ommaviy o\'chirishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Ommaviy o\'chirishda xatolik')
     } finally {
       setIsBulkActionLoading(false)
     }
@@ -232,20 +227,15 @@ export function useContactActions(): UseContactActionsReturn {
   const handleBulkChangeOwner = useCallback(async (ownerId: string, onSuccess: () => void) => {
     setIsBulkActionLoading(true)
     try {
-      const res = await fetch('/api/contacts/bulk', {
+      await api.request('/api/contacts/bulk', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: selectedIds, ownerId }),
       })
-      if (res.ok) {
-        toast.success('Tanlangan kontaktlar mas\'uli o\'zgartirildi')
-        setSelectedIds([])
-        onSuccess()
-      } else {
-        toast.error('Ommaviy tahrirlashda xatolik')
-      }
+      toast.success('Tanlangan kontaktlar mas\'uli o\'zgartirildi')
+      setSelectedIds([])
+      onSuccess()
     } catch (err) {
-      toast.error('Ommaviy tahrirlashda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Ommaviy tahrirlashda xatolik')
     } finally {
       setIsBulkActionLoading(false)
     }
@@ -253,7 +243,7 @@ export function useContactActions(): UseContactActionsReturn {
 
   const handleExport = useCallback(async () => {
     try {
-      const res = await fetch('/api/contacts/export')
+      const res = await fetch('/api/contacts/export', { credentials: 'include' })
       if (res.ok) {
         const blob = await res.blob()
         const url = window.URL.createObjectURL(blob)
@@ -263,11 +253,12 @@ export function useContactActions(): UseContactActionsReturn {
         document.body.appendChild(a)
         a.click()
         a.remove()
+        window.URL.revokeObjectURL(url)
         toast.success('Eksport muvaffaqiyatli yakunlandi')
       } else {
         toast.error('Eksportda xatolik')
       }
-    } catch (err) {
+    } catch {
       toast.error('Eksportda xatolik')
     }
   }, [])
@@ -290,8 +281,9 @@ export function getContactDisplayName(contact: Contact): string {
   if (contact.name) return contact.name
   if (contact.email) return contact.email
   if (contact.phone) return contact.phone
-  if (contact.identities.length > 0) {
-    const ident = contact.identities[0]
+  const identities = contact.identities ?? []
+  if (identities.length > 0) {
+    const ident = identities[0]
     return ident.username || ident.externalId
   }
   return 'Noma\'lum'

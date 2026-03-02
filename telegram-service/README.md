@@ -27,7 +27,7 @@ Add these in Render dashboard:
 ```
 DATABASE_URL=postgresql://neondb_owner:npg_XtUro3lL1YiZ@ep-divine-mud-agjgar7u-pooler.c-2.eu-central-1.aws.neon.tech/neondb?sslmode=require
 
-REDIS_URL=redis://default:ATUvAAIncDI4MWRlNzk5OTlmODg0NmZiOTJmMGQ3YmMzNDYwYmI1ZnAyMTM2MTU@deep-parakeet-13615.upstash.io:6379
+REDIS_URL=redis://:your_password@127.0.0.1:6379
 
 TELEGRAM_API_ID=2309450
 TELEGRAM_API_HASH=7f7473b3cd5f85fbf5e95c61b4293a53
@@ -37,7 +37,7 @@ PORT=3002
 
 **Important Notes:**
 - Use standard Redis URL (redis://...), NOT REST URL (https://...)
-- Get Redis URL from Upstash dashboard under "Redis URL" section
+- Get Redis URL from Redis dashboard under "Redis URL" section
 - Use the SAME database as your main app (no migrations needed)
 
 ### 4. Deploy
@@ -55,22 +55,35 @@ Should return: `{"status":"ok","service":"telegram"}`
 
 ## Free Plan Limitations
 
-- ⚠️ **Spins down after 15 minutes of inactivity**
+- ⚠️ **Spins down after 15 minutes of inactivity** – xizmat o‘chganda Telegram xabarlar kelmaydi va yuborilmaydi
 - ⚠️ **Cold start: 30-60 seconds**
 - ✅ 750 hours/month free
 - ✅ Automatic HTTPS
 - ✅ Automatic deploys from Git
 
-## Keep Alive (Optional)
+## Keep Alive (majburiy – xabarlar ishlashi uchun)
 
-To prevent spin down, add cron job in main app:
+Render free tier ~15 daqiqa (ba’zan tezroq) faoliyat bo‘lmasa xizmatni o‘chiradi. **Telegram xabarlar ishlashi uchun** xizmatni doim "tirik" saqlash kerak.
 
-```typescript
-// Vercel cron: every 10 minutes
-fetch('https://your-service.onrender.com/health')
+### UptimeRobot (tavsiya etiladi, bepul)
+
+1. https://uptimerobot.com ga kiring, hisob oching.
+2. **Add New Monitor**:
+   - Monitor Type: **HTTP(s)**
+   - Friendly Name: `CRMFY Telegram Service`
+   - URL: `https://crmfy-vomi.onrender.com/health` (o‘zingizning Render URL)
+   - Monitoring Interval: **5 minutes**
+3. **Create Monitor** – har 5 daqiqada `/health` chaqiriladi, Render xizmatni o‘chirmaydi.
+
+### Yoki: asosiy ilova cron orqali
+
+Railway’dagi asosiy ilovada `TELEGRAM_SERVICE_URL` o‘rnatilgan bo‘lsa, tashqi cron (masalan cron-job.org) quyidagini har 5–10 daqiqada chaqirishi kerak:
+
+```
+GET https://YOUR-RAILWAY-APP.up.railway.app/api/cron/keep-alive
 ```
 
-Or use external service like UptimeRobot (free).
+Bu endpoint telegram-service `/health` ni o‘zi chaqiradi.
 
 ## Local Development
 
@@ -86,3 +99,4 @@ npm run dev
 
 Check logs in Render dashboard:
 - Dashboard → Your Service → Logs
+

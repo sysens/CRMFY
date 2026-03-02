@@ -3,6 +3,7 @@
 import * as React from "react"
 import Pusher from "pusher-js"
 import { toast } from "sonner"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface Notification {
   title?: string
@@ -40,6 +41,8 @@ export function RealtimeProvider({
   children: React.ReactNode
   workspaceId?: string 
 }) {
+  const pusherKey = process.env.NEXT_PUBLIC_PUSHER_KEY
+  const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
   const [pusher, setPusher] = React.useState<Pusher | null>(null)
   const [connected, setConnected] = React.useState(false)
   const [notifications, setNotifications] = React.useState<Notification[]>([])
@@ -62,19 +65,24 @@ export function RealtimeProvider({
     if (!pusher || !workspaceId) return
     
     // Pusher da client-to-client events uchun API route kerak
-    fetch("/api/pusher/typing", {
+    fetchWithCsrf("/api/pusher/typing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workspaceId, conversationId, isTyping }),
+      body: JSON.stringify({ conversationId, isTyping }),
     }).catch(console.error)
   }, [pusher, workspaceId])
 
   React.useEffect(() => {
     if (!workspaceId) return
-
+    if (!pusherKey || !pusherCluster) {
+      console.error(
+        "[RealtimeProvider] Missing NEXT_PUBLIC_PUSHER_KEY or NEXT_PUBLIC_PUSHER_CLUSTER"
+      )
+      return
+    }
     // Initialize Pusher
-    const pusherClient = new Pusher(process.env.NEXT_PUBLIC_PUSHER_KEY!, {
-      cluster: process.env.NEXT_PUBLIC_PUSHER_CLUSTER!,
+    const pusherClient = new Pusher(pusherKey, {
+      cluster: pusherCluster,
     })
 
     pusherClient.connection.bind("connected", () => {
@@ -110,7 +118,7 @@ export function RealtimeProvider({
       channel.unsubscribe()
       pusherClient.disconnect()
     }
-  }, [workspaceId, addNotification])
+  }, [workspaceId, addNotification, pusherKey, pusherCluster])
 
   return (
     <RealtimeContext.Provider value={{ pusher, connected, notifications, unreadCount, markAllAsRead, sendTypingIndicator }}>

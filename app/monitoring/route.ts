@@ -1,7 +1,27 @@
 import { NextRequest, NextResponse } from "next/server"
 
-const SENTRY_HOST = "o4508101743280128.ingest.us.sentry.io"
-const SENTRY_PROJECT_IDS = ["4510741220622336"]
+interface EnvelopeHeader {
+  dsn?: string
+}
+
+interface SentryTarget {
+  host: string
+  projectId: string
+}
+
+function getConfiguredSentryTarget(): SentryTarget | null {
+  const dsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN
+  if (!dsn) return null
+
+  try {
+    const parsed = new URL(dsn)
+    const projectId = parsed.pathname.replace("/", "")
+    if (!projectId) return null
+    return { host: parsed.hostname, projectId }
+  } catch {
+    return null
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,9 +33,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Empty envelope" }, { status: 400 })
     }
 
-    let header
+    let header: EnvelopeHeader
     try {
-      header = JSON.parse(pieces[0])
+      header = JSON.parse(pieces[0]) as EnvelopeHeader
     } catch (parseError) {
       console.error("[Sentry Tunnel] Invalid JSON in envelope header:", pieces[0].substring(0, 200))
       return NextResponse.json({ error: "Invalid JSON", received: pieces[0].substring(0, 100) }, { status: 400 })
@@ -28,18 +48,20 @@ export async function POST(request: NextRequest) {
 
     const dsn = new URL(header.dsn)
     const projectId = dsn.pathname.replace("/", "")
+    const configuredTarget = getConfiguredSentryTarget()
 
-    if (dsn.hostname !== SENTRY_HOST) {
+    if (configuredTarget && dsn.hostname !== configuredTarget.host) {
       console.warn("[Sentry Tunnel] Invalid host:", dsn.hostname)
       return NextResponse.json({ error: "Invalid Sentry host", host: dsn.hostname }, { status: 400 })
     }
 
-    if (!SENTRY_PROJECT_IDS.includes(projectId)) {
+    if (configuredTarget && projectId !== configuredTarget.projectId) {
       console.warn("[Sentry Tunnel] Invalid project ID:", projectId)
       return NextResponse.json({ error: "Invalid project", projectId }, { status: 400 })
     }
 
-    const sentryUrl = `https://${SENTRY_HOST}/api/${projectId}/envelope/`
+    const sentryHost = configuredTarget?.host ?? dsn.hostname
+    const sentryUrl = `https://${sentryHost}/api/${projectId}/envelope/`
 
     try {
       const response = await fetch(sentryUrl, {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 
@@ -10,6 +11,7 @@ const FETCH_TIMEOUT_MS = 15000
 
 export function useCreateDealForm() {
   const [title, setTitle] = useState('')
+  const [contactName, setContactName] = useState('')
   const [value, setValue] = useState('')
   const [currency, setCurrency] = useState('USD')
   const [stageId, setStageId] = useState('')
@@ -63,7 +65,7 @@ export function useCreateDealForm() {
       
       try {
         setUploadingFieldId(fieldId)
-        const res = await fetch('/api/upload', {
+        const res = await fetchWithCsrf('/api/upload', {
           method: 'POST',
           body: formData
         })
@@ -88,6 +90,7 @@ export function useCreateDealForm() {
 
   const resetForm = useCallback(() => {
     setTitle('')
+    setContactName('')
     setValue('')
     setCurrency('USD')
     setStageId('')
@@ -97,6 +100,8 @@ export function useCreateDealForm() {
   return {
     title,
     setTitle,
+    contactName,
+    setContactName,
     value,
     setValue,
     currency,

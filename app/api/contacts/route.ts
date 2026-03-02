@@ -2,7 +2,7 @@ import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/clien
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, hasPermission } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { sanitizeText, sanitizeEmail as sanitizeEmailInput, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import {
@@ -67,6 +67,9 @@ export async function GET(req: NextRequest) {
   if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden: No workspace membership" }, { status: 403 })
   }
+  if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+    return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
+  }
 
   const url = new URL(req.url)
   const validation = contactSearchSchema.safeParse(Object.fromEntries(url.searchParams))
@@ -75,7 +78,6 @@ export async function GET(req: NextRequest) {
   }
 
   const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId, cursor } = validation.data
-  const canViewAll = hasPermission(auth.membership.role, "contacts:view_all")
 
   let resolvedLeadSourceId = leadSourceId
   if (leadSource && !leadSourceId) {
@@ -91,9 +93,9 @@ export async function GET(req: NextRequest) {
     page,
     limit,
     cursor,
-    ownerId: canViewAll ? ownerId : auth.user!.id,
+    ownerId,
     leadSourceId: resolvedLeadSourceId,
-    canViewAll,
+    canViewAll: true,
     userId: auth.user!.id,
   })
 
@@ -314,6 +316,25 @@ export async function POST(req: NextRequest) {
   const body = parsed.data
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
+  const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")
+
+  if (!canEditAllContacts && body.ownerId && body.ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Siz kontaktni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
+  }
+  if (body.ownerId) {
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: body.ownerId,
+        },
+      },
+      select: { userId: true },
+    })
+    if (!ownerMembership) {
+      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+    }
+  }
 
   try {
     const validated = await validateContactRequest(body, workspaceId)

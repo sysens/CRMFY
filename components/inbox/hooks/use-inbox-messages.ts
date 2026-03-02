@@ -1,47 +1,204 @@
-import { useState, useCallback, useEffect } from 'react';
-import { toast } from 'sonner';
-import type { Message, MessagesResponse } from '@/lib/types/inbox';
+import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
+import useSWR from 'swr'
+import { toast } from 'sonner'
+
+import type { Message, MessagesResponse } from '@/lib/types/inbox'
+
+interface RealtimeMessageInput {
+  id: string
+  direction?: 'in' | 'out'
+  text?: string
+  mediaType?: string | null
+  mediaUrl?: string | null
+  createdAt?: string
+  callType?: Message['callType']
+  callDurationSeconds?: Message['callDurationSeconds']
+}
+
+const STORAGE_PREFIX = 'inbox:messages:'
+
+async function messagesFetcher(url: string): Promise<MessagesResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error('Failed to fetch messages')
+  }
+  return res.json() as Promise<MessagesResponse>
+}
 
 export function useInboxMessages() {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([])
+  const [messagesLoading, setMessagesLoading] = useState(false)
+  const [activeConvId, setActiveConvId] = useState<string | null>(null)
+  const cacheRef = useRef<Record<string, Message[]>>({})
 
-  const fetchMessages = useCallback(async (convId: string, opts?: { silent?: boolean }) => {
-    if (!opts?.silent) setMessagesLoading(true);
-    try {
-      const res = await fetch(`/api/inbox/conversations/${convId}/messages`);
-      if (res.ok) {
-        const data: MessagesResponse = await res.json();
-        setMessages(data.messages);
-        return { success: true };
-      } else if (!opts?.silent) {
-        toast.error('Xabarlarni yuklashda xatolik');
+  const key = useMemo(
+    () => (activeConvId ? `/api/inbox/conversations/${activeConvId}/messages` : null),
+    [activeConvId]
+  )
+
+  const { data, error, mutate } = useSWR<MessagesResponse>(key, messagesFetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 1000,
+  })
+
+  const saveCache = useCallback((convId: string, dataToSave: Message[]) => {
+    cacheRef.current[convId] = dataToSave
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`${STORAGE_PREFIX}${convId}`, JSON.stringify(dataToSave))
+      } catch {
+        // localStorage o'chirilgan yoki to'lgan bo'lishi mumkin
       }
-      return { success: false };
-    } catch (err) {
-      console.warn('[InboxPage] Xabarlarni yuklashda xatolik:', err);
-      if (!opts?.silent) toast.error('Xabarlarni yuklashda xatolik');
-      return { success: false };
-    } finally {
-      if (!opts?.silent) setMessagesLoading(false);
     }
-  }, []);
+  }, [])
 
-  const addMessage = useCallback((message: Message) => {
-    setMessages(prev => [...prev, message]);
-  }, []);
+  const loadCache = useCallback((convId: string): Message[] | undefined => {
+    const inMemory = cacheRef.current[convId]
+    if (inMemory) return inMemory
 
-  const updateMessage = useCallback((id: string, update: Partial<Message>) => {
-    setMessages(prev => prev.map(m => m.id === id ? { ...m, ...update } : m));
-  }, []);
+    if (typeof window === 'undefined') return undefined
+    try {
+      const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${convId}`)
+      if (!raw) return undefined
+      const parsed = JSON.parse(raw) as Message[]
+      cacheRef.current[convId] = parsed
+      return parsed
+    } catch {
+      return undefined
+    }
+  }, [])
 
-  const replaceMessage = useCallback((tempId: string, newMessage: Message) => {
-    setMessages(prev => prev.map(m => m.id === tempId ? newMessage : m));
-  }, []);
+  useEffect(() => {
+    if (!activeConvId || !data?.messages) return
+    saveCache(activeConvId, data.messages)
+    setMessages(data.messages)
+    setMessagesLoading(false)
+  }, [activeConvId, data?.messages, saveCache])
+
+  useEffect(() => {
+    if (!error) return
+    setMessagesLoading(false)
+  }, [error])
+
+  const syncMessages = useCallback(
+    (updater: Message[] | ((prevMessages: Message[]) => Message[])) => {
+      setMessages((prevMessages) => {
+        const nextMessages =
+          typeof updater === 'function'
+            ? (updater as (items: Message[]) => Message[])(prevMessages)
+            : updater
+
+        if (activeConvId) {
+          saveCache(activeConvId, nextMessages)
+          void mutate(
+            (prev) =>
+              prev
+                ? { ...prev, messages: nextMessages }
+                : { messages: nextMessages, nextCursor: null },
+            false
+          )
+        }
+
+        return nextMessages
+      })
+    },
+    [activeConvId, mutate, saveCache]
+  )
+
+  const fetchMessages = useCallback(
+    async (convId: string, opts?: { silent?: boolean; useCache?: boolean }) => {
+      const useCache = opts?.useCache ?? false
+      const cached = useCache ? loadCache(convId) : undefined
+      const hasCachedData = Boolean(useCache && cached)
+
+      setActiveConvId(convId)
+      if (hasCachedData && cached) {
+        setMessages(cached)
+        setMessagesLoading(false)
+      }
+
+      if (!opts?.silent && !hasCachedData) setMessagesLoading(true)
+
+      try {
+        // Bir xil chatda qolgan bo'lsak, darhol revalidate qilamiz.
+        if (activeConvId === convId) {
+          const next = await mutate()
+          if (next?.messages) {
+            saveCache(convId, next.messages)
+            setMessages(next.messages)
+          }
+        }
+        return { success: true }
+      } catch (err) {
+        console.warn('[InboxPage] Xabarlarni yuklashda xatolik:', err)
+        if (!opts?.silent) toast.error("Xabarlarni yuklashda xatolik")
+        return { success: false }
+      } finally {
+        if (!opts?.silent) setMessagesLoading(false)
+      }
+    },
+    [activeConvId, loadCache, mutate, saveCache]
+  )
+
+  const addMessage = useCallback(
+    (message: Message) => {
+      syncMessages((prevMessages) => [...prevMessages, message])
+    },
+    [syncMessages]
+  )
+
+  const updateMessage = useCallback(
+    (id: string, update: Partial<Message>) => {
+      syncMessages((prevMessages) =>
+        prevMessages.map((item) => (item.id === id ? { ...item, ...update } : item))
+      )
+    },
+    [syncMessages]
+  )
+
+  const replaceMessage = useCallback(
+    (tempId: string, newMessage: Message) => {
+      syncMessages((prevMessages) =>
+        prevMessages.map((item) => (item.id === tempId ? newMessage : item))
+      )
+    },
+    [syncMessages]
+  )
+
+  const appendRealtimeMessage = useCallback(
+    (conversationId: string, incoming: RealtimeMessageInput) => {
+      if (!activeConvId || activeConvId !== conversationId) return false
+
+      const normalized: Message = {
+        id: incoming.id,
+        direction: incoming.direction === 'out' ? 'out' : 'in',
+        text: incoming.text ?? '',
+        mediaUrl: incoming.mediaUrl ?? null,
+        mediaType: incoming.mediaType ?? null,
+        mediaGroupId: null,
+        status: 'sent',
+        createdAt: incoming.createdAt ?? new Date().toISOString(),
+        externalMessageId: null,
+        callType: incoming.callType ?? null,
+        callDurationSeconds: incoming.callDurationSeconds ?? null,
+      }
+
+      syncMessages((prevMessages) => {
+        if (prevMessages.some((item) => item.id === incoming.id)) {
+          return prevMessages
+        }
+        return [...prevMessages, normalized]
+      })
+      return true
+    },
+    [activeConvId, syncMessages]
+  )
 
   const clearMessages = useCallback(() => {
-    setMessages([]);
-  }, []);
+    setMessages([])
+    setActiveConvId(null)
+    setMessagesLoading(false)
+  }, [])
 
   return {
     messages,
@@ -50,6 +207,7 @@ export function useInboxMessages() {
     addMessage,
     updateMessage,
     replaceMessage,
+    appendRealtimeMessage,
     clearMessages,
-  };
+  }
 }

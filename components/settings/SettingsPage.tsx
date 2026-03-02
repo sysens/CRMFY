@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { 
   Building2, 
   GitFork, 
@@ -10,15 +10,12 @@ import {
   Users, 
   MessageSquare, 
   Settings as SettingsIcon,
-  Loader2,
-  GraduationCap,
-  FileText,
   Shield,
-  DollarSign,
   Zap,
   BarChart3
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton'
 
 import GeneralSettings from './GeneralSettings'
 import MembersSettings from './MembersSettings'
@@ -35,10 +32,6 @@ import WebformsSettings from './WebformsSettings'
 import WebhookSubscriptionsSettings from './WebhookSubscriptionsSettings'
 import BranchesSettings from './BranchesSettings'
 import SavedRepliesSettings from './SavedRepliesSettings'
-import UniversitiesSettings from './UniversitiesSettings'
-import ApplicationsSettings from './ApplicationsSettings'
-import DocumentTemplatesSettings from './DocumentTemplatesSettings'
-import CommissionsSettings from './CommissionsSettings'
 import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
@@ -53,7 +46,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
             Ijtimoiy tarmoqlar va messenjerlarni ulash orqali barcha xabarlarni bir joyda boshqaring
           </p>
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           <TelegramSettings workspaceId={workspaceId} />
           <WhatsAppWebSettings />
           <InstagramSettings />
@@ -65,93 +58,158 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
   )
 }
 
-type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'universities' | 'applications' | 'documents' | 'commissions' | 'roles' | 'workflows' | 'reports' | 'others'
+function SettingsPageSkeleton() {
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      <div className="space-y-2">
+        <Skeleton className="h-9 w-44" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="flex flex-wrap gap-2 p-1 bg-muted rounded-xl w-fit">
+        {Array.from({ length: 7 }).map((_, index) => (
+          <Skeleton key={index} className="h-9 w-28 rounded-lg" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-36 w-full rounded-xl" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'workflows' | 'reports' | 'others'
+type PermissionMatrix = Record<string, Record<string, boolean>>
 
 const SettingsPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
   const [hasBranches, setHasBranches] = useState<boolean | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
+  const [systemRole, setSystemRole] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
+  const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    if (!tab) return
+
+    const allowedTabs: TabType[] = [
+      'workspace',
+      'pipelines',
+      'reminders',
+      'branches',
+      'departments',
+      'members',
+      'integrations',
+      'roles',
+      'workflows',
+      'reports',
+      'others',
+    ]
+
+    if (allowedTabs.includes(tab as TabType)) {
+      setActiveTab(tab as TabType)
+    }
+  }, [])
 
   useEffect(() => {
     Promise.all([
       fetch('/api/settings/workspace').then(res => res.json()),
-      fetch('/api/me').then(res => res.json())
+      fetch('/api/me').then(res => res.json()),
+      fetch('/api/me/permissions').then(res => res.json()).catch(() => ({ permissions: {} }))
     ])
-      .then(([workspaceData, meData]) => {
+      .then(([workspaceData, meData, permissionsData]) => {
         setHasBranches(workspaceData.workspace?.hasBranches || false)
-        setUserRole(meData.membership?.role || 'agent')
+        setUserRole(
+          meData.membership?.displayRole ||
+          meData.membership?.customRoleName ||
+          (meData.membership?.role === 'admin' ? 'admin' : null)
+        )
+        setSystemRole(meData.membership?.role || null)
         setWorkspaceId(meData.membership?.workspaceId || undefined)
+        setPermissions((permissionsData?.permissions || {}) as PermissionMatrix)
       })
       .catch(() => {
         setHasBranches(false)
-        setUserRole('agent')
+        setUserRole(null)
+        setSystemRole(null)
+        setPermissions({})
       })
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) return (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-      <span className="ml-2 text-muted-foreground">Sozlamalar yuklanmoqda...</span>
-    </div>
-  )
+  const isAdmin = systemRole === 'admin'
+  const can = (resource: string, action: string = 'view') =>
+    isAdmin || !!permissions?.[resource]?.[action]
 
-  const isAdmin = userRole === 'admin'
+  const tabs = [
+    { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
+    { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
+    { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
+    ...(hasBranches ? [
+      { id: 'branches', label: 'Filiallar', icon: MapPin, resource: 'settings', action: 'view' },
+      { id: 'departments', label: 'Bo\'limlar', icon: Layers, resource: 'settings', action: 'view' },
+    ] : []),
+    { id: 'members', label: 'Xodimlar', icon: Users, resource: 'members', action: 'view' },
+    { id: 'roles', label: 'Rollar', icon: Shield, resource: 'settings', action: 'view' },
+    { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, resource: 'settings', action: 'view' },
+    { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
+    { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
+    { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
+  ] as const
 
-      const tabs = [
-          { id: 'workspace', label: 'Ish maydoni', icon: Building2 },
-          { id: 'pipelines', label: 'Voronkalar', icon: GitFork },
-          { id: 'reminders', label: 'Eslatmalar', icon: Bell },
-          { id: 'branches', label: 'Filiallar', icon: MapPin },
-          { id: 'departments', label: 'Bo\'limlar', icon: Layers },
-          { id: 'members', label: 'Xodimlar', icon: Users },
-          { id: 'roles', label: 'Rollar', icon: Shield },
-          { id: 'integrations', label: 'Messengerlar', icon: MessageSquare },
-          { id: 'universities', label: 'Universitetlar', icon: GraduationCap },
-          { id: 'documents', label: 'Hujjatlar', icon: FileText },
-          { id: 'commissions', label: 'Komissiyalar', icon: DollarSign },
-          { id: 'applications', label: 'Arizalar', icon: FileText },
-          { id: 'workflows', label: 'Workflow', icon: Zap },
-          { id: 'reports', label: 'Hisobotlar', icon: BarChart3 },
-          { id: 'others', label: 'Boshqalar', icon: SettingsIcon },
-        ] as const
+  const visibleTabs = useMemo(() => tabs.filter((tab) => can(tab.resource, tab.action)), [tabs, systemRole, permissions])
+  const effectiveActiveTab: TabType = useMemo(() => {
+    if (!visibleTabs.length) return activeTab
+    const isActiveVisible = visibleTabs.some((tab) => tab.id === activeTab)
+    return isActiveVisible ? activeTab : (visibleTabs[0].id as TabType)
+  }, [activeTab, visibleTabs])
+
+  if (loading) return <SettingsPageSkeleton />
 
   const renderContent = () => {
-    if (!isAdmin && activeTab !== 'workspace') {
-      return <div className="p-8 text-center text-muted-foreground">Bu bo'limga faqat adminlar kira oladi.</div>
+    const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
+      workspace: { resource: 'settings', action: 'view' },
+      pipelines: { resource: 'pipelines', action: 'view' },
+      reminders: { resource: 'automations', action: 'view' },
+      branches: { resource: 'settings', action: 'view' },
+      departments: { resource: 'settings', action: 'view' },
+      members: { resource: 'members', action: 'view' },
+      integrations: { resource: 'settings', action: 'view' },
+      roles: { resource: 'settings', action: 'view' },
+      workflows: { resource: 'workflows', action: 'view' },
+      reports: { resource: 'reports', action: 'view' },
+      others: { resource: 'settings', action: 'view' },
     }
 
-    switch (activeTab) {
+    const tabPermission = tabPermissionMap[effectiveActiveTab]
+    if (tabPermission && !can(tabPermission.resource, tabPermission.action)) {
+      return <div className="p-8 text-center text-muted-foreground">Bu bo'limga kirish huquqingiz yo'q.</div>
+    }
+
+    switch (effectiveActiveTab) {
       case 'workspace':
-        return <GeneralSettings userRole={userRole} />
+        return <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
       case 'pipelines':
         return <PipelinesSettings />
       case 'reminders':
         return <AutomationsSettings />
       case 'branches':
-        return <BranchesSettings defaultView="branches" />
+        return hasBranches ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-muted-foreground">Filiallar yoqilgan emas.</div>
       case 'departments':
-        return <BranchesSettings defaultView="departments" />
+        return hasBranches ? <BranchesSettings defaultView="departments" /> : <div className="p-8 text-center text-muted-foreground">Bo'limlar uchun avval filiallarni yoqing.</div>
       case 'members':
         return <MembersSettings />
       case 'integrations':
         return (
-          <Suspense fallback={<div className="flex items-center justify-center p-12"><Loader2 className="animate-spin" /></div>}>
+          <Suspense fallback={<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-44 w-full rounded-xl" />)}</div>}>
             <IntegrationSettingsContent workspaceId={workspaceId} />
           </Suspense>
         )
-      case 'universities':
-          return <UniversitiesSettings />
-        case 'documents':
-          return <DocumentTemplatesSettings />
-        case 'commissions':
-          return <CommissionsSettings />
         case 'roles':
           return <RolesSettings />
-        case 'applications':
-          return <ApplicationsSettings />
         case 'workflows':
           return <WorkflowBuilder />
         case 'reports':
@@ -183,9 +241,9 @@ const SettingsPage = () => {
 
       {/* Tab Navigation */}
       <div className="flex flex-wrap gap-1 p-1 bg-muted rounded-xl w-fit">
-        {tabs.map((tab) => {
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon
-          const isActive = activeTab === tab.id
+          const isActive = effectiveActiveTab === tab.id
           
           return (
             <button

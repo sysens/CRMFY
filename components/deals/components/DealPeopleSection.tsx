@@ -13,6 +13,7 @@ import type { Deal } from '../types'
 import { getInitials } from '../utils/formatters'
 import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/RandevuPdfUpload'
 import { Button } from '@/components/ui/button'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { 
   LABEL_PEOPLE, 
   LABEL_CONTACT, 
@@ -42,7 +43,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     const toastId = toast.loading('Ma\'lumotlar saqlanmoqda...')
 
     try {
-      const res = await fetch(`/api/contacts/${contactId}`, {
+      const res = await fetchWithCsrf(`/api/contacts/${contactId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -86,7 +87,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     })
 
     try {
-      const res = await fetch('/api/randevu/check', {
+      const res = await fetchWithCsrf('/api/randevu/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -111,7 +112,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
         })
 
         if (contactId && data.randevuStatus) {
-          await fetch(`/api/contacts/${contactId}`, {
+          await fetchWithCsrf(`/api/contacts/${contactId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

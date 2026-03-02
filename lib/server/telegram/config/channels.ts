@@ -17,7 +17,9 @@ export const telegramChannels = {
   getMe: withTelegramPrefix("telegram:get-me"),
   disconnect: withTelegramPrefix("telegram:disconnect"),
   downloadMedia: withTelegramPrefix("telegram:download-media"),
+  downloadProfilePhoto: withTelegramPrefix("telegram:download-profile-photo"),
   activateClient: withTelegramPrefix("telegram:activate-client"),
+  markRead: withTelegramPrefix("telegram:mark-read"),
   authResponse: withTelegramPrefix("telegram:auth-response"),
   sent: withTelegramPrefix("telegram:sent"),
   userInfo: withTelegramPrefix("telegram:user-info"),
@@ -28,6 +30,7 @@ export const telegramChannels = {
   sessionTerminated: withTelegramPrefix("telegram:session-terminated"),
   validateChat: withTelegramPrefix("telegram:validate-chat"),
   validateResponse: (requestId: string) => withTelegramPrefix(`telegram:validate-response:${requestId}`),
+  profilePhotoResponse: (requestId: string) => withTelegramPrefix(`telegram:profile-photo-response:${requestId}`),
 } as const
 
 export type TelegramChannel = typeof telegramChannels[keyof typeof telegramChannels]

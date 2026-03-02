@@ -1,37 +1,12 @@
-import { Redis } from "@upstash/redis"
 import { logger } from "./logger"
+import { getRedisClient } from "./redis/client"
+import type { RedisClientLike } from "./redis/types"
 
-let redisInstance: Redis | null = null
 let redisHealthy = true
-let lastHealthCheck = 0
-const HEALTH_CHECK_INTERVAL = 30000
 
-function getRedis(): Redis {
-  if (redisInstance) return redisInstance
-
-  const url = process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN
-
-  if (!url || !token) {
-    throw new Error("Redis configuration missing: UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN required")
-  }
-
-  redisInstance = new Redis({
-    url,
-    token,
-    automaticDeserialization: true,
-    retry: {
-      retries: 3,
-      backoff: (retryCount) => Math.min(1000 * Math.pow(2, retryCount), 10000),
-    },
-  })
-
-  return redisInstance
-}
-
-export const redis = new Proxy({} as Redis, {
+export const redis = new Proxy({} as RedisClientLike, {
   get(_, prop) {
-    const instance = getRedis()
+    const instance = getRedisClient()
     const value = (instance as unknown as Record<string, unknown>)[prop as string]
     if (typeof value === "function") {
       return value.bind(instance)
@@ -46,12 +21,12 @@ const LOCAL_CACHE_DEFAULT_TTL = 120000
 
 function cleanupLocalCache(): void {
   if (localCache.size <= LOCAL_CACHE_MAX_SIZE) return
-  
+
   const now = Date.now()
   const entries = Array.from(localCache.entries())
   const expired = entries.filter(([, v]) => v.expiry < now)
   expired.forEach(([k]) => localCache.delete(k))
-  
+
   if (localCache.size > LOCAL_CACHE_MAX_SIZE) {
     const sorted = entries.sort((a, b) => a[1].expiry - b[1].expiry)
     const toRemove = sorted.slice(0, localCache.size - LOCAL_CACHE_MAX_SIZE + 100)
@@ -76,7 +51,7 @@ export async function getWithCache<T>(
   try {
     const value = await redis.get<T>(key)
     redisHealthy = true
-    
+
     if (value !== null && !skipLocal) {
       localCache.set(key, { value, expiry: Date.now() + localTtl })
       cleanupLocalCache()
@@ -98,9 +73,9 @@ export async function setWithCache(
   const { ex, localTtl = LOCAL_CACHE_DEFAULT_TTL } = options || {}
   const stringValue = typeof value === "string" ? value : JSON.stringify(value)
 
-  localCache.set(key, { 
-    value, 
-    expiry: Date.now() + Math.min(localTtl, (ex || 3600) * 1000) 
+  localCache.set(key, {
+    value,
+    expiry: Date.now() + Math.min(localTtl, (ex || 3600) * 1000),
   })
   cleanupLocalCache()
 
@@ -126,6 +101,10 @@ export async function deleteWithCache(key: string): Promise<void> {
     redisHealthy = false
     logger.warn({ err: error, key }, "Redis delete failed")
   }
+}
+
+export function invalidateLocalCacheKey(key: string): void {
+  localCache.delete(key)
 }
 
 export function invalidateLocalCache(pattern?: string): void {
@@ -156,7 +135,7 @@ export const deleteRedisValue = async (key: string) => {
 
 export async function mget<T>(...keys: string[]): Promise<(T | null)[]> {
   if (keys.length === 0) return []
-  
+
   const now = Date.now()
   const results: (T | null)[] = new Array(keys.length).fill(null)
   const missingKeys: { index: number; key: string }[] = []
@@ -172,13 +151,13 @@ export async function mget<T>(...keys: string[]): Promise<(T | null)[]> {
 
   if (missingKeys.length > 0) {
     const fetchedKeys = missingKeys.map((m) => m.key)
-    const fetched = await redis.mget<T[]>(...fetchedKeys)
-    
+    const fetched = await redis.mget<T>(...fetchedKeys)
+
     for (let i = 0; i < missingKeys.length; i++) {
       const { index, key } = missingKeys[i]
       const value = fetched[i]
       results[index] = value
-      
+
       if (value !== null) {
         localCache.set(key, { value, expiry: now + LOCAL_CACHE_DEFAULT_TTL })
       }

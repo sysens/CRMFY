@@ -28,7 +28,7 @@ export async function createTelegramSubscriber(
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   const subscriber = new Redis(REDIS_URL, {
-    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+    tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
@@ -81,7 +81,7 @@ export function createTelegramPublisher(): Redis {
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   return new Redis(REDIS_URL, {
-    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+    tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
@@ -99,9 +99,11 @@ export function getRedisOptions() {
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
   return {
-    tls: REDIS_URL.includes('upstash.io') || REDIS_URL.startsWith('rediss://')
+    tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
   }
 }
+
+

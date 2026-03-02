@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Button } from '@/components/ui/button'
 import { Loader2, Plus, Trash2, Zap } from 'lucide-react'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   TEXT_STAGE_AUTOMATION_TITLE,
   TEXT_NO_AUTOMATION,
@@ -22,6 +23,14 @@ interface AutomationRule {
   trigger: string
   action: string
   active: boolean
+}
+
+interface AutomationRuleApiResponse {
+  id: string
+  triggerType?: string
+  enabled?: boolean
+  pipeline?: { name?: string | null } | null
+  actions?: Array<{ type?: string }>
 }
 
 interface StageAutomationModalProps {
@@ -46,8 +55,16 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
     try {
       const res = await fetch(`/api/automations/rules?stageId=${stageId}`)
       if (res.ok) {
-        const data = await res.json()
-        setRules(data.rules || [])
+        const data = (await res.json()) as AutomationRuleApiResponse[] | { rules?: AutomationRuleApiResponse[] }
+        const rawRules = Array.isArray(data) ? data : (data.rules ?? [])
+        const normalizedRules: AutomationRule[] = rawRules.map((rule) => ({
+          id: rule.id,
+          name: rule.pipeline?.name || "Avtomat qoida",
+          trigger: rule.triggerType || "trigger",
+          action: rule.actions?.[0]?.type || "action",
+          active: Boolean(rule.enabled),
+        }))
+        setRules(normalizedRules)
       }
     } catch (err) {
       Sentry.captureException(err, {
@@ -61,7 +78,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
 
   const handleDelete = async (id: string) => {
       try {
-        const res = await fetch(`/api/automations/rules/${id}`, { method: 'DELETE' })
+        const res = await fetchWithCsrf(`/api/automations/rules/${id}`, { method: 'DELETE' })
         if (res.ok) {
           toast.success(TEXT_RULE_DELETED)
           setRules(prev => prev.filter(r => r.id !== id))

@@ -11,6 +11,8 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { uz } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -24,6 +26,18 @@ import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
 import { PlatformIcon, getMediaUrl } from './shared';
 
+function formatLastSeen(lastSeenAt: string): string {
+  try {
+    const date = new Date(lastSeenAt);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    if (diffMs < 60 * 1000) return 'Hozirgina';
+    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
+  } catch {
+    return '—';
+  }
+}
+
 interface ConversationHeaderProps {
   onRefresh: () => void;
   loading: boolean;
@@ -31,7 +45,7 @@ interface ConversationHeaderProps {
 
 export function ConversationListHeader({ onRefresh, loading }: ConversationHeaderProps) {
   return (
-    <div className="h-[64px] flex items-center justify-between px-6 border-b flex-shrink-0">
+    <div className="h-[64px] flex items-center justify-between px-6 border-b shrink-0">
       <h1 className="text-xl font-black tracking-tight">Kiruvchi</h1>
       <div className="flex items-center gap-1">
         <Button variant="ghost" size="icon" onClick={onRefresh} className="h-9 w-9 rounded-full">
@@ -52,7 +66,7 @@ interface SearchBarProps {
 
 export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
   return (
-    <div className="p-4 px-6 flex-shrink-0">
+    <div className="p-4 px-6 shrink-0">
       <div className="relative group">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
         <Input
@@ -74,7 +88,7 @@ interface FilterTabsProps {
 
 export function ConversationFilterTabs({ unreadOnly, onToggle }: FilterTabsProps) {
   return (
-    <div className="px-6 mb-4 flex gap-1 flex-shrink-0">
+    <div className="px-6 mb-4 flex gap-1 shrink-0">
       <Button 
         variant={unreadOnly ? "ghost" : "secondary"} 
         size="sm" 
@@ -99,13 +113,23 @@ interface ChatHeaderProps {
   conversation: Conversation;
   showInfo: boolean;
   onToggleInfo: () => void;
+  /** Real-time status override (Pusher dan) */
+  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
 }
 
-export function ChatHeader({ conversation, showInfo, onToggleInfo }: ChatHeaderProps) {
+export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatusOverride }: ChatHeaderProps) {
   const displayName = conversation.contact?.name || conversation.externalChatId;
-  
+  const status = contactStatusOverride ?? conversation.contactStatus;
+  const isOnline = status?.isOnline ?? false;
+  const lastSeenAt = status?.lastSeenAt;
+  const statusText = isOnline
+    ? 'Onlayn'
+    : lastSeenAt
+      ? formatLastSeen(lastSeenAt)
+      : '—';
+
   return (
-    <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background z-10 flex-shrink-0">
+    <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background relative z-20 shrink-0">
       <div className="flex items-center gap-4">
         <Avatar className="h-10 w-10 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
@@ -121,9 +145,14 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo }: ChatHeaderP
             )}
           </div>
           <div className="flex items-center gap-2 mt-1">
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-              {conversation.channel?.name || "Onlayn"}
+            <span
+              className={cn(
+                'w-2 h-2 rounded-full shrink-0',
+                isOnline ? 'bg-green-500 animate-pulse' : 'bg-muted-foreground/50'
+              )}
+            />
+            <span className="text-[11px] font-medium text-muted-foreground truncate">
+              {statusText}
             </span>
           </div>
         </div>

@@ -1,51 +1,103 @@
-import { usePusher } from '@/lib/client/use-pusher';
+import { usePusher } from '@/lib/client/use-pusher'
+import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
+
+interface RealtimeEventPayload {
+  messageId?: string
+  status?: 'sent' | 'read' | 'failed'
+  conversationId?: string
+  message?: {
+    id?: string
+    text?: string
+    mediaType?: string | null
+    mediaUrl?: string | null
+    hasMedia?: boolean
+    direction?: 'in' | 'out'
+    createdAt?: string
+    callType?: 'outgoing' | 'incoming' | 'missed' | 'declined' | 'canceled' | null
+    callDurationSeconds?: number | null
+  }
+}
 
 interface RealtimeEventData {
-  type?: string;
-  payload?: {
-    messageId?: string;
-    status?: 'sent' | 'failed';
-    conversationId?: string;
-  };
-  messageId?: string;
-  status?: 'sent' | 'failed';
-  conversationId?: string;
+  type?: string
+  payload?: RealtimeEventPayload
+  messageId?: string
+  status?: 'sent' | 'read' | 'failed'
+  conversationId?: string
+  message?: RealtimeEventPayload['message']
+}
+
+interface RealtimeMessageEvent {
+  conversationId: string
+  messageId?: string
+  message?: RealtimeEventPayload['message']
+  type?: string
 }
 
 interface UseRealtimeEventsOptions {
-  onMessageReceived: (conversationId: string) => void;
-  onMessageSent: (messageId: string, status: 'sent' | 'failed') => void;
-  selectedIdRef: React.MutableRefObject<string | null>;
-  workspaceId: string | null;
+  onMessageReceived: (event: RealtimeMessageEvent) => void
+  onMessageSent: (messageId: string, status: 'sent' | 'read' | 'failed') => void
+  onConversationUpdated?: (event: ConversationUpdatedEvent) => void
+  onUserStatus?: (data: UserStatusEvent) => void
+  workspaceId: string | null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }
 
 export function useRealtimeEvents({
   onMessageReceived,
   onMessageSent,
-  selectedIdRef,
+  onConversationUpdated,
+  onUserStatus,
   workspaceId,
 }: UseRealtimeEventsOptions) {
   const handleMessage = (data: RealtimeEventData) => {
-    const type = data?.type;
-    const payload = data?.payload || data;
+    const type = data?.type
+    const payload = data?.payload ?? data
 
-    if (type === 'message.sent' || data?.status) {
-      const messageId = payload?.messageId || data?.messageId;
-      const status = payload?.status || data?.status;
+    // message.sent / message.read oqimi: faqat status yangilash
+    if (type === 'message.sent' || type === 'message.read' || payload?.status) {
+      const messageId = payload?.messageId ?? data?.messageId
+      const status = payload?.status ?? data?.status
       if (messageId && status) {
-        onMessageSent(messageId, status);
+        onMessageSent(messageId, status)
       }
+      return
     }
 
-    const convId = payload?.conversationId || data?.conversationId;
-    if (convId) {
-      onMessageReceived(convId);
+    const convId = payload?.conversationId ?? data?.conversationId
+    if (!convId) return
+
+    const rawMessage = payload?.message ?? data?.message
+    const message = isRecord(rawMessage)
+      ? (rawMessage as RealtimeEventPayload['message'])
+      : undefined
+
+    onMessageReceived({
+      conversationId: convId,
+      messageId: payload?.messageId ?? data?.messageId,
+      message,
+      type,
+    })
+  }
+
+  const handleConversationUpdate = (event: ConversationUpdatedEvent) => {
+    const convId = event.conversationId
+    if (!convId) return
+
+    onConversationUpdated?.(event)
+    if (typeof event.unreadCount === 'number') {
+      window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
     }
-  };
+  }
 
   usePusher({
     workspaceId,
     onMessage: handleMessage,
+    onConversationUpdate: handleConversationUpdate,
+    onUserStatus,
     enabled: !!workspaceId,
-  });
+  })
 }

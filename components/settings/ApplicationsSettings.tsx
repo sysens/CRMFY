@@ -19,7 +19,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   PREPARING: { label: 'Tayyorlanmoqda', color: 'bg-gray-500' },
@@ -46,7 +48,6 @@ interface Application {
   id: string
   status: string
   visaStatus: string | null
-  documentsStatus: string
   notes: string | null
   createdAt: string
   submittedAt: string | null
@@ -92,7 +93,7 @@ export default function ApplicationsSettings() {
   }, [pagination.page, statusFilter])
 
   const handleStatusUpdate = async (id: string, status: string) => {
-    const res = await fetch(`/api/applications/${id}`, {
+    const res = await fetchWithCsrf(`/api/applications/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -116,7 +117,25 @@ export default function ApplicationsSettings() {
   )
 
   if (loading) {
-    return <div className="flex items-center justify-center h-64">Yuklanmoqda...</div>
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-32" />
+            <Skeleton className="h-4 w-64" />
+          </div>
+        </div>
+        <div className="flex items-center gap-4">
+          <Skeleton className="h-10 flex-1" />
+          <Skeleton className="h-10 w-[200px]" />
+        </div>
+        <div className="space-y-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <Skeleton key={index} className="h-20 w-full" />
+          ))}
+        </div>
+      </div>
+    )
   }
 
   return (

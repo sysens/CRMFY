@@ -2,9 +2,14 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { clearSessionCookie, clearRefreshCookie, deleteSession, getSessionId, getAuth } from "@/lib/server/auth"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { clearCsrfToken } from "@/lib/server/csrf"
+import { clearCsrfToken, validateCsrfToken } from "@/lib/server/csrf"
 
 export async function POST(req: NextRequest) {
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
+
   const auth = await getAuth(req)
   const sessionId = getSessionId(req)
 
@@ -37,7 +42,7 @@ export async function POST(req: NextRequest) {
   }
 
   const res = NextResponse.json({ ok: true })
-  clearSessionCookie(res)
-  clearRefreshCookie(res)
+  clearSessionCookie(res, req)
+  clearRefreshCookie(res, req)
   return res
 }

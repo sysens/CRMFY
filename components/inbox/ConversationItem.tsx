@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import { formatDistanceToNowStrict } from 'date-fns';
+import { formatDistanceToNowStrict, formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
 import type { Conversation } from '@/lib/types/inbox';
 import { PlatformIcon, getMediaUrl } from './shared';
@@ -16,13 +16,28 @@ interface ConversationItemProps {
   isActive: boolean;
   onClick: () => void;
   onAction: (conversationId: string, action: 'archive' | 'delete' | 'block') => void;
+  /** Real-time status override (Pusher) */
+  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
 }
 
-export function ConversationItem({ conversation, isActive, onClick, onAction }: ConversationItemProps) {
+function formatLastSeenShort(lastSeenAt: string): string {
+  try {
+    const date = new Date(lastSeenAt);
+    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
+  } catch {
+    return '—';
+  }
+}
+
+export function ConversationItem({ conversation, isActive, onClick, onAction, contactStatusOverride }: ConversationItemProps) {
   const [showActions, setShowActions] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const displayName = conversation.contact?.name || conversation.externalChatId;
-  
+  const status = contactStatusOverride ?? conversation.contactStatus;
+  const isOnline = status?.isOnline ?? false;
+  const lastSeenAt = status?.lastSeenAt;
+  const statusLabel = isOnline ? 'Onlayn' : lastSeenAt ? formatLastSeenShort(lastSeenAt) : null;
+
   const lastMsgTime = useMemo(() => {
     if (!conversation.lastMessageAt) return '';
     try {
@@ -59,7 +74,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction }: 
         isActive ? "bg-accent border-border" : "bg-transparent"
       )}
     >
-      <div className="relative flex-shrink-0">
+      <div className="relative shrink-0">
         <Avatar className="h-12 w-12 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
           <AvatarFallback className="bg-primary/5 text-primary text-xs font-bold">
@@ -78,11 +93,21 @@ export function ConversationItem({ conversation, isActive, onClick, onAction }: 
           <span className="font-bold truncate text-foreground text-[15px] leading-tight">
             {displayName}
           </span>
-          <span className={cn("text-[11px] flex-shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
+          <span className={cn("text-[11px] shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
             {lastMsgTime}
           </span>
         </div>
-        
+        {statusLabel != null && (
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full shrink-0',
+                isOnline ? 'bg-green-500' : 'bg-muted-foreground/50'
+              )}
+            />
+            <span className="truncate">{statusLabel}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <div className="text-[13px] text-muted-foreground truncate line-clamp-1 flex-1">
             {conversation.lastMessage ? (
@@ -96,7 +121,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction }: 
           </div>
           
           {conversation.unreadCount > 0 && (
-            <div className="flex-shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
+            <div className="shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
               {conversation.unreadCount}
             </div>
           )}

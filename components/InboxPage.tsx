@@ -1,64 +1,109 @@
-'use client';
+'use client'
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { TooltipProvider } from '@/components/ui/tooltip';
-import { toast } from 'sonner';
-import type { Message, Conversation } from '@/lib/types/inbox';
-import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import useSWR, { mutate as globalMutate } from 'swr'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+
+import type { Message, Conversation } from '@/lib/types/inbox'
+import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
+import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox'
 import {
   useInboxConversations,
   useInboxMessages,
   useInboxTemplates,
   useRealtimeEvents,
-} from '@/components/inbox/hooks';
+} from '@/components/inbox/hooks'
 
-/**
- * InboxPage - Xabarlar sahifasi
- * 
- * Bu komponent quyidagi vazifalarni bajaradi:
- * - Suhbatlar ro'yxatini ko'rsatish (ConversationsSidebar)
- * - Tanlangan suhbatning xabarlarini ko'rsatish (ChatArea)
- * - Real-time xabarlarni qabul qilish
- * - Xabar yuborish
- */
+const INBOX_UNREAD_KEY = '/api/inbox/unread-count'
+const ME_KEY = '/api/me'
+
+interface MeResponse {
+  workspace?: {
+    id?: string
+  }
+}
+
+interface RealtimeMessageEvent {
+  conversationId: string
+  messageId?: string
+  message?: {
+    id?: string
+    text?: string
+    mediaType?: string | null
+    mediaUrl?: string | null
+    hasMedia?: boolean
+    direction?: 'in' | 'out'
+    createdAt?: string
+    callType?: Message['callType']
+    callDurationSeconds?: Message['callDurationSeconds']
+  }
+}
+
+async function meFetcher(url: string): Promise<MeResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) return {}
+  return res.json() as Promise<MeResponse>
+}
+
+function normalizeTelegramStatusKey(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const unsigned = trimmed.startsWith('-') ? trimmed.slice(1) : trimmed
+  const digitsOnly = unsigned.replace(/\D/g, '')
+  if (digitsOnly.startsWith('100') && digitsOnly.length > 3) {
+    return digitsOnly.slice(3)
+  }
+  return digitsOnly || unsigned
+}
+
+function buildTelegramStatusKeys(value: string): string[] {
+  const raw = value.trim()
+  const normalized = normalizeTelegramStatusKey(raw)
+  const keys = new Set<string>()
+  if (raw) keys.add(raw)
+  if (normalized) {
+    keys.add(normalized)
+    keys.add(`-${normalized}`)
+    keys.add(`100${normalized}`)
+    keys.add(`-100${normalized}`)
+  }
+  return Array.from(keys)
+}
+
 export function InboxPage() {
-  // State
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState('');
-  const [sending, setSending] = useState(false);
-  const [showLinkModal, setShowLinkModal] = useState(false);
-  const [showCreateLeadModal, setShowCreateLeadModal] = useState(false);
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showInfo, setShowInfo] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [replyText, setReplyText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [showLinkModal, setShowLinkModal] = useState(false)
+  const [showCreateLeadModal, setShowCreateLeadModal] = useState(false)
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showInfo, setShowInfo] = useState(false)
+  const [manualRefreshing, setManualRefreshing] = useState(false)
+  const [userStatusMap, setUserStatusMap] = useState<
+    Record<string, { isOnline: boolean; lastSeenAt?: string }>
+  >({})
+  const [selectedConversationSnapshot, setSelectedConversationSnapshot] =
+    useState<Conversation | null>(null)
 
-  const selectedIdRef = useRef<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null)
+  const conversationsRef = useRef<Conversation[]>([])
 
-  // Fetch workspace ID
-  useEffect(() => {
-    async function getWorkspace() {
-      try {
-        const res = await fetch('/api/me');
-        if (res.ok) {
-          const data = await res.json();
-          setWorkspaceId(data.workspace?.id || null);
-        }
-      } catch (err) {
-        console.error('Failed to fetch workspace:', err);
-      }
-    }
-    getWorkspace();
-  }, []);
+  const { data: meData } = useSWR<MeResponse>(ME_KEY, meFetcher, {
+    revalidateOnFocus: false,
+  })
+  const workspaceId = meData?.workspace?.id ?? null
 
-  // Hooks
   const {
     conversations,
-    loading,
+    loading: conversationsLoading,
     fetchConversations,
     updateConversation,
+    applyRealtimeMessage,
     removeConversation,
-  } = useInboxConversations({ unreadOnly });
+  } = useInboxConversations({ unreadOnly })
 
   const {
     messages,
@@ -67,78 +112,257 @@ export function InboxPage() {
     addMessage,
     updateMessage,
     replaceMessage,
+    appendRealtimeMessage,
     clearMessages,
-  } = useInboxMessages();
+  } = useInboxMessages()
+  const fetchMessagesRef = useRef(fetchMessages)
+  const updateConversationRef = useRef(updateConversation)
+  const clearMessagesRef = useRef(clearMessages)
 
-  const { templates, filterTemplates } = useInboxTemplates();
+  const { templates, filterTemplates } = useInboxTemplates()
 
-  // Memoized values
   const selectedConversation = useMemo(
-    () => conversations.find(c => c.id === selectedId),
+    () => conversations.find((item) => item.id === selectedId),
     [conversations, selectedId]
-  );
+  )
+
+  useEffect(() => {
+    if (selectedConversation) {
+      setSelectedConversationSnapshot(selectedConversation)
+    }
+  }, [selectedConversation])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setSelectedConversationSnapshot(null)
+    }
+  }, [selectedId])
+
+  const activeConversation = useMemo(() => {
+    if (selectedConversation) return selectedConversation
+    if (selectedConversationSnapshot?.id === selectedId) return selectedConversationSnapshot
+    return undefined
+  }, [selectedConversation, selectedConversationSnapshot, selectedId])
 
   const filteredTemplates = useMemo(
     () => filterTemplates(replyText),
     [filterTemplates, replyText]
-  );
+  )
 
   const filteredConversations = useMemo(() => {
-    return conversations.filter(c => {
-      if (unreadOnly && c.unreadCount === 0) return false;
-      const name = (c.contact?.name || c.externalChatId || '').toLowerCase();
-      const deal = (c.deal?.title || '').toLowerCase();
-      const query = searchQuery.toLowerCase();
-      return name.includes(query) || deal.includes(query);
-    });
-  }, [conversations, searchQuery, unreadOnly]);
+    return conversations.filter((item) => {
+      if (unreadOnly && item.unreadCount === 0) return false
+      const name = (item.contact?.name || item.externalChatId || '').toLowerCase()
+      const deal = (item.deal?.title || '').toLowerCase()
+      const query = searchQuery.toLowerCase()
+      return name.includes(query) || deal.includes(query)
+    })
+  }, [conversations, searchQuery, unreadOnly])
 
-  // Keep ref in sync
   useEffect(() => {
-    selectedIdRef.current = selectedId;
-  }, [selectedId]);
+    selectedIdRef.current = selectedId
+  }, [selectedId])
 
-  // Realtime event handlers
-  const handleMessageReceived = useCallback((conversationId: string) => {
-    fetchConversations({ silent: true });
-    const currentSelected = selectedIdRef.current;
-    if (currentSelected && currentSelected === conversationId) {
-      fetchMessages(currentSelected, { silent: true });
+  useEffect(() => {
+    conversationsRef.current = conversations
+  }, [conversations])
+
+  useEffect(() => {
+    fetchMessagesRef.current = fetchMessages
+  }, [fetchMessages])
+
+  useEffect(() => {
+    updateConversationRef.current = updateConversation
+  }, [updateConversation])
+
+  useEffect(() => {
+    clearMessagesRef.current = clearMessages
+  }, [clearMessages])
+
+  const handleSelectConversation = useCallback((id: string) => {
+    // Realtime event kelishi state'dan oldin bo'lishi mumkin, ref'ni darhol yangilaymiz.
+    selectedIdRef.current = id
+    setSelectedId(id)
+  }, [])
+
+  const handleManualRefresh = useCallback(async () => {
+    setManualRefreshing(true)
+    try {
+      await fetchConversations({ silent: true })
+    } finally {
+      setManualRefreshing(false)
     }
-  }, [fetchConversations, fetchMessages]);
+  }, [fetchConversations])
 
-  const handleMessageSent = useCallback((messageId: string, status: 'sent' | 'failed') => {
-    updateMessage(messageId, { status });
-  }, [updateMessage]);
+  const handleMessageReceived = useCallback(
+    (event: RealtimeMessageEvent) => {
+      const currentSelected = selectedIdRef.current ?? selectedId
+      const direction = event.message?.direction === 'out' ? 'out' : 'in'
+      const isIncoming = direction === 'in'
+
+      const existsInList = applyRealtimeMessage({
+        conversationId: event.conversationId,
+        isIncoming,
+        selectedConversationId: currentSelected,
+        message: event.message
+          ? {
+              id: event.message.id ?? event.messageId,
+              text: event.message.text,
+              direction,
+              createdAt: event.message.createdAt,
+            }
+          : undefined,
+      })
+
+      if (!existsInList) {
+        // Unknown conversation eventlar listni "sakratmasligi" uchun
+        // bu yerda avtomatik full refetch qilmaymiz.
+      }
+
+      if (currentSelected && currentSelected === event.conversationId) {
+        const realtimeMessageId = event.message?.id ?? event.messageId
+        if (realtimeMessageId) {
+            const appended = appendRealtimeMessage(currentSelected, {
+              id: realtimeMessageId,
+              direction,
+              text: event.message?.text,
+              mediaType: event.message?.mediaType ?? null,
+              mediaUrl: event.message?.mediaUrl ?? null,
+              createdAt: event.message?.createdAt,
+              callType: event.message?.callType ?? null,
+              callDurationSeconds: event.message?.callDurationSeconds ?? null,
+            })
+
+          // Fallback: realtime payload yetarli bo'lmaganda (masalan media bor, lekin mediaUrl yo'q)gina qayta fetch qilamiz.
+          if (!appended || (event.message?.hasMedia && !event.message?.mediaUrl)) {
+            void fetchMessages(currentSelected, { silent: true })
+          }
+        } else {
+          void fetchMessages(currentSelected, { silent: true })
+        }
+
+        updateConversation(currentSelected, { unreadCount: 0 })
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+        return
+      }
+
+      if (isIncoming) {
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+      }
+    },
+    [
+      appendRealtimeMessage,
+      applyRealtimeMessage,
+      fetchConversations,
+      fetchMessages,
+      selectedId,
+      updateConversation,
+    ]
+  )
+
+  const handleConversationUpdated = useCallback(
+    (event: ConversationUpdatedEvent) => {
+      const patch: Partial<Conversation> = {}
+      if (typeof event.unreadCount === 'number') {
+        patch.unreadCount =
+          selectedIdRef.current === event.conversationId ? 0 : event.unreadCount
+      }
+
+      if (Object.keys(patch).length > 0) {
+        updateConversation(event.conversationId, patch)
+      }
+    },
+    [updateConversation]
+  )
+
+  const handleMessageSent = useCallback(
+    (messageId: string, status: 'sent' | 'read' | 'failed') => {
+      updateMessage(messageId, { status })
+    },
+    [updateMessage]
+  )
+
+  const handleUserStatus = useCallback((event: UserStatusEvent) => {
+    const lastSeenAt =
+      typeof event.lastSeen === 'number'
+        ? new Date(event.lastSeen * 1000).toISOString()
+        : undefined
+
+    const keys = buildTelegramStatusKeys(String(event.userId || ''))
+    if (keys.length === 0) return
+
+    setUserStatusMap((prev) => {
+      const next = { ...prev }
+      for (const key of keys) {
+        next[key] = {
+          isOnline: Boolean(event.isOnline),
+          lastSeenAt,
+        }
+      }
+      return next
+    })
+  }, [])
+
+  const selectedConversationStatus = useMemo(() => {
+    if (!activeConversation) return undefined
+    const keys = buildTelegramStatusKeys(activeConversation.externalChatId)
+    for (const key of keys) {
+      const status = userStatusMap[key]
+      if (status) return status
+    }
+    return undefined
+  }, [activeConversation, userStatusMap])
+
+  const handleMarkAsRead = useCallback(async () => {
+    const conv = activeConversation
+    if (!conv || conv.channel?.provider !== 'telegram') return
+
+    try {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conv.id}/read`, { method: 'POST' })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        toast.error(data.error || "O'qilgan sifatida belgilashda xatolik")
+        return
+      }
+
+      updateConversation(conv.id, { unreadCount: 0 })
+      window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+      void globalMutate(INBOX_UNREAD_KEY)
+    } catch {
+      toast.error("O'qilgan sifatida belgilashda xatolik")
+    }
+  }, [activeConversation, updateConversation])
 
   useRealtimeEvents({
     onMessageReceived: handleMessageReceived,
     onMessageSent: handleMessageSent,
-    selectedIdRef,
+    onConversationUpdated: handleConversationUpdated,
+    onUserStatus: handleUserStatus,
     workspaceId,
-  });
+  })
 
-  // Fetch messages when conversation changes
   useEffect(() => {
     if (selectedId) {
-      fetchMessages(selectedId);
-      updateConversation(selectedId, { unreadCount: 0 });
+      const conv = conversationsRef.current.find((item) => item.id === selectedId)
+      const useCache = !!conv && (conv.unreadCount ?? 0) === 0
+      void fetchMessagesRef.current(selectedId, { useCache }).then(() => {
+        updateConversationRef.current(selectedId, { unreadCount: 0 })
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+      })
     } else {
-      clearMessages();
+      clearMessagesRef.current()
     }
-  }, [selectedId, fetchMessages, clearMessages, updateConversation]);
+  }, [selectedId])
 
-  /**
-   * Xabar yuborish funksiyasi
-   * Optimistic UI update bilan ishlaydi
-   */
   const handleSendMessage = async () => {
-    if (!selectedId || !replyText.trim() || sending) return;
+    if (!selectedId || !replyText.trim() || sending) return
 
-    const textToSend = replyText.trim();
-    const tempId = `temp-${Date.now()}`;
+    const textToSend = replyText.trim()
+    const tempId = `temp-${Date.now()}`
 
-    // Optimistic update
     const optimisticMessage: Message = {
       id: tempId,
       direction: 'out',
@@ -149,107 +373,110 @@ export function InboxPage() {
       mediaType: null,
       mediaGroupId: null,
       externalMessageId: null,
-    };
+    }
 
-    addMessage(optimisticMessage);
-    setReplyText('');
-    setSending(true);
+    addMessage(optimisticMessage)
+    setReplyText('')
+    setSending(true)
 
     try {
-      const res = await fetch(`/api/inbox/conversations/${selectedId}/messages`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: textToSend }),
-      });
+      })
 
       if (res.ok) {
-        const data = await res.json();
-        replaceMessage(tempId, data.message);
+        const data = await res.json()
+        replaceMessage(tempId, data.message)
         updateConversation(selectedId, {
           unreadCount: 0,
           lastMessage: data.message,
-          lastMessageAt: data.message.createdAt
-        });
-        fetchConversations({ silent: true });
+          lastMessageAt: data.message.createdAt,
+        })
+        void globalMutate(INBOX_UNREAD_KEY)
       } else {
-        updateMessage(tempId, { status: 'failed' });
-        const data = await res.json().catch(() => ({}));
-        toast.error(data.error || 'Xabar yuborishda xatolik');
+        updateMessage(tempId, { status: 'failed' })
+        const data = await res.json().catch(() => ({}))
+        toast.error(data.error || 'Xabar yuborishda xatolik')
       }
-    } catch (err) {
-      updateMessage(tempId, { status: 'failed' });
-      toast.error('Xabar yuborishda xatolik');
+    } catch {
+      updateMessage(tempId, { status: 'failed' })
+      toast.error('Xabar yuborishda xatolik')
     } finally {
-      setSending(false);
+      setSending(false)
     }
-  };
+  }
 
-  /**
-   * Suhbat amallarini bajarish (arxivlash, o'chirish, bloklash)
-   */
-  const handleConversationAction = async (conversationId: string, action: 'archive' | 'delete' | 'block') => {
+  const handleConversationAction = async (
+    conversationId: string,
+    action: 'archive' | 'delete' | 'block'
+  ) => {
     if (action === 'delete') {
-      const confirmed = window.confirm('Ushbu chatni o\'chirishni xohlaysizmi?');
-      if (!confirmed) return;
+      const confirmed = window.confirm("Ushbu chatni o'chirishni xohlaysizmi?")
+      if (!confirmed) return
 
       try {
-        const res = await fetch(`/api/inbox/conversations/${conversationId}`, { method: 'DELETE' });
+        const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}`, { method: 'DELETE' })
         if (res.ok) {
-          toast.success('Chat o\'chirildi');
-          removeConversation(conversationId);
+          toast.success("Chat o'chirildi")
+          removeConversation(conversationId)
           if (selectedId === conversationId) {
-            setSelectedId(null);
-            clearMessages();
+            selectedIdRef.current = null
+            setSelectedId(null)
+            clearMessages()
           }
         }
       } catch {
-        toast.error('Chatni o\'chirishda xatolik');
+        toast.error("Chatni o'chirishda xatolik")
       }
-      return;
+      return
     }
 
     try {
-      const res = await fetch(`/api/inbox/conversations/${conversationId}`, {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
-      });
+      })
 
       if (res.ok) {
-        toast.success(action === 'archive' ? 'Chat arxivlandi' : 'Kontakt bloklandi');
-        removeConversation(conversationId);
+        toast.success(action === 'archive' ? 'Chat arxivlandi' : 'Kontakt bloklandi')
+        removeConversation(conversationId)
         if (selectedId === conversationId) {
-          setSelectedId(null);
-          clearMessages();
+          selectedIdRef.current = null
+          setSelectedId(null)
+          clearMessages()
         }
       } else {
-        const data = await res.json().catch(() => ({}));
-        toast.error(data.error || 'Amalni bajarishda xatolik');
+        const data = await res.json().catch(() => ({}))
+        toast.error(data.error || 'Amalni bajarishda xatolik')
       }
     } catch {
-      toast.error('Amalni bajarishda xatolik');
+      toast.error('Amalni bajarishda xatolik')
     }
-  };
+  }
 
   return (
-    <div className="fixed inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-[40]">
+    <div className="fixed top-16! inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-40">
       <TooltipProvider delayDuration={0}>
         <div className="flex-1 flex flex-row min-h-0 w-full">
           <ConversationsSidebar
             conversations={filteredConversations}
             selectedId={selectedId}
-            loading={loading}
+            loading={manualRefreshing || conversationsLoading}
             searchQuery={searchQuery}
             unreadOnly={unreadOnly}
-            onSelectConversation={setSelectedId}
+            onSelectConversation={handleSelectConversation}
             onSearchChange={setSearchQuery}
             onToggleUnread={setUnreadOnly}
-            onRefresh={() => fetchConversations()}
+            onRefresh={handleManualRefresh}
             onAction={handleConversationAction}
+            contactStatusByExternalId={userStatusMap}
           />
 
           <ChatArea
-            conversation={selectedConversation}
+            conversation={activeConversation}
             messages={messages}
             messagesLoading={messagesLoading}
             replyText={replyText}
@@ -265,6 +492,8 @@ export function InboxPage() {
             onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
             onArchive={() => selectedId && handleConversationAction(selectedId, 'archive')}
             onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
+            contactStatusOverride={selectedConversationStatus}
+            onMarkAsRead={handleMarkAsRead}
           />
         </div>
 
@@ -275,8 +504,8 @@ export function InboxPage() {
               onClose={() => setShowLinkModal(false)}
               conversationId={selectedId}
               onLinked={() => {
-                fetchConversations();
-                fetchMessages(selectedId);
+                void fetchConversations()
+                void fetchMessages(selectedId)
               }}
             />
             <CreateLeadModal
@@ -284,13 +513,13 @@ export function InboxPage() {
               onClose={() => setShowCreateLeadModal(false)}
               conversationId={selectedId}
               onCreated={() => {
-                fetchConversations();
-                fetchMessages(selectedId);
+                void fetchConversations()
+                void fetchMessages(selectedId)
               }}
             />
           </>
         )}
       </TooltipProvider>
     </div>
-  );
+  )
 }

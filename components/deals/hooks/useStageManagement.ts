@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { api } from '@/lib/client/api'
 import {
   ERROR_ADD_STAGE_DEFAULT,
   ERROR_DELETE_STAGE_DEFAULT,
@@ -45,7 +46,7 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
     
     setIsAddingStage(true)
     try {
-      const res = await fetch(`/api/pipelines/${pipelineId}/stages`, {
+      await api.request(`/api/pipelines/${pipelineId}/stages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -54,32 +55,16 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
           stageType: newStageType
         })
       })
-      if (res.ok) {
-        setNewStageName('')
-        setNewStageType('normal')
-        setIsStageModalOpen(false)
-        await onSuccess()
-      } else {
-        let errorMsg = ERROR_ADD_STAGE_DEFAULT
-        try {
-          const contentType = res.headers.get('content-type')
-          if (contentType && contentType.includes('application/json')) {
-            const errData = await res.json()
-            errorMsg = errData.error || errorMsg
-          }
-        } catch (e) {
-          Sentry.captureException(e, {
-            tags: { component: 'DealsBoard', action: 'parse-error-response' },
-            extra: { originalAction: 'add-stage' },
-          })
-        }
-        toast.error(errorMsg)
-      }
+      setNewStageName('')
+      setNewStageType('normal')
+      setIsStageModalOpen(false)
+      await onSuccess()
     } catch (err) {
       Sentry.captureException(err, {
         tags: { component: 'DealsBoard', action: 'add-stage' },
         extra: { pipelineId, stageName: newStageName, stageType: newStageType },
       })
+      toast.error(ERROR_ADD_STAGE_DEFAULT)
     } finally {
       setIsAddingStage(false)
     }
@@ -91,7 +76,7 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
       return
     }
     try {
-      const res = await fetch(`/api/stages/${stageId}`, {
+      await api.request(`/api/stages/${stageId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -99,10 +84,8 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
           stageType: stageTypeInput
         })
       })
-      if (res.ok) {
-        setEditingStageId(null)
-        await onSuccess()
-      }
+      setEditingStageId(null)
+      await onSuccess()
     } catch (err) {
       Sentry.captureException(err, {
         tags: { component: 'DealsBoard', action: 'rename-stage' },
@@ -118,16 +101,11 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
         label: LABEL_DELETE_ACTION,
         onClick: async () => {
           try {
-            const res = await fetch(`/api/stages/${stageId}`, {
+            await api.request(`/api/stages/${stageId}`, {
               method: 'DELETE'
             })
-            if (res.ok) {
-              await onSuccess()
-              toast.success(SUCCESS_STAGE_DELETED)
-            } else {
-              const data = await res.json()
-              toast.error(data.error || ERROR_DELETE_STAGE_DEFAULT)
-            }
+            await onSuccess()
+            toast.success(SUCCESS_STAGE_DELETED)
           } catch (err) {
             Sentry.captureException(err, {
               tags: { component: 'DealsBoard', action: 'delete-stage' },

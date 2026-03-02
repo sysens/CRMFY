@@ -22,6 +22,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { api, ApiError } from '@/lib/client/api'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface LeadDetailModalProps {
   leadId: string
@@ -51,6 +53,12 @@ interface Pipeline {
   stages?: PipelineStage[]
 }
 
+interface LeadStageOption {
+  id: string
+  name: string
+  color: string
+}
+
 interface Lead {
   id: string
   title?: string
@@ -67,7 +75,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isConverting, setIsConverting] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
+  const [leadStages, setLeadStages] = useState<LeadStageOption[]>([])
+  const [canDeleteLead, setCanDeleteLead] = useState(false)
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const [selectedStageId, setSelectedStageId] = useState('')
   const [newNote, setNewNote] = useState('')
@@ -75,6 +86,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   useEffect(() => {
     fetchLead()
     fetchPipelines()
+    fetchLeadStages()
+    fetchPermissions()
   }, [leadId])
 
   const fetchLead = async () => {
@@ -106,21 +119,42 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     } catch (err) {}
   }
 
+  const fetchLeadStages = async () => {
+    try {
+      const data = await api.request<{ stages?: LeadStageOption[] }>('/api/leads/stages')
+      setLeadStages(Array.isArray(data.stages) ? data.stages : [])
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        toast.error("Lid bosqichlarini yuklab bo'lmadi")
+      }
+      setLeadStages([])
+    }
+  }
+
+  const fetchPermissions = async () => {
+    try {
+      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json().catch(() => ({ permissions: {} }))
+      setCanDeleteLead(Boolean(data.permissions?.leads?.delete))
+    } catch {
+      setCanDeleteLead(false)
+    }
+  }
+
   const handleUpdateLead = async (updates: Partial<Lead>) => {
     setIsSaving(true)
     try {
-      const res = await fetch(`/api/leads/${leadId}`, {
+      const updated = await api.request<Lead>(`/api/leads/${leadId}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       })
-      if (!res.ok) throw new Error()
-      const updated = await res.json()
       setLead(updated)
       onUpdated()
       toast.success('Maʼlumotlar saqlandi')
     } catch (err) {
       toast.error('Xatolik yuz berdi')
+      console.error('[LeadDetailModal] Lead yangilashda xatolik:', err)
     } finally {
       setIsSaving(false)
     }
@@ -130,17 +164,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     if (!selectedPipelineId || !selectedStageId) return
     setIsConverting(true)
     try {
-      const res = await fetch(`/api/leads/${leadId}/convert`, {
+      await api.request(`/api/leads/${leadId}/convert`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pipelineId: selectedPipelineId, stageId: selectedStageId })
       })
-      if (!res.ok) throw new Error()
       toast.success('Lid muvaffaqiyatli bitimga aylantirildi')
       onUpdated()
       onClose()
     } catch (err) {
       toast.error('Konvertatsiya qilishda xatolik')
+      console.error('[LeadDetailModal] Konvertatsiya xatolik:', err)
     } finally {
       setIsConverting(false)
     }
@@ -149,18 +182,38 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const handleAddNote = async () => {
     if (!newNote.trim()) return
     try {
-      const res = await fetch(`/api/leads/${leadId}/notes`, {
+      await api.request(`/api/leads/${leadId}/notes`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body: newNote })
       })
-      if (res.ok) {
-        setNewNote('')
-        fetchLead()
-        toast.success('Eslatma qoʻshildi')
-      }
+      setNewNote('')
+      fetchLead()
+      toast.success('Eslatma qoʻshildi')
     } catch (err) {
       toast.error('Eslatma qoʻshishda xatolik')
+      console.error('[LeadDetailModal] Eslatma qo\'shishda xatolik:', err)
+    }
+  }
+
+  const handleDeleteLead = async () => {
+    if (!lead || isDeleting) return
+    const confirmed = window.confirm(`"${lead.title || lead.name || 'Lid'}" lidini o'chirmoqchimisiz?`)
+    if (!confirmed) return
+
+    setIsDeleting(true)
+    try {
+      const res = await fetchWithCsrf(`/api/leads/${lead.id}`, { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(typeof data.error === 'string' ? data.error : "Lidni o'chirib bo'lmadi")
+      }
+      toast.success("Lid o'chirildi")
+      onUpdated()
+      onClose()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Lidni o'chirishda xatolik")
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -175,8 +228,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/60 backdrop-blur-[2px]">
-      <div className="w-full max-w-2xl h-full bg-background shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-border">
+    <div className="fixed inset-0 z-50 flex items-center justify-end">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="relative w-full max-w-2xl h-full bg-background shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-border">
         <div className="h-16 bg-card border-b border-border flex items-center justify-between px-6 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-primary/10 rounded-lg text-primary">
@@ -190,6 +244,18 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {canDeleteLead && (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleDeleteLead}
+                disabled={isDeleting}
+                className="gap-2"
+              >
+                {isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                O'chirish
+              </Button>
+            )}
             <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full hover:bg-muted">
               <X size={20} />
             </Button>
@@ -244,10 +310,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="NEW">Yangi</SelectItem>
-                      <SelectItem value="CONTACTED">Bog'lanildi</SelectItem>
-                      <SelectItem value="QUALIFIED">Saralandi</SelectItem>
-                      <SelectItem value="JUNK">Keraksiz</SelectItem>
+                      {leadStages.map((stage) => (
+                        <SelectItem key={stage.id} value={stage.id}>
+                          {stage.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

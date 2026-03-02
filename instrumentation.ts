@@ -19,6 +19,15 @@ export async function register() {
       logger.warn({ err: error }, '[telegram] Health check initialization skipped')
     }
 
+    // Telegram media worker - MTProto orqali kelgan media fayllarni avtomatik R2 ga yuklaydi
+    try {
+      const { startTelegramMediaWorker } = await import('./workers/telegram-media.worker')
+      startTelegramMediaWorker()
+      logger.info('[telegram-media] Worker started via instrumentation')
+    } catch (error) {
+      logger.warn({ err: error }, '[telegram-media] Worker initialization skipped')
+    }
+
     try {
       const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
       initializeAllWhatsAppClients()

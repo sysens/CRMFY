@@ -1,0 +1,8 @@
+export const DEGREE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'BACHELOR', label: 'Bakalavr' },
+  { value: 'MASTER', label: 'Magistr' },
+  { value: 'PHD', label: 'Doktorantura' },
+  { value: 'LANGUAGE_COURSE', label: 'Til kursi' },
+]
+
+export const CURRENCY_OPTIONS = ['USD', 'EUR', 'TRY', 'UZS']

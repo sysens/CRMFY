@@ -8,8 +8,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Task } from '../types'
 import { logger } from '@/lib/utils/logger'
-import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
-import { NETWORK_TIMEOUT_MS } from '../constants'
+import { api } from '@/lib/client/api'
 
 // Simple sanitization function (alternative to DOMPurify for server-side rendering)
 function sanitizeInput(input: string): string {
@@ -80,30 +79,19 @@ export function useTaskForm(): UseTaskFormReturn {
         reminderAt = new Date(`${form.reminderDate}T${form.reminderTime}`).toISOString()
       }
 
-      const res = await fetchWithTimeout('/api/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: form.type,
-          title: form.title ? sanitizeInput(form.title) : undefined,
-          description: form.description ? sanitizeInput(form.description) : undefined,
-          dueAt: dueAt.toISOString(),
-          contactId: form.contact?.id,
-          dealId: form.deal?.id,
-          ownerId: form.owner?.id,
-          assigneeIds: form.assignees.map(a => a.id),
-          reminderAt,
-        }),
-        timeout: NETWORK_TIMEOUT_MS
-      })
-
-      if (!res.ok) {
-        const error = await res.json().catch(() => ({ error: '' }))
-        const msg = (error as { error?: string })?.error || 'Vazifa yaratishda xatolik'
-        toast.error(msg)
-        return
+      const payload = {
+        type: form.type,
+        title: form.title ? sanitizeInput(form.title) : undefined,
+        description: form.description ? sanitizeInput(form.description) : undefined,
+        dueAt: dueAt.toISOString(),
+        contactId: form.contact?.id,
+        dealId: form.deal?.id,
+        ownerId: form.owner?.id,
+        assigneeIds: form.assignees.map(a => a.id),
+        reminderAt,
       }
-      
+      await api.tasks.create(payload as Parameters<typeof api.tasks.create>[0])
+
       resetForm()
       onSuccess()
     } catch (err) {

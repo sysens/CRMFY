@@ -11,6 +11,7 @@
     "telegram": "^2.26.22",
     "dotenv": "^17.2.3",
     "ioredis": "^5.9.2",
+    "@opentelemetry/auto-instrumentations-node": "^0.68.0",
     "@prisma/client": "6.19.2",
     "prisma": "6.19.2",
     "@aws-sdk/client-s3": "^3.709.0"

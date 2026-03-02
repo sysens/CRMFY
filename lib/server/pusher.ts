@@ -18,13 +18,20 @@ export function getPusherServer() {
   return pusher
 }
 
+/** Inbox va boshqa clientlar obuna bo'lgan kanal (auth kerak). */
+const PRIVATE_WORKSPACE_PREFIX = 'private-workspace-'
+/** Eski / dashboard obunachilari uchun public kanal (backward compat). */
+const PUBLIC_WORKSPACE_PREFIX = 'workspace-'
+
 export async function broadcastToWorkspace(
   workspaceId: string,
   event: string,
   data: unknown
 ) {
+  const privateChannel = `${PRIVATE_WORKSPACE_PREFIX}${workspaceId}`
+  const publicChannel = `${PUBLIC_WORKSPACE_PREFIX}${workspaceId}`
   try {
-    await pusher.trigger(`workspace-${workspaceId}`, event, data)
+    await pusher.trigger([privateChannel, publicChannel], event, data)
   } catch (error) {
     logger.error({ err: error, workspaceId, event }, "Failed to broadcast to workspace")
   }

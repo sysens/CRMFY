@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
+import { resolveAppUrl } from "@/lib/server/app-url"
 import { getAuth, createResetToken, hashPassword } from "@/lib/server/auth"
+import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
-import { resolveAppUrl } from "@/lib/server/app-url"
 import crypto from "crypto"
 
 function sanitizeText(text: string): string {
@@ -26,6 +28,10 @@ export async function POST(req: NextRequest) {
     const auth = await getAuth(req)
     if (!auth || !auth.user.isAdmin) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) {
+      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
     }
 
     const body = await req.json().catch(() => ({}))
@@ -66,11 +72,13 @@ export async function POST(req: NextRequest) {
       }
     })
 
+    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
     await prisma.workspaceMember.create({
       data: {
         workspaceId: workspace.id,
         userId: user.id,
-        role: 'admin'
+        role: 'admin',
+        customRoleId: adminRole.id,
       }
     })
 
@@ -106,7 +114,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         warning: "Foydalanuvchi yaratildi, lekin email yuborishda xatolik yuz berdi: " + emailResult.error,
-        userId: user.id
+        userId: user.id,
+        magicLink
       })
     }
 

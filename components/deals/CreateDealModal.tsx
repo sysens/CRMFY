@@ -10,11 +10,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
 import type { EditableCustomFieldValue } from './types'
+import { api } from '@/lib/client/api'
+import type { DealCreateInput } from '@/lib/validations/schemas'
 import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
   LABEL_DEAL_NAME,
   PLACEHOLDER_DEAL_NAME,
+  LABEL_CONTACT_NAME,
+  PLACEHOLDER_CONTACT_NAME,
   LABEL_VALUE,
   LABEL_CURRENCY,
   LABEL_STAGE,
@@ -61,35 +65,28 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
     form.setLoading(true)
     try {
-      const res = await fetch('/api/deals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: form.title,
-          pipelineId,
-          stageId: form.stageId,
-          valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
-          currency: form.currency,
-          customFields: form.customFields
-            .filter(field => {
-              const cfValue = form.customFieldValues[field.id]
-              return cfValue !== undefined && cfValue !== '' && cfValue !== null
-            })
-            .map(field => ({
-              fieldId: field.id,
-              value: form.customFieldValues[field.id],
-            }))
-        }),
-      })
-
-      if (res.ok) {
-        toast.success(SUCCESS_DEAL_CREATED)
-        onCreated()
-        onClose()
-      } else {
-        const err = await res.json()
-        toast.error(err.error || ERROR_CREATE_DEAL)
+      const payload: DealCreateInput = {
+        title: form.title,
+        pipelineId,
+        stageId: form.stageId,
+        ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
+        valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
+        currency: form.currency,
+        customFields: form.customFields
+          .filter(field => {
+            const cfValue = form.customFieldValues[field.id]
+            return cfValue !== undefined && cfValue !== '' && cfValue !== null
+          })
+          .map(field => ({
+            fieldId: field.id,
+            value: form.customFieldValues[field.id],
+          })),
       }
+      await api.deals.create(payload)
+
+      toast.success(SUCCESS_DEAL_CREATED)
+      await onCreated()
+      onClose()
     } catch (err) {
       Sentry.captureException(err, {
         tags: { component: 'CreateDealModal', action: 'create-deal' },
@@ -113,14 +110,24 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
-            <Input
-              required
-              placeholder={PLACEHOLDER_DEAL_NAME}
-              value={form.title}
-              onChange={(e) => form.setTitle(e.target.value)}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
+              <Input
+                required
+                placeholder={PLACEHOLDER_DEAL_NAME}
+                value={form.title}
+                onChange={(e) => form.setTitle(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_CONTACT_NAME}</label>
+              <Input
+                placeholder={PLACEHOLDER_CONTACT_NAME}
+                value={form.contactName}
+                onChange={(e) => form.setContactName(e.target.value)}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4">

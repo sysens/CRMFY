@@ -13,6 +13,7 @@ export const extractWaitSeconds = (message?: string): number | null => {
   return waitMatch ? Number.parseInt(waitMatch[1], 10) : null
 }
 
+/** TTL sekundda; auth holati uchun odatda qisqa (masalan 300–600) beriladi */
 export async function setRedisValue(key: string, value: string | Record<string, unknown>, ttlSeconds?: number) {
   const stringValue = typeof value === "string" ? value : JSON.stringify(value)
   if (ttlSeconds) {

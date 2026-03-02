@@ -12,14 +12,77 @@ export interface IncomingTelegramMessage {
   messageId: number
   text: string
   fromId?: string
+  /** User'ning ismi (agar mavjud bo'lsa) */
+  firstName?: string
+  /** User'ning familiyasi (agar mavjud bo'lsa) */
+  lastName?: string
+  /** User'ning username'i (agar mavjud bo'lsa) */
+  username?: string
+  /** User'ning telefoni (agar mavjud bo'lsa) */
+  phone?: string
+  /** User'ning avatar URL'i (agar mavjud bo'lsa) */
+  avatarUrl?: string
   media?: boolean
   mediaInfo?: {
     fileId: string
     mimeType?: string
     fileName?: string
+    isVideoNote?: boolean
   }
+  /** Media album (guruhli rasm/video) uchun identifikator */
+  groupedId?: string
   timestamp: number
+  /** CRM subscriber Redis xabarni qabul qilgan vaqt (Date.now ms) */
+  realtimeSourceTs?: number
   isHistory?: boolean
+  /** Xabar hozirgi akkaunt tomonidan yuborilganmi (GramJS message.out) */
+  isOutgoing?: boolean
+  /** Qo'ng'iroq xabari: outgoing, incoming, missed, declined, canceled */
+  callType?: string
+  /** Qo'ng'iroq davomiyligi (sekund) */
+  callDurationSeconds?: number
+}
+
+/**
+ * User Status Update (online/offline)
+ */
+export interface UserStatusUpdate {
+  type: 'user_status'
+  channelAccountId: string
+  workspaceId: string
+  userId: string
+  isOnline: boolean
+  lastSeen?: number
+  timestamp: number
+}
+
+/**
+ * Read Receipt – mijoz bizning chiquvchi xabarlarimizni o'qiganida
+ */
+export interface ReadReceiptUpdate {
+  type: 'read_receipt'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  /** Shu ID gacha bo'lgan chiquvchi xabarlar o'qilgan */
+  maxId: number
+  timestamp: number
+}
+
+/**
+ * Inbox Read – foydalanuvchi Telegram ilovasida bizning kiruvchi xabarlarni o'qiganda
+ * (conversation.unreadCount ni CRM tarafda nolga tushirish uchun).
+ */
+export interface InboxReadUpdate {
+  type: 'inbox_read'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  /** Telegram tomonidan berilgan oxirgi o'qilgan xabar ID (informativ) */
+  maxId: number
+  timestamp: number
 }
 
 /**

@@ -3,8 +3,6 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { checkPermission } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { checkApiRateLimit, getIP } from "@/lib/server/rate-limit"
-
 const MAX_BULK_ITEMS = 100
 
 const bulkUpdateSchema = z.object({
@@ -18,15 +16,6 @@ const bulkDeleteSchema = z.object({
 })
 
 export async function PATCH(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const check = await checkPermission(req, "contacts:edit_all")
   if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
   const { auth } = check
@@ -40,6 +29,36 @@ export async function PATCH(req: NextRequest) {
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+  }
+
+  if (ownerId !== undefined) {
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId,
+          userId: ownerId,
+        },
+      },
+      select: { userId: true },
+    })
+    if (!ownerMembership) {
+      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+    }
+  }
+
+  if (leadSourceId !== undefined) {
+    const source = await prisma.leadSource.findFirst({
+      where: { id: leadSourceId, workspaceId },
+      select: { id: true },
+    })
+    if (!source) {
+      return NextResponse.json({ error: "Lead source not found" }, { status: 400 })
+    }
+  }
+
   const data: { ownerId?: string | null; leadSourceId?: string | null } = {}
   if (ownerId !== undefined) data.ownerId = ownerId
   if (leadSourceId !== undefined) data.leadSourceId = leadSourceId
@@ -50,7 +69,7 @@ export async function PATCH(req: NextRequest) {
 
   const result = await prisma.contact.updateMany({
     where: {
-      id: { in: ids },
+      id: { in: uniqueIds },
       workspaceId,
     },
     data,
@@ -60,7 +79,7 @@ export async function PATCH(req: NextRequest) {
     action: AuditAction.UPDATE,
     entityType: "contact",
     entityId: "bulk",
-    payload: { ids, data },
+    payload: { ids: uniqueIds, data },
     userId: auth.user.id,
     workspaceId,
   })
@@ -69,15 +88,6 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const ip = getIP(req)
-  const rateLimitResult = await checkApiRateLimit(`bulk:${ip}`)
-  if (!rateLimitResult.allowed) {
-    return NextResponse.json(
-      { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
-      { status: 429, headers: { 'Retry-After': String(rateLimitResult.retryAfter || 60) } }
-    )
-  }
-
   const check = await checkPermission(req, "contacts:delete_all")
   if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
   const { auth } = check
@@ -87,28 +97,21 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { ids } = parsed.data
+  const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
+  if (uniqueIds.length === 0) {
+    return NextResponse.json({ error: "ids is required" }, { status: 400 })
+  }
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
-  const timestamp = Date.now()
 
-  // We can't use updateMany for complex updates like email/phone prefixing in Prisma easily without a raw query or loop.
-  // But for simple soft delete it works. However, to avoid conflicts, we might need a loop or raw SQL.
-  // Let's use a loop for safety since we want to prefix email/phone.
-  
   const contacts = await prisma.contact.findMany({
-    where: { id: { in: ids }, workspaceId, deletedAt: null },
-    select: { id: true, email: true, phone: true }
+    where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
+    select: { id: true }
   })
 
-  const results = await Promise.all(contacts.map(contact => 
-    prisma.contact.update({
-      where: { id: contact.id },
-      data: {
-        deletedAt: new Date(),
-        email: contact.email ? `__deleted_${timestamp}_${contact.email}` : contact.email,
-        phone: contact.phone ? `__deleted_${timestamp}_${contact.phone}` : contact.phone,
-      }
+  const results = await Promise.all(contacts.map(contact =>
+    prisma.contact.delete({
+      where: { id: contact.id, workspaceId },
     })
   ))
 
@@ -116,7 +119,7 @@ export async function DELETE(req: NextRequest) {
     action: AuditAction.DELETE,
     entityType: "contact",
     entityId: "bulk",
-    payload: { ids },
+    payload: { ids: uniqueIds },
     userId: auth.user.id,
     workspaceId,
   })

@@ -1,34 +1,43 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  LayoutDashboard, 
-  DollarSign, 
+import useSWR, { mutate as globalMutate } from 'swr';
+import {
+  LayoutDashboard,
+  DollarSign,
   Zap,
-  MessageSquare, 
-  ListTodo, 
-  List,
-  PieChart, 
+  MessageSquare,
+  ListTodo,
+  PieChart,
   LogOut,
   Users,
   Settings,
-    ShieldCheck,
-    Trash2,
-    History
-  } from 'lucide-react';
-  import { cn } from '@/lib/utils';
-  import { Button } from '@/components/ui/button';
-  import { motion } from 'framer-motion';
-  import { useHotkeys } from 'react-hotkeys-hook';
-  import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-  } from "@/components/ui/tooltip";
+  GraduationCap,
+  ShieldCheck,
+  Trash2,
+  History
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { motion } from 'framer-motion';
+import { useHotkeys } from 'react-hotkeys-hook';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { usePusher } from '@/lib/client/use-pusher';
-  
-  export type View = 'desktop' | 'deals' | 'leads' | 'inbox' | 'tasks' | 'lists' | 'contacts' | 'settings' | 'administrator' | 'trash' | 'audit' | 'analytics';
+import type { ConversationUpdatedEvent, MessageReceivedEvent } from '@/lib/types/pusher';
+import Image from 'next/image';
+
+const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))));
+
+const unreadFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok'))));
+
+export type View = 'desktop' | 'deals' | 'leads' | 'inbox' | 'tasks' | 'contacts' | 'universities' | 'settings' | 'administrator' | 'trash' | 'audit' | 'analytics';
 
 
 interface SidebarProps {
@@ -38,96 +47,78 @@ interface SidebarProps {
   onNavigate: (view: View) => void;
 }
 
-export const Sidebar = ({ 
-  isOpen, 
-  setIsOpen, 
-  currentView, 
-  onNavigate 
+const UNREAD_KEY = '/api/inbox/unread-count';
+const ME_KEY = '/api/me';
+
+export const Sidebar = ({
+  isOpen,
+  setIsOpen,
+  currentView,
+  onNavigate
 }: SidebarProps) => {
-  const [inboxUnread, setInboxUnread] = useState(0);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
 
-    useHotkeys('d', () => onNavigate('deals'), { preventDefault: true });
-    useHotkeys('u', () => onNavigate('leads'), { preventDefault: true });
-    useHotkeys('c', () => onNavigate('contacts'), { preventDefault: true });
+  const { data: meData } = useSWR<{ user?: { isAdmin?: boolean }; workspace?: { id?: string } }>(ME_KEY, meFetcher, { revalidateOnFocus: false });
+  const { data: unreadData, mutate: mutateUnread } = useSWR<{ totalUnread?: number }>(UNREAD_KEY, unreadFetcher, { revalidateOnFocus: false });
 
+  const isAdmin = !!meData?.user?.isAdmin;
+  const workspaceId = meData?.workspace?.id ?? null;
+  const inboxUnread = unreadData?.totalUnread ?? 0;
+
+  useHotkeys('d', () => onNavigate('deals'), { preventDefault: true });
+  useHotkeys('u', () => onNavigate('leads'), { preventDefault: true });
+  useHotkeys('c', () => onNavigate('contacts'), { preventDefault: true });
   useHotkeys('i', () => onNavigate('inbox'), { preventDefault: true });
   useHotkeys('t', () => onNavigate('tasks'), { preventDefault: true });
-  useHotkeys('l', () => onNavigate('lists'), { preventDefault: true });
   useHotkeys('a', () => onNavigate('analytics'), { preventDefault: true });
   useHotkeys('s', () => onNavigate('settings'), { preventDefault: true });
 
   const handleUnreadUpdate = useCallback((data: { totalUnread?: number }) => {
     if (typeof data.totalUnread === 'number') {
-      setInboxUnread(data.totalUnread);
+      globalMutate(UNREAD_KEY, { totalUnread: data.totalUnread }, false);
     }
   }, []);
 
-  const handleMessageReceived = useCallback(() => {
-    setInboxUnread((prev) => prev + 1);
-  }, []);
+  const handleMessageReceived = useCallback((_event: MessageReceivedEvent) => {
+    void mutateUnread();
+  }, [mutateUnread]);
+
+  const handleConversationUpdate = useCallback((_event: ConversationUpdatedEvent) => {
+    if (typeof _event.unreadCount === 'number') {
+      void mutateUnread();
+    }
+  }, [mutateUnread]);
 
   usePusher({
     workspaceId,
     onNotification: handleUnreadUpdate,
     onMessage: handleMessageReceived,
+    onConversationUpdate: handleConversationUpdate,
     enabled: !!workspaceId,
   });
 
   useEffect(() => {
-    const updateIsMobile = () => {
-      setIsMobile(window.innerWidth < 1024);
-    };
-
+    const updateIsMobile = () => setIsMobile(window.innerWidth < 1024);
     updateIsMobile();
     window.addEventListener('resize', updateIsMobile);
     return () => window.removeEventListener('resize', updateIsMobile);
   }, []);
 
   useEffect(() => {
-    const fetchMe = async () => {
-      try {
-        const res = await fetch('/api/me');
-        if (res.ok) {
-          const data = await res.json();
-          setIsAdmin(!!data.user.isAdmin);
-          if (data.workspace?.id) {
-            setWorkspaceId(data.workspace.id);
-          }
-        }
-      } catch (err) {
-        console.warn('[Sidebar] Foydalanuvchi ma\'lumotlarini olishda xatolik:', err);
-      }
-    };
-    fetchMe();
-  }, []);
-
-  useEffect(() => {
-    const fetchUnread = async () => {
-      try {
-        const res = await fetch('/api/inbox/unread-count');
-        if (res.ok) {
-          const data = await res.json();
-          setInboxUnread(data.totalUnread ?? 0);
-        }
-      } catch (err) {
-        console.warn('[Sidebar] O\'qilmagan xabarlar sonini olishda xatolik:', err);
-      }
-    };
-    fetchUnread();
-  }, []);
+    const onUnreadChanged = () => void mutateUnread();
+    window.addEventListener('inbox:unread-changed', onUnreadChanged);
+    return () => window.removeEventListener('inbox:unread-changed', onUnreadChanged);
+  }, [mutateUnread]);
 
     const menuItems: { icon: React.ElementType; label: string; id?: View; badge?: number }[] = [
         { icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' },
-        { icon: DollarSign, label: 'Arizalar', id: 'deals' },
+        { icon: DollarSign, label: 'Bitimlar', id: 'deals' },
         { icon: Zap, label: 'Talabalar', id: 'leads' },
         { icon: Users, label: 'Kontaktlar', id: 'contacts' },
         { icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread },
           { icon: ListTodo, label: 'Vazifalar', id: 'tasks' },
-          { icon: List, label: 'Ro\'yxatlar', id: 'lists' },
           { icon: PieChart, label: 'Analitika', id: 'analytics' },
+          { icon: GraduationCap, label: 'Universitetlar', id: 'universities' },
           { icon: Settings, label: 'Sozlamalar', id: 'settings' },
           ];
 
@@ -162,9 +153,10 @@ export const Sidebar = ({
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.9 }}
             className="mb-8 p-2 rounded-full bg-sidebar-accent/50"
+            suppressHydrationWarning
           >
-             <div className="w-8 h-8 rounded-full bg-linear-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-lg shadow-blue-500/30">
-               Edu
+             <div className="w-8 h-8 rounded-full flex items-center justify-center">
+               <img src="/logo.png" alt="Logo" className="w-full h-full object-cover" />
              </div>
           </motion.div>
 

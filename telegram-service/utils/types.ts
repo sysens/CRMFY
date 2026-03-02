@@ -49,4 +49,19 @@ export interface MediaInfo {
   fileId: string
   mimeType?: string
   fileName?: string
+  /** Telegram video note (dumaloq video) */
+  isVideoNote?: boolean
+}
+
+export interface DownloadProfilePhotoData {
+  channelAccountId: string
+  userId: string // Telegram user ID
+  requestId: string
+  workspaceId: string
+}
+
+export interface MarkChatReadData {
+  channelAccountId: string
+  chatId: string
+  workspaceId: string
 }

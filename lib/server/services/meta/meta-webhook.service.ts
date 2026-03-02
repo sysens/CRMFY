@@ -4,6 +4,8 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
+import { decryptSecret } from "@/lib/server/crypto"
+import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { MetaMessageAttachment } from "./meta.types"
 
 interface MetaWebhookEntry {
@@ -21,6 +23,81 @@ interface MetaWebhookEntry {
   }>
 }
 
+function inferMetaAttachmentMimeType(type: string | undefined): string | undefined {
+  if (!type) return undefined
+  const normalized = type.toLowerCase()
+  if (normalized === "image") return "image/jpeg"
+  if (normalized === "video") return "video/mp4"
+  if (normalized === "audio") return "audio/ogg"
+  if (normalized === "file") return "application/octet-stream"
+  if (normalized.includes("/")) return normalized
+  return undefined
+}
+
+function buildMetaAttachmentPlaceholder(type: string | undefined): string {
+  const normalized = (type || "").toLowerCase()
+  if (normalized === "image") return "[Image]"
+  if (normalized === "video") return "[Video]"
+  if (normalized === "audio") return "[Audio]"
+  if (normalized === "sticker") return "[Sticker]"
+  if (normalized === "file") return "[File]"
+  return "[Media]"
+}
+
+function getFirstAttachment(attachments: MetaMessageAttachment[] | undefined): MetaMessageAttachment | null {
+  if (!attachments?.length) return null
+  const firstWithUrl = attachments.find(
+    (attachment) => typeof attachment.payload?.url === "string" && attachment.payload.url.trim().length > 0
+  )
+  return firstWithUrl ?? null
+}
+
+async function getChannelAccessToken(channelAccountId: string): Promise<string | null> {
+  const account = await prisma.channelAccount.findUnique({
+    where: { id: channelAccountId },
+    select: { accessTokenEncrypted: true },
+  })
+  if (!account?.accessTokenEncrypted) return null
+  try {
+    return decryptSecret(account.accessTokenEncrypted)
+  } catch {
+    return account.accessTokenEncrypted
+  }
+}
+
+async function uploadMetaAttachment(params: {
+  workspaceId: string
+  provider: "facebook" | "instagram"
+  channelAccountId: string
+  externalMessageId: string
+  attachment: MetaMessageAttachment
+}): Promise<{ mediaUrl: string; mediaType: string } | null> {
+  const remoteUrl = params.attachment.payload?.url
+  if (!remoteUrl) return null
+
+  const accessToken = await getChannelAccessToken(params.channelAccountId)
+  const uploaded = await uploadRemoteMediaToR2({
+    workspaceId: params.workspaceId,
+    provider: params.provider,
+    remoteUrl,
+    mediaTypeHint: inferMetaAttachmentMimeType(params.attachment.type),
+    sourceId: params.externalMessageId,
+    folder: "inbound",
+    requestInit: accessToken
+      ? {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      : undefined,
+  })
+  if (!uploaded) return null
+  return {
+    mediaUrl: uploaded.url,
+    mediaType: uploaded.mediaType,
+  }
+}
+
 export async function processInstagramMessage(
   workspaceId: string,
   channelAccountId: string,
@@ -35,10 +112,23 @@ export async function processInstagramMessage(
 
   if (!senderId || !message || senderId === recipientId) return
 
-  const text = message.text || ""
   const messageId = message.mid
+  const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
+  const firstAttachment = getFirstAttachment(message.attachments)
+  const uploadedAttachment = firstAttachment
+    ? await uploadMetaAttachment({
+        workspaceId,
+        provider: Provider.instagram,
+        channelAccountId,
+        externalMessageId: messageId,
+        attachment: firstAttachment,
+      })
+    : null
 
-  if (!text.trim()) return
+  const text =
+    message.text?.trim() ||
+    (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
+  if (!text && !uploadedAttachment?.mediaUrl) return
 
   logger.info({ workspaceId, senderId, messageId }, "[instagram] webhook message")
 
@@ -85,7 +175,7 @@ export async function processInstagramMessage(
       },
     },
     update: {
-      lastMessageAt: new Date(),
+      lastMessageAt: messageAt,
       unreadCount: { increment: 1 },
       contactId,
       channelAccountId,
@@ -95,7 +185,7 @@ export async function processInstagramMessage(
       channelAccountId,
       externalChatId: senderId,
       contactId,
-      lastMessageAt: new Date(),
+      lastMessageAt: messageAt,
       unreadCount: 1,
     },
   })
@@ -107,7 +197,10 @@ export async function processInstagramMessage(
       direction: Direction.in,
       externalMessageId: messageId,
       text,
+      mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
+      mediaType: uploadedAttachment?.mediaType ?? undefined,
       status: MessageStatus.sent,
+      createdAt: messageAt,
     },
   })
 
@@ -116,7 +209,12 @@ export async function processInstagramMessage(
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
     type: "message.received.instagram",
-    payload: { messageId: savedMessage.id, text },
+    payload: {
+      messageId: savedMessage.id,
+      text,
+      mediaUrl: savedMessage.mediaUrl,
+      mediaType: savedMessage.mediaType,
+    },
   })
 
   await emitEvent({
@@ -139,6 +237,9 @@ export async function processInstagramMessage(
       message: {
         id: savedMessage.id,
         text: savedMessage.text,
+        mediaType: savedMessage.mediaType,
+        mediaUrl: savedMessage.mediaUrl,
+        hasMedia: Boolean(savedMessage.mediaUrl),
         direction: savedMessage.direction,
         createdAt: savedMessage.createdAt,
       },
@@ -160,10 +261,23 @@ export async function processFacebookMessage(
 
   if (!senderId || !message || senderId === recipientId) return
 
-  const text = message.text || ""
   const messageId = message.mid
+  const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
+  const firstAttachment = getFirstAttachment(message.attachments)
+  const uploadedAttachment = firstAttachment
+    ? await uploadMetaAttachment({
+        workspaceId,
+        provider: Provider.facebook,
+        channelAccountId,
+        externalMessageId: messageId,
+        attachment: firstAttachment,
+      })
+    : null
 
-  if (!text.trim()) return
+  const text =
+    message.text?.trim() ||
+    (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
+  if (!text && !uploadedAttachment?.mediaUrl) return
 
   logger.info({ workspaceId, senderId, messageId }, "[facebook] webhook message")
 
@@ -206,7 +320,7 @@ export async function processFacebookMessage(
       },
     },
     update: {
-      lastMessageAt: new Date(),
+      lastMessageAt: messageAt,
       unreadCount: { increment: 1 },
       contactId,
       channelAccountId,
@@ -216,7 +330,7 @@ export async function processFacebookMessage(
       channelAccountId,
       externalChatId: senderId,
       contactId,
-      lastMessageAt: new Date(),
+      lastMessageAt: messageAt,
       unreadCount: 1,
     },
   })
@@ -228,7 +342,10 @@ export async function processFacebookMessage(
       direction: Direction.in,
       externalMessageId: messageId,
       text,
+      mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
+      mediaType: uploadedAttachment?.mediaType ?? undefined,
       status: MessageStatus.sent,
+      createdAt: messageAt,
     },
   })
 
@@ -237,7 +354,12 @@ export async function processFacebookMessage(
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
     type: "message.received.facebook",
-    payload: { messageId: savedMessage.id, text },
+    payload: {
+      messageId: savedMessage.id,
+      text,
+      mediaUrl: savedMessage.mediaUrl,
+      mediaType: savedMessage.mediaType,
+    },
   })
 
   await emitEvent({
@@ -260,6 +382,9 @@ export async function processFacebookMessage(
       message: {
         id: savedMessage.id,
         text: savedMessage.text,
+        mediaType: savedMessage.mediaType,
+        mediaUrl: savedMessage.mediaUrl,
+        hasMedia: Boolean(savedMessage.mediaUrl),
         direction: savedMessage.direction,
         createdAt: savedMessage.createdAt,
       },

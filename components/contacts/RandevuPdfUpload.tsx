@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Upload, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import {
   FileTypeSelector,
   CheckTypeSelector,
@@ -73,7 +74,7 @@ export function RandevuPdfUpload({ onDataExtracted }: RandevuPdfUploadProps) {
     const formData = new FormData();
     formData.append('file', file);
 
-    const res = await fetch('/api/randevu/parse-pdf', {
+    const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
       method: 'POST',
       body: formData,
     });
@@ -104,7 +105,7 @@ export function RandevuPdfUpload({ onDataExtracted }: RandevuPdfUploadProps) {
     const formData = new FormData();
     formData.append('file', file);
 
-    const res = await fetch('/api/upload', {
+    const res = await fetchWithCsrf('/api/upload', {
       method: 'POST',
       body: formData,
     });

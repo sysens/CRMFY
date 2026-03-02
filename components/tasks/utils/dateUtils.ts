@@ -75,6 +75,19 @@ export function bucketDueAt(target: TaskBucket, current?: string, tzOffsetMinute
       result.setDate(result.getDate() + 7)
       break
     default:
+      if (target.startsWith('date-')) {
+        const dateStr = target.slice(5)
+        const [year, month, day] = dateStr.split('-').map(Number)
+        if (
+          Number.isFinite(year) &&
+          Number.isFinite(month) &&
+          Number.isFinite(day)
+        ) {
+          result.setFullYear(year, month - 1, day)
+          break
+        }
+      }
+
       if (target.startsWith('day-')) {
         const dayIdx = parseInt(target.split('-')[1])
         if (!isNaN(dayIdx)) {

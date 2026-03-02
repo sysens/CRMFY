@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import * as Sentry from '@sentry/nextjs'
-import { useSearchParams } from 'next/navigation'
+import { useState, useEffect, useCallback } from 'react'
+import useSWR from 'swr'
+import { useSearchParams, useRouter, usePathname } from 'next/navigation'
+import { api } from '@/lib/client/api'
 
 export interface Pipeline {
   id: string
@@ -17,42 +18,44 @@ interface UsePipelinesReturn {
   isLoading: boolean
 }
 
+const pipelinesFetcher = (url: string) =>
+  api.request<{ pipelines: Pipeline[] }>(url).then((data) => {
+    if (!data.pipelines || !Array.isArray(data.pipelines)) throw new Error('Invalid pipelines response')
+    return data
+  })
+
 export function usePipelines(): UsePipelinesReturn {
-  const [pipelines, setPipelines] = useState<Pipeline[]>([])
-  const [activePipelineId, setActivePipelineId] = useState<string | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const { data, isLoading } = useSWR<{ pipelines: Pipeline[] }>('/api/pipelines', pipelinesFetcher, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  })
+
+  const pipelines = data?.pipelines ?? []
+  const [activePipelineId, setActivePipelineIdState] = useState<string | null>(null)
 
   const searchParams = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
   const urlPipelineId = searchParams.get('pipelineId')
 
   useEffect(() => {
-    async function fetchPipelines() {
-      try {
-        const res = await fetch('/api/pipelines')
-        if (!res.ok) throw new Error('Failed to fetch pipelines')
-        
-        const contentType = res.headers.get('content-type')
-        if (!contentType || !contentType.includes('application/json')) {
-          throw new Error('Received non-JSON response from /api/pipelines')
-        }
-        
-        const data = await res.json()
-        if (data.pipelines && data.pipelines.length > 0) {
-          setPipelines(data.pipelines)
-          const initialPipelineId = urlPipelineId || data.pipelines[0].id
-          setActivePipelineId(initialPipelineId)
-        }
-      } catch (err) {
-        Sentry.captureException(err, {
-          tags: { component: 'usePipelines', action: 'fetch' },
-        })
-      } finally {
-        setIsLoading(false)
-      }
-    }
-    
-    fetchPipelines()
-  }, [urlPipelineId])
+    if (!pipelines.length) return
+    setActivePipelineIdState((prev) => {
+      if (urlPipelineId && pipelines.some((p) => p.id === urlPipelineId)) return urlPipelineId
+      if (prev && pipelines.some((p) => p.id === prev)) return prev
+      return pipelines[0].id
+    })
+  }, [pipelines, urlPipelineId])
+
+  const setActivePipelineId = useCallback(
+    (id: string) => {
+      setActivePipelineIdState(id)
+      const params = new URLSearchParams(searchParams.toString())
+      params.set('pipelineId', id)
+      router.replace(`${pathname ?? '/deals'}?${params.toString()}`)
+    },
+    [searchParams, router, pathname]
+  )
 
   return {
     pipelines,

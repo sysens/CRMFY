@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 const ENTITY_TYPES = [
   { value: 'contact', label: 'Kontakt' },
@@ -169,7 +170,7 @@ const CustomFieldsSettings = () => {
           .map((o) => o.trim())
           .filter(Boolean)
       }
-    const res = await fetch('/api/custom-fields/definitions', {
+    const res = await fetchWithCsrf('/api/custom-fields/definitions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -204,7 +205,7 @@ const CustomFieldsSettings = () => {
     setSavingId(definition.id)
     setError(null)
     try {
-      const res = await fetch(`/api/custom-fields/definitions/${definition.id}`, {
+      const res = await fetchWithCsrf(`/api/custom-fields/definitions/${definition.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -223,7 +224,7 @@ const CustomFieldsSettings = () => {
     setDeletingId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/custom-fields/definitions/${id}`, { method: 'DELETE' })
+      const res = await fetchWithCsrf(`/api/custom-fields/definitions/${id}`, { method: 'DELETE' })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || 'Failed to delete field')
       await loadDefinitions()

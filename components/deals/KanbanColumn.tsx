@@ -30,9 +30,11 @@ import {
 interface KanbanColumnProps {
   column: DealColumn
   selectedDeals: Set<string>
+  canSelectDeals: boolean
   onSelectDeal: (id: string, selected: boolean) => void
   onDealClick: (dealId: string) => void
-  userRole: string | null
+  canEditStage: boolean
+  canDeleteStage: boolean
   editingStageId: string | null
   stageNameInput: string
   stageTypeInput: 'normal' | 'won' | 'lost'
@@ -48,9 +50,11 @@ interface KanbanColumnProps {
 export const KanbanColumn = React.memo(function KanbanColumn({
   column,
   selectedDeals,
+  canSelectDeals,
   onSelectDeal,
   onDealClick,
-  userRole,
+  canEditStage,
+  canDeleteStage,
   editingStageId,
   stageNameInput,
   stageTypeInput,
@@ -121,41 +125,45 @@ export const KanbanColumn = React.memo(function KanbanColumn({
               <h3 
                 className={cn(
                   "text-xs font-bold text-foreground uppercase tracking-wide",
-                  userRole === 'admin' && "cursor-pointer hover:text-primary transition-colors"
+                  canEditStage && "cursor-pointer hover:text-primary transition-colors"
                 )}
                 onClick={() => {
-                  if (userRole === 'admin') {
+                  if (canEditStage) {
                     onEditStage(column.id, column.title, column.stageType || 'normal')
                   }
                 }}
-                title={userRole === 'admin' ? LABEL_EDIT_TO_CLICK : LABEL_ADMIN_ONLY}
+                title={canEditStage ? LABEL_EDIT_TO_CLICK : LABEL_ADMIN_ONLY}
               >
                 {column.title}
               </h3>
-              {userRole === 'admin' && (
+              {(canEditStage || canDeleteStage) && (
                 <div className="opacity-0 group-hover/header:opacity-100 flex items-center transition-all">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onAutomation(column.id, column.title)
-                    }}
-                    className="p-1 text-muted-foreground hover:text-primary rounded"
-                    title={ARIA_AUTOMATION}
-                    aria-label={ARIA_AUTOMATION}
-                  >
-                    <Zap size={14} />
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onDeleteStage(column.id, column.title)
-                    }}
-                    className="p-1 text-muted-foreground hover:text-destructive rounded"
-                    title={ARIA_DELETE_STAGE_BTN}
-                    aria-label={ARIA_DELETE_STAGE_BTN}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {canEditStage && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onAutomation(column.id, column.title)
+                      }}
+                      className="p-1 text-muted-foreground hover:text-primary rounded"
+                      title={ARIA_AUTOMATION}
+                      aria-label={ARIA_AUTOMATION}
+                    >
+                      <Zap size={14} />
+                    </button>
+                  )}
+                  {canDeleteStage && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onDeleteStage(column.id, column.title)
+                      }}
+                      className="p-1 text-muted-foreground hover:text-destructive rounded"
+                      title={ARIA_DELETE_STAGE_BTN}
+                      aria-label={ARIA_DELETE_STAGE_BTN}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -173,11 +181,20 @@ export const KanbanColumn = React.memo(function KanbanColumn({
         <SortableContext items={column.deals.map((d: Deal) => d.id)} strategy={verticalListSortingStrategy}>
           <div className="flex flex-col gap-3 p-1">
             {column.deals.map((deal: Deal) => (
-              <div key={deal.id} onClick={() => onDealClick(deal.id)}>
+              <div
+                key={deal.id}
+                onClick={(event) => {
+                  const target = event.target as HTMLElement | null
+                  if (target?.closest('[data-deal-select="true"]')) {
+                    return
+                  }
+                  onDealClick(deal.id)
+                }}
+              >
                 <SortableDealItem 
                   deal={deal} 
                   isSelected={selectedDeals.has(deal.id)}
-                  onSelect={onSelectDeal}
+                  onSelect={canSelectDeals ? onSelectDeal : undefined}
                 />
               </div>
             ))}
@@ -190,11 +207,11 @@ export const KanbanColumn = React.memo(function KanbanColumn({
 
 interface AddStageButtonProps {
   isAddingStage: boolean
-  userRole: string | null
+  canCreateStage: boolean
   onClick: () => void
 }
 
-export function AddStageButton({ isAddingStage, userRole, onClick }: AddStageButtonProps) {
+export function AddStageButton({ isAddingStage, canCreateStage, onClick }: AddStageButtonProps) {
   return (
     <div className="w-12 h-full pt-14 flex justify-center opacity-50 hover:opacity-100 transition-opacity">
       <Button 
@@ -202,7 +219,7 @@ export function AddStageButton({ isAddingStage, userRole, onClick }: AddStageBut
         size="icon" 
         className="w-8 h-8 bg-muted text-foreground hover:bg-muted/80"
         onClick={onClick}
-        disabled={isAddingStage || userRole !== 'admin'}
+        disabled={isAddingStage || !canCreateStage}
       >
         {isAddingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus size={20} />}
       </Button>

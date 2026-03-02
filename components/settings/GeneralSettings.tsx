@@ -2,18 +2,22 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Save, User as UserIcon, Building2, Lock, Mail } from 'lucide-react'
+import { toast } from 'sonner'
 
+import { api } from '@/lib/client/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Skeleton } from '@/components/ui/skeleton'
 
 interface GeneralSettingsProps {
   userRole: string | null
+  canEditSettings: boolean
 }
 
-const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
+const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) => {
   const [workspaceName, setWorkspaceName] = useState('')
   const [userName, setUserName] = useState('')
   const [userEmail, setUserEmail] = useState('')
@@ -24,9 +28,14 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
 
-  const isAdmin = userRole === 'admin'
+  const normalizedUserRole = userRole?.trim().toLowerCase() || ''
+  const roleLabel =
+    normalizedUserRole === 'admin'
+      ? 'Admin'
+      : (userRole && normalizedUserRole !== 'custom'
+          ? userRole
+          : 'Rol biriktirilmagan')
 
   useEffect(() => {
     void loadData()
@@ -35,8 +44,8 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const loadData = async () => {
     try {
       const [workspaceRes, meRes] = await Promise.all([
-        fetch('/api/settings/workspace'),
-        fetch('/api/me')
+        fetch('/api/settings/workspace', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/me', { cache: 'no-store', credentials: 'include' })
       ])
       
       const workspaceData = await workspaceRes.json()
@@ -64,23 +73,12 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
     setError(null)
 
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Upload failed')
-      }
-
-      const { url } = await res.json()
+      const { url } = await api.upload.file(file)
       setAvatarUrl(url)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+      const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setUploading(false)
     }
@@ -89,54 +87,46 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
   const handleSaveProfile = async () => {
     setSaving(true)
     setError(null)
-    setSuccess(false)
     try {
-      // 1. Save Profile info
-      const profileRes = await fetch('/api/me', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          name: userName.trim(),
-          email: userEmail.trim(),
-          password: password || undefined,
-          avatarUrl: avatarUrl.trim()
-        }),
-      })
-      
-      const profileData = await profileRes.json()
-      
-      if (!profileRes.ok) {
-        throw new Error(profileData.error || 'Failed to update profile')
+      const profilePayload = {
+        name: userName.trim(),
+        email: userEmail.trim(),
+        password: password || undefined,
+        avatarUrl: avatarUrl.trim() || null,
       }
 
-      // 2. Save Workspace info (only if admin)
-      if (isAdmin) {
-        const workspaceRes = await fetch('/api/settings/workspace', {
+      const profileData = await api.request<{
+        user?: { id: string; email: string; name: string | null; avatarUrl: string | null }
+        emailVerificationSent?: boolean
+      }>('/api/me', {
+        method: 'PATCH',
+        body: JSON.stringify(profilePayload),
+      })
+
+      if (canEditSettings && workspaceName.trim()) {
+        await api.request('/api/settings/workspace', {
           method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: workspaceName.trim() }),
         })
-        if (!workspaceRes.ok) {
-          const data = await workspaceRes.json()
-          throw new Error(data.error || 'Failed to update workspace')
-        }
       }
 
-      if (profileData.emailVerificationSent) {
-        setSuccess(true)
-        setError('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
+      if (profileData?.emailVerificationSent) {
+        toast.info('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
       } else {
-        setSuccess(true)
-        // Dispatch event to update other components
+        toast.success('O\'zgarishlar muvaffaqiyatli saqlandi')
         window.dispatchEvent(new CustomEvent('crm:profile-updated'))
       }
-      
+
       setPassword('')
-      if (!profileData.emailVerificationSent) {
-        setTimeout(() => setSuccess(false), 3000)
+      if (profileData?.user) {
+        setUserName(profileData.user.name ?? '')
+        setUserEmail(profileData.user.email ?? '')
+        setAvatarUrl(profileData.user.avatarUrl ?? '')
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+      const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setSaving(false)
     }
@@ -144,13 +134,26 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="py-6">
-          <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2 className="h-4 w-4 animate-spin" /> Sozlamalar yuklanmoqda...
-          </div>
-        </CardContent>
-      </Card>
+      <div className="space-y-6">
+        <Card>
+          <CardContent className="py-6 space-y-4">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-20 w-20 rounded-full" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-6 space-y-3">
+            <Skeleton className="h-6 w-64" />
+            <Skeleton className="h-10 w-full max-w-md" />
+          </CardContent>
+        </Card>
+      </div>
     )
   }
 
@@ -221,6 +224,15 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
                 />
               </div>
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="user-role">Sizning rolingiz</Label>
+              <Input
+                id="user-role"
+                value={roleLabel}
+                disabled
+                className="max-w-md bg-muted"
+              />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -248,7 +260,7 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
             <div>
               <CardTitle>Ish maydoni sozlamalari</CardTitle>
               <CardDescription>
-                {isAdmin 
+                {canEditSettings 
                   ? 'Ish maydoni nomi va umumiy sozlamalarni boshqaring.' 
                   : 'Joriy ish maydoni ma\'lumotlarini ko\'rish.'}
               </CardDescription>
@@ -263,31 +275,17 @@ const GeneralSettings = ({ userRole }: GeneralSettingsProps) => {
               value={workspaceName}
               onChange={(e) => setWorkspaceName(e.target.value)}
               placeholder="Ish maydoni nomini kiriting"
-              disabled={!isAdmin}
+              disabled={!canEditSettings}
               className="max-w-md"
             />
-            {!isAdmin && (
-              <p className="text-xs text-muted-foreground">Faqat ish maydoni adminlari ish maydoni nomini o'zgartira oladi.</p>
+            {!canEditSettings && (
+              <p className="text-xs text-muted-foreground">Sizda ish maydoni sozlamalarini tahrirlash huquqi yo&apos;q.</p>
             )}
           </div>
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex-1">
-          {error && (
-            <div className="text-sm text-destructive font-medium">
-              {error}
-            </div>
-          )}
-
-          {success && (
-            <div className="text-sm text-primary font-medium">
-              O'zgarishlar muvaffaqiyatli saqlandi!
-            </div>
-          )}
-        </div>
-        
+      <div className="flex items-center justify-end">
         <Button onClick={() => void handleSaveProfile()} disabled={saving}>
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           <span className="ml-2">Barcha o'zgarishlarni saqlash</span>

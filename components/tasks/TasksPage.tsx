@@ -18,7 +18,9 @@ import { useTaskFilters } from './hooks/useTaskFilters'
 import { useTaskActions } from './hooks/useTaskActions'
 import { useDoneTasks } from './hooks/useDoneTasks'
 import { useBulkActions } from './hooks/useBulkActions'
+import { useTaskCustomStages } from './hooks/useTaskCustomStages'
 import { KEYBOARD_SHORTCUTS } from './constants'
+import type { TaskView } from './types'
 
 // Components
 import { TaskHeader } from './components/TaskHeader'
@@ -36,9 +38,10 @@ const TasksPageInner = () => {
   const tzOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), [])
   
   // State
-  const [view, setView] = useState<'day' | 'week'>('day')
+  const [view, setView] = useState<TaskView>('day')
   const [showCreate, setShowCreate] = useState(false)
   const [showDone, setShowDone] = useState(false)
+  const { customStages, addCustomStage, removeCustomStage } = useTaskCustomStages()
 
   // Custom Hooks
   const {
@@ -49,7 +52,7 @@ const TasksPageInner = () => {
     loadColumns,
     tasksById,
     findColumnId,
-  } = useTaskColumns({ view, tzOffsetMinutes })
+  } = useTaskColumns({ view, tzOffsetMinutes, customStages })
 
   const { doneTasks, loadingDone, loadDoneTasks } = useDoneTasks(tzOffsetMinutes)
 
@@ -159,6 +162,9 @@ const TasksPageInner = () => {
         setShowDone={setShowDone}
         onShowCreate={() => setShowCreate((v) => !v)}
         onLoadDoneTasks={loadDoneTasks}
+        customStages={customStages}
+        onAddCustomStage={addCustomStage}
+        onRemoveCustomStage={removeCustomStage}
       />
 
       {error && (
@@ -239,27 +245,13 @@ export const TasksPage = () => {
   if (!isMounted) {
     return (
       <Card className="h-full flex flex-col overflow-hidden border-border">
-        <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-background shrink-0">
-          <div className="flex items-center gap-6 h-full">
-            <div className="flex items-center h-full gap-4">
-              <button className="text-foreground font-bold border-b-2 border-blue-600 h-full px-1 text-sm uppercase">
-                Kunlik
-              </button>
-              <button className="text-muted-foreground font-medium h-full px-1 text-sm uppercase">
-                Haftalik
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="flex-1 flex items-center justify-center bg-muted/30">
-          <div className="animate-pulse text-muted-foreground">Yuklanmoqda...</div>
-        </div>
+        <TaskColumnsSkeletonLoader view="day" />
       </Card>
     )
   }
 
   return (
-    <React.Suspense fallback={<div>Yuklanmoqda...</div>}>
+    <React.Suspense fallback={<Card className="h-full flex flex-col overflow-hidden border-border"><TaskColumnsSkeletonLoader view="day" /></Card>}>
       <TaskErrorBoundary>
         <TasksPageInner />
       </TaskErrorBoundary>

@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
-import { checkPermission } from "@/lib/server/permissions"
+import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
-import { Role } from "@prisma/client"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -20,6 +19,8 @@ export async function GET(req: NextRequest) {
 
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
+  const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
+  const ownerScope = canViewAllDeals ? undefined : userId
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -54,7 +55,11 @@ export async function GET(req: NextRequest) {
   }
 
   const totalCount = await prisma.deal.count({
-    where: { workspaceId, deletedAt: null },
+    where: {
+      workspaceId,
+      deletedAt: null,
+      ...(ownerScope ? { ownerId: ownerScope } : {}),
+    },
   })
 
   await createAuditLog({
@@ -104,7 +109,7 @@ export async function GET(req: NextRequest) {
       const admins = await prisma.workspaceMember.findMany({
         where: {
           workspaceId,
-          role: { in: [Role.admin, Role.manager] },
+          role: "admin",
           userId: { not: userId },
         },
         include: { user: { select: { id: true, email: true } } },
@@ -151,7 +156,11 @@ export async function GET(req: NextRequest) {
 
         while (true) {
           const deals = await prisma.deal.findMany({
-            where: { workspaceId, deletedAt: null },
+            where: {
+              workspaceId,
+              deletedAt: null,
+              ...(ownerScope ? { ownerId: ownerScope } : {}),
+            },
             include: {
               pipeline: { select: { name: true } },
               stage: { select: { name: true } },

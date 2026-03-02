@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react"
 import { t } from "@/lib/i18n"
+import { api } from "@/lib/client/api"
 
 interface FetchState<T> {
   data: T | null
@@ -206,16 +207,31 @@ export function useMutation<T, V = unknown>(
   return { ...state, mutate, reset }
 }
 
+const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
+
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase()
+  const useApi = MUTATING_METHODS.includes(method)
+
+  if (useApi) {
+    return api.request<T>(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers as Record<string, string>),
+      },
+    })
+  }
+
   const res = await fetch(url, {
     ...options,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...options.headers,
+      ...(options.headers as Record<string, string>),
     },
   })
 

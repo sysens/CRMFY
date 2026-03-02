@@ -170,8 +170,7 @@ describe('Auth Module', () => {
 
   describe('ROLE_RANK', () => {
     it('should have correct role hierarchy', () => {
-      expect(ROLE_RANK.agent).toBeLessThan(ROLE_RANK.manager)
-      expect(ROLE_RANK.manager).toBeLessThan(ROLE_RANK.admin)
+      expect(ROLE_RANK.custom).toBeLessThan(ROLE_RANK.admin)
     })
   })
 })

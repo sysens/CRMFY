@@ -9,13 +9,13 @@ import { waitForResponse } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
-import { userInfoCache } from '../../multi-level-cache'
+import { logger } from '../../logger'
 import type { TelegramUserInfo, TelegramClientStub } from '../types'
 
 /**
  * Get User Info
  * 
- * User ma'lumotlarini oladi (cache bilan)
+ * User ma'lumotlarini oladi (live, cache'siz)
  * 
  * @param arg - Channel account ID yoki client stub
  * @returns User info or null
@@ -38,22 +38,18 @@ export async function getMe(
 
   const channelAccountId = arg
 
-  // Check multi-level cache (L1 Memory → L2 Redis)
-  const cached = await userInfoCache.get(channelAccountId)
-  if (cached) {
-    return cached
-  }
-
-  // Cache miss - fetch from microservice
   const pub = getPublisher()
   if (!pub) {
+    logger.warn({ channelAccountId }, '[getMe] Redis publisher yo‘q – REDIS_URL/ulanish tekshirilsin')
     throw new TelegramConnectionError()
   }
 
-  // Generate unique request ID
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  logger.info(
+    { channelAccountId, requestId, publishChannel: telegramChannels.getMe, listenChannel: telegramChannels.userInfo, timeoutMs: TIMEOUT.USER_INFO },
+    '[getMe] Redis ga publish qilinmoqda – telegram-service dan javob kutiladi',
+  )
 
-  // Publish get-me request
   await pub.publish(
     telegramChannels.getMe,
     JSON.stringify({
@@ -62,7 +58,7 @@ export async function getMe(
     })
   )
 
-  // Wait for response
+  logger.info({ channelAccountId, requestId, channel: telegramChannels.userInfo }, '[getMe] Javob kutilmoqda (timeout ' + TIMEOUT.USER_INFO + 'ms)')
   const response = await waitForResponse(
     telegramChannels.userInfo,
     (data) => data.requestId === requestId,
@@ -70,16 +66,14 @@ export async function getMe(
   )
 
   if (!response.success) {
+    logger.warn({ channelAccountId, requestId, error: response.error }, '[getMe] telegram-service javobida success=false')
     throw new TelegramAuthError(
       response.error || 'Failed to get user info',
       { channelAccountId, requestId }
     )
   }
 
-  // Store in multi-level cache
-  if (response.user) {
-    await userInfoCache.set(channelAccountId, response.user)
-  }
+  logger.info({ channelAccountId, requestId }, '[getMe] Javob olindi – real-time ma\'lumotlar muvaffaqiyatli')
 
   return response.user ?? null
 }

@@ -8,6 +8,7 @@ import { AuthRequestData, TelegramError } from '../utils/types'
 import { toSafeError } from '../utils/error-handler'
 import { encrypt, decrypt } from '../utils/crypto'
 import { trackAuthAttempt } from '../utils/metrics'
+import { getTelegramClientOptions } from '../utils/client-options'
 import type { Redis } from 'ioredis'
 
 const ongoingAuthRequests = new Set<string>()
@@ -86,9 +87,7 @@ async function checkAuthorization(client: TelegramClient): Promise<boolean> {
 
 async function handleCreateClient(sessionId: string): Promise<AuthResponse> {
   const session = new StringSession('')
-  const client = new TelegramClient(session, API_ID, API_HASH, {
-    connectionRetries: 5,
-  })
+  const client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
   await client.connect()
   tempClients.set(sessionId, client)
@@ -232,9 +231,7 @@ async function handleSignIn2FA(
   if (!client && sessionString) {
     const decryptedSession = decrypt(sessionString)
     const session = new StringSession(decryptedSession)
-    client = new TelegramClient(session, API_ID, API_HASH, {
-      connectionRetries: 5,
-    })
+    client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
     await client.connect()
     tempClients.set(sessionId, client)
     tempClientTimestamps.set(sessionId, Date.now())
@@ -319,9 +316,7 @@ async function handleSignIn2FA(
       logger.warn(`Auth key unregistered for ${sessionId}, attempting recovery`)
       const decryptedSession = decrypt(sessionString)
       const session = new StringSession(decryptedSession)
-      const retryClient = new TelegramClient(session, API_ID, API_HASH, {
-        connectionRetries: 5,
-      })
+      const retryClient = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
       await retryClient.connect()
 
       try {

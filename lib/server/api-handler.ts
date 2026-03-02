@@ -27,7 +27,7 @@ import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
 import { getIsolatedPrisma, WorkspaceScopedPrisma } from "./db"
-import { hasPermission, Permission } from "./permissions"
+import { hasPermissionForAuth, Permission } from "./permissions"
 
 export type AuthenticatedContext = AuthContext & {
   workspace: NonNullable<AuthContext["workspace"]>
@@ -82,7 +82,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
 
       const requireCsrf = options?.requireCsrf ?? true
       if (requireCsrf && isMutatingMethod(req.method)) {
-        const csrf = validateCsrfToken(req)
+        const csrf = await validateCsrfToken(req)
         if (!csrf.valid) {
           logger.warn({ userId: auth.user.id, path: req.nextUrl.pathname }, "CSRF validation failed")
           response = forbidden("Invalid CSRF token")
@@ -96,7 +96,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
       }
 
       if (options?.requiredPermission) {
-        if (!hasPermission(auth.membership.role, options.requiredPermission)) {
+        if (!(await hasPermissionForAuth(auth, options.requiredPermission))) {
           logger.warn({
             userId: auth.user.id,
             permission: options.requiredPermission,

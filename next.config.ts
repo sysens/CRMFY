@@ -4,36 +4,50 @@ import { withSentryConfig } from "@sentry/nextjs";
 
 const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
 const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
-const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER as string;
+const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.sentry.io",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
+  "media-src 'self' data: https: blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com https://*.upstash.io https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
+    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com ${pusherCluster ? `https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ""} https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
 
+const imageHost =
+  process.env.NEXT_PUBLIC_API_URL
+    ? new URL(process.env.NEXT_PUBLIC_API_URL).hostname
+    : null;
+
 const nextConfig: NextConfig = {
   compress: true,
   images: {
-    remotePatterns: [
+    remotePatterns: imageHost ? [
       {
-        protocol: 'https',
-        hostname: r2Hostname,
-      },
-      {
-        protocol: 'https',
-        hostname: 'api.telegram.org',
-      },
+        protocol: "https",
+        hostname: imageHost,
+      }
+    ] : [],
+    
+    localPatterns: [
+        // API routes that return images
+        {
+          pathname: '/api/**',
+        },
+        // Static files from /public (e.g. /logo.png)
+        {
+          pathname: '/**',
+        },
     ],
   },
+
   allowedDevOrigins: ['*', 'http://192.168.111.10:3000'],
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
@@ -73,9 +87,9 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  org: "cyberacademy",
+  org: "CRMFY",
 
-  project: "crmpro",
+  project: "crmfy",
 
   silent: !process.env.CI,
 
@@ -89,8 +103,6 @@ export default withSentryConfig(nextConfig, {
   },
 
   webpack: {
-    automaticVercelMonitors: true,
-
     treeshake: {
       removeDebugLogging: true,
     },

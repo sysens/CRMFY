@@ -3,7 +3,7 @@
 import { z } from "zod"
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/server/db"
-import { createSession, verifyPassword, createRefreshToken, SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from "@/lib/server/auth"
+import { createSession, verifyPassword, createRefreshToken, SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "@/lib/server/auth"
 
 const loginSchema = z.object({
   email: z.string().email("Email noto'g'ri"),
@@ -65,7 +65,7 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
       name: SESSION_COOKIE_NAME,
       value: sessionResult.session.id,
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookies(),
       sameSite: "lax",
       path: "/",
       expires: sessionResult.session.expiresAt,
@@ -77,7 +77,7 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
         name: REFRESH_COOKIE_NAME,
         value: token,
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: shouldUseSecureCookies(),
         sameSite: "strict",
         path: "/",
         expires: expiresAt,
@@ -91,7 +91,7 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
     }
   } catch (error) {
     console.error("Login error:", error)
-    return { error: "Tizimda xatolik yuz berdi", retryAfter: undefined }
+    return { error: "Tizimda xatolik yuz berdi" }
   }
 }
 

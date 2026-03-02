@@ -1,28 +1,110 @@
 'use client'
 
 import { useState } from 'react'
-import { 
-  Search, Plus, Phone, Mail, User, MoreHorizontal,
-  Trash2, Filter, Download, CheckSquare, Square, UserPlus
+import {
+  Search,
+  Plus,
+  Phone,
+  Mail,
+  User,
+  MoreVertical,
+  Trash2,
+  Filter,
+  Download,
+  UserPlus,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  GripVertical,
+  Calendar,
+  MessageCircle,
+  Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Checkbox } from '@/components/ui/checkbox'
+import { Badge } from '@/components/ui/badge'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import type { Contact } from '@/lib/types/contact'
+import AnimatedList from '@/components/AnimatedList'
 import { ContactModal } from './ContactModal'
 import { ContactDetailModal } from './ContactDetailModal'
-import { 
-  useContacts, 
-  useContactActions, 
-  getContactDisplayName, 
-  getContactInitials, 
-  formatDate 
-} from './hooks/useContacts'
+import { useContacts, useContactActions, getContactDisplayName, getContactInitials, formatDate } from './hooks/useContacts'
 
-import type { RowComponentProps } from 'react-window'
-import { List } from 'react-window'
-import { AutoSizer } from 'react-virtualized-auto-sizer'
+const OWNER_AVATAR_COLORS = [
+  'bg-blue-600',
+  'bg-emerald-600',
+  'bg-pink-600',
+  'bg-violet-600',
+  'bg-amber-600',
+  'bg-cyan-600',
+  'bg-rose-600',
+  'bg-indigo-600',
+  'bg-teal-600',
+  'bg-orange-600',
+] as const
+
+function getAvatarColor(id: string): string {
+  let hash = 0
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash << 5) - hash + id.charCodeAt(i)
+    hash |= 0
+  }
+  const index = Math.abs(hash) % OWNER_AVATAR_COLORS.length
+  return OWNER_AVATAR_COLORS[index]
+}
+
+const SOURCE_STYLES: Record<string, { bg: string; text: string; icon?: typeof MessageCircle }> = {
+  telegram: { bg: 'bg-[#0088cc]/20', text: 'text-[#0088cc] border-[#0088cc]/40', icon: Send },
+  instagram: { bg: 'bg-pink-500/20', text: 'text-pink-600 border-pink-500/40', icon: MessageCircle },
+  tiktok: { bg: 'bg-cyan-500/20', text: 'text-cyan-600 border-cyan-500/40', icon: MessageCircle },
+  facebook: { bg: 'bg-blue-600/20', text: 'text-blue-600 border-blue-600/40', icon: MessageCircle },
+  whatsapp: { bg: 'bg-emerald-500/20', text: 'text-emerald-600 border-emerald-500/40', icon: MessageCircle },
+}
+
+function getSourceStyle(nameOrSlug: string): { bg: string; text: string; icon?: typeof MessageCircle } {
+  const key = nameOrSlug.toLowerCase().replace(/\s+/g, '')
+  if (SOURCE_STYLES[key]) return SOURCE_STYLES[key]
+  if (key.includes('telegram')) return SOURCE_STYLES.telegram
+  if (key.includes('instagram')) return SOURCE_STYLES.instagram
+  if (key.includes('tiktok')) return SOURCE_STYLES.tiktok
+  if (key.includes('facebook')) return SOURCE_STYLES.facebook
+  if (key.includes('whatsapp')) return SOURCE_STYLES.whatsapp
+  return { bg: 'bg-muted', text: 'text-muted-foreground border-border' }
+}
+
+function ContactStatusBadge({ archivedAt }: { archivedAt: string | null }) {
+  if (archivedAt) {
+    return (
+      <Badge variant="outline" className="bg-muted/80 text-muted-foreground border-muted-foreground/30 text-xs font-medium">
+        Arxivlangan
+      </Badge>
+    )
+  }
+  return (
+    <Badge variant="outline" className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/40 text-xs font-medium">
+      Faol
+    </Badge>
+  )
+}
 
 export function ContactsList() {
   const contactsData = useContacts()
@@ -31,7 +113,6 @@ export function ContactsList() {
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingContact, setEditingContact] = useState<Contact | null>(null)
   const [viewingContact, setViewingContact] = useState<Contact | null>(null)
-  const [actionMenuId, setActionMenuId] = useState<string | null>(null)
 
   const handleContactSaved = () => {
     setShowCreateModal(false)
@@ -45,102 +126,9 @@ export function ContactsList() {
     setViewingContact(updated)
   }
 
-  const RowComponent = ({ index, style }: RowComponentProps) => {
-    const contact = contactsData.contacts[index]
-    if (!contact) return <div style={style} />
-
-    return (
-      <div 
-        style={style}
-        className={cn(
-          "flex items-center hover:bg-accent cursor-pointer transition-colors border-b border-border",
-          contact.archivedAt && "opacity-60",
-          actions.selectedIds.includes(contact.id) && "bg-blue-50/50 dark:bg-blue-900/20"
-        )}
-        onClick={() => setViewingContact(contact)}
-      >
-        <div className="w-10 py-3 px-4 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-          <button 
-            onClick={() => actions.toggleSelect(contact.id)}
-            className={cn(
-              "transition-colors",
-              actions.selectedIds.includes(contact.id) ? "text-blue-600" : "text-muted-foreground/50 hover:text-muted-foreground"
-            )}
-          >
-            {actions.selectedIds.includes(contact.id) ? <CheckSquare size={18} /> : <Square size={18} />}
-          </button>
-        </div>
-        <div className="flex-1 min-w-[200px] py-3 px-4 overflow-hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-medium text-sm shrink-0">
-              {getContactInitials(contact)}
-            </div>
-            <div className="truncate">
-              <div className="font-medium text-foreground truncate">{getContactDisplayName(contact)}</div>
-              {contact.identities.length > 0 && (
-                <div className="text-xs text-muted-foreground truncate">
-                  {contact.identities[0].provider}: {contact.identities[0].username || contact.identities[0].externalId}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="flex-1 min-w-[200px] py-3 px-4 truncate">
-          <div className="space-y-1">
-            {contact.email && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground truncate">
-                <Mail size={14} className="shrink-0" />
-                <span className="truncate">{contact.email}</span>
-              </div>
-            )}
-            {contact.phone && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground truncate">
-                <Phone size={14} className="shrink-0" />
-                <span className="truncate">{contact.phone}</span>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="w-40 py-3 px-4 truncate">
-          {contact.owner ? (
-            <span className="text-sm text-muted-foreground truncate">{contact.owner.name || contact.owner.email}</span>
-          ) : (
-            <span className="text-sm text-muted-foreground/60">Biriktirilmagan</span>
-          )}
-        </div>
-        <div className="w-32 py-3 px-4 truncate">
-          {contact.leadSource ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-medium uppercase tracking-wider">
-              {contact.leadSource.name}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground/60">-</span>
-          )}
-        </div>
-        <div className="w-32 py-3 px-4 text-sm text-muted-foreground">{formatDate(contact.createdAt)}</div>
-        <div className="w-24 py-3 px-4">
-          {contact.archivedAt ? (
-            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground">Arxivlangan</span>
-          ) : (
-            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">Faol</span>
-          )}
-        </div>
-        <div className="w-12 py-3 px-4">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-8 w-8"
-            onClick={(e) => {
-              e.stopPropagation()
-              setActionMenuId(actionMenuId === contact.id ? null : contact.id)
-            }}
-          >
-            <MoreHorizontal size={16} />
-          </Button>
-        </div>
-      </div>
-    )
-  }
+  const hasContacts = contactsData.contacts.length > 0
+  const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
+  const showPagination = contactsData.totalPages > 1
 
   return (
     <div className="h-full flex flex-col bg-background overflow-hidden rounded-xl shadow-sm border border-border">
@@ -240,10 +228,22 @@ export function ContactsList() {
         </div>
       )}
 
-      <div className="flex-1 min-h-0 bg-muted/30">
+      <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
         {contactsData.loading && contactsData.contacts.length === 0 ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="animate-pulse text-muted-foreground">Kontaktlar yuklanmoqda...</div>
+          <div className="p-4 space-y-3">
+            {Array.from({ length: 8 }).map((_, index) => (
+              <div key={index} className="grid grid-cols-[24px,24px,1.5fr,1.2fr,1fr,1fr,1fr,0.8fr,24px] gap-3 items-center">
+                <Skeleton className="h-4 w-4" />
+                <Skeleton className="h-4 w-4" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-6 w-6" />
+              </div>
+            ))}
           </div>
         ) : contactsData.contacts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
@@ -254,91 +254,220 @@ export function ContactsList() {
             )}
           </div>
         ) : (
-          <div className="flex flex-col h-full">
-            <div className="flex items-center bg-muted/50 border-b border-border sticky top-0 z-10 font-semibold text-xs text-muted-foreground uppercase tracking-wider">
-              <div className="w-10 py-3 px-4 flex items-center justify-center">
-                <button onClick={() => actions.toggleSelectAll(contactsData.contacts)} className="text-muted-foreground/50 hover:text-blue-600">
-                  {actions.selectedIds.length === contactsData.contacts.length && contactsData.contacts.length > 0 ? (
-                    <CheckSquare size={18} className="text-blue-600" />
-                  ) : (
-                    <Square size={18} />
-                  )}
-                </button>
-              </div>
-              <div className="flex-1 min-w-[200px] py-3 px-4">Ism</div>
-              <div className="flex-1 min-w-[200px] py-3 px-4">Kontakt ma'lumotlari</div>
-              <div className="w-40 py-3 px-4">Mas'ul</div>
-              <div className="w-32 py-3 px-4">Manba</div>
-              <div className="w-32 py-3 px-4">Yaratilgan</div>
-              <div className="w-24 py-3 px-4">Holat</div>
-              <div className="w-12 py-3 px-4"></div>
+          <div className="space-y-4">
+            <div className="rounded-lg border border-border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-border hover:bg-transparent">
+                    <TableHead className="w-10" />
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={allSelected}
+                        onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
+                        aria-label="Barchasini tanlash"
+                      />
+                    </TableHead>
+                    <TableHead className="text-muted-foreground">Ism</TableHead>
+                    <TableHead className="text-muted-foreground">Kontakt ma'lumotlari</TableHead>
+                    <TableHead className="text-muted-foreground">Mas'ul</TableHead>
+                    <TableHead className="text-muted-foreground">Manba</TableHead>
+                    <TableHead className="text-muted-foreground">Yaratilgan</TableHead>
+                    <TableHead className="text-muted-foreground">Holat</TableHead>
+                    <TableHead className="w-10" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <AnimatedList<Contact>
+                    items={contactsData.contacts}
+                    wrapperElement="tr"
+                    enableArrowNavigation={false}
+                    showGradients={false}
+                    onItemSelect={(contact) => setViewingContact(contact)}
+                    getRowClassName={(contact) => contact.archivedAt ? 'opacity-60' : undefined}
+                    renderItem={(contact) => {
+                      const identities = contact.identities ?? []
+                      const sourceStyle = contact.leadSource ? getSourceStyle(contact.leadSource.slug || contact.leadSource.name) : null
+                      const SourceIcon = sourceStyle?.icon
+                      return (
+                        <>
+                          <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
+                            <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
+                          </TableCell>
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={actions.selectedIds.includes(contact.id)}
+                              onCheckedChange={() => actions.toggleSelect(contact.id)}
+                              aria-label={`${getContactDisplayName(contact)}ni tanlash`}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-3">
+                              <Avatar className="h-8 w-8 shrink-0">
+                                {contact.avatarUrl && (
+                                  <AvatarImage src={contact.avatarUrl} alt={getContactDisplayName(contact)} className="object-cover" />
+                                )}
+                                <AvatarFallback className={cn(getAvatarColor(contact.id), 'text-xs font-medium text-white')}>
+                                  {getContactInitials(contact)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <div className="min-w-0">
+                                <div className="font-medium text-foreground truncate">{getContactDisplayName(contact)}</div>
+                                {identities.length > 0 && (
+                                  <div className="text-xs text-muted-foreground truncate">
+                                    {identities[0].provider}: {identities[0].username || identities[0].externalId}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            <div className="space-y-0.5">
+                              {contact.email && (
+                                <div className="flex items-center gap-2 truncate">
+                                  <Mail size={12} className="shrink-0" />
+                                  <span className="truncate">{contact.email}</span>
+                                </div>
+                              )}
+                              {contact.phone && (
+                                <div className="flex items-center gap-2 truncate">
+                                  <Phone size={12} className="shrink-0" />
+                                  <span className="truncate">{contact.phone}</span>
+                                </div>
+                              )}
+                              {!contact.email && !contact.phone && '—'}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {contact.owner ? (
+                              <div className="flex items-center gap-2">
+                                <Avatar className="h-7 w-7 shrink-0">
+                                  {contact.owner.avatarUrl && (
+                                    <AvatarImage src={contact.owner.avatarUrl} alt={contact.owner.name || contact.owner.email || ''} className="object-cover" />
+                                  )}
+                                  <AvatarFallback className={cn(getAvatarColor(contact.owner.id), 'text-xs text-white font-medium')}>
+                                    {(contact.owner.name || contact.owner.email || '?').slice(0, 2).toUpperCase()}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span className="text-sm text-foreground truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground/60">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {contact.leadSource ? (
+                              <Badge variant="outline" className={cn('text-xs font-medium border', sourceStyle?.bg, sourceStyle?.text)}>
+                                {SourceIcon && <SourceIcon className="h-3 w-3 mr-1" />}
+                                {contact.leadSource.name}
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground/60">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
+                              <Calendar className="h-3.5 w-3.5 shrink-0" />
+                              {formatDate(contact.createdAt)}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <ContactStatusBadge archivedAt={contact.archivedAt} />
+                          </TableCell>
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                  <MoreVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => setViewingContact(contact)}>Ko'rish</DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setEditingContact(contact)
+                                    setViewingContact(null)
+                                  }}
+                                >
+                                  Tahrirlash
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    actions.handleArchive(contact, () => contactsData.fetchContacts(true))
+                                  }}
+                                >
+                                  {contact.archivedAt ? "Tiklash" : "Arxivlash"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive"
+                                  onClick={() => actions.handleDelete(contact, () => contactsData.fetchContacts(true))}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                  <span className="ml-2">O'chirish</span>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </>
+                      )
+                    }}
+                  />
+                </TableBody>
+              </Table>
             </div>
 
-              <div className="flex-1">
-                    <AutoSizer
-                      renderProp={({ height, width }) => (
-                        height && width ? (
-                          <List<Record<string, never>>
-                            rowCount={contactsData.contacts.length} 
-                            rowHeight={64} 
-                            style={{ height, width }} 
-                            className="custom-scrollbar"
-                            rowComponent={RowComponent}
-                            rowProps={{}}
-                          />
-                        ) : null
-                      )}
-                    />
+            {(showPagination || hasContacts) && (
+              <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3">
+                <span className="text-sm text-muted-foreground">
+                  {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
+                </span>
+                <div className="flex items-center gap-4">
+                  <span className="text-sm text-muted-foreground">Sahifa</span>
+                  <span className="text-sm text-foreground">
+                    {contactsData.page} / {contactsData.totalPages || 1}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => contactsData.setPage(1)}
+                      disabled={contactsData.page === 1 || contactsData.loading}
+                    >
+                      <ChevronsLeft className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
+                      disabled={contactsData.page === 1 || contactsData.loading}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
+                      disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => contactsData.setPage(contactsData.totalPages || 1)}
+                      disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
+                    >
+                      <ChevronsRight className="h-4 w-4" />
+                    </Button>
                   </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
-      </div>
-
-      <div className="p-4 border-t border-border flex items-center justify-between bg-background">
-        <div className="text-sm text-muted-foreground">
-          Jami {contactsData.total} tadan {Math.min((contactsData.page - 1) * 25 + 1, contactsData.total)}-{Math.min(contactsData.page * 25, contactsData.total)} ko'rsatilmoqda
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
-            disabled={contactsData.page === 1 || contactsData.loading}
-          >
-            Oldingi
-          </Button>
-          <div className="flex items-center gap-1">
-            {Array.from({ length: Math.min(5, contactsData.totalPages) }, (_, i) => {
-              let pageNum = i + 1
-              if (contactsData.totalPages > 5 && contactsData.page > 3) {
-                pageNum = contactsData.page - 3 + i + 1
-                if (pageNum > contactsData.totalPages) pageNum = contactsData.totalPages - (4 - i)
-              }
-              if (pageNum <= 0 || pageNum > contactsData.totalPages) return null
-
-              return (
-                <Button
-                  key={pageNum}
-                  variant={contactsData.page === pageNum ? "default" : "outline"}
-                  size="sm"
-                  className="w-8 h-8 p-0"
-                  onClick={() => contactsData.setPage(pageNum)}
-                  disabled={contactsData.loading}
-                >
-                  {pageNum}
-                </Button>
-              )
-            })}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
-            disabled={contactsData.page === contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
-          >
-            Keyingi
-          </Button>
-        </div>
       </div>
 
       {(showCreateModal || editingContact) && (

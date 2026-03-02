@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
-import { hasSmtpConfig } from "@/lib/server/email"
+import { hasResendConfig } from "@/lib/server/email"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -13,12 +13,24 @@ export async function GET(req: NextRequest) {
     where: {
       isAdmin: false
     },
-    include: {
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      isAdmin: true,
+      createdAt: true,
       memberships: {
-        include: {
-          workspace: true
-        }
-      }
+        select: {
+          workspace: {
+            select: {
+              id: true,
+              name: true,
+              isPaid: true,
+              trialEndsAt: true,
+            },
+          },
+        },
+      },
     },
     orderBy: {
       createdAt: 'desc'
@@ -27,6 +39,6 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     users,
-    smtpConfigured: hasSmtpConfig()
+    smtpConfigured: hasResendConfig()
   })
 }

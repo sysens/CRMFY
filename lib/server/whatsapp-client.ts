@@ -14,6 +14,8 @@ import { ensureLeadSource } from "./lead-sources"
 import { broadcastToWorkspace } from "./realtime"
 import { usePrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
+import { invalidateConversationsCache } from "./cache/workspace-cache"
+import { uploadMediaBufferToR2 } from "./media-storage"
 
 interface WhatsAppSendResult {
   key: {
@@ -77,8 +79,19 @@ export async function createWhatsAppClient(
 
     if (connection === "close") {
       const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
+      const isReplaced = statusCode === DisconnectReason.connectionReplaced
       const shouldReconnect =
-        statusCode !== DisconnectReason.loggedOut && statusCode !== 401 && statusCode !== 428
+        statusCode !== DisconnectReason.loggedOut &&
+        statusCode !== 401 &&
+        statusCode !== 428 &&
+        !isReplaced
+
+      if (isReplaced) {
+        logger.warn(
+          { channelAccountId },
+          "[whatsapp] sessiya boshqa qurilma/sessiya bilan almashtirildi (replaced). Telefonda Ulangan qurilmalarni tekshiring va kerak bo'lsa CRM ni qayta ulang."
+        )
+      }
 
       logger.info({
           channelAccountId,
@@ -171,6 +184,110 @@ interface ButtonsResponseMessage {
   }
 }
 
+type InboxCallType = "outgoing" | "incoming" | "missed" | "declined" | "canceled"
+
+const MISSED_CALL_STUB_TYPES = new Set<number>([
+  proto.WebMessageInfo.StubType.CALL_MISSED_VOICE,
+  proto.WebMessageInfo.StubType.CALL_MISSED_VIDEO,
+  proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VOICE,
+  proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VIDEO,
+])
+
+function buildCallText(callType: InboxCallType, isVideo: boolean): string {
+  const callLabel = isVideo ? "video qo'ng'iroq" : "qo'ng'iroq"
+  if (callType === "missed") return `O'tkazib yuborilgan ${callLabel}`
+  if (callType === "declined") return `Rad etilgan ${callLabel}`
+  if (callType === "canceled") return `Bekor qilingan ${callLabel}`
+  if (callType === "outgoing") return `Chiquvchi ${callLabel}`
+  return `Kiruvchi ${callLabel}`
+}
+
+function parseWhatsAppTimestamp(value: unknown): Date {
+  const timestampSec = Number(value)
+  if (!Number.isFinite(timestampSec) || timestampSec <= 0) return new Date()
+  return new Date(timestampSec * 1000)
+}
+
+async function downloadIncomingWhatsAppMedia(
+  msg: WAMessage,
+  mimeTypeHint: string | null | undefined,
+  mediaKind: string,
+  context: {
+    workspaceId: string
+    channelAccountId: string
+    externalMessageId: string
+    fileName?: string | null
+  }
+): Promise<{ mediaUrl: string; mediaType: string } | null> {
+  try {
+    const downloaded = (await downloadMediaMessage(msg, "buffer", {})) as Buffer | Uint8Array | null
+    if (!downloaded) return null
+    const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded)
+    const mimeCandidate = typeof mimeTypeHint === "string" ? mimeTypeHint.trim() : ""
+    const mediaType =
+      mimeCandidate && mimeCandidate.includes("/")
+        ? mimeCandidate.split(";")[0]!.trim().toLowerCase()
+        : "application/octet-stream"
+    const uploaded = await uploadMediaBufferToR2({
+      workspaceId: context.workspaceId,
+      provider: "whatsapp",
+      buffer,
+      mediaType,
+      sourceId: context.externalMessageId,
+      fileName: context.fileName,
+      folder: "inbound",
+    })
+
+    return {
+      mediaUrl: uploaded.url,
+      mediaType: uploaded.mediaType,
+    }
+  } catch (error) {
+    logger.error(
+      {
+        err: error,
+        mediaKind,
+        workspaceId: context.workspaceId,
+        channelAccountId: context.channelAccountId,
+        externalMessageId: context.externalMessageId,
+      },
+      "[whatsapp] failed to download/upload media"
+    )
+    return null
+  }
+}
+
+function sanitizeExternalImageUrl(value: string | null | undefined): string | undefined {
+  if (!value || typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
+    return trimmed
+  } catch {
+    return undefined
+  }
+}
+
+async function resolveWhatsAppContactAvatar(sock: WASocket, chatId: string): Promise<string | undefined> {
+  const profilePictureUrlFn = (
+    sock as WASocket & {
+      profilePictureUrl?: (jid: string, type?: "preview" | "image") => Promise<string>
+    }
+  ).profilePictureUrl
+
+  if (typeof profilePictureUrlFn !== "function") return undefined
+
+  try {
+    const raw = await profilePictureUrlFn(chatId, "image")
+    return sanitizeExternalImageUrl(raw)
+  } catch (error) {
+    logger.debug({ err: error, chatId }, "[whatsapp] failed to resolve contact avatar")
+    return undefined
+  }
+}
+
 function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessage | null {
   if (!message) return null
 
@@ -200,8 +317,9 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
 
     for (const msg of messages) {
       try {
-        if (msg.key.fromMe) continue
-        if (!msg.message) continue
+        const messageStubType = typeof msg.messageStubType === "number" ? msg.messageStubType : null
+        const isMissedCallStub = messageStubType !== null && MISSED_CALL_STUB_TYPES.has(messageStubType)
+        if (!msg.message && !isMissedCallStub) continue
 
         let chatId = msg.key.remoteJid
         const participantJid = msg.key.participant
@@ -216,34 +334,126 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
         if (chatId.endsWith("@g.us") || chatId.endsWith("@broadcast") || chatId.endsWith("@newsletter")) continue
         if (myJid && chatId === myJid) continue
 
-        const normalized = unwrapMessage(msg.message)
-        if (!normalized) continue
-
         const senderId = chatId.split("@")[0]
+        const messageAt = parseWhatsAppTimestamp(msg.messageTimestamp)
+        const isOutgoingMessage = Boolean(msg.key.fromMe)
+        const externalMessageId = msg.key.id || `${chatId}-${messageAt.getTime()}`
 
         let text = ""
         let mediaUrl: string | null = null
         let mediaType: string | null = null
+        let callType: InboxCallType | null = null
+        let callDurationSeconds: number | null = null
 
-        if (normalized.conversation) {
-          text = normalized.conversation
-        } else if (normalized.extendedTextMessage) {
-          text = normalized.extendedTextMessage.text || ""
-        } else if (normalized.imageMessage) {
-          text = normalized.imageMessage.caption || "[Image]"
-          try {
-            const buffer = (await downloadMediaMessage(msg, "buffer", {})) as Buffer
-            mediaUrl = `data:image/jpeg;base64,${buffer.toString("base64")}`
-            mediaType = "image/jpeg"
-          } catch (e) {
-            logger.error({ err: e }, "[whatsapp] failed to download image")
-          }
-        } else if (normalized.videoMessage) {
-          text = normalized.videoMessage.caption || "[Video]"
-        } else if (normalized.audioMessage) {
-          text = "[Audio]"
-        } else if (normalized.documentMessage) {
-            text = normalized.documentMessage.fileName || "[Document]"
+        if (isMissedCallStub) {
+          const isVideoCall =
+            messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_VIDEO ||
+            messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VIDEO
+          callType = isOutgoingMessage ? "canceled" : "missed"
+          text = buildCallText(callType, isVideoCall)
+        } else {
+          const normalized = unwrapMessage(msg.message)
+          if (!normalized) continue
+
+          const hasCallPayload = Boolean(normalized.call)
+          if (isOutgoingMessage && !hasCallPayload) continue
+
+          if (normalized.conversation) {
+            text = normalized.conversation
+          } else if (normalized.extendedTextMessage) {
+            text = normalized.extendedTextMessage.text || ""
+          } else if (normalized.imageMessage) {
+            text = normalized.imageMessage.caption || "[Image]"
+            const media = await downloadIncomingWhatsAppMedia(
+              msg,
+              normalized.imageMessage.mimetype || "image/jpeg",
+              "image",
+              {
+                workspaceId,
+                channelAccountId,
+                externalMessageId,
+              }
+            )
+            if (media) {
+              mediaUrl = media.mediaUrl
+              mediaType = media.mediaType
+            }
+          } else if (normalized.videoMessage) {
+            text = normalized.videoMessage.caption || "[Video]"
+            const media = await downloadIncomingWhatsAppMedia(
+              msg,
+              normalized.videoMessage.mimetype || "video/mp4",
+              "video",
+              {
+                workspaceId,
+                channelAccountId,
+                externalMessageId,
+              }
+            )
+            if (media) {
+              mediaUrl = media.mediaUrl
+              mediaType = media.mediaType
+            }
+          } else if (normalized.audioMessage) {
+            text = "[Audio]"
+            const media = await downloadIncomingWhatsAppMedia(
+              msg,
+              normalized.audioMessage.mimetype || "audio/ogg",
+              "audio",
+              {
+                workspaceId,
+                channelAccountId,
+                externalMessageId,
+              }
+            )
+            if (media) {
+              mediaUrl = media.mediaUrl
+              mediaType = media.mediaType
+            }
+          } else if (normalized.documentMessage) {
+            text = normalized.documentMessage.caption || normalized.documentMessage.fileName || "[Document]"
+            const media = await downloadIncomingWhatsAppMedia(
+              msg,
+              normalized.documentMessage.mimetype || "application/octet-stream",
+              "document",
+              {
+                workspaceId,
+                channelAccountId,
+                externalMessageId,
+                fileName: normalized.documentMessage.fileName,
+              }
+            )
+            if (media) {
+              mediaUrl = media.mediaUrl
+              mediaType = media.mediaType
+            }
+          } else if (normalized.stickerMessage) {
+            text = "[Sticker]"
+            const media = await downloadIncomingWhatsAppMedia(
+              msg,
+              normalized.stickerMessage.mimetype || "image/webp",
+              "sticker",
+              {
+                workspaceId,
+                channelAccountId,
+                externalMessageId,
+              }
+            )
+            if (media) {
+              mediaUrl = media.mediaUrl
+              mediaType = media.mediaType
+            }
+          } else if (normalized.call) {
+            const rawCall = normalized.call as {
+              duration?: number | null
+              durationSeconds?: number | null
+              isVideo?: boolean
+              video?: boolean
+            }
+            callType = isOutgoingMessage ? "outgoing" : "incoming"
+            const duration = Number(rawCall.durationSeconds ?? rawCall.duration)
+            callDurationSeconds = Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : null
+            text = buildCallText(callType, Boolean(rawCall.isVideo || rawCall.video))
           } else {
             const buttonsMsg = normalized as ButtonsResponseMessage
             if (buttonsMsg.buttonsResponseMessage?.selectedButtonId) {
@@ -252,8 +462,9 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
               text = buttonsMsg.listResponseMessage.singleSelectReply.selectedRowId
             }
           }
+        }
 
-        if (!text.trim() && !mediaUrl) continue
+        if (!text.trim() && !mediaUrl && !callType) continue
 
         logger.info({
             channelAccountId,
@@ -261,7 +472,7 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
             chatId,
             senderId,
             messageId: msg.key.id,
-          }, "[whatsapp] inbound message")
+          }, "[whatsapp] message processed")
 
         let contactName = senderId
         const pushName = msg.pushName
@@ -277,8 +488,17 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
               externalId: chatId,
             },
           },
+          include: {
+            contact: {
+              select: {
+                id: true,
+                avatarUrl: true,
+              },
+            },
+          },
         })
 
+        const contactAvatarUrl = await resolveWhatsAppContactAvatar(sock, chatId)
         let contactId = existingIdentity?.contactId
         if (!contactId) {
           const leadSource = await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")
@@ -287,6 +507,7 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
               workspaceId,
               name: contactName,
               phone: senderId,
+              avatarUrl: contactAvatarUrl,
               leadSourceId: leadSource.id,
             },
           })
@@ -300,6 +521,13 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
               phone: senderId,
             },
           })
+        } else if (contactAvatarUrl && !existingIdentity?.contact?.avatarUrl) {
+          await prisma.contact.update({
+            where: { id: contactId },
+            data: { avatarUrl: contactAvatarUrl },
+          }).catch((error) => {
+            logger.debug({ err: error, contactId }, "[whatsapp] failed to update contact avatar")
+          })
         }
 
         const conversation = await prisma.conversation.upsert({
@@ -310,8 +538,8 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
             },
           },
           update: {
-            lastMessageAt: new Date(Number(msg.messageTimestamp) * 1000),
-            unreadCount: { increment: 1 },
+            lastMessageAt: messageAt,
+            ...(!isOutgoingMessage ? { unreadCount: { increment: 1 } } : {}),
             contactId,
             channelAccountId,
           },
@@ -320,8 +548,8 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
             channelAccountId,
             externalChatId: chatId,
             contactId,
-            lastMessageAt: new Date(Number(msg.messageTimestamp) * 1000),
-            unreadCount: 1,
+            lastMessageAt: messageAt,
+            unreadCount: isOutgoingMessage ? 0 : 1,
           },
         })
 
@@ -329,41 +557,47 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
           data: {
             workspaceId,
             conversationId: conversation.id,
-            direction: Direction.in,
-            externalMessageId: msg.key.id,
+            direction: isOutgoingMessage ? Direction.out : Direction.in,
+            externalMessageId,
             text,
             mediaUrl,
             mediaType,
             status: MessageStatus.sent,
-            createdAt: new Date(Number(msg.messageTimestamp) * 1000),
+            createdAt: messageAt,
+            callType: callType ?? undefined,
+            callDurationSeconds: callDurationSeconds ?? undefined,
           },
         })
 
-        await recordTimelineEvent({
-          workspaceId,
-          entityType: TimelineEntityType.conversation,
-          entityId: conversation.id,
-          type: "message.received.whatsapp",
-          payload: {
-            messageId: savedMessage.id,
-            text: savedMessage.text,
-            mediaUrl: savedMessage.mediaUrl,
-            mediaType: savedMessage.mediaType,
-            chatId,
-          },
-        })
+        if (!isOutgoingMessage) {
+          await recordTimelineEvent({
+            workspaceId,
+            entityType: TimelineEntityType.conversation,
+            entityId: conversation.id,
+            type: "message.received.whatsapp",
+            payload: {
+              messageId: savedMessage.id,
+              text: savedMessage.text,
+              mediaUrl: savedMessage.mediaUrl,
+              mediaType: savedMessage.mediaType,
+              callType: savedMessage.callType,
+              callDurationSeconds: savedMessage.callDurationSeconds,
+              chatId,
+            },
+          })
 
-        await emitEvent({
-          name: "message.received",
-          workspaceId,
-          entityType: TimelineEntityType.conversation,
-          entityId: conversation.id,
-          payload: {
-            conversationId: conversation.id,
-            messageId: savedMessage.id,
-            channel: Provider.whatsapp,
-          },
-        })
+          await emitEvent({
+            name: "message.received",
+            workspaceId,
+            entityType: TimelineEntityType.conversation,
+            entityId: conversation.id,
+            payload: {
+              conversationId: conversation.id,
+              messageId: savedMessage.id,
+              channel: Provider.whatsapp,
+            },
+          })
+        }
 
         broadcastToWorkspace(workspaceId, {
           type: "message.received",
@@ -373,13 +607,17 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
             message: {
               id: savedMessage.id,
               text: savedMessage.text,
-              mediaUrl: savedMessage.mediaUrl,
               mediaType: savedMessage.mediaType,
+              mediaUrl: savedMessage.mediaUrl,
+              hasMedia: Boolean(savedMessage.mediaUrl),
               direction: savedMessage.direction,
               createdAt: savedMessage.createdAt,
+              callType: savedMessage.callType,
+              callDurationSeconds: savedMessage.callDurationSeconds,
             },
           },
         })
+        invalidateConversationsCache(workspaceId).catch(() => {})
       } catch (error) {
           logger.error({ err: error }, "[whatsapp] error processing message")
         }

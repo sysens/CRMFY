@@ -228,6 +228,8 @@ describe("Inbox Service", () => {
           mediaType: null,
           deletedAt: null,
           createdAt: new Date(),
+          callType: null,
+          callDurationSeconds: null,
         },
         {
           id: "msg-2",
@@ -242,6 +244,8 @@ describe("Inbox Service", () => {
           mediaType: null,
           deletedAt: null,
           createdAt: new Date(),
+          callType: null,
+          callDurationSeconds: null,
         },
       ]
 
@@ -270,6 +274,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       mockPrismaMessageCreate.mockResolvedValue(newMessage)
@@ -474,10 +480,12 @@ describe("Inbox Service", () => {
         externalId: "whatsapp_123",
         username: null,
         phone: null,
+        firstName: null,
+        lastName: null,
         createdAt: new Date(),
       }
       
-      vi.mocked(prisma.contactIdentity.create).mockResolvedValue(newIdentity)
+      vi.mocked(prisma.contactIdentity.create).mockResolvedValue(newIdentity as Awaited<ReturnType<typeof prisma.contactIdentity.create>>)
 
       const existingIdentity = await prisma.contactIdentity.findFirst({
         where: { provider: Provider.whatsapp, externalId: "whatsapp_123" },
@@ -513,6 +521,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(sentMessage)
@@ -539,6 +549,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(failedMessage)
@@ -565,6 +577,8 @@ describe("Inbox Service", () => {
         mediaType: null,
         deletedAt: null,
         createdAt: new Date(),
+        callType: null,
+        callDurationSeconds: null,
       }
 
       vi.mocked(prisma.message.update).mockResolvedValue(pendingMessage)

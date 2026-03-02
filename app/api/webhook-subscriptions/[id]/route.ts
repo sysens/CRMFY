@@ -5,7 +5,9 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { requireRole } from "@/lib/server/tenant"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const ALLOWED_EVENTS = [
   "*",
@@ -43,6 +45,9 @@ export async function GET(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const { id } = await params
 
@@ -72,10 +77,12 @@ export async function PUT(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.manager)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const { id } = await params
@@ -133,6 +140,10 @@ export async function DELETE(
     requireRole(auth, Role.admin)
   } catch {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const { id } = await params

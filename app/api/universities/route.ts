@@ -3,13 +3,14 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache, getCachedUniversities } from "@/lib/server/cached-queries"
 
 const universityCreateSchema = z.object({
   name: z.string().min(2).max(200),
   country: z.string().default("Turkey"),
-  city: z.string().min(2).max(100),
+  city: z.string().default("Istanbul"),
   website: z.string().url().optional().nullable(),
   logoUrl: z.string().url().optional().nullable(),
   description: z.string().optional().nullable(),
@@ -18,6 +19,10 @@ const universityCreateSchema = z.object({
 const universityUpdateSchema = universityCreateSchema.partial()
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
+    return forbidden("Missing permission: universities:view")
+  }
+
   const url = new URL(req.url)
   const includeInactive = url.searchParams.get("includeInactive") === "true"
 
@@ -25,6 +30,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     const universities = await prisma.university.findMany({
       where: { workspaceId: auth.workspace.id },
       include: {
+        faculties: { orderBy: { name: "asc" } },
         programs: { orderBy: { name: "asc" } },
         _count: { select: { applications: true } },
       },
@@ -38,6 +44,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "create"))) {
+    return forbidden("Missing permission: universities:create")
+  }
+
   const parsed = universityCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -63,7 +73,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       logoUrl,
       description,
     },
-    include: { programs: true },
+    include: { programs: true, faculties: true },
   })
 
   await invalidateUniversitiesCache(workspaceId)

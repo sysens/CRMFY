@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { resolveAppUrl } from "@/lib/server/app-url"
 import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetToken } from "@/lib/server/auth"
+import { updateSessionUser } from "@/lib/server/auth/redis-session"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
-import { resolveAppUrl } from "@/lib/server/app-url"
 
 const updateMeSchema = z.object({
   name: z.string().max(100).optional(),
@@ -21,7 +23,7 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     const res = NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    clearSessionCookie(res)
+    clearSessionCookie(res, req)
     return res
   }
 
@@ -32,6 +34,10 @@ export async function PATCH(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
     return unauthorized()
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   try {
@@ -121,6 +127,14 @@ export async function PATCH(req: NextRequest) {
       }
 
       return user
+    })
+
+    await updateSessionUser(auth.session.id, {
+      id: updatedUser.id,
+      email: updatedUser.email,
+      name: updatedUser.name,
+      avatarUrl: updatedUser.avatarUrl,
+      isAdmin: updatedUser.isAdmin,
     })
 
     return jsonSuccess({

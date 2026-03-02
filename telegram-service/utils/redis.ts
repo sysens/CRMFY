@@ -12,7 +12,9 @@ export const telegramChannels = {
   getMe: withTelegramPrefix('telegram:get-me'),
   disconnect: withTelegramPrefix('telegram:disconnect'),
   downloadMedia: withTelegramPrefix('telegram:download-media'),
+  downloadProfilePhoto: withTelegramPrefix('telegram:download-profile-photo'),
   activateClient: withTelegramPrefix('telegram:activate-client'),
+  markRead: withTelegramPrefix('telegram:mark-read'),
   authResponse: withTelegramPrefix('telegram:auth-response'),
   sent: withTelegramPrefix('telegram:sent'),
   userInfo: withTelegramPrefix('telegram:user-info'),
@@ -23,6 +25,7 @@ export const telegramChannels = {
   sessionTerminated: withTelegramPrefix('telegram:session-terminated'),
   validateChat: withTelegramPrefix('telegram:validate-chat'),
   validateResponse: (requestId: string) => withTelegramPrefix(`telegram:validate-response:${requestId}`),
+  profilePhotoResponse: (requestId: string) => withTelegramPrefix(`telegram:profile-photo-response:${requestId}`),
 }
 
 export interface RedisClients {
@@ -38,7 +41,7 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const redis = new Redis(redisUrl, {
-    tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+    tls: redisUrl.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
     maxRetriesPerRequest: 3,
@@ -115,3 +118,5 @@ export async function safeRedisPublish(
     logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
   }
 }
+
+

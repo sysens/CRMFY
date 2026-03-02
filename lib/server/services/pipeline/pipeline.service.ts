@@ -5,13 +5,13 @@ import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 
 const DEFAULT_STAGES = [
-  { name: "New", color: "#3b82f6", order: 1 },
-  { name: "Contacted", color: "#6366f1", order: 2 },
-  { name: "Qualified", color: "#a855f7", order: 3 },
-  { name: "Proposal", color: "#ec4899", order: 4 },
-  { name: "Negotiation", color: "#f43f5e", order: 5 },
-  { name: "Closed Won", color: "#10b981", order: 6 },
-  { name: "Closed Lost", color: "#94a3b8", order: 7 },
+  { name: "New", color: "#3b82f6", order: 1, stageType: "normal" },
+  { name: "Contacted", color: "#6366f1", order: 2, stageType: "normal" },
+  { name: "Qualified", color: "#a855f7", order: 3, stageType: "normal" },
+  { name: "Proposal", color: "#ec4899", order: 4, stageType: "normal" },
+  { name: "Negotiation", color: "#f43f5e", order: 5, stageType: "normal" },
+  { name: "Closed Won", color: "#10b981", order: 6, stageType: "won" },
+  { name: "Closed Lost", color: "#94a3b8", order: 7, stageType: "lost" },
 ]
 
 export class PipelineService {

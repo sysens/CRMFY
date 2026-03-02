@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   DndContext, 
   closestCenter,
@@ -84,6 +84,13 @@ interface Props {
 export function DashboardPersonalization({ config, onSave }: Props) {
   const [items, setItems] = useState<DashboardWidgetConfig[]>(config);
   const [open, setOpen] = useState(false);
+
+  // config asinxron yuklanganida (fetchConfig) yoki o'zgarganda modal ichidagi ro'yxatni yangilash
+  useEffect(() => {
+    if (config.length > 0) {
+      setItems(config);
+    }
+  }, [config]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),

@@ -2,6 +2,7 @@ import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { DealFilters, DealCreateInput, DealKanbanFilters } from "./deal.types"
 import { DealStatus } from "./deal.enums"
+import { buildClosedStageWhere } from "./stage-status"
 
 const DEAL_INCLUDE = {
   contact: { select: { id: true, name: true, email: true, phone: true } },
@@ -73,12 +74,23 @@ export async function findStages(pipelineId: string) {
 }
 
 export async function findKanbanDeals(filters: DealKanbanFilters) {
-  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50 } = filters
+  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50, showClosed } = filters
+
+  const openDealsFilter: Prisma.DealWhereInput = showClosed
+    ? {}
+    : {
+        NOT: {
+          OR: [
+            { status: { in: [DealStatus.WON, DealStatus.LOST] } },
+            { stage: buildClosedStageWhere() },
+          ],
+        },
+      }
 
   const where: Prisma.DealWhereInput = {
     workspaceId,
     deletedAt: null,
-    status: DealStatus.OPEN,
+    ...openDealsFilter,
     ...(pipelineId && { pipelineId }),
     ...(stageId && { stageId }),
     ...(ownerId && { ownerId }),
@@ -175,18 +187,6 @@ export async function bulkUpdateDeals(
       deletedAt: null,
     },
     data,
-  })
-}
-
-export async function findUnsortedDeals(workspaceId: string) {
-  return prisma.deal.findMany({
-    where: { 
-      workspaceId, 
-      deletedAt: null,
-      isUnsorted: true,
-    },
-    include: DEAL_INCLUDE,
-    orderBy: { createdAt: "desc" },
   })
 }
 

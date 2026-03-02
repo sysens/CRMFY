@@ -5,6 +5,7 @@ import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from './ui/textarea';
 import { cn } from '@/lib/utils';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 interface Note {
   id: string;
@@ -53,7 +54,7 @@ export function Notes({ entityType, entityId }: NotesProps) {
     if (!body.trim() || sending) return;
     setSending(true);
     try {
-      const res = await fetch(`/api/${entityType}s/${entityId}/notes`, {
+      const res = await fetchWithCsrf(`/api/${entityType}s/${entityId}/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body: body.trim() }),

@@ -115,6 +115,7 @@ export async function GET(req: NextRequest) {
   if (!url) {
     return NextResponse.json({ error: "Missing url parameter" }, { status: 400 })
   }
+  const range = req.headers.get('range')
 
   const urlCheck = await isAllowedUrl(url)
   if (!urlCheck.allowed) {
@@ -130,6 +131,7 @@ export async function GET(req: NextRequest) {
       signal: controller.signal,
       headers: {
         'User-Agent': 'CRM-Media-Proxy/1.0',
+        ...(range ? { Range: range } : {}),
       },
     })
     
@@ -183,6 +185,24 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (range) {
+      const contentRange = response.headers.get('content-range')
+      if (!response.body) {
+        return NextResponse.json({ error: "Empty response" }, { status: 502 })
+      }
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: {
+          "Content-Type": contentType || "application/octet-stream",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Accept-Ranges": "bytes",
+          ...(contentRange ? { "Content-Range": contentRange } : {}),
+          ...(contentLength ? { "Content-Length": contentLength } : {}),
+          "X-Content-Type-Options": "nosniff",
+        },
+      })
+    }
+
     if (!response.body) {
       return NextResponse.json({ error: "Empty response" }, { status: 502 })
     }
@@ -217,6 +237,7 @@ export async function GET(req: NextRequest) {
         "Content-Type": contentType || "application/octet-stream",
         "Cache-Control": "public, max-age=31536000, immutable",
         "Content-Length": buffer.byteLength.toString(),
+        "Accept-Ranges": "bytes",
         "X-Content-Type-Options": "nosniff",
       },
     })

@@ -29,11 +29,13 @@ function getSharedSubscriber(): Redis {
     
     const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
     sharedSubscriber = new Redis(redisUrl, {
-      tls: redisUrl.includes('upstash.io') || redisUrl.startsWith('rediss://')
+      tls: redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
+      // Lazily connect; allow offline queue so subscribe/publish
+      // can be queued safely until the connection is established.
       lazyConnect: true,
-      enableOfflineQueue: false,
+      enableOfflineQueue: true,
     })
     
     sharedSubscriber.on('error', (err) => {
@@ -88,10 +90,46 @@ export async function waitForMediaResponse(
   requestId: string,
   timeout: number = 30000
 ): Promise<MediaResponse> {
+  const preConnectedSubscriber = getSharedSubscriber()
+  // lazyConnect: true – connect() chaqirmaymiz; "connecting" da qayta connect() "already connecting" xatosini beradi.
+  // subscribe() va boshqa buyruqlar offline queue orqali ulanish tugaguncha navbatda turadi.
+  if (preConnectedSubscriber.status !== 'ready' && preConnectedSubscriber.status !== 'connecting') {
+    try {
+      await preConnectedSubscriber.connect()
+    } catch (error) {
+      logger.error({ error }, "Failed to connect shared media subscriber")
+      throw error
+    }
+  }
+  if (preConnectedSubscriber.status === 'connecting') {
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("Redis connect timeout")), 10000)
+      preConnectedSubscriber.once('ready', () => {
+        clearTimeout(t)
+        resolve()
+      })
+      preConnectedSubscriber.once('error', (err) => {
+        clearTimeout(t)
+        reject(err)
+      })
+    })
+  }
+
+  const responseKey = withTelegramPrefix(`telegram:media-response:${requestId}`)
+  const cached = await redis.get(responseKey)
+  if (typeof cached === 'string' && cached.length > 0) {
+    try {
+      return JSON.parse(cached) as MediaResponse
+    } catch {
+      // ignore parse error, continue to wait
+    }
+  }
+
   return new Promise((resolve, reject) => {
     let isResolved = false
     let subscriber: Redis | null = null
     let timeoutId: NodeJS.Timeout | null = null
+    let pollInterval: NodeJS.Timeout | null = null
     const channel = withTelegramPrefix(`telegram:media-response:${requestId}`)
     let messageHandler: ((ch: string, message: string) => void) | null = null
     
@@ -99,6 +137,10 @@ export async function waitForMediaResponse(
       if (timeoutId) {
         clearTimeout(timeoutId)
         timeoutId = null
+      }
+      if (pollInterval) {
+        clearInterval(pollInterval)
+        pollInterval = null
       }
       
       if (subscriber) {
@@ -123,9 +165,23 @@ export async function waitForMediaResponse(
         reject(new Error("Media download timed out"))
       }
     }, timeout)
+
+    pollInterval = setInterval(async () => {
+      if (isResolved) return
+      try {
+        const payload = await redis.get(responseKey)
+        if (typeof payload !== 'string' || payload.length === 0) return
+        const result = JSON.parse(payload) as MediaResponse
+        isResolved = true
+        await cleanup()
+        resolve(result)
+      } catch {
+        // ignore polling errors
+      }
+    }, 1000)
     
     try {
-      subscriber = getSharedSubscriber()
+      subscriber = preConnectedSubscriber
       
       subscriber.subscribe(channel, (err) => {
         if (err) {
@@ -171,3 +227,5 @@ export async function waitForMediaResponse(
     }
   })
 }
+
+

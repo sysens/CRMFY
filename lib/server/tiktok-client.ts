@@ -4,6 +4,8 @@ import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
 import { broadcastRealtime } from "./realtime"
 import { logger } from "./logger"
+import { decryptSecret } from "./crypto"
+import { uploadRemoteMediaToR2 } from "./media-storage"
 
 const TIKTOK_BUSINESS_API = "https://business-api.tiktok.com/open_api/v1.3"
 
@@ -169,40 +171,298 @@ interface TikTokWebhookEvent {
   event?: string
   data?: {
     sender_open_id?: string
+    recipient_open_id?: string
     user_openid?: string
     open_id?: string
-    message_content?: { text?: string }
+    message_content?: {
+      text?: string
+      type?: string
+      url?: string
+      media_url?: string
+      image_url?: string
+      video_url?: string
+      audio_url?: string
+      file_url?: string
+      mime_type?: string
+    }
     content?: string
     message_id?: string
     create_time?: number
   }
   sender_open_id?: string
+  recipient_open_id?: string
   user_openid?: string
   open_id?: string
-  message_content?: { text?: string }
+  message_content?: {
+    text?: string
+    type?: string
+    url?: string
+    media_url?: string
+    image_url?: string
+    video_url?: string
+    audio_url?: string
+    file_url?: string
+    mime_type?: string
+  }
   content?: string
   message_id?: string
   create_time?: number
 }
 
+function extractTikTokMessageText(content: string | undefined): string | undefined {
+  if (!content) return undefined
+
+  try {
+    const parsed = JSON.parse(content) as { text?: unknown }
+    if (typeof parsed.text === "string" && parsed.text.trim().length > 0) {
+      return parsed.text.trim()
+    }
+  } catch {
+    // not JSON, fallback to raw content
+  }
+
+  const trimmed = content.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+function parseTikTokTimestamp(value: unknown): Date {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric) || numeric <= 0) return new Date()
+  if (numeric > 10_000_000_000) {
+    return new Date(Math.floor(numeric))
+  }
+  return new Date(Math.floor(numeric) * 1000)
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null
+}
+
+function extractHttpUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined
+    return trimmed
+  } catch {
+    return undefined
+  }
+}
+
+function inferTikTokMimeType(type: string | undefined): string | undefined {
+  if (!type) return undefined
+  const normalized = type.toLowerCase()
+  if (normalized === "image") return "image/jpeg"
+  if (normalized === "video") return "video/mp4"
+  if (normalized === "audio") return "audio/ogg"
+  if (normalized === "file") return "application/octet-stream"
+  if (normalized.includes("/")) return normalized
+  return undefined
+}
+
+function placeholderFromTikTokType(type: string | undefined): string {
+  const normalized = (type || "").toLowerCase()
+  if (normalized.startsWith("image/")) return "[Image]"
+  if (normalized.startsWith("video/")) return "[Video]"
+  if (normalized.startsWith("audio/")) return "[Audio]"
+  if (normalized === "image") return "[Image]"
+  if (normalized === "video") return "[Video]"
+  if (normalized === "audio") return "[Audio]"
+  if (normalized === "file") return "[File]"
+  return "[Media]"
+}
+
+function pickMediaUrlFromObject(source: Record<string, unknown> | null): { url?: string; type?: string } {
+  if (!source) return {}
+
+  const directKeys = ["media_url", "url", "image_url", "video_url", "audio_url", "file_url"]
+  for (const key of directKeys) {
+    const candidateUrl = extractHttpUrl(source[key])
+    if (candidateUrl) {
+      const candidateType = typeof source.type === "string" ? source.type : undefined
+      return { url: candidateUrl, type: candidateType }
+    }
+  }
+
+  const mediaObj = asObject(source.media)
+  if (mediaObj) {
+    const nested = pickMediaUrlFromObject(mediaObj)
+    if (nested.url) return nested
+  }
+
+  const attachmentObj = asObject(source.attachment)
+  if (attachmentObj) {
+    const nested = pickMediaUrlFromObject(attachmentObj)
+    if (nested.url) return nested
+  }
+
+  const messageContentObj = asObject(source.message_content)
+  if (messageContentObj) {
+    const nested = pickMediaUrlFromObject(messageContentObj)
+    if (nested.url) {
+      const nestedType =
+        nested.type ||
+        (typeof messageContentObj.type === "string" ? messageContentObj.type : undefined)
+      return { url: nested.url, type: nestedType }
+    }
+  }
+
+  if (typeof source.content === "string") {
+    try {
+      const parsed = JSON.parse(source.content)
+      const parsedObj = asObject(parsed)
+      if (parsedObj) {
+        const nested = pickMediaUrlFromObject(parsedObj)
+        if (nested.url) return nested
+      }
+    } catch {
+      // ignore non-json content
+    }
+  }
+
+  return {}
+}
+
+async function getTikTokAccessToken(channelAccountId: string): Promise<string | null> {
+  const account = await prisma.channelAccount.findUnique({
+    where: { id: channelAccountId },
+    select: { accessTokenEncrypted: true },
+  })
+  if (!account?.accessTokenEncrypted) return null
+
+  try {
+    return decryptSecret(account.accessTokenEncrypted)
+  } catch {
+    return account.accessTokenEncrypted
+  }
+}
+
 export async function processTikTokWebhook(
   workspaceId: string,
   channelAccountId: string,
-  event: TikTokWebhookEvent
+  event: TikTokWebhookEvent,
+  ownOpenId?: string
 ): Promise<void> {
-  // TikTok webhook formati hujjatlarda biroz farq qilishi mumkin
-  // Odatda: event.event_type === "message" yoki event.event === "message"
-  const eventType = event.event_type || event.event
-  if (eventType !== "message") return
+  // TikTok webhook formati variantlarga ega bo'lishi mumkin
+  const eventType = (event.event_type || event.event || "").toLowerCase()
 
-  const data = event.data || event
-  const senderId = data.sender_open_id || data.user_openid || data.open_id
-  const text = data.message_content?.text || (typeof data.content === 'string' ? JSON.parse(data.content).text : undefined)
-  const messageId = data.message_id || data.create_time?.toString()
+  const rawData = (event.data && typeof event.data === "object" ? event.data : event) as Record<string, unknown>
+  const nestedMessage =
+    rawData.message && typeof rawData.message === "object"
+      ? (rawData.message as Record<string, unknown>)
+      : null
 
-  if (!senderId || !text) {
-    logger.warn({ senderId, text }, "[tiktok webhook] Missing senderId or text")
+  const recipientOpenId =
+    (rawData.recipient_open_id as string | undefined) ||
+    (nestedMessage?.recipient_open_id as string | undefined)
+  const senderId =
+    (rawData.sender_open_id as string | undefined) ||
+    (rawData.user_openid as string | undefined) ||
+    (rawData.open_id as string | undefined) ||
+    (nestedMessage?.sender_open_id as string | undefined) ||
+    (nestedMessage?.user_openid as string | undefined) ||
+    (nestedMessage?.open_id as string | undefined)
+  const textFromContent = extractTikTokMessageText(
+    (rawData.content as string | undefined) ||
+      (nestedMessage?.content as string | undefined)
+  )
+  const mediaFromRaw = pickMediaUrlFromObject(rawData)
+  const mediaFromNested = pickMediaUrlFromObject(nestedMessage)
+  const mediaUrlCandidate = mediaFromRaw.url || mediaFromNested.url
+  const mediaTypeCandidate = mediaFromRaw.type || mediaFromNested.type
+  const messageContent =
+    (rawData.message_content as { text?: string } | undefined) ||
+    (nestedMessage?.message_content as { text?: string } | undefined)
+  const text =
+    messageContent?.text?.trim() ||
+    (typeof rawData.text === "string" ? rawData.text.trim() : undefined) ||
+    (typeof nestedMessage?.text === "string" ? nestedMessage.text.trim() : undefined) ||
+    textFromContent ||
+    (mediaUrlCandidate ? placeholderFromTikTokType(mediaTypeCandidate) : undefined)
+  const normalizedText = text ?? ""
+  const messageId =
+    (rawData.message_id as string | undefined) ||
+    (nestedMessage?.message_id as string | undefined) ||
+    (typeof rawData.create_time === "number" ? rawData.create_time.toString() : undefined) ||
+    (typeof nestedMessage?.create_time === "number" ? nestedMessage.create_time.toString() : undefined)
+  const messageAt = parseTikTokTimestamp(
+    rawData.create_time ?? nestedMessage?.create_time ?? Date.now()
+  )
+
+  const hasMessageShape = Boolean(senderId && text)
+  if (eventType && !eventType.includes("message") && !hasMessageShape) {
     return
+  }
+
+  if (!senderId || (!normalizedText && !mediaUrlCandidate)) {
+    logger.warn({ senderId, text: normalizedText, mediaUrlCandidate }, "[tiktok webhook] Missing senderId and payload")
+    return
+  }
+
+  const isOutgoingFromOwn = Boolean(ownOpenId && senderId === ownOpenId)
+  if (ownOpenId && !isOutgoingFromOwn && recipientOpenId && recipientOpenId !== ownOpenId) {
+    logger.debug(
+      { recipientOpenId, ownOpenId },
+      "[tiktok webhook] ignoring message for another recipient"
+    )
+    return
+  }
+
+  const peerOpenId = isOutgoingFromOwn ? recipientOpenId : senderId
+  if (!peerOpenId) {
+    logger.warn(
+      { senderId, recipientOpenId, ownOpenId },
+      "[tiktok webhook] Missing peer open id for conversation mapping"
+    )
+    return
+  }
+
+  const direction = isOutgoingFromOwn ? Direction.out : Direction.in
+  let mediaUrl: string | null = null
+  let mediaType: string | null = null
+
+  if (mediaUrlCandidate) {
+    const accessToken = await getTikTokAccessToken(channelAccountId)
+    const uploaded = await uploadRemoteMediaToR2({
+      workspaceId,
+      provider: "tiktok",
+      remoteUrl: mediaUrlCandidate,
+      mediaTypeHint: inferTikTokMimeType(mediaTypeCandidate),
+      sourceId: messageId || `${peerOpenId}-${messageAt.getTime()}`,
+      folder: "inbound",
+      requestInit: accessToken
+        ? {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        : undefined,
+    })
+
+    if (uploaded) {
+      mediaUrl = uploaded.url
+      mediaType = uploaded.mediaType
+    } else {
+      mediaType = inferTikTokMimeType(mediaTypeCandidate) ?? mediaTypeCandidate ?? null
+    }
+  }
+
+  if (messageId) {
+    const duplicate = await prisma.message.findFirst({
+      where: {
+        workspaceId,
+        externalMessageId: messageId,
+      },
+      select: {
+        id: true,
+      },
+    })
+    if (duplicate) {
+      logger.debug({ messageId }, "[tiktok webhook] duplicate message ignored")
+      return
+    }
   }
 
   const existingIdentity = await prisma.contactIdentity.findUnique({
@@ -210,7 +470,7 @@ export async function processTikTokWebhook(
       workspaceId_provider_externalId: {
         workspaceId,
         provider: Provider.tiktok,
-        externalId: senderId,
+        externalId: peerOpenId,
       },
     },
   })
@@ -221,7 +481,7 @@ export async function processTikTokWebhook(
     const contact = await prisma.contact.create({
       data: {
         workspaceId,
-        name: `TikTok User ${senderId.slice(-6)}`,
+        name: `TikTok User ${peerOpenId.slice(-6)}`,
         leadSourceId: leadSource.id,
       },
     })
@@ -231,31 +491,33 @@ export async function processTikTokWebhook(
         workspaceId,
         contactId,
         provider: Provider.tiktok,
-        externalId: senderId,
+        externalId: peerOpenId,
       },
     })
   }
+
+  const unreadIncrement = direction === Direction.in ? 1 : 0
 
   const conversation = await prisma.conversation.upsert({
     where: {
       workspaceId_externalChatId: {
         workspaceId,
-        externalChatId: senderId,
+        externalChatId: peerOpenId,
       },
     },
     update: {
-      lastMessageAt: new Date(),
-      unreadCount: { increment: 1 },
+      lastMessageAt: messageAt,
+      ...(unreadIncrement > 0 ? { unreadCount: { increment: unreadIncrement } } : {}),
       contactId,
       channelAccountId,
     },
     create: {
       workspaceId,
       channelAccountId,
-      externalChatId: senderId,
+      externalChatId: peerOpenId,
       contactId,
-      lastMessageAt: new Date(),
-      unreadCount: 1,
+      lastMessageAt: messageAt,
+      unreadCount: unreadIncrement,
     },
   })
 
@@ -263,10 +525,13 @@ export async function processTikTokWebhook(
     data: {
       workspaceId,
       conversationId: conversation.id,
-      direction: Direction.in,
+      direction,
       externalMessageId: messageId,
-      text,
+      text: normalizedText,
+      mediaUrl: mediaUrl ?? undefined,
+      mediaType: mediaType ?? undefined,
       status: MessageStatus.sent,
+      createdAt: messageAt,
     },
   })
 
@@ -274,12 +539,22 @@ export async function processTikTokWebhook(
     workspaceId,
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
-    type: "message.received.tiktok",
-    payload: { messageId: savedMessage.id, text },
+    type: direction === Direction.in ? "message.received.tiktok" : "conversation.message_sent",
+    payload:
+      direction === Direction.in
+        ? { messageId: savedMessage.id, text: normalizedText }
+        : {
+            provider: "tiktok",
+            messageId: savedMessage.id,
+            externalMessageId: savedMessage.externalMessageId,
+            text: normalizedText,
+            mediaUrl: savedMessage.mediaUrl,
+            mediaType: savedMessage.mediaType,
+          },
   })
 
   await emitEvent({
-    name: "message.received",
+    name: direction === Direction.in ? "message.received" : "message.sent",
     workspaceId,
     entityType: TimelineEntityType.conversation,
     entityId: conversation.id,
@@ -287,17 +562,22 @@ export async function processTikTokWebhook(
       conversationId: conversation.id,
       messageId: savedMessage.id,
       channel: Provider.tiktok,
+      ...(direction === Direction.out ? { status: "sent" } : {}),
     },
   })
 
   broadcastRealtime(workspaceId, {
-    type: "message.received",
+    type: direction === Direction.in ? "message.received" : "message.sent",
     payload: {
       conversationId: conversation.id,
       messageId: savedMessage.id,
+      ...(direction === Direction.out ? { status: "sent" } : {}),
       message: {
         id: savedMessage.id,
         text: savedMessage.text,
+        mediaType: savedMessage.mediaType,
+        mediaUrl: savedMessage.mediaUrl,
+        hasMedia: Boolean(savedMessage.mediaUrl),
         direction: savedMessage.direction,
         createdAt: savedMessage.createdAt,
       },

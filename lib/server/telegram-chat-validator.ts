@@ -1,10 +1,12 @@
 import { logger } from "./logger"
 import { chatCache } from "./multi-level-cache"
 import { redis } from "./redis"
+import { waitForResponse, isSubscriberConnected } from "./telegram/redis/subscriber"
+import { TelegramTimeoutError } from "./telegram/errors/telegram-errors"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
-const FAIL_OPEN = process.env.TELEGRAM_CHAT_VALIDATION_FAIL_OPEN === "true"
+const FAIL_OPEN = process.env.TELEGRAM_CHAT_VALIDATION_FAIL_OPEN !== "false" // Default true
 
 interface ChatValidationResult {
   valid: boolean
@@ -70,6 +72,12 @@ export class ChatValidator {
     channelAccountId: string,
     chatId: string
   ): Promise<ChatValidationResult> {
+    // Check if subscriber is available (telegram-service may not support validate-chat)
+    if (!isSubscriberConnected()) {
+      logger.debug({ chatId }, 'Subscriber not connected, skipping validation (fail-open)')
+      return FAIL_OPEN ? { valid: true } : { valid: false, error: 'Subscriber unavailable' }
+    }
+    
     // Request validation from telegram-service
     const requestId = `validate-${Date.now()}-${Math.random().toString(36).slice(2)}`
     
@@ -83,55 +91,33 @@ export class ChatValidator {
         })
       )
       
-      // Wait for response
-      const response = await this.waitForValidationResponse(requestId)
-      return response
+      // Wait for response via pub/sub (polling emas!)
+      const responseChannel = withTelegramPrefix(`telegram:validate-response:${requestId}`)
+      const response = await waitForResponse(
+        responseChannel,
+        (data) => (data as { requestId?: string }).requestId === requestId,
+        3000 // 3s timeout (qisqa, chunki telegram-service validate-chat ni qo'llab-quvvatlamasligi mumkin)
+      )
+      
+      // TelegramResponse format: { success?, error?, requestId?, ... }
+      if (response.success === false) {
+        return FAIL_OPEN 
+          ? { valid: true } 
+          : { valid: false, error: response.error || 'Validation failed' }
+      }
+      
+      // Response muvaffaqiyatli bo'lsa valid deb qabul qilamiz
+      return { valid: true }
     } catch (error) {
-      logger.warn({ err: error, chatId }, 'Service validation failed')
+      // Timeout yoki boshqa xato - telegram-service validate-chat ni qo'llab-quvvatlamasligi mumkin
+      if (error instanceof TelegramTimeoutError) {
+        logger.debug({ chatId, error: error.message }, 'Validation timeout (telegram-service may not support validate-chat)')
+      } else {
+        logger.warn({ err: error, chatId }, 'Service validation failed')
+      }
+      // Fail-open: telegram-service javob bermasa ham xabar yuborishga ruxsat beramiz
       return FAIL_OPEN ? { valid: true } : { valid: false, error: 'Validation unavailable' }
     }
-  }
-  
-  private async waitForValidationResponse(
-    requestId: string,
-    timeout: number = 5000
-  ): Promise<ChatValidationResult> {
-    return new Promise((resolve, reject) => {
-      const channel = withTelegramPrefix(`telegram:validate-response:${requestId}`)
-      let timeoutId: NodeJS.Timeout | null = null
-      
-      const cleanup = async () => {
-        if (timeoutId) {
-          clearTimeout(timeoutId)
-          timeoutId = null
-        }
-      }
-      
-      timeoutId = setTimeout(async () => {
-        await cleanup()
-        resolve(FAIL_OPEN ? { valid: true } : { valid: false, error: 'Validation timeout' })
-      }, timeout)
-      
-      // Check Redis for response
-      const checkResponse = async () => {
-        try {
-          const response = await redis.get(channel)
-          if (response && typeof response === 'string') {
-            await cleanup()
-            await redis.del(channel)
-            resolve(JSON.parse(response))
-          } else {
-            // Retry after 100ms
-            setTimeout(checkResponse, 100)
-          }
-        } catch (error) {
-          await cleanup()
-          reject(error)
-        }
-      }
-      
-      checkResponse()
-    })
   }
   
   /**

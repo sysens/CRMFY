@@ -1,96 +1,504 @@
 'use client';
 
-import React from 'react';
-import { Check, Loader2, X, FileText } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { Check, CheckCheck, Loader2, X, FileText, Play, Pause, Phone, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Message } from '@/lib/types/inbox';
+import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
+import 'yet-another-react-lightbox/styles.css';
+import { FormattedMessageText } from './FormattedMessageText';
+import Image from 'next/image';
+
+const Lightbox = dynamic(
+  () => import('yet-another-react-lightbox').then((mod) => mod.default),
+  { ssr: false }
+);
+
+const ReactPlayer = dynamic(() => import('react-player').then((m) => m.default), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center max-h-80 w-full min-h-[200px] bg-black/20 rounded-lg">
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    </div>
+  ),
+});
+
+function formatAudioTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+/** Qo'ng'iroq davomiyligini "1 min 14 s" ko'rinishida */
+function formatCallDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 1) return '';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  if (m > 0) return `${m} min ${s} s`;
+  return `${s} s`;
+}
+
+/** Telegram uslubidagi qo'ng'iroq xabari: matn, vaqt, davomiylik, telefon ikonkasi */
+function CallMessageBubble({
+  text,
+  time,
+  callType,
+  durationSeconds,
+  isOutgoing,
+}: {
+  text: string;
+  time: string;
+  callType: MessageCallType;
+  durationSeconds?: number | null;
+  isOutgoing: boolean;
+}) {
+  const isMissedOrDeclined = callType === 'missed' || callType === 'declined' || callType === 'canceled';
+  const durationStr = durationSeconds != null && durationSeconds > 0 ? formatCallDuration(durationSeconds) : null;
+  const timeAndDuration = durationStr ? `${time}, ${durationStr}` : time;
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[200px] max-w-[280px] shadow-sm',
+        isOutgoing ? 'bg-primary/20' : 'bg-muted/70'
+      )}
+    >
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-medium text-foreground">{text}</p>
+        <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
+          {callType === 'outgoing' && <ArrowUpRight size={12} className="shrink-0 text-primary" />}
+          {(callType === 'incoming' || callType === 'missed') && <ArrowDownLeft size={12} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : 'text-primary')} />}
+          {(callType === 'declined' || callType === 'canceled') && <ArrowDownLeft size={12} className="shrink-0 text-red-500" />}
+          <span>{timeAndDuration}</span>
+        </div>
+      </div>
+      <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : 'text-primary')} />
+    </div>
+  );
+}
+
+/** Rasm yuklanmasa (masalan FILE_REFERENCE_EXPIRED) placeholder ko'rsatadi */
+function ImageWithExpiredFallback({
+  src,
+  alt,
+  className,
+  onClick,
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+  onClick?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed || !src) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg',
+          'min-h-[80px] w-full max-w-[240px] flex items-center justify-center p-3',
+          'bg-muted/50 border border-dashed border-muted-foreground/30 rounded-lg'
+        )}
+      >
+        <span className="text-xs text-muted-foreground text-center">Media mavjud emas (havola eskirgan)</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="block w-full mb-0.5 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
+    >
+      <Image
+        src={src}
+        alt={alt}
+        loading="lazy"
+        width={240}
+        height={240}
+        className={cn("w-full object-cover!", className)}
+        onError={() => setFailed(true)}
+        unoptimized={typeof src === "string" && (src.startsWith("/api/media/") || src.startsWith("data:"))}
+      />
+    </button>
+  );
+}
+
+function PendingMediaPlaceholder({
+  kind,
+}: {
+  kind: 'image' | 'video' | 'audio' | 'file' | 'unknown';
+}) {
+  if (kind === 'audio') {
+    return (
+      <div className="flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-muted/70 mb-1 border border-border/40">
+        <div className="shrink-0 w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center">
+          <Loader2 size={18} className="animate-spin" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-foreground/80">Audio yuklanmoqda...</p>
+          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
+            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'file') {
+    return (
+      <div className="flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px] border border-border/40">
+        <div className="p-2 bg-primary/20 rounded-lg">
+          <FileText size={24} className="text-primary" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-semibold text-foreground/80">Fayl yuklanmoqda...</p>
+          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
+            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative mb-1 w-full max-w-[240px] h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40">
+      <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
+      <div className="absolute inset-0 animate-pulse bg-white/5" />
+      <div className="absolute left-2 bottom-2 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white">
+        <Loader2 size={12} className="animate-spin" />
+        <span>
+          {kind === 'video' ? 'Video yuklanmoqda...' : 'Media yuklanmoqda...'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Telegram uslubidagi dumaloq video note pleer */
+function VideoNotePlayer({ src, time, isOutgoing }: { src: string; time: string; isOutgoing: boolean }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
+  const radius = 48;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - progress);
+
+  const togglePlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+    } else {
+      void el.play();
+    }
+    setIsPlaying((prev) => !prev);
+  };
+
+  return (
+    <div className="flex flex-col gap-1 mb-1 items-center">
+      <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-black shadow-lg ring-2 ring-black/10">
+        <div className="absolute inset-0">
+          <video
+            ref={videoRef}
+            src={src}
+            className="w-full h-full object-cover rounded-full"
+            playsInline
+            controls={false}
+            onLoadedMetadata={(e) => {
+              if (!Number.isNaN(e.currentTarget.duration)) {
+                setDuration(e.currentTarget.duration);
+              }
+            }}
+            onTimeUpdate={(e) => {
+              setCurrentTime(e.currentTarget.currentTime);
+            }}
+          />
+        </div>
+
+        {/* Dumaloq progress halqasi */}
+        <svg className="absolute inset-0" viewBox="0 0 100 100">
+          <circle
+            cx="50"
+            cy="50"
+            r={radius}
+            stroke="rgba(255,255,255,0.25)"
+            strokeWidth="1"
+            fill="transparent"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r={radius}
+            stroke="#fff"
+            strokeWidth="1"
+            fill="transparent"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            strokeLinecap="round"
+            transform="rotate(-90 50 50)"
+          />
+        </svg>
+
+        {/* Play / Pause tugmasi */}
+        <button
+          type="button"
+          onClick={togglePlay}
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/50 text-white shadow-md hover:bg-black/70 transition"
+        >
+          {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
+        </button>
+
+        {/* Pastki badge'lar */}
+        <div className="absolute bottom-3 left-4 flex items-center gap-1 text-[11px] text-white/90">
+          <span className="px-2 py-0.5 rounded-full bg-black/60">
+            {formatAudioTime(duration || 0)}
+          </span>
+        </div>
+        <div className="absolute bottom-3 right-4 flex items-center gap-1 text-[11px] text-white/90">
+          <span className="px-2 py-0.5 rounded-full bg-black/60">
+            {time}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Telegram uslubidagi ovozli xabar pleer: play tugmasi, waveform progress, vaqt */
+function AudioMessagePlayer({ msg, isOutgoing }: { msg: Message; isOutgoing: boolean }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [ready, setReady] = useState(false);
+
+  const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    const onTimeUpdate = () => setCurrentTime(el.currentTime);
+    const onLoadedMetadata = () => {
+      setDuration(el.duration);
+      setReady(true);
+    };
+    const onEnded = () => {
+      setIsPlaying(false);
+      setCurrentTime(0);
+    };
+    el.addEventListener('timeupdate', onTimeUpdate);
+    el.addEventListener('loadedmetadata', onLoadedMetadata);
+    el.addEventListener('ended', onEnded);
+    return () => {
+      el.removeEventListener('timeupdate', onTimeUpdate);
+      el.removeEventListener('loadedmetadata', onLoadedMetadata);
+      el.removeEventListener('ended', onEnded);
+    };
+  }, [src]);
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+    } else {
+      el.play().catch(() => {});
+    }
+    setIsPlaying(!isPlaying);
+  };
+
+  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
+  const barCount = 28;
+  const bars = Array.from({ length: barCount }, (_, i) => {
+    const pos = (i + 0.5) / barCount;
+    const filled = pos <= progress;
+    const height = 0.35 + Math.sin(i * 0.6) * 0.25 + Math.cos(i * 0.35) * 0.2;
+    const h = Math.max(0.25, Math.min(1, height));
+    return { filled, heightPx: 6 + h * 18 };
+  });
+
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm',
+        isOutgoing ? 'bg-primary/20' : 'bg-muted/70'
+      )}
+    >
+      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
+      <button
+        type="button"
+        onClick={togglePlay}
+        className="shrink-0 w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-md hover:opacity-90 active:scale-95 transition-transform"
+      >
+        {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
+      </button>
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="flex items-end justify-between gap-1 h-6">
+          {bars.map((b, i) => (
+            <div
+              key={i}
+              className={cn(
+                'w-0.5 rounded-full shrink-0 transition-colors duration-150',
+                b.filled ? 'bg-primary' : 'bg-muted-foreground/30'
+              )}
+              style={{ height: b.heightPx }}
+            />
+          ))}
+        </div>
+        <div className="flex justify-between items-baseline text-[11px] text-muted-foreground font-medium">
+          <span>{formatAudioTime(currentTime)}</span>
+          {ready && <span>{formatAudioTime(duration)}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface MessageBubbleProps {
   message: Message & { items?: Message[] };
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
-  const isOutgoing = message.direction === 'out';
-  const time = new Date(message.createdAt).toLocaleTimeString('uz-UZ', {
+function inferMediaKind(msg: Message): {
+  isImage: boolean;
+  isAudio: boolean;
+  isVideo: boolean;
+  isVideoNote: boolean;
+  isSticker: boolean;
+  isFile: boolean;
+} {
+  const mediaUrl = (msg.mediaUrl ?? "").toLowerCase();
+  const mediaType = (msg.mediaType ?? "").toLowerCase();
+  const hasMediaUrl = mediaUrl.length > 0;
+
+  const looksLikeTelegramPhoto = mediaUrl.includes("/photo_");
+  const looksLikeImageByExt =
+    mediaUrl.endsWith(".jpg") ||
+    mediaUrl.endsWith(".jpeg") ||
+    mediaUrl.endsWith(".png") ||
+    mediaUrl.endsWith(".gif") ||
+    mediaUrl.endsWith(".webp");
+  const looksLikeAudioByExt =
+    mediaUrl.endsWith(".mp3") ||
+    mediaUrl.endsWith(".m4a") ||
+    mediaUrl.endsWith(".ogg") ||
+    mediaUrl.endsWith(".wav");
+  const looksLikeVideoByExt =
+    mediaUrl.endsWith(".mp4") ||
+    mediaUrl.endsWith(".mov") ||
+    mediaUrl.endsWith(".webm");
+
+  const isSticker = mediaType === "image/webp";
+  const isVideoNote = mediaType === "video_note";
+  const isImage = mediaType.startsWith("image/") || (!mediaType && (looksLikeTelegramPhoto || looksLikeImageByExt));
+  const isAudio = mediaType.startsWith("audio/") || (!mediaType && looksLikeAudioByExt);
+  const isVideo = isVideoNote || mediaType.startsWith("video/") || (!mediaType && looksLikeVideoByExt);
+  const isFile = hasMediaUrl && !isImage && !isAudio && !isVideo && !isSticker;
+
+  return { isImage, isAudio, isVideo, isVideoNote, isSticker, isFile };
+}
+
+/** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish (server UTC yoki ISO yuboradi). */
+function getLocalTimeString(createdAt: string): string {
+  const raw = createdAt.trim();
+  const hasOffset = /[Z+-]\d{2}:?\d{2}$/.test(raw) || raw.endsWith('Z');
+  const date = new Date(hasOffset ? raw : raw + 'Z');
+  const tz = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+  return date.toLocaleTimeString('uz-UZ', {
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false
+    hour12: false,
+    ...(tz ? { timeZone: tz } : {}),
   });
+}
+
+export function MessageBubble({ message }: MessageBubbleProps) {
+  const isOutgoing = message.direction === 'out';
+  const time = getLocalTimeString(message.createdAt);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+
+  const hasItems = message.items && message.items.length > 0;
+  const imageMessages: Message[] = hasItems
+    ? (message.items!.filter((m) => inferMediaKind(m).isImage && m.mediaUrl) as Message[])
+    : inferMediaKind(message).isImage && message.mediaUrl
+      ? [message]
+      : [];
+  const imageSlides = imageMessages
+    .map((m) => getMediaUrl(m.mediaUrl!))
+    .filter((url): url is string => typeof url === 'string' && url.length > 0)
+    .map((src) => ({ src }));
+
+  const openLightboxAt = (index: number) => {
+    setLightboxIndex(index);
+    setLightboxOpen(true);
+  };
 
   const renderMedia = (msg: Message) => {
-    const isImage = msg.mediaType?.startsWith('image/');
-    const isAudio = msg.mediaType?.startsWith('audio/');
-    const isVideo = msg.mediaType?.startsWith('video/') || msg.mediaUrl?.toLowerCase().endsWith('.mp4') || msg.mediaUrl?.toLowerCase().endsWith('.mov');
-    const isSticker = msg.mediaType === 'image/webp';
-    const isFile = msg.mediaType && !isImage && !isAudio && !isVideo && !isSticker;
+    const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
 
-    if (!msg.mediaUrl && msg.mediaType) {
+    if (!msg.mediaUrl && (msg.mediaType || msg.text === '')) {
+      const pendingKind: 'image' | 'video' | 'audio' | 'file' | 'unknown' =
+        isImage || isSticker ? 'image' :
+        isVideo || isVideoNote ? 'video' :
+        isAudio ? 'audio' :
+        isFile ? 'file' :
+        'unknown';
       return (
-        <div className="flex items-center gap-2 p-3 bg-background/10 rounded-xl mb-1 border border-dashed border-primary/20">
-          <Loader2 size={16} className="animate-spin text-primary" />
-          <span className="text-[10px] font-bold uppercase opacity-70">Media yuklanmoqda yoki xatolik...</span>
-        </div>
+        <PendingMediaPlaceholder kind={pendingKind} />
       );
     }
 
     if (isImage && msg.mediaUrl) {
+      const imageIndex = imageMessages.findIndex((m) => m.id === msg.id);
       return (
-        <a key={msg.id} href={getMediaUrl(msg.mediaUrl)} target="_blank" rel="noopener noreferrer" className="block mb-1">
-          <img 
-            src={getMediaUrl(msg.mediaUrl)} 
-            alt="Media" 
-            className={cn(
-              "max-w-full rounded-lg max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity",
-              isSticker && "max-h-40"
-            )}
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
-            }}
-          />
-        </a>
+        <ImageWithExpiredFallback
+          key={msg.id}
+          src={getMediaUrl(msg.mediaUrl) as string}
+          alt="Media"
+          className={cn(
+            'max-w-full rounded-2xl max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
+            isSticker && 'max-h-40'
+          )}
+          onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
+        />
       );
     }
 
     if (isVideo && msg.mediaUrl) {
+      const videoSrc = getMediaUrl(msg.mediaUrl) as string;
+      if (isVideoNote) {
+        return (
+          <VideoNotePlayer key={msg.id} src={videoSrc} time={time} isOutgoing={isOutgoing} />
+        );
+      }
       return (
-        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] mb-1">
-          <video 
-            controls 
-            preload="metadata"
-            playsInline
-            className="max-w-full rounded-lg max-h-80 bg-black shadow-lg"
-            key={msg.mediaUrl}
-          >
-            <source src={getMediaUrl(msg.mediaUrl)} type={msg.mediaType || "video/mp4"} />
-            Sizning brauzeringiz videoni qo'llab-quvvatlamaydi.
-          </video>
+        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] max-w-full mb-1 rounded-2xl overflow-hidden bg-black/5 shadow-md border border-border/50">
+          <div className="relative w-full aspect-video max-h-80 min-h-[200px] [&_video]:rounded-2xl">
+            <div className="absolute inset-0">
+              <ReactPlayer
+                src={videoSrc}
+                controls
+                width="100%"
+                height="100%"
+                style={{ position: 'absolute', top: 0, left: 0 }}
+                playsInline
+              />
+            </div>
+          </div>
         </div>
       );
     }
 
     if (isAudio && msg.mediaUrl) {
       return (
-        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px]">
-          <audio 
-            src={getMediaUrl(msg.mediaUrl)} 
-            controls 
-            preload="metadata"
-            className="h-10 w-full accent-primary"
-          />
-          <div className="flex justify-between px-1">
-            <span className="text-[9px] opacity-50 uppercase font-bold tracking-tighter">
-              {msg.mediaType?.includes('ogg') ? 'Ovozli xabar' : 'Audio fayl'}
-            </span>
-            <a 
-              href={getMediaUrl(msg.mediaUrl)} 
-              download
-              className="text-[9px] text-primary hover:underline font-bold uppercase tracking-tighter"
-              onClick={(e) => e.stopPropagation()}
-            >
-              Yuklab olish
-            </a>
-          </div>
+        <div key={msg.id} className="mb-1">
+          <AudioMessagePlayer msg={msg} isOutgoing={isOutgoing} />
         </div>
       );
     }
@@ -118,34 +526,55 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     return null;
   };
-
-  const hasItems = message.items && message.items.length > 0;
+  const { isVideo } = inferMediaKind(message);
   const isSticker = message.mediaType === 'image/webp';
   const groupText = hasItems 
     ? message.items?.map(i => i.text).filter(Boolean).join('\n') 
     : message.text;
+  const isCallMessage = Boolean(message.callType);
+  const hasMedia = hasItems || Boolean(message.mediaUrl);
 
   return (
     <div className={cn("flex flex-col gap-2 p-4", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
-        "flex max-w-[75%] flex-col gap-2 rounded-2xl px-4 py-2 text-[14px] shadow-sm",
-        isSticker && !groupText
-          ? "bg-transparent shadow-none px-0 py-0" 
-          : isOutgoing 
-            ? "bg-primary text-primary-foreground rounded-br-none" 
-            : "bg-muted text-foreground rounded-bl-none"
+        "flex flex-col max-w-[75%] gap-0.5 rounded-2xl text-[14px] shadow-sm overflow-hidden",
+        hasMedia ? "px-0.5 py-0.5" : "px-3 py-2",
+        isVideo && "rounded-full shadow-none bg-transparent! px-0 py-0",
+        isCallMessage
+          ? "bg-transparent shadow-none p-0"
+          : isSticker && !groupText
+            ? "bg-transparent shadow-none px-0 py-0"
+            : isOutgoing
+              ? "bg-primary text-primary-foreground rounded-br-none"
+              : "text-foreground rounded-bl-none"
       )}>
-        {hasItems ? (
-          <div className={cn(
-            "grid gap-1 mb-1",
-            message.items!.length === 1 ? "grid-cols-1" : 
-            message.items!.length === 2 ? "grid-cols-2" :
-            message.items!.length === 3 ? "grid-cols-2" : "grid-cols-2"
-          )}>
+        {isCallMessage ? (
+          <CallMessageBubble
+            text={message.text}
+            time={time}
+            callType={message.callType!}
+            durationSeconds={message.callDurationSeconds}
+            isOutgoing={isOutgoing}
+          />
+        ) : hasItems ? (
+          <div
+            className={cn(
+              "grid gap-1",
+              message.items!.length === 1
+                ? "grid-cols-1"
+                : message.items!.length >= 2
+                  ? "grid-cols-2"
+                  : "",
+              message.items!.length === 3 && "max-w-[400px]"
+            )}
+          >
             {message.items!.map((item, idx) => (
-              <div key={item.id} className={cn(
-                message.items!.length === 3 && idx === 0 ? "col-span-2" : ""
-              )}>
+              <div
+                key={item.id}
+                className={cn(
+                  message.items!.length === 3 && idx === 0 ? "col-span-2" : ""
+                )}
+              >
                 {renderMedia(item)}
               </div>
             ))}
@@ -154,22 +583,39 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           renderMedia(message)
         )}
 
-        {groupText && <p className="whitespace-pre-wrap break-words">{groupText}</p>}
+        {!isCallMessage && groupText && (
+          <p className="whitespace-pre-wrap wrap-break-word">
+            <FormattedMessageText text={groupText} />
+          </p>
+        )}
 
-        {!groupText && !message.mediaUrl && !hasItems && (
+        {!isCallMessage && !groupText && !message.mediaUrl && !hasItems && (
           <p className="italic text-xs opacity-50">Media xabar keldi</p>
         )}
-        <div className={cn(
-          "text-[10px] mt-1 flex items-center gap-1.5",
-          isOutgoing ? "text-primary-foreground/70" : "text-muted-foreground",
-          isSticker && !groupText && "bg-background/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
-        )}>
-          <span>{time}</span>
-          {isOutgoing && message.status === 'sent' && <Check size={12} />}
-          {isOutgoing && message.status === 'pending' && <Loader2 size={12} className="animate-spin" />}
-          {isOutgoing && message.status === 'failed' && <X size={12} className="text-red-300" />}
-        </div>
+        {!isCallMessage && (
+          <div className={cn(
+            "text-[10px] ml-2 flex items-center gap-1.5",
+            isOutgoing ? "text-primary-foreground/70" : "text-muted-foreground",
+            isSticker && !groupText && "bg-background/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
+          )}>
+            <span>{time}</span>
+            {isOutgoing && message.status === 'pending' && <Loader2 size={12} className="animate-spin" />}
+            {isOutgoing && message.status === 'sent' && <Check size={12} />}
+            {isOutgoing && message.status === 'read' && (
+              <span title="O'qildi"><CheckCheck size={14} /></span>
+            )}
+            {isOutgoing && message.status === 'failed' && <X size={12} className="text-red-300" />}
+          </div>
+        )}
       </div>
+      {imageSlides.length > 0 && (
+        <Lightbox
+          open={lightboxOpen}
+          close={() => setLightboxOpen(false)}
+          index={lightboxIndex}
+          slides={imageSlides}
+        />
+      )}
     </div>
   );
 }

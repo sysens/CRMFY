@@ -2,9 +2,12 @@ import { Prisma, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { requireRole } from "@/lib/server/tenant"
+import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -25,6 +28,9 @@ export async function GET(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const { id } = await params
 
@@ -56,10 +62,12 @@ export async function PUT(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.manager)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
     const { id } = await params
@@ -117,6 +125,10 @@ export async function PUT(
     } catch {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) {
+      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+    }
   
     const { id } = await params
   
@@ -136,11 +148,11 @@ export async function PUT(
   }
 
 function requireAppUrl() {
-  const raw = process.env.APP_URL?.trim()
-  if (!raw) {
+  const base = getAppUrlBase()
+  if (!base) {
     throw new Error("APP_URL must be configured to generate webform embed code")
   }
-  return raw.endsWith("/") ? raw.slice(0, -1) : raw
+  return base
 }
 
 function generateEmbedSnippet(webformId: string): string {

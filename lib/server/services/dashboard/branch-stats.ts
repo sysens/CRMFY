@@ -17,7 +17,8 @@ export async function fetchBranchStats(filters: DashboardFilters): Promise<{
     filters.workspaceId,
     filters.branchIdFilter,
     filters.canViewAllDeals,
-    filters.userId
+    filters.userId,
+    filters.pipelineIdFilter
   )
 
   // Optimized: Use groupBy to avoid N+1 query

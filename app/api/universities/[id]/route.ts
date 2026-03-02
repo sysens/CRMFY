@@ -3,7 +3,8 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const universityUpdateSchema = z.object({
@@ -19,9 +20,14 @@ const universityUpdateSchema = z.object({
 type Params = { id: string }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
+    return forbidden("Missing permission: universities:view")
+  }
+
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
     include: {
+      faculties: { orderBy: { name: "asc" } },
       programs: { orderBy: { name: "asc" } },
       _count: { select: { applications: true } },
     },
@@ -32,6 +38,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
+    return forbidden("Missing permission: universities:edit")
+  }
+
   const parsed = universityUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
@@ -53,7 +63,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const university = await prisma.university.update({
     where: { id: params?.id },
     data: parsed.data,
-    include: { programs: true },
+    include: { programs: true, faculties: true },
   })
 
   await invalidateUniversitiesCache(workspaceId)
@@ -61,6 +71,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+  if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
+    return forbidden("Missing permission: universities:delete")
+  }
+
   const workspaceId = auth.workspace.id
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId },

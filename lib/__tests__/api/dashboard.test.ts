@@ -99,7 +99,6 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     totalOpenCount: 0,
     totalOpenCountTrend: [],
     winRate: 0,
-    unsortedCount: 0,
     avgDealDurationDays: 0,
     targetStats: null,
     topDeals: [],
@@ -130,7 +129,7 @@ describe('Dashboard Stats API', () => {
     it('should filter by period', async () => {
       const { getAuth } = await import('@/lib/server/auth')
 
-      vi.mocked(getAuth).mockResolvedValue(createMockAuth({ membership: { role: 'manager' as Role } }))
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth({ membership: { role: 'custom' as Role } }))
 
       const req = new NextRequest('http://localhost:3000/api/dashboard/stats?period=month')
       const { GET } = await import('@/app/api/dashboard/stats/route')
@@ -144,7 +143,7 @@ describe('Dashboard Stats API', () => {
 
       vi.mocked(getAuth).mockResolvedValue(createMockAuth({
         workspace: { hasBranches: true },
-        membership: { role: 'manager' as Role, branchId: 'branch-1' },
+        membership: { role: 'custom' as Role, branchId: 'branch-1' },
       }))
 
       const req = new NextRequest('http://localhost:3000/api/dashboard/stats?branchId=branch-1')

@@ -249,7 +249,7 @@ describe("Auth Service", () => {
         id: "member-1",
         userId: "user-1",
         workspaceId: "ws-1",
-        role: Role.manager,
+        role: Role.custom,
         branchId: "branch-1",
         departmentId: null,
         customRoleId: null,
@@ -264,7 +264,7 @@ describe("Auth Service", () => {
       })
 
       expect(result?.branchId).toBe("branch-1")
-      expect(result?.role).toBe(Role.manager)
+      expect(result?.role).toBe(Role.custom)
     })
   })
 
@@ -416,18 +416,18 @@ describe("Auth Service", () => {
 
       const checkPermission = (role: Role, permission: keyof typeof adminPermissions) => {
         if (role === Role.admin) return true
-        if (role === Role.manager && permission === "canViewAllDeals") return true
+        if (role === Role.custom && permission === "canViewAllDeals") return true
         return false
       }
 
       expect(checkPermission(Role.admin, "canManageUsers")).toBe(true)
-      expect(checkPermission(Role.manager, "canManageUsers")).toBe(false)
-      expect(checkPermission(Role.manager, "canViewAllDeals")).toBe(true)
+      expect(checkPermission(Role.custom, "canManageUsers")).toBe(false)
+      expect(checkPermission(Role.custom, "canViewAllDeals")).toBe(true)
     })
 
     it("should restrict access based on branch", () => {
       const membership = {
-        role: Role.manager,
+        role: Role.custom,
         branchId: "branch-1",
       }
 

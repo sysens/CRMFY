@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { canAccessEntity } from "@/lib/server/permissions"
+import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import {
     IdentityConflictError,
@@ -16,7 +16,8 @@ import {
   } from "@/lib/server/contacts"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
-import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
+import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
 
 const identitySchema = z.object({
@@ -87,14 +88,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
+      throw new ForbiddenError("Missing permission: contacts:view")
+    }
 
     const { id } = await params
     const contact = await serializeContact(auth.workspace.id, id)
     if (!contact) throw new NotFoundError("Contact", id)
-
-    if (!canAccessEntity(auth, contact, "contacts:view_all")) {
-      throw new ForbiddenError("No access to this contact")
-    }
 
     return NextResponse.json({ contact })
   } catch (error) {
@@ -107,20 +107,29 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) throw new ForbiddenError("Invalid CSRF token")
+    if (!(await hasResourceActionForAuth(auth, "contacts", "edit"))) {
+      throw new ForbiddenError("Missing permission: contacts:edit")
+    }
 
     const { id } = await params
     const workspaceId = auth.workspace.id
     const contact = await prisma.contact.findFirst({ where: { id, workspaceId, deletedAt: null } })
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!canAccessEntity(auth, contact, "contacts:edit_all")) {
+    if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
       throw new ForbiddenError("No edit access")
     }
+    const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")
 
     const body = await req.json().catch(() => ({}))
     const parsed = updateSchema.safeParse(body)
     if (!parsed.success) {
       throw new ValidationError(parsed.error.issues, "Invalid body")
+    }
+    if (!canEditAllContacts && parsed.data.ownerId && parsed.data.ownerId !== auth.user.id) {
+      throw new ForbiddenError("Siz kontaktni boshqa xodimga biriktira olmaysiz")
     }
 
     const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
@@ -136,25 +145,54 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       : undefined
 
     let leadSourceIdValue: string | null | undefined
-    let leadSourceSlug: string | null | undefined
     if (body.leadSourceId) {
       const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
       if (!source) throw new NotFoundError("Lead source", body.leadSourceId)
       leadSourceIdValue = source.id
-      leadSourceSlug = source.slug
     } else if (body.leadSource) {
-      leadSourceSlug = slugifyLeadSource(body.leadSource)
+      const source = await ensureLeadSource(workspaceId, slugifyLeadSource(body.leadSource), body.leadSource)
+      leadSourceIdValue = source.id
     }
 
-    const data: Prisma.ContactUpdateInput = {}
+    if (body.ownerId) {
+      const ownerMembership = await prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId,
+            userId: body.ownerId,
+          },
+        },
+        select: { userId: true },
+      })
+      if (!ownerMembership) {
+        throw new ValidationError([], "Owner not in workspace")
+      }
+    }
+
+    // Randevu maydonlari Prisma sxemasida bor; Prisma generatsiya qilingach ContactUpdateInput ularni o'z ichiga oladi
+    type ContactUpdateWithRandevu = Prisma.ContactUpdateInput & {
+      randevuRegistrationNumber?: string
+      randevuDocumentNumber?: string
+      randevuPhone?: string
+      randevuEmail?: string
+      randevuStatus?: string
+      randevuPermitType?: string
+      randevuDates?: string
+      randevuPttBarcode?: string
+      randevuLastCheck?: Date
+    }
+    const data: ContactUpdateWithRandevu = {}
     if (formattedName !== undefined) data.name = formattedName
     if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
     if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
     if (body.ownerId !== undefined) data.owner = body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true }
     if (body.archived === true) data.archivedAt = new Date()
     if (body.archived === false) data.archivedAt = null
-    if (leadSourceSlug !== undefined) data.leadSource = leadSourceSlug ? { connect: { id: leadSourceIdValue! } } : { disconnect: true }
-    if (leadSourceIdValue !== undefined && !leadSourceSlug) data.leadSource = leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : { disconnect: true }
+    if (body.leadSource !== undefined || body.leadSourceId !== undefined) {
+      data.leadSource = leadSourceIdValue
+        ? { connect: { id: leadSourceIdValue } }
+        : { disconnect: true }
+    }
     
     if (body.randevuRegistrationNumber !== undefined) data.randevuRegistrationNumber = body.randevuRegistrationNumber
     if (body.randevuDocumentNumber !== undefined) data.randevuDocumentNumber = body.randevuDocumentNumber
@@ -175,7 +213,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
 
     if (Object.keys(data).length) {
-      await prisma.contact.update({ where: { id: contact.id }, data })
+      await prisma.contact.update({ where: { id: contact.id }, data: data as Prisma.ContactUpdateInput })
       await createAuditLog({
         action: AuditAction.UPDATE,
         entityType: "contact",
@@ -216,31 +254,20 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const auth = await getAuth(req)
     if (!auth || !auth.workspace) throw new UnauthorizedError()
     if (!auth.membership) throw new ForbiddenError()
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) throw new ForbiddenError("Invalid CSRF token")
+    if (!(await hasResourceActionForAuth(auth, "contacts", "delete"))) {
+      throw new ForbiddenError("Missing permission: contacts:delete")
+    }
 
     const contact = await prisma.contact.findFirst({
       where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
     })
     if (!contact) throw new NotFoundError("Contact", id)
 
-    if (!canAccessEntity(auth, contact, "contacts:delete_all")) {
+    if (!(await canAccessEntity(auth, contact, "contacts:delete_all"))) {
       throw new ForbiddenError("No delete access")
     }
-
-    const now = new Date()
-    await prisma.$transaction([
-      prisma.contact.update({
-        where: { id: contact.id },
-        data: { deletedAt: now },
-      }),
-      prisma.task.updateMany({
-        where: { contactId: contact.id, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-      prisma.note.updateMany({
-        where: { contactId: contact.id, deletedAt: null },
-        data: { deletedAt: now },
-      })
-    ])
 
     await createAuditLog({
       action: AuditAction.DELETE,
@@ -257,8 +284,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         entityType: TimelineEntityType.contact,
         entityId: contact.id,
         type: "deleted",
-        payloadJson: { name: contact.name, deletedAt: now }
+        payloadJson: { name: contact.name }
       }
+    })
+
+    await prisma.contact.delete({
+      where: { id: contact.id, workspaceId: auth.workspace.id },
     })
 
     return NextResponse.json({ ok: true })

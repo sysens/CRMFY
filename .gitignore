@@ -12,6 +12,7 @@ node_modules
 dist
 dist-ssr
 *.local
+tsconfig.tsbuildinfo
 coverage
 .kiro
 
@@ -21,6 +22,9 @@ coverage
 .env.production
 .env.development.local
 .env.test.local
+.env*
+!.env.example
+!.env*.example
 .env.production.local
 
 # Editor directories and files

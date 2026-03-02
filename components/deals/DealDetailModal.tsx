@@ -8,12 +8,15 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import useSWR from 'swr'
+import { toast } from 'sonner'
 import { Notes } from '@/components/Notes'
 import { Timeline } from '@/components/Timeline'
 import type { DealDetailTab, EditableCustomFieldValue } from './types'
 import { useDealData } from './hooks/useDealData'
 import { useDealEdit } from './hooks/useDealEdit'
 import { useCustomFields } from './hooks/useCustomFields'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { DealDetailSkeleton } from './components/DealDetailSkeleton'
 import { DealDetailHeader } from './components/DealDetailHeader'
 import { DealDetailTabs } from './components/DealDetailTabs'
@@ -21,6 +24,7 @@ import { DealInfoSection } from './components/DealInfoSection'
 import { DealPeopleSection } from './components/DealPeopleSection'
 import { CustomFieldsSection } from './components/CustomFieldsSection'
 import { DealDetailFooter } from './components/DealDetailFooter'
+import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
 
 interface DealDetailModalProps {
@@ -35,6 +39,7 @@ export function DealDetailModal({
   onUpdated,
 }: DealDetailModalProps) {
   const [activeTab, setActiveTab] = useState<DealDetailTab>(TAB_INFO)
+  const [deleting, setDeleting] = useState(false)
 
   // Fetch deal data
   const { deal, stages, customFields, loading, fetchDeal } = useDealData({ dealId })
@@ -63,6 +68,14 @@ export function DealDetailModal({
     deal,
     onRefetch: fetchDeal,
   })
+
+  const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
+    '/api/me/permissions',
+    (url: string) => fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) => (res.ok ? res.json() : { permissions: {} })),
+    { revalidateOnFocus: false }
+  )
+
+  const canDeleteDeal = !!permissionData?.permissions?.deals?.delete
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -111,6 +124,28 @@ export function DealDetailModal({
     },
     [setCustomFieldValues]
   )
+
+  const handleDeleteDeal = useCallback(async () => {
+    if (!deal || deleting) return
+    const confirmed = window.confirm(`"${deal.title}" bitimini o'chirmoqchimisiz?`)
+    if (!confirmed) return
+
+    setDeleting(true)
+    try {
+      const res = await fetchWithCsrf(`/api/deals/${deal.id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Bitimni o'chirishda xatolik" }))
+        throw new Error(typeof data.error === 'string' ? data.error : "Bitimni o'chirishda xatolik")
+      }
+      toast.success("Bitim o'chirildi")
+      await onUpdated?.()
+      onClose()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Bitimni o'chirishda xatolik")
+    } finally {
+      setDeleting(false)
+    }
+  }, [deal, deleting, onClose, onUpdated])
 
   // Loading skeleton
   if (loading && !deal) {
@@ -171,7 +206,7 @@ export function DealDetailModal({
                 />
 
                 {/* People Info */}
-                <DealPeopleSection deal={deal} />
+                <DealPeopleSection deal={deal} onDealUpdate={fetchDeal} />
               </div>
 
               {/* Custom Fields */}
@@ -206,10 +241,26 @@ export function DealDetailModal({
               <Timeline entityType={ENTITY_TYPE_DEAL} entityId={deal.id} />
             </div>
           )}
+
+          {activeTab === 'tasks' && (
+            <div
+              className="animate-in fade-in slide-in-from-bottom-4 duration-300"
+              role="tabpanel"
+              id="tab-panel-tasks"
+              aria-labelledby="tab-tasks"
+            >
+              <DealTasksSection dealId={deal.id} onTaskUpdate={onUpdated} />
+            </div>
+          )}
         </div>
 
         {/* Footer */}
-        <DealDetailFooter onClose={onClose} />
+        <DealDetailFooter
+          onClose={onClose}
+          canDelete={canDeleteDeal}
+          deleting={deleting}
+          onDelete={handleDeleteDeal}
+        />
       </div>
     </div>
   )

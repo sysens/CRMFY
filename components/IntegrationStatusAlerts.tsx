@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import Link from 'next/link';
+import { Button } from './ui/button';
 
 interface FailedIntegration {
   id: string;
@@ -28,17 +28,19 @@ export function IntegrationStatusAlerts() {
         if (!shownToastsRef.current.has(int.id)) {
           shownToastsRef.current.add(int.id);
           toast.error(
-            `${int.provider} integratsiyasi uzildi`,
-            {
-              description: `${int.name} akkauntingiz uzilgan. Xabarlar sinxronlanmasligi mumkin. Qayta ulash uchun Sozlamalar > Integratsiyalar bo'limiga o'ting.`,
-              duration: 10000,
-              action: {
-                label: "Sozlamalarga o'tish",
-                onClick: () => {
-                  window.location.href = '/settings';
-                },
-              },
-            }
+            <div className="flex flex-col gap-1.5">
+              <span className="font-semibold">{int.provider} integratsiyasi uzildi</span>
+              <span className="text-sm opacity-90">
+                {int.name} akkaunti uzilgan. Integratsiyalar bo'limidan qayta ulang.
+              </span>
+              <Button
+                onClick={() => { window.location.href = '/settings'; }}
+                className="mt-0.5 w-fit rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background hover:opacity-90"
+              >
+                Sozlamalarga o'tish
+              </Button>
+            </div>,
+            { duration: 10000 }
           );
         }
       });

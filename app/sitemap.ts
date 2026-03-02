@@ -1,7 +1,9 @@
 import { MetadataRoute } from 'next'
 
+import { getAppUrlBase } from '@/lib/server/app-url'
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.APP_URL || 'http://localhost:3000'
+  const baseUrl = getAppUrlBase('http://localhost:3000')
 
   return [
     {
@@ -21,6 +23,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/privacy-policy`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
+    },
+    {
+      url: `${baseUrl}/terms-of-service`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.5,
     },
   ]
 }

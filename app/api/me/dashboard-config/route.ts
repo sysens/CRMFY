@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { getAuth } from "@/lib/server/auth"
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 
 // Layout config for grid positioning
@@ -23,26 +23,16 @@ const dashboardConfigSchema = z.object({
   layout: z.array(z.union([layoutItemSchema, widgetConfigSchema])).max(50),
 })
 
-export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
   const user = await prisma.user.findUnique({
     where: { id: auth.user.id },
     select: { dashboardConfig: true }
   })
 
   return NextResponse.json(user?.dashboardConfig || { layout: [] })
-}
+}, { requireCsrf: false })
 
-export async function POST(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     const body = await req.json().catch(() => null)
     const parsed = dashboardConfigSchema.safeParse(body)
@@ -65,4 +55,4 @@ export async function POST(req: NextRequest) {
     const message = error instanceof Error ? error.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}
+})

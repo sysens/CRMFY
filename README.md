@@ -1,13 +1,13 @@
-# CRM Pro - Education CRM System
+# CRMFY - Education CRM System
 
 Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayonlari va universitetlar bilan ishlash uchun mo'ljallangan.
 
 ## Tech Stack
 
 - **Framework**: Next.js 16 (App Router)
-- **Database**: NeonDB (PostgreSQL)
+- **Database**: PostgreSQL (Neon / Supabase / Self-hosted)
 - **ORM**: Prisma
-- **Cache**: Upstash Redis
+- **Cache**: Redis
 - **Realtime**: Pusher
 - **Storage**: Cloudflare R2
 - **Messaging**: Telegram, WhatsApp, Email
@@ -49,9 +49,11 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `DATABASE_URL` | NeonDB PostgreSQL connection string | Yes |
-| `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL | Yes |
-| `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis token | Yes |
+| `DATABASE_URL` | PostgreSQL runtime URL (pooler tavsiya) | Yes |
+| `DIRECT_URL` | PostgreSQL direct URL (Prisma migrations) | Yes |
+| `DATABASE_USE_PGBOUNCER` | Pooler mode yoqish (`true/false`) | Optional |
+| `DATABASE_SSLMODE` | Default sslmode (`require/disable`) | Optional |
+| `REDIS_URL` | Redis connection URL | Yes |
 | `SESSION_SECRET` | 64-char hex secret for sessions | Yes |
 | `APP_URL` | Application URL | Yes |
 | `PUSHER_APP_ID` | Pusher app ID | Yes |
@@ -65,7 +67,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 ## Architecture
 
- EduCRM uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
+ CRMFY uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
  - **Domain Services**: Located in `lib/server/services/{domain}/`.
  - **Repository Pattern**: Data access is separated from business logic.
  - **Event-Driven**: Uses Redis Pub/Sub for cross-service communication (e.g., Telegram Bridge).
@@ -137,9 +139,13 @@ bun run test
 
 The application is designed to run on Vercel with:
 - NeonDB for PostgreSQL
-- Upstash for Redis
+- Redis for Redis
 - Cloudflare R2 for file storage
+
+Dokploy + self-hosted Supabase cutover qo'llanmasi:
+- `docs/deployment/dokploy-supabase-cutover.md`
 
 ## License
 
 Private - All rights reserved
+

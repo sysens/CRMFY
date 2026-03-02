@@ -12,6 +12,7 @@ import { z } from "zod"
 import { ReportType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { reportService } from "@/lib/server/services"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { MAX_CONFIG_SIZE_BYTES, validateJsonSize } from "@/lib/validations/json-limits"
@@ -58,6 +59,10 @@ const reportUpdateSchema = z.object({
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "reports", "view"))) {
+    return forbidden("Missing permission: reports:view")
+  }
+
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 
@@ -76,6 +81,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const action = url.searchParams.get("action")
 
   if (action === "run") {
+    if (!(await hasResourceActionForAuth(auth, "reports", "view"))) {
+      return forbidden("Missing permission: reports:view")
+    }
+
     const id = url.searchParams.get("id")
     if (!id) return badRequest("Report ID required")
 
@@ -83,6 +92,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (!result) return notFound("Report not found")
 
     return jsonSuccess(result)
+  }
+
+  if (!(await hasResourceActionForAuth(auth, "reports", "create"))) {
+    return forbidden("Missing permission: reports:create")
   }
 
   const parsed = reportCreateSchema.safeParse(await req.json().catch(() => null))
@@ -105,6 +118,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "reports", "edit"))) {
+    return forbidden("Missing permission: reports:edit")
+  }
+
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 
@@ -129,6 +146,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "reports", "delete"))) {
+    return forbidden("Missing permission: reports:delete")
+  }
+
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 

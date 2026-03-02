@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import type { Deal, DealEditForm } from '../types'
 import { validateDealEdit } from '../utils/validators'
 import { valueToCents, centsToValue } from '../utils/formatters'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   API_DEALS,
   FETCH_TIMEOUT_MS,
@@ -84,7 +85,7 @@ export function useDealEdit({
     }, FETCH_TIMEOUT_MS)
 
     try {
-      const res = await fetch(`${API_DEALS}/${deal.id}`, {
+      const res = await fetchWithCsrf(`${API_DEALS}/${deal.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -98,7 +99,9 @@ export function useDealEdit({
       clearTimeout(timeoutId)
 
       if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`)
+        const data = await res.json().catch(() => ({ error: `HTTP error! status: ${res.status}` }))
+        const message = typeof data.error === 'string' ? data.error : `HTTP error! status: ${res.status}`
+        throw new Error(message)
       }
 
       setIsEditing(false)
