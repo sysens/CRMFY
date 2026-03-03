@@ -23,7 +23,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
 import { useRealtime } from '@/components/realtime-provider';
+import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { toast } from 'sonner';
 
 interface SearchContact {
   id: string;
@@ -66,6 +68,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [showSearchResults, setShowSearchResults] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
@@ -118,9 +121,28 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   }, []);
 
   const handleLogout = async () => {
-    await fetchWithCsrf('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
-    router.refresh();
+    if (isLoggingOut) return;
+
+    setIsLoggingOut(true);
+
+    try {
+      const res = await fetchWithCsrf('/api/auth/logout', {
+        method: 'POST',
+        cache: 'no-store',
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.error === 'string' ? data.error : 'Logout failed');
+      }
+
+      clearCsrfToken();
+      window.location.replace('/login');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Chiqishda xatolik yuz berdi';
+      toast.error(message);
+      setIsLoggingOut(false);
+    }
   };
 
   const handleResultClick = (type: 'contact' | 'deal' | 'task', id: string) => {
@@ -399,10 +421,11 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                     </div>
                     <button
                       onClick={handleLogout}
+                      disabled={isLoggingOut}
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-destructive hover:bg-destructive/10 transition-colors font-medium"
                     >
-                      <LogOut size={16} />
-                      Chiqish
+                      {isLoggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
+                      {isLoggingOut ? 'Chiqilmoqda...' : 'Chiqish'}
                     </button>
                   </div>
                 </>

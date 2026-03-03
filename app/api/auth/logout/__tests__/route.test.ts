@@ -163,14 +163,14 @@ describe('Logout API', () => {
       const result = await POST(mockRequest)
 
       expect(result.status).toBe(200)
-      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result, mockRequest)
     })
 
     it('should clear refresh cookie', async () => {
       const result = await POST(mockRequest)
 
       expect(result.status).toBe(200)
-      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result, mockRequest)
     })
 
     it('should clear CSRF token', async () => {
@@ -284,8 +284,8 @@ describe('Logout API', () => {
         workspaceId: 'workspace-456',
       })
       expect(mockClearCsrfToken).toHaveBeenCalled()
-      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
-      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result, mockRequest)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result, mockRequest)
     })
 
     it('should handle logout with no session or authentication', async () => {
@@ -302,8 +302,8 @@ describe('Logout API', () => {
       expect(mockDeleteSession).not.toHaveBeenCalled()
       expect(mockCreateAuditLog).not.toHaveBeenCalled()
       expect(mockClearCsrfToken).toHaveBeenCalled()
-      expect(mockClearSessionCookie).toHaveBeenCalledWith(result)
-      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result)
+      expect(mockClearSessionCookie).toHaveBeenCalledWith(result, mockRequest)
+      expect(mockClearRefreshCookie).toHaveBeenCalledWith(result, mockRequest)
     })
   })
 })
