@@ -1,3 +1,5 @@
+export {}
+
 type ServiceConfig = {
   name: string
   script: string
