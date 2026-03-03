@@ -1,11 +1,17 @@
-import { Prisma, Provider } from "@prisma/client"
+import { Provider } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
-import { setRedisValue, REDIS_KEY_PREFIX, REDIS_SESSION_ID_PREFIX, extractWaitSeconds } from "./utils"
+import {
+  setRedisValue,
+  REDIS_KEY_PREFIX,
+  REDIS_SESSION_ID_PREFIX,
+  extractWaitSeconds,
+  withPendingAuthSessionId,
+} from "./utils"
 
 interface SendCodeInput {
   phone: string
@@ -47,7 +53,11 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
     const account = existing
       ? await prisma.channelAccount.update({
           where: { id: existing.id },
-          data: { name: name ?? "Telegram Account", status: "pending_code" },
+          data: {
+            name: name ?? "Telegram Account",
+            status: "pending_code",
+            credentials: withPendingAuthSessionId(existing.credentials, client.sessionId),
+          },
         })
       : await prisma.channelAccount.create({
           data: {
@@ -56,6 +66,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
             name: name ?? "Telegram Account",
             accessTokenEncrypted: "",
             status: "pending_code",
+            credentials: withPendingAuthSessionId(null, client.sessionId),
           },
         })
 

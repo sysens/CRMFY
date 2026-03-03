@@ -1,9 +1,8 @@
 import { prisma } from "@/lib/server/db"
-import { encryptSecret, decryptSecret } from "@/lib/server/crypto"
+import { encryptSecret } from "@/lib/server/crypto"
 import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import {
-  createTelegramClient,
   signInWithCode,
   getSessionString,
   activateTelegramClient,
@@ -17,6 +16,7 @@ import {
   extractWaitSeconds,
   REDIS_KEY_PREFIX,
   REDIS_SESSION_ID_PREFIX,
+  getPendingAuthSessionId,
   type TelegramError,
 } from "./utils"
 
@@ -45,10 +45,15 @@ interface VerifyCodeResult {
 export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCodeResult> {
   const { channelAccountId, code } = input
 
-  const telegramSession = await prisma.telegramSession.findUnique({
-    where: { channelAccountId },
+  const account = await prisma.channelAccount.findUnique({
+    where: { id: channelAccountId },
+    select: {
+      credentials: true,
+      telegramSession: true,
+    },
   })
 
+  const telegramSession = account?.telegramSession
   if (!telegramSession) {
     return { success: false, error: "Session topilmadi", status: 404 }
   }
@@ -72,23 +77,24 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       sessionString = decryptTelegramSession(telegramSession.sessionString)
     }
 
-    storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+    storedSessionId =
+      (await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)) ||
+      getPendingAuthSessionId(account?.credentials)
 
-    const apiIdStr = decryptSecret(telegramSession.apiId)
-    const apiHash = decryptSecret(telegramSession.apiHash)
-
-    if (storedSessionId) {
-      client = {
-        sessionId: storedSessionId,
-        phone: telegramSession.phone,
-        sessionString,
+    if (!storedSessionId) {
+      await resetTelegramAuthState(channelAccountId)
+      return {
+        success: false,
+        error: "Sessiya eskirgan. Iltimos, kodni qaytadan yuboring.",
+        reset: true,
+        status: 400,
       }
-    } else {
-      client = await createTelegramClient({
-        apiId: parseInt(apiIdStr),
-        apiHash: apiHash,
-        phone: telegramSession.phone,
-      })
+    }
+
+    client = {
+      sessionId: storedSessionId,
+      phone: telegramSession.phone,
+      sessionString,
     }
 
     let user = await signInWithCode(client, telegramSession.phone, telegramSession.phoneCodeHash!, code)

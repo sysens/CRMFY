@@ -3,9 +3,36 @@ import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
+import { logger } from "@/lib/server/logger"
 
 export const REDIS_KEY_PREFIX = "tg_client:"
 export const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null
+  }
+  return value as Record<string, unknown>
+}
+
+export function getPendingAuthSessionId(credentials: unknown): string | null {
+  const record = asRecord(credentials)
+  const authSessionId = record?.authSessionId
+  return typeof authSessionId === "string" && authSessionId.trim().length > 0
+    ? authSessionId
+    : null
+}
+
+export function withPendingAuthSessionId(
+  credentials: unknown,
+  authSessionId: string
+): Prisma.InputJsonValue {
+  const record = asRecord(credentials) ?? {}
+  return {
+    ...record,
+    authSessionId,
+  }
+}
 
 export const extractWaitSeconds = (message?: string): number | null => {
   if (!message) return null
@@ -16,15 +43,25 @@ export const extractWaitSeconds = (message?: string): number | null => {
 /** TTL sekundda; auth holati uchun odatda qisqa (masalan 300–600) beriladi */
 export async function setRedisValue(key: string, value: string | Record<string, unknown>, ttlSeconds?: number) {
   const stringValue = typeof value === "string" ? value : JSON.stringify(value)
-  if (ttlSeconds) {
-    await redis.set(key, stringValue, { ex: ttlSeconds })
-  } else {
-    await redis.set(key, stringValue)
+  try {
+    if (ttlSeconds) {
+      await redis.set(key, stringValue, { ex: ttlSeconds })
+    } else {
+      await redis.set(key, stringValue)
+    }
+  } catch (error) {
+    logger.warn({ err: error, key }, "Telegram auth Redis set failed, continuing with DB fallback")
   }
 }
 
 export async function getRedisValue<T>(key: string): Promise<T | null> {
-  const value = await redis.get(key)
+  let value: unknown
+  try {
+    value = await redis.get(key)
+  } catch (error) {
+    logger.warn({ err: error, key }, "Telegram auth Redis get failed, continuing with DB fallback")
+    return null
+  }
   if (!value) return null
   try {
     return JSON.parse(value as string) as T
@@ -34,7 +71,11 @@ export async function getRedisValue<T>(key: string): Promise<T | null> {
 }
 
 export async function deleteRedisValue(key: string) {
-  await redis.del(key)
+  try {
+    await redis.del(key)
+  } catch (error) {
+    logger.warn({ err: error, key }, "Telegram auth Redis delete failed")
+  }
 }
 
 export async function resetTelegramAuthState(channelAccountId: string) {
