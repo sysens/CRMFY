@@ -45,6 +45,13 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
    bun run dev
    ```
 
+   Bu buyruq localda `web` va `telegram-service` ni birga ishga tushiradi.
+   Faqat bittasini alohida ko'tarmoqchi bo'lsangiz:
+   ```bash
+   bun run dev:web
+   bun run dev:telegram
+   ```
+
 ## Environment Variables
 
 | Variable | Description | Required |
@@ -148,4 +155,3 @@ Dokploy + self-hosted Supabase cutover qo'llanmasi:
 ## License
 
 Private - All rights reserved
-

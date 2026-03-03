@@ -37,7 +37,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       phone,
     })
 
-    const { phoneCodeHash } = await sendPhoneCode(client, phone)
+    const { phoneCodeHash, isCodeViaApp } = await sendPhoneCode(client, phone)
     const sessionString = getSessionString(client)
 
     const existing = await prisma.channelAccount.findFirst({
@@ -89,6 +89,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       payload: {
         channelAccountId: account.id,
         phone,
+        isCodeViaApp,
       },
     })
 
@@ -96,7 +97,9 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       success: true,
       step: "code_sent",
       channelAccountId: account.id,
-      message: "SMS kod yuborildi",
+      message: isCodeViaApp
+        ? "Kod Telegram ilovasidagi mavjud sessiyaga yuborildi. Telefoningizdagi Telegram chatlarini tekshiring."
+        : "Tasdiqlash kodi yuborildi.",
     }
   } catch (error) {
     logger.error({ error, phone }, "Telegram send code error")

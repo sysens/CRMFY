@@ -32,6 +32,11 @@ interface ConnectedUser {
   phone?: string
 }
 
+interface TelegramCodeSentPayload {
+  channelAccountId: string
+  phone?: string
+}
+
 type Step = "idle" | "enter_phone" | "enter_code" | "enter_2fa" | "connected"
 
 const formatDuration = (totalSeconds: number) => {
@@ -88,6 +93,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [suppressRealtimeWarningUntil, setSuppressRealtimeWarningUntil] = useState<number | null>(null)
 
   const [step, setStep] = useState<Step>("idle")
   const [channelAccountId, setChannelAccountId] = useState<string | null>(null)
@@ -126,7 +132,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       }
     }
 
-    const handleCodeSent = (event: CustomEvent<{ channelAccountId: string; phone?: string }>) => {
+    const handleCodeSent = (event: CustomEvent<TelegramCodeSentPayload>) => {
       if (!event.detail?.channelAccountId) return
       setChannelAccountId(event.detail.channelAccountId)
       if (event.detail.phone) {
@@ -156,7 +162,22 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     return () => clearInterval(interval)
   }, [waitSeconds])
 
-  const loadStatus = useCallback(async () => {
+  useEffect(() => {
+    if (!suppressRealtimeWarningUntil) return
+    const remainingMs = suppressRealtimeWarningUntil - Date.now()
+    if (remainingMs <= 0) {
+      setSuppressRealtimeWarningUntil(null)
+      return
+    }
+
+    const timeoutId = setTimeout(() => setSuppressRealtimeWarningUntil(null), remainingMs)
+    return () => clearTimeout(timeoutId)
+  }, [suppressRealtimeWarningUntil])
+
+  const isRealtimeWarningSuppressed =
+    suppressRealtimeWarningUntil !== null && suppressRealtimeWarningUntil > Date.now()
+
+  const loadStatus = async () => {
     setError(null)
     setLoading(true)
     try {
@@ -171,11 +192,33 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       } else if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       } else {
+        const isReportedConnected = body.account?.status === "connected" || body.account?.status === "active"
+        const hasIdentityInResponse = Boolean(
+          body.connectedUser?.id ||
+          body.connectedUser?.username ||
+          body.connectedUser?.firstName ||
+          body.telegramSession?.connectedUsername ||
+          body.telegramSession?.connectedFirstName
+        )
+
         setAccount(body.account || null)
         setTelegramSession(body.telegramSession || null)
-        setConnectedUser(body.connectedUser || null)
-        setIsOnline(body.isOnline || false)
-        setConnectionError(body.connectionError ?? null)
+        setConnectedUser((current) => {
+          if (body.connectedUser) return body.connectedUser
+          if (isReportedConnected && current) return current
+          return null
+        })
+        setIsOnline((current) => {
+          if (body.isOnline) return true
+          if (isReportedConnected && current) return current
+          return false
+        })
+        setConnectionError(() => {
+          if (isReportedConnected && (hasIdentityInResponse || isRealtimeWarningSuppressed)) {
+            return null
+          }
+          return body.connectionError ?? null
+        })
 
         if (body.account?.status === "connected" || body.account?.status === "active") {
           setStep("connected")
@@ -194,7 +237,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }
 
   const handleSendCode = async () => {
     if (!phone.trim()) {
@@ -266,6 +309,30 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       if (body.step === "need_2fa") {
         setStep("enter_2fa")
       } else if (body.step === "connected") {
+        setSuppressRealtimeWarningUntil(Date.now() + 15000)
+        setAccount((current) =>
+          current
+            ? { ...current, status: "active" }
+            : {
+                id: channelAccountId,
+                name: name.trim() || "Telegram Account",
+                status: "active",
+                createdAt: new Date().toISOString(),
+              }
+        )
+        setConnectedUser((current) => body.user ?? current)
+        setTelegramSession((current) =>
+          current
+            ? {
+                ...current,
+                status: "connected",
+                connectedUsername: body.user?.username ?? current.connectedUsername,
+                connectedFirstName: body.user?.firstName ?? current.connectedFirstName,
+              }
+            : current
+        )
+        setIsOnline(true)
+        setConnectionError(null)
         setStep("connected")
         await loadStatus()
       }
@@ -305,6 +372,30 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       }
 
       if (body.step === "connected") {
+        setSuppressRealtimeWarningUntil(Date.now() + 15000)
+        setAccount((current) =>
+          current
+            ? { ...current, status: "active" }
+            : {
+                id: channelAccountId,
+                name: name.trim() || "Telegram Account",
+                status: "active",
+                createdAt: new Date().toISOString(),
+              }
+        )
+        setConnectedUser((current) => body.user ?? current)
+        setTelegramSession((current) =>
+          current
+            ? {
+                ...current,
+                status: "connected",
+                connectedUsername: body.user?.username ?? current.connectedUsername,
+                connectedFirstName: body.user?.firstName ?? current.connectedFirstName,
+              }
+            : current
+        )
+        setIsOnline(true)
+        setConnectionError(null)
         setStep("connected")
         await loadStatus()
       }
@@ -335,6 +426,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       setPassword("")
       setChannelAccountId(null)
       setWaitSeconds(null)
+      setSuppressRealtimeWarningUntil(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Uzishda xatolik")
     } finally {
@@ -352,7 +444,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const hasConnectedIdentity = Boolean(
     connectedUser?.id || connectedUser?.username || connectedUser?.firstName || telegramSession?.connectedUsername || telegramSession?.connectedFirstName
   )
-  const footerNote = isConnected && !hasConnectedIdentity && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
+  const footerNote = isConnected && !isRealtimeWarningSuppressed && !hasConnectedIdentity && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
     ? (connectionError || 'Real-time ulanish muvaffaqiyatsiz.')
     : undefined
 
@@ -425,7 +517,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleVerifyCode() } }}
-                  placeholder={`Kod ${phone} ga yuborildi`}
+                  placeholder={phone ? `${phone} uchun tasdiqlash kodi` : "Tasdiqlash kodi"}
                   maxLength={10}
                   className="h-8 text-sm rounded-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 flex-1 min-w-0"
                 />

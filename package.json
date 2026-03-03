@@ -6,7 +6,9 @@
     "schema": "prisma/schema"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "bun run scripts/dev.ts",
+    "dev:web": "next dev",
+    "dev:telegram": "tsx watch telegram-service/server.ts",
     "build": "next build",
     "start": "next start",
     "lint": "next lint && echo Linting completed",

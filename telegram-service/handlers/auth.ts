@@ -44,6 +44,7 @@ export interface AuthResponse {
   success: boolean
   action: string
   phoneCodeHash?: string
+  isCodeViaApp?: boolean
   sessionString?: string
   need2FA?: boolean
   user?: {
@@ -128,18 +129,20 @@ async function handleSendCode(sessionId: string, phone: string): Promise<AuthRes
 
   const result = await client.sendCode({ apiId: API_ID, apiHash: API_HASH }, phone)
   const phoneCodeHash = result.phoneCodeHash
+  const isCodeViaApp = result.isCodeViaApp
 
   if (!phoneCodeHash) {
     throw new Error('phoneCodeHash not received from Telegram')
   }
 
-  logger.info(`Code sent successfully for session ${sessionId}`)
+  logger.info(`Code sent successfully for session ${sessionId} via ${isCodeViaApp ? 'telegram_app' : 'sms_or_other'}`)
 
   return {
     sessionId,
     success: true,
     action: 'code-sent',
     phoneCodeHash,
+    isCodeViaApp,
   }
 }
 

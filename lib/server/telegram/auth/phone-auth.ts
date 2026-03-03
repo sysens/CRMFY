@@ -23,7 +23,7 @@ import { decryptTelegramSession } from "@/lib/server/telegram/crypto"
 export async function sendPhoneCode(
   client: TelegramClientStub,
   phone: string
-): Promise<{ phoneCodeHash: string }> {
+): Promise<{ phoneCodeHash: string; isCodeViaApp: boolean }> {
   const response = await callTelegramAuthService({
     action: 'send-code',
     sessionId: client.sessionId,
@@ -43,7 +43,10 @@ export async function sendPhoneCode(
     })
   }
 
-  return { phoneCodeHash: response.phoneCodeHash }
+  return {
+    phoneCodeHash: response.phoneCodeHash,
+    isCodeViaApp: Boolean(response.isCodeViaApp),
+  }
 }
 
 /**

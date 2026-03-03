@@ -21,6 +21,7 @@ interface TelegramServiceAuthResponse {
   action: string
   sessionId?: string
   phoneCodeHash?: string
+  isCodeViaApp?: boolean
   sessionString?: string
   need2FA?: boolean
   user?: TelegramUserInfo
