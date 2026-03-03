@@ -27,9 +27,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ status: "disconnected", qrCode: null })
   }
 
+  const hasQrCode = typeof session.qrCode === "string" && session.qrCode.length > 0
+  const responseStatus = hasQrCode && session.status !== "connected" ? "qr_ready" : session.status
+
   return NextResponse.json({
-    status: session.status,
-    qrCode: session.status === "qr_ready" ? session.qrCode : null,
+    status: responseStatus,
+    qrCode: hasQrCode && responseStatus !== "connected" ? session.qrCode : null,
     channelAccountId: account.id,
   })
 }

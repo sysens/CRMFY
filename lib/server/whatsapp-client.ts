@@ -70,8 +70,11 @@ export async function createWhatsAppClient(
 
     if (connection === "connecting" && !qr) {
       await prisma.whatsAppSession
-        .update({
-          where: { channelAccountId },
+        .updateMany({
+          where: {
+            channelAccountId,
+            status: { not: "qr_ready" },
+          },
           data: { status: "connecting" },
         })
         .catch(() => {})

@@ -30,7 +30,13 @@ export async function GET(req: NextRequest) {
   const isClientActive = activeClients.has(account.id)
 
   const rawStatus = session?.status || account.status
-  const status = rawStatus === "pairing_code_ready" ? "disconnected" : rawStatus
+  const hasQrCode = Boolean(session?.qrCode)
+  const status =
+    rawStatus === "pairing_code_ready"
+      ? "disconnected"
+      : hasQrCode && rawStatus !== "connected"
+        ? "qr_ready"
+        : rawStatus
 
   const connected = status === "connected"
 
