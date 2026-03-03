@@ -1,4 +1,14 @@
 services:
+  migrate:
+    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    restart: "no"
+    pull_policy: always
+    command: ["bunx", "prisma", "migrate", "deploy", "--schema=prisma/schema"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+
   web:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
@@ -6,13 +16,20 @@ services:
     command: ["bun", "run", "start"]
     env_file:
       - .env
+    extra_hosts:
+        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
       TELEGRAM_SERVICE_URL: http://telegram-service:3002
+    ports:
+        - "3000:3000"
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
-      - telegram-service
+      migrate:
+        condition: service_completed_successfully
+      telegram-service:
+        condition: service_started
 
   worker:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
@@ -21,10 +38,15 @@ services:
     command: ["bun", "run", "worker"]
     env_file:
       - .env
+    extra_hosts:
+        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   telegram-service:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
@@ -33,6 +55,8 @@ services:
     command: ["node", "telegram-service/dist/server.js"]
     env_file:
       - .env
+    extra_hosts:
+        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
       PORT: 3002
@@ -42,6 +66,9 @@ services:
       TELEGRAM_ENCRYPTION_KEY: ${TELEGRAM_ENCRYPTION_KEY}
       TELEGRAM_SERVICE_API_KEY: ${TELEGRAM_SERVICE_API_KEY}
       TELEGRAM_REDIS_PREFIX: ${TELEGRAM_REDIS_PREFIX}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   whatsapp_sessions:
