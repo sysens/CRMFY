@@ -1,6 +1,8 @@
 import {
+  Browsers,
   DisconnectReason,
   WASocket,
+  fetchLatestWaWebVersion,
   proto,
   downloadMediaMessage,
   WAMessage,
@@ -25,6 +27,34 @@ interface WhatsAppSendResult {
 
 const activeClients = new Map<string, WASocket>()
 const pendingClients = new Map<string, WASocket>()
+const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000
+
+let cachedWaVersion: [number, number, number] | null = null
+let cachedWaVersionAt = 0
+
+async function getWhatsAppWebVersion(): Promise<[number, number, number] | undefined> {
+  if (cachedWaVersion && Date.now() - cachedWaVersionAt < WA_VERSION_CACHE_TTL_MS) {
+    return cachedWaVersion
+  }
+
+  try {
+    const result = await fetchLatestWaWebVersion({
+      signal: AbortSignal.timeout(10000),
+    })
+
+    const version = result.version
+    if (Array.isArray(version) && version.length === 3) {
+      cachedWaVersion = [version[0], version[1], version[2]]
+      cachedWaVersionAt = Date.now()
+      logger.info({ version: cachedWaVersion }, "[whatsapp] using WA web version")
+      return cachedWaVersion
+    }
+  } catch (error) {
+    logger.warn({ err: error }, "[whatsapp] failed to fetch latest WA web version, using bundled fallback")
+  }
+
+  return undefined
+}
 
 export async function createWhatsAppClient(
   channelAccountId: string,
@@ -36,11 +66,13 @@ export async function createWhatsAppClient(
   if (existing) return existing
 
   const { state, saveCreds } = await usePrismaAuthState(channelAccountId)
+  const waVersion = await getWhatsAppWebVersion()
 
   const sock = makeWASocket({
     auth: state,
     printQRInTerminal: false,
-    browser: ["CRM WhatsApp", "Chrome", "1.0.0"],
+    browser: Browsers.ubuntu("Chrome"),
+    version: waVersion,
   })
 
   // keep a reference while pairing/connecting so it doesn't get GC'd
@@ -100,6 +132,7 @@ export async function createWhatsAppClient(
           channelAccountId,
           shouldReconnect,
           statusCode,
+          errorData: (lastDisconnect?.error as Boom | undefined)?.data,
         }, "[whatsapp] connection closed")
 
       pendingClients.delete(channelAccountId)
