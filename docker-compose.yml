@@ -1,74 +1,120 @@
 services:
-  migrate:
+  crmfy-web:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
-    restart: "no"
     pull_policy: always
-    command: ["bunx", "prisma", "migrate", "deploy", "--schema=prisma/schema"]
-    env_file:
-      - .env
-    environment:
-      NODE_ENV: production
-
-  web:
-    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
     restart: unless-stopped
-    pull_policy: always
-    command: ["bun", "run", "start"]
+    command:
+      - bun
+      - run
+      - start
     env_file:
       - .env
-    extra_hosts:
-        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
-      TELEGRAM_SERVICE_URL: http://telegram-service:3002
-    ports:
-        - "3000:3000"
+      TELEGRAM_SERVICE_URL: http://crmfy-telegram:3002
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-      telegram-service:
-        condition: service_started
-
-  worker:
+      - crmfy-telegram
+      - crmfy-redis
+    networks:
+      - default
+      - crmfy-internal
+      - dokploy-network
+    labels:
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.crmfy-web-elmrca-1-web.rule=Host(`crmfy.uz`)
+      - traefik.http.routers.crmfy-web-elmrca-1-web.entrypoints=web
+      - traefik.http.services.crmfy-web-elmrca-1-web.loadbalancer.server.port=3000
+      - traefik.http.routers.crmfy-web-elmrca-1-web.service=crmfy-web-elmrca-1-web
+      - traefik.http.routers.crmfy-web-elmrca-1-web.middlewares=redirect-to-https@file
+      - traefik.http.routers.crmfy-web-elmrca-1-websecure.rule=Host(`crmfy.uz`)
+      - traefik.http.routers.crmfy-web-elmrca-1-websecure.entrypoints=websecure
+      - traefik.http.services.crmfy-web-elmrca-1-websecure.loadbalancer.server.port=3000
+      - traefik.http.routers.crmfy-web-elmrca-1-websecure.service=crmfy-web-elmrca-1-websecure
+      - traefik.http.routers.crmfy-web-elmrca-1-websecure.tls.certresolver=letsencrypt
+      - traefik.enable=true
+  crmfy-worker:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
-    restart: unless-stopped
     pull_policy: always
-    command: ["bun", "run", "worker"]
+    restart: unless-stopped
+    command:
+      - bun
+      - run
+      - worker
     env_file:
       - .env
-    extra_hosts:
-        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-
-  telegram-service:
+      - crmfy-redis
+    networks:
+      - default
+      - crmfy-internal
+  crmfy-telegram:
     image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
-    restart: unless-stopped
     pull_policy: always
-    command: ["node", "telegram-service/dist/server.js"]
+    restart: unless-stopped
+    command:
+      - node
+      - telegram-service/dist/server.js
     env_file:
       - .env
-    extra_hosts:
-        - "redis.crmfy.uz:10.88.0.1"
     environment:
       NODE_ENV: production
       PORT: 3002
       TELEGRAM_API_ID: ${TELEGRAM_API_ID}
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
-      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET}
-      TELEGRAM_ENCRYPTION_KEY: ${TELEGRAM_ENCRYPTION_KEY}
-      TELEGRAM_SERVICE_API_KEY: ${TELEGRAM_SERVICE_API_KEY}
-      TELEGRAM_REDIS_PREFIX: ${TELEGRAM_REDIS_PREFIX}
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-
+      - crmfy-redis
+    networks:
+      - default
+      - crmfy-internal
+  crmfy-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - default
+      - dokploy-network
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.tcp.routers.crmfy-redis-tls.entrypoints=websecure
+      - traefik.tcp.routers.crmfy-redis-tls.rule=HostSNI(`redis.crmfy.uz`)
+      - traefik.tcp.routers.crmfy-redis-tls.tls=true
+      - traefik.tcp.routers.crmfy-redis-tls.tls.certresolver=letsencrypt
+      - traefik.tcp.routers.crmfy-redis-tls.middlewares=crmfy-redis-allow@docker
+      - traefik.tcp.routers.crmfy-redis-tls.service=crmfy-redis-tls-svc
+      - traefik.tcp.middlewares.crmfy-redis-allow.ipallowlist.sourcerange=10.88.0.2/32
+      - traefik.tcp.services.crmfy-redis-tls-svc.loadbalancer.server.port=6379
+  crmfy-redis-tls:
+    image: haproxy:3.1-alpine
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - crmfy-redis
+    ports:
+      - 10.88.0.1:6379:6379
+    volumes:
+      - ./tls-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./tls-proxy/certs:/certs:ro
+    networks:
+      - default
 volumes:
   whatsapp_sessions:
+  redis_data:
+networks:
+  crmfy-internal:
+    external: true
+  dokploy-network:
+    external: true
