@@ -51,6 +51,70 @@ export async function findWhatsAppWebAccountForWorkspace(workspaceId: string) {
   })
 }
 
+interface FindWhatsAppWebAccountForUserOptions {
+  claimLegacyForUserId?: string
+}
+
+export async function findWhatsAppWebAccountForUser(
+  workspaceId: string,
+  userId: string,
+  options?: FindWhatsAppWebAccountForUserOptions
+) {
+  const existing = await prisma.channelAccount.findFirst({
+    where: {
+      workspaceId,
+      userId,
+      provider: Provider.whatsapp,
+      whatsappSession: {
+        isNot: null,
+      },
+    },
+    include: {
+      whatsappSession: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  })
+
+  if (existing) {
+    return existing
+  }
+
+  if (!options?.claimLegacyForUserId) {
+    return null
+  }
+
+  const legacy = await prisma.channelAccount.findFirst({
+    where: {
+      workspaceId,
+      userId: null,
+      provider: Provider.whatsapp,
+      whatsappSession: {
+        isNot: null,
+      },
+    },
+    include: {
+      whatsappSession: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+  })
+
+  if (!legacy) {
+    return null
+  }
+
+  return prisma.channelAccount.update({
+    where: { id: legacy.id },
+    data: { userId: options.claimLegacyForUserId },
+    include: {
+      whatsappSession: true,
+    },
+  })
+}
+
 export async function findWhatsAppCloudAccountForWorkspace(workspaceId: string) {
   return prisma.channelAccount.findFirst({
     where: {

@@ -2,17 +2,21 @@ import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { requireRole } from "@/lib/server/tenant"
-import { findWhatsAppWebAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  requireRole(auth, Role.admin)
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const workspaceId = auth.workspace.id
 
-  const account = await findWhatsAppWebAccountForWorkspace(workspaceId)
+  const account = await findWhatsAppWebAccountForUser(workspaceId, auth.user.id, {
+    claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
+  })
 
   if (!account) {
     return NextResponse.json({

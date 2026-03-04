@@ -5,8 +5,9 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { redis } from "@/lib/server/redis"
-import { requireRole } from "@/lib/server/tenant"
+import { findTelegramAccountForUser } from "@/lib/server/telegram-accounts"
 import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
 
 const REDIS_KEY_PREFIX = "tg_client:"
@@ -79,16 +80,12 @@ function getConnectionErrorMessage(error: unknown): string {
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  requireRole(auth, Role.admin)
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
-  let account = await prisma.channelAccount.findFirst({
-    where: {
-      workspaceId: auth.workspace.id,
-      provider: Provider.telegram,
-    },
-    include: {
-      telegramSession: true,
-    },
+  let account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id, {
+    claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
   })
 
   if (!account) {
@@ -295,17 +292,16 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  requireRole(auth, Role.admin)
 
-  const account = await prisma.channelAccount.findFirst({
-    where: {
-      workspaceId: auth.workspace.id,
-      provider: Provider.telegram,
-    },
+  const account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id, {
+    claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
   })
 
   if (!account) {

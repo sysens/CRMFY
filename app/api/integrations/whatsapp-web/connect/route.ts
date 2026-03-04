@@ -6,15 +6,15 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { logger } from "@/lib/server/logger"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
 import {
   connectWhatsApp,
   disconnectWhatsApp,
   isWhatsAppServiceConfigured,
 } from "@/lib/server/whatsapp-service"
-import { findWhatsAppWebAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
-import { logger } from "@/lib/server/logger"
+import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 
 const connectSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -23,11 +23,13 @@ const connectSchema = z.object({
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  requireRole(auth, Role.admin)
 
   const body = await req.json().catch(() => ({}))
   const parsed = connectSchema.safeParse(body)
@@ -39,12 +41,15 @@ export async function POST(req: NextRequest) {
   const { name } = parsed.data
 
   try {
-    let account = await findWhatsAppWebAccountForWorkspace(workspaceId)
+    let account = await findWhatsAppWebAccountForUser(workspaceId, auth.user.id, {
+      claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
+    })
 
     if (!account) {
       account = await prisma.channelAccount.create({
         data: {
           workspaceId,
+          userId: auth.user.id,
           provider: Provider.whatsapp,
           name: name ?? "WhatsApp Account",
           accessTokenEncrypted: "",
@@ -59,6 +64,7 @@ export async function POST(req: NextRequest) {
       account = await prisma.channelAccount.update({
         where: { id: account.id },
         data: {
+          userId: auth.user.id,
           name: name ?? account.name,
           status: "connecting",
           credentials: {
@@ -117,9 +123,9 @@ export async function POST(req: NextRequest) {
       status: "connecting",
       message: "QR kod tayyorlanmoqda...",
     })
-    } catch (error) {
-      logger.error({ err: error }, "WhatsApp QR connect error")
-      const message = error instanceof Error ? error.message : "Ulashda xatolik"
-      return NextResponse.json({ error: message }, { status: 400 })
-    }
+  } catch (error) {
+    logger.error({ err: error }, "WhatsApp QR connect error")
+    const message = error instanceof Error ? error.message : "Ulashda xatolik"
+    return NextResponse.json({ error: message }, { status: 400 })
+  }
 }

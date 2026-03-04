@@ -2,6 +2,7 @@ import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
+import { findTelegramAccountByIdForUser } from "@/lib/server/telegram-accounts"
 import {
   signInWithCode,
   getSessionString,
@@ -21,6 +22,8 @@ import {
 } from "./utils"
 
 interface VerifyCodeInput {
+  workspaceId: string
+  userId: string
   channelAccountId: string
   code: string
 }
@@ -43,19 +46,13 @@ interface VerifyCodeResult {
 }
 
 export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCodeResult> {
-  const { channelAccountId, code } = input
+  const { workspaceId, userId, channelAccountId, code } = input
 
-  const account = await prisma.channelAccount.findUnique({
-    where: { id: channelAccountId },
-    select: {
-      credentials: true,
-      telegramSession: true,
-    },
-  })
+  const account = await findTelegramAccountByIdForUser(workspaceId, userId, channelAccountId)
 
   const telegramSession = account?.telegramSession
   if (!telegramSession) {
-    return { success: false, error: "Session topilmadi", status: 404 }
+    return { success: false, error: "Telegram akkaunt topilmadi", status: 404 }
   }
 
   if (telegramSession.status !== "pending_code" || !telegramSession.phoneCodeHash) {

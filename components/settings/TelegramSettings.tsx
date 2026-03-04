@@ -32,11 +32,6 @@ interface ConnectedUser {
   phone?: string
 }
 
-interface TelegramCodeSentPayload {
-  channelAccountId: string
-  phone?: string
-}
-
 type Step = "idle" | "enter_phone" | "enter_code" | "enter_2fa" | "connected"
 
 const formatDuration = (totalSeconds: number) => {
@@ -127,28 +122,19 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     if (!workspaceId) return
 
     const handlePusherEvent = (event: CustomEvent<{ channelAccountId: string; reason: string }>) => {
+      const currentAccountId = channelAccountId ?? account?.id ?? null
+      if (!event.detail?.channelAccountId || !currentAccountId) return
+      if (event.detail.channelAccountId !== currentAccountId) return
       if (event.detail?.reason === "session_revoked") {
         handleSessionTerminated()
       }
     }
 
-    const handleCodeSent = (event: CustomEvent<TelegramCodeSentPayload>) => {
-      if (!event.detail?.channelAccountId) return
-      setChannelAccountId(event.detail.channelAccountId)
-      if (event.detail.phone) {
-        setPhone(event.detail.phone)
-      }
-      setStep("enter_code")
-      setError(null)
-    }
-
     window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
-    window.addEventListener("telegram.auth_code_sent" as never, handleCodeSent as EventListener)
     return () => {
       window.removeEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
-      window.removeEventListener("telegram.auth_code_sent" as never, handleCodeSent as EventListener)
     }
-  }, [workspaceId, handleSessionTerminated])
+  }, [workspaceId, handleSessionTerminated, channelAccountId, account?.id])
 
   useEffect(() => {
     void loadStatus()

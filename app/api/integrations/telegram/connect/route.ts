@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
 import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-code"
@@ -35,11 +35,13 @@ export async function POST(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  requireRole(auth, Role.admin)
 
   const body = await req.json().catch(() => null)
   const parsed = connectSchema.safeParse(body)
@@ -54,6 +56,8 @@ export async function POST(req: NextRequest) {
       phone: parsed.data.phone,
       name: parsed.data.name,
       workspaceId,
+      userId: auth.user.id,
+      claimLegacyAccount: auth.membership.role === Role.admin,
     })
 
     if (!result.success) {
@@ -73,6 +77,8 @@ export async function POST(req: NextRequest) {
 
   if (parsed.data.step === "verify_code") {
     const result = await handleVerifyCode({
+      workspaceId,
+      userId: auth.user.id,
       channelAccountId: parsed.data.channelAccountId,
       code: parsed.data.code,
     })
@@ -102,6 +108,8 @@ export async function POST(req: NextRequest) {
 
   if (parsed.data.step === "verify_2fa") {
     const result = await handleVerify2FA({
+      workspaceId,
+      userId: auth.user.id,
       channelAccountId: parsed.data.channelAccountId,
       password: parsed.data.password,
     })

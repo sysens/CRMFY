@@ -2,6 +2,7 @@ import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
+import { findTelegramAccountByIdForUser } from "@/lib/server/telegram-accounts"
 import {
   signInWith2FA,
   getSessionString,
@@ -20,6 +21,8 @@ import {
 } from "./utils"
 
 interface Verify2FAInput {
+  workspaceId: string
+  userId: string
   channelAccountId: string
   password: string
 }
@@ -40,14 +43,13 @@ interface Verify2FAResult {
 }
 
 export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAResult> {
-  const { channelAccountId, password } = input
+  const { workspaceId, userId, channelAccountId, password } = input
 
-  const telegramSession = await prisma.telegramSession.findUnique({
-    where: { channelAccountId },
-  })
+  const account = await findTelegramAccountByIdForUser(workspaceId, userId, channelAccountId)
+  const telegramSession = account?.telegramSession
 
   if (!telegramSession) {
-    return { success: false, error: "Session topilmadi", status: 404 }
+    return { success: false, error: "Telegram akkaunt topilmadi", status: 404 }
   }
 
   if (telegramSession.status !== "pending_2fa") {

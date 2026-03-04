@@ -4,6 +4,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { findTelegramAccountForUser } from "@/lib/server/telegram-accounts"
 import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
 import {
   setRedisValue,
@@ -17,6 +18,8 @@ interface SendCodeInput {
   phone: string
   name?: string
   workspaceId: string
+  userId: string
+  claimLegacyAccount?: boolean
 }
 
 interface SendCodeResult {
@@ -30,7 +33,7 @@ interface SendCodeResult {
 }
 
 export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResult> {
-  const { phone, name, workspaceId } = input
+  const { phone, name, workspaceId, userId, claimLegacyAccount = false } = input
 
   const apiId = process.env.TELEGRAM_API_ID ?? ""
   const apiHash = process.env.TELEGRAM_API_HASH ?? ""
@@ -46,14 +49,15 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
     const { phoneCodeHash, isCodeViaApp } = await sendPhoneCode(client, phone)
     const sessionString = getSessionString(client)
 
-    const existing = await prisma.channelAccount.findFirst({
-      where: { workspaceId, provider: Provider.telegram },
+    const existing = await findTelegramAccountForUser(workspaceId, userId, {
+      claimLegacyForUserId: claimLegacyAccount ? userId : undefined,
     })
 
     const account = existing
       ? await prisma.channelAccount.update({
           where: { id: existing.id },
           data: {
+            userId,
             name: name ?? "Telegram Account",
             status: "pending_code",
             credentials: withPendingAuthSessionId(existing.credentials, client.sessionId),
@@ -62,6 +66,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       : await prisma.channelAccount.create({
           data: {
             workspaceId,
+            userId,
             provider: Provider.telegram,
             name: name ?? "Telegram Account",
             accessTokenEncrypted: "",
@@ -99,6 +104,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       type: "telegram.auth_code_sent",
       payload: {
         channelAccountId: account.id,
+        userId,
         phone,
         isCodeViaApp,
       },
