@@ -2,16 +2,17 @@ import express from "express"
 import { createServer } from "http"
 import cors from "cors"
 import { prisma } from "../lib/server/db"
-import { createWhatsAppClient, sendWhatsAppMessage, disconnectClient, getConnectedClient } from "../lib/server/whatsapp-client"
+import {
+  createWhatsAppClient,
+  sendWhatsAppMessage,
+  disconnectClient,
+  getConnectedClient,
+  initializeAllWhatsAppClients,
+} from "../lib/server/whatsapp-client"
 import { logger } from "../lib/server/logger"
 
 const app = express()
 const PORT = process.env.PORT || 3001
-const isDev = process.env.NODE_ENV !== "production"
-const WEBHOOK_BASE_URL = process.env.WEBHOOK_BASE_URL || (isDev ? "http://localhost:3000" : "")
-if (!WEBHOOK_BASE_URL) {
-  throw new Error("WEBHOOK_BASE_URL must be set for WhatsApp service")
-}
 const INTERNAL_SECRET = process.env.INTERNAL_SECRET
 if (!INTERNAL_SECRET) {
   throw new Error("INTERNAL_SECRET must be set for WhatsApp service")
@@ -40,34 +41,7 @@ app.post("/api/whatsapp/connect", verifyInternalRequest, async (req, res) => {
       return res.status(400).json({ error: "Missing channelAccountId or workspaceId" })
     }
 
-    await createWhatsAppClient(
-      channelAccountId,
-      workspaceId,
-      async (jid, name) => {
-        await fetch(`${WEBHOOK_BASE_URL}/api/public/whatsapp/webhook`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Internal-Secret": INTERNAL_SECRET },
-          body: JSON.stringify({
-            type: "connected",
-            channelAccountId,
-            workspaceId,
-            jid,
-            name,
-          }),
-        }).catch((err) => logger.error({ err }, "Failed to notify connection"))
-      },
-      async () => {
-        await fetch(`${WEBHOOK_BASE_URL}/api/public/whatsapp/webhook`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Internal-Secret": INTERNAL_SECRET },
-          body: JSON.stringify({
-            type: "disconnected",
-            channelAccountId,
-            workspaceId,
-          }),
-        }).catch((err) => logger.error({ err }, "Failed to notify disconnection"))
-      }
-    )
+    await createWhatsAppClient(channelAccountId, workspaceId)
 
     res.json({ success: true, message: "WhatsApp client initialized" })
   } catch (error) {
@@ -142,6 +116,10 @@ const server = createServer(app)
 
 server.listen(PORT, () => {
   logger.info({ port: PORT }, "WhatsApp microservice started")
+
+  initializeAllWhatsAppClients()
+    .then(() => logger.info("[whatsapp] persisted sessions initialized in microservice"))
+    .catch((error) => logger.error({ err: error }, "[whatsapp] failed to initialize persisted sessions"))
 })
 
 process.on("SIGTERM", async () => {

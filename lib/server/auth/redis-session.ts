@@ -1,6 +1,7 @@
 import { redis, getWithCache, deleteWithCache, invalidateLocalCacheKey } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
+import { isRequestContextCompatible, type RequestContext } from "./request-context"
 
 export const SESSION_TTL_SECONDS = 24 * 60 * 60
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -332,7 +333,10 @@ export async function createRefreshTokenRedis(
   return { token, expiresAt }
 }
 
-export async function validateRefreshToken(token: string): Promise<RefreshTokenData | null> {
+export async function validateRefreshToken(
+  token: string,
+  requestContext?: RequestContext
+): Promise<RefreshTokenData | null> {
   const tokenHash = hashRefreshToken(token)
   const data = await redis.get<string>(`${REFRESH_PREFIX}${tokenHash}`)
   if (!data) return null
@@ -342,6 +346,29 @@ export async function validateRefreshToken(token: string): Promise<RefreshTokenD
     const refreshData = parsed as RefreshTokenData
 
     if (new Date(refreshData.expiresAt) < new Date()) {
+      await deleteRefreshToken(tokenHash, refreshData.userId)
+      return null
+    }
+
+    if (
+      requestContext &&
+      !isRequestContextCompatible(
+        {
+          ipAddress: refreshData.ipAddress,
+          userAgent: refreshData.userAgent,
+        },
+        requestContext,
+        { strict: true }
+      )
+    ) {
+      logger.warn(
+        {
+          userId: refreshData.userId,
+          storedIp: refreshData.ipAddress,
+          currentIp: requestContext.ipAddress,
+        },
+        "[Session Security] Refresh token context mismatch"
+      )
       await deleteRefreshToken(tokenHash, refreshData.userId)
       return null
     }

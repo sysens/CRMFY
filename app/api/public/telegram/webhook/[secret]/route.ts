@@ -49,33 +49,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   }
   const chatId = String(rawChatId)
 
-  const existingIdentity = await prisma.contactIdentity.findFirst({
+  const existingIdentities = await prisma.contactIdentity.findMany({
     where: {
       provider: Provider.telegram,
       externalId: chatId,
+      workspace: {
+        channelAccounts: {
+          some: {
+            provider: Provider.telegram,
+            status: { in: ["connected", "active"] },
+          },
+        },
+      },
     },
     select: {
       workspaceId: true,
-      contact: {
-        select: {
-          workspace: {
-            select: {
-              channelAccounts: {
-                where: { provider: Provider.telegram, status: { in: ["connected", "active"] } },
-                take: 1,
-              }
-            }
-          }
-        }
-      }
-    }
+    },
   })
 
+  const candidateWorkspaceIds = Array.from(
+    new Set(existingIdentities.map((identity) => identity.workspaceId))
+  )
+
+  if (candidateWorkspaceIds.length > 1) {
+    await captureError(new Error("Ambiguous telegram webhook workspace resolution"), {
+      chatId,
+      workspaceIds: candidateWorkspaceIds,
+      stage: "resolve_workspace",
+    })
+    return NextResponse.json({ ok: true })
+  }
+
   let account
-  if (existingIdentity?.workspaceId) {
+  if (candidateWorkspaceIds.length === 1) {
     account = await prisma.channelAccount.findFirst({
       where: {
-        workspaceId: existingIdentity.workspaceId,
+        workspaceId: candidateWorkspaceIds[0],
         provider: Provider.telegram,
         status: { in: ["connected", "active"] },
       },

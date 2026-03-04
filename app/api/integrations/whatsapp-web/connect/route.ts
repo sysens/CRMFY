@@ -8,6 +8,12 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
+import {
+  connectWhatsApp,
+  disconnectWhatsApp,
+  isWhatsAppServiceConfigured,
+} from "@/lib/server/whatsapp-service"
+import { findWhatsAppWebAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
 import { logger } from "@/lib/server/logger"
 
 const connectSchema = z.object({
@@ -33,10 +39,7 @@ export async function POST(req: NextRequest) {
   const { name } = parsed.data
 
   try {
-    let account = await prisma.channelAccount.findFirst({
-      where: { workspaceId, provider: Provider.whatsapp },
-      include: { whatsappSession: true },
-    })
+    let account = await findWhatsAppWebAccountForWorkspace(workspaceId)
 
     if (!account) {
       account = await prisma.channelAccount.create({
@@ -46,19 +49,32 @@ export async function POST(req: NextRequest) {
           name: name ?? "WhatsApp Account",
           accessTokenEncrypted: "",
           status: "connecting",
+          credentials: {
+            integrationType: "whatsapp_web",
+          },
         },
         include: { whatsappSession: true },
       })
     } else {
       account = await prisma.channelAccount.update({
         where: { id: account.id },
-        data: { name: name ?? account.name, status: "connecting" },
+        data: {
+          name: name ?? account.name,
+          status: "connecting",
+          credentials: {
+            integrationType: "whatsapp_web",
+          },
+        },
         include: { whatsappSession: true },
       })
     }
 
     // Force a clean QR login attempt every time this endpoint is called
-    await disconnectClient(account.id).catch(() => {})
+    if (isWhatsAppServiceConfigured()) {
+      await disconnectWhatsApp(account.id).catch(() => {})
+    } else {
+      await disconnectClient(account.id).catch(() => {})
+    }
 
     if (!account.whatsappSession) {
       await prisma.whatsAppSession.create({
@@ -87,9 +103,13 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    createWhatsAppClient(account.id, workspaceId).catch((err) => {
-      logger.error({ err }, "[whatsapp] createWhatsAppClient error (async)")
-    })
+    if (isWhatsAppServiceConfigured()) {
+      await connectWhatsApp(account.id, workspaceId)
+    } else {
+      createWhatsAppClient(account.id, workspaceId).catch((err) => {
+        logger.error({ err }, "[whatsapp] createWhatsAppClient error (async)")
+      })
+    }
 
     return NextResponse.json({
       success: true,

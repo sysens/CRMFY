@@ -110,6 +110,11 @@ export async function GET(req: NextRequest) {
   const token = url.searchParams.get("hub.verify_token")
   const verifyToken = process.env.INSTAGRAM_VERIFY_TOKEN
 
+  if (!verifyToken) {
+    logger.error("[instagram webhook] INSTAGRAM_VERIFY_TOKEN is not configured")
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+  }
+
   if (mode === "subscribe" && challenge && token && verifyToken && token === verifyToken) {
     return new Response(challenge, { status: 200 })
   }
@@ -125,7 +130,12 @@ export async function POST(req: NextRequest) {
     const signature = req.headers.get("x-hub-signature-256") || ""
     const appSecret = process.env.FACEBOOK_APP_SECRET || process.env.INSTAGRAM_APP_SECRET
 
-    if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
+    if (!appSecret) {
+      logger.error("[instagram webhook] FACEBOOK_APP_SECRET/INSTAGRAM_APP_SECRET is not configured")
+      return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+    }
+
+    if (!verifyMetaSignature(rawBody, signature, appSecret)) {
       logger.warn("[instagram webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }

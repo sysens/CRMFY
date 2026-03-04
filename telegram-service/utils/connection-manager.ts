@@ -6,6 +6,7 @@ import { setActiveConnections, setIdleConnections } from './metrics'
 const MAX_IDLE_TIME = 30 * 60 * 1000 // 30 minutes
 const CLEANUP_INTERVAL = 5 * 60 * 1000 // 5 minutes
 const lastActivity = new Map<string, number>()
+const IDLE_DISCONNECT_ENABLED = process.env.TELEGRAM_IDLE_DISCONNECT_ENABLED === "true"
 
 /**
  * Update last activity timestamp for a client
@@ -19,15 +20,21 @@ export function updateActivity(channelAccountId: string): void {
  */
 async function cleanupIdleClients(): Promise<void> {
   const now = Date.now()
-  const toDisconnect: string[] = []
+  const idleClients: string[] = []
 
   for (const [accountId, lastActive] of lastActivity.entries()) {
     if (now - lastActive > MAX_IDLE_TIME) {
-      toDisconnect.push(accountId)
+      idleClients.push(accountId)
     }
   }
 
-  for (const accountId of toDisconnect) {
+  if (!IDLE_DISCONNECT_ENABLED) {
+    setActiveConnections(activeClients.size)
+    setIdleConnections(idleClients.length)
+    return
+  }
+
+  for (const accountId of idleClients) {
     logger.info(`Disconnecting idle client: ${accountId}`)
     
     const client = activeClients.get(accountId)
@@ -49,12 +56,12 @@ async function cleanupIdleClients(): Promise<void> {
     lastActivity.delete(accountId)
   }
 
-  if (toDisconnect.length > 0) {
-    logger.info(`Cleaned up ${toDisconnect.length} idle clients`)
+  if (idleClients.length > 0) {
+    logger.info(`Cleaned up ${idleClients.length} idle clients`)
   }
 
   // Update metrics after cleanup
-  const idleCount = toDisconnect.length
+  const idleCount = idleClients.length
   const activeCount = activeClients.size
   
   setActiveConnections(activeCount)

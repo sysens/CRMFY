@@ -45,6 +45,10 @@ Shu sabab bu kalitlar faqat 1 martadan qolishi kerak:
 
 CRMFY service (`web`, `worker`, `telegram-service`) uchun Dokploy `Environment` da:
 
+- `APP_IMAGE`:
+  immutable GHCR tag ishlating. Misol:
+  `ghcr.io/1sfandyor/educrm:<git-sha>`
+
 - `DATABASE_URL`:
   pooler URL (runtime querylar uchun). Misol:
   `postgresql://postgres:<password>@supabase-pooler:6543/postgres?pgbouncer=true&sslmode=disable`

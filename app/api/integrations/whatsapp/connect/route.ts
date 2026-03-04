@@ -6,6 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
+import { findWhatsAppCloudAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
 
 const connectSchema = z.object({
   phoneNumber: z.string().min(5, "WhatsApp raqamini kiriting"),
@@ -40,17 +41,20 @@ export async function POST(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const { phoneNumber, name } = parsed.data
 
-  const existing = await prisma.channelAccount.findFirst({
-    where: { workspaceId, provider: Provider.whatsapp },
-  })
+  const existing = await findWhatsAppCloudAccountForWorkspace(workspaceId)
 
   const account = existing
     ? await prisma.channelAccount.update({
         where: { id: existing.id },
         data: {
           name: name?.trim() || existing.name || "WhatsApp",
-          externalId: phoneNumber.trim(),
+          externalId: phoneNumberId,
           status: "connected",
+          credentials: {
+            integrationType: "cloud_api",
+            phoneNumber: phoneNumber.trim(),
+            phoneNumberId,
+          },
         },
       })
     : await prisma.channelAccount.create({
@@ -58,9 +62,14 @@ export async function POST(req: NextRequest) {
           workspaceId,
           provider: Provider.whatsapp,
           name: name?.trim() || "WhatsApp",
-          externalId: phoneNumber.trim(),
+          externalId: phoneNumberId,
           accessTokenEncrypted: "ENV_CONFIGURED",
           status: "connected",
+          credentials: {
+            integrationType: "cloud_api",
+            phoneNumber: phoneNumber.trim(),
+            phoneNumberId,
+          },
         },
       })
 
@@ -69,7 +78,7 @@ export async function POST(req: NextRequest) {
     account: {
       id: account.id,
       name: account.name,
-      phoneNumber: account.externalId,
+      phoneNumber: phoneNumber.trim(),
       status: account.status,
       createdAt: account.createdAt,
     },

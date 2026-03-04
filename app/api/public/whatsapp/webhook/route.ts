@@ -12,6 +12,7 @@ import { verifyMetaSignature } from "@/lib/server/webhook-verification"
 import { logger } from "@/lib/server/logger"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
+import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
 
 const mediaSchema = z.object({
   id: z.string(),
@@ -182,6 +183,11 @@ export async function GET(req: NextRequest) {
   const token = url.searchParams.get("hub.verify_token")
   const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN
 
+  if (!verifyToken) {
+    logger.error("[whatsapp webhook] WHATSAPP_VERIFY_TOKEN is not configured")
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+  }
+
   if (mode === "subscribe" && challenge && token && verifyToken && token === verifyToken) {
     return new Response(challenge, { status: 200 })
   }
@@ -194,7 +200,12 @@ export async function POST(req: NextRequest) {
   const signature = req.headers.get("x-hub-signature-256") || ""
   const appSecret = process.env.WHATSAPP_APP_SECRET || process.env.FACEBOOK_APP_SECRET
 
-  if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
+  if (!appSecret) {
+    logger.error("[whatsapp webhook] WHATSAPP_APP_SECRET/FACEBOOK_APP_SECRET is not configured")
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+  }
+
+  if (!verifyMetaSignature(rawBody, signature, appSecret)) {
     logger.warn("[whatsapp webhook] invalid signature")
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
   }
@@ -216,25 +227,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { provider: Provider.whatsapp, status: "connected" },
-  })
-
-  if (!account) {
-    return NextResponse.json({ ok: true })
-  }
-
-  const workspaceId = account.workspaceId
-  let accessToken = account.accessTokenEncrypted
-  try {
-    accessToken = decryptSecret(account.accessTokenEncrypted)
-  } catch {
-    accessToken = account.accessTokenEncrypted
-  }
-
   for (const entry of payload.entry) {
     if (!entry.changes) continue
     for (const change of entry.changes) {
+      const phoneNumberId = change.value.metadata?.phone_number_id ?? null
+      const account = await resolveWhatsAppCloudWebhookAccount(phoneNumberId)
+
+      if (!account) {
+        logger.warn({ phoneNumberId }, "[whatsapp webhook] no unique connected Cloud API account matched phone_number_id")
+        continue
+      }
+
+      const workspaceId = account.workspaceId
+      let accessToken = process.env.WHATSAPP_ACCESS_TOKEN || account.accessTokenEncrypted
+      if (!process.env.WHATSAPP_ACCESS_TOKEN) {
+        try {
+          accessToken = decryptSecret(account.accessTokenEncrypted)
+        } catch {
+          accessToken = account.accessTokenEncrypted
+        }
+      }
+
       const messages = change.value.messages ?? []
       const contacts = change.value.contacts ?? []
 

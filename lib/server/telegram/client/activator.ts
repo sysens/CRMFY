@@ -5,7 +5,7 @@
  */
 
 import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
+import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
@@ -33,20 +33,26 @@ export async function activateTelegramClient(
 
   // Generate unique request ID
   const requestId = `activate-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  // Publish activate-client request
-  await pub.publish(
-    telegramChannels.activateClient,
-    JSON.stringify({
-      channelAccountId,
-      requestId,
-    })
-  )
-  // Wait for response
-  const response = await waitForResponse(
+  const responseWait = await createResponseWait(
     telegramChannels.activateResponse,
     (data) => data.requestId === requestId,
     TIMEOUT.AUTH
   )
+  // Publish activate-client request
+  try {
+    await pub.publish(
+      telegramChannels.activateClient,
+      JSON.stringify({
+        channelAccountId,
+        requestId,
+      })
+    )
+  } catch (error) {
+    await responseWait.cancel()
+    throw error
+  }
+  // Wait for response
+  const response = await responseWait.promise
 
   if (!response.success) {
     logger.warn({ channelAccountId, requestId, response }, 'Telegram activate response returned success=false')

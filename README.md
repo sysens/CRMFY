@@ -129,7 +129,7 @@ All authenticated endpoints require a valid session cookie.
 
 ### Type Checking
 ```bash
-bun run typecheck
+bun run type-check
 ```
 
 ### Linting
@@ -144,10 +144,11 @@ bun run test
 
 ## Deployment
 
-The application is designed to run on Vercel with:
-- NeonDB for PostgreSQL
-- Redis for Redis
-- Cloudflare R2 for file storage
+Production deployment uchun repo quyidagi best-practice oqimni kutadi:
+- immutable image tag bilan deploy qiling (`APP_IMAGE=ghcr.io/...:<sha-or-release-tag>`)
+- runtime containerlar ishga tushishidan oldin `crmfy-migrate` orqali `prisma migrate deploy` ishlasin
+- WhatsApp Web clientlar alohida `whatsapp-service` processida yursin
+- Redis TLS proxy faqat certlar tayyor bo'lsa yoqilsin
 
 Dokploy + self-hosted Supabase cutover qo'llanmasi:
 - `docs/deployment/dokploy-supabase-cutover.md`

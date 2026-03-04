@@ -71,29 +71,52 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchRequestIdRef = useRef(0);
 
   useHotkeys('/', (e) => {
     e.preventDefault();
     searchInputRef.current?.focus();
   });
 
+  useHotkeys('esc', () => {
+    setShowSearchResults(false);
+    searchInputRef.current?.blur();
+  });
+
   const performSearch = useCallback(async (query: string) => {
     if (!query || query.length < 2) {
+      searchAbortRef.current?.abort();
       setSearchResults(null);
+      setIsSearching(false);
       return;
     }
 
+    searchAbortRef.current?.abort();
+    const requestId = ++searchRequestIdRef.current;
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setIsSearching(true);
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
+        signal: controller.signal,
+      });
       if (res.ok) {
         const data = await res.json();
-        setSearchResults(data.results);
+        if (requestId === searchRequestIdRef.current) {
+          setSearchResults(data.results);
+        }
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       console.error('Search failed:', err);
     } finally {
-      setIsSearching(false);
+      if (requestId === searchRequestIdRef.current) {
+        setIsSearching(false);
+      }
     }
   }, []);
 
@@ -118,6 +141,12 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
   }, []);
 
   const handleLogout = async () => {

@@ -2,9 +2,8 @@ import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
-import { activeClients } from "@/lib/server/whatsapp-client"
+import { findWhatsAppWebAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -13,10 +12,7 @@ export async function GET(req: NextRequest) {
 
   const workspaceId = auth.workspace.id
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { workspaceId, provider: Provider.whatsapp },
-    include: { whatsappSession: true },
-  })
+  const account = await findWhatsAppWebAccountForWorkspace(workspaceId)
 
   if (!account) {
     return NextResponse.json({
@@ -27,7 +23,6 @@ export async function GET(req: NextRequest) {
   }
 
   const session = account.whatsappSession
-  const isClientActive = activeClients.has(account.id)
 
   const rawStatus = session?.status || account.status
   const hasQrCode = Boolean(session?.qrCode)

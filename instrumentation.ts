@@ -29,10 +29,14 @@ export async function register() {
     }
 
     try {
-      const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
-      initializeAllWhatsAppClients()
-        .then(() => logger.info('[whatsapp] WhatsApp Web clients initialized via instrumentation'))
-        .catch((err) => logger.error({ err }, '[whatsapp] Failed to initialize clients in instrumentation'))
+      if (!process.env.WHATSAPP_SERVICE_URL) {
+        const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
+        initializeAllWhatsAppClients()
+          .then(() => logger.info('[whatsapp] WhatsApp Web clients initialized via instrumentation'))
+          .catch((err) => logger.error({ err }, '[whatsapp] Failed to initialize clients in instrumentation'))
+      } else {
+        logger.info('[whatsapp] Local client initialization skipped because WHATSAPP_SERVICE_URL is configured')
+      }
     } catch (error) {
       logger.warn({ err: error }, '[whatsapp] Client initialization skipped')
     }

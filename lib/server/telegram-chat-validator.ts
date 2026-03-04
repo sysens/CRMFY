@@ -1,7 +1,7 @@
 import { logger } from "./logger"
 import { chatCache } from "./multi-level-cache"
 import { redis } from "./redis"
-import { waitForResponse, isSubscriberConnected } from "./telegram/redis/subscriber"
+import { createResponseWait, isSubscriberConnected } from "./telegram/redis/subscriber"
 import { TelegramTimeoutError } from "./telegram/errors/telegram-errors"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
@@ -21,7 +21,7 @@ interface ChatValidationResult {
 export class ChatValidator {
   private validationCache = new Map<string, ChatValidationResult>()
   private readonly CACHE_TTL = 3600000 // 1 hour
-  
+
   /**
    * Validate chat ID before sending message
    */
@@ -30,14 +30,14 @@ export class ChatValidator {
     chatId: string
   ): Promise<ChatValidationResult> {
     const cacheKey = `${channelAccountId}:${chatId}`
-    
+
     // Check memory cache
     const cached = this.validationCache.get(cacheKey)
     if (cached) {
       logger.debug({ chatId, cached: true }, 'Chat validation cache hit')
       return cached
     }
-    
+
     // Check multi-level cache
     const cachedEntity = await chatCache.get(cacheKey)
     if (cachedEntity) {
@@ -46,17 +46,17 @@ export class ChatValidator {
       logger.debug({ chatId, cached: true, level: 'L2' }, 'Chat validation cache hit')
       return result
     }
-    
+
     // Validate via service
     try {
       const result = await this.validateViaService(channelAccountId, chatId)
-      
+
       // Cache result
       this.validationCache.set(cacheKey, result)
       if (result.valid && result.entity) {
         await chatCache.set(cacheKey, result.entity)
       }
-      
+
       logger.debug({ chatId, valid: result.valid }, 'Chat validated')
       return result
     } catch (error) {
@@ -77,35 +77,42 @@ export class ChatValidator {
       logger.debug({ chatId }, 'Subscriber not connected, skipping validation (fail-open)')
       return FAIL_OPEN ? { valid: true } : { valid: false, error: 'Subscriber unavailable' }
     }
-    
+
     // Request validation from telegram-service
     const requestId = `validate-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    
+    const responseChannel = withTelegramPrefix(`telegram:validate-response:${requestId}`)
+
     try {
-      await redis.publish(
-        withTelegramPrefix('telegram:validate-chat'),
-        JSON.stringify({
-          channelAccountId,
-          chatId,
-          requestId
-        })
-      )
-      
-      // Wait for response via pub/sub (polling emas!)
-      const responseChannel = withTelegramPrefix(`telegram:validate-response:${requestId}`)
-      const response = await waitForResponse(
+      const responseWait = await createResponseWait(
         responseChannel,
         (data) => (data as { requestId?: string }).requestId === requestId,
-        3000 // 3s timeout (qisqa, chunki telegram-service validate-chat ni qo'llab-quvvatlamasligi mumkin)
+        3000
       )
-      
+
+      try {
+        await redis.publish(
+          withTelegramPrefix('telegram:validate-chat'),
+          JSON.stringify({
+            channelAccountId,
+            chatId,
+            requestId
+          })
+        )
+      } catch (error) {
+        await responseWait.cancel()
+        throw error
+      }
+
+      // Wait for response via pub/sub (polling emas!)
+      const response = await responseWait.promise
+
       // TelegramResponse format: { success?, error?, requestId?, ... }
       if (response.success === false) {
-        return FAIL_OPEN 
-          ? { valid: true } 
+        return FAIL_OPEN
+          ? { valid: true }
           : { valid: false, error: response.error || 'Validation failed' }
       }
-      
+
       // Response muvaffaqiyatli bo'lsa valid deb qabul qilamiz
       return { valid: true }
     } catch (error) {
@@ -119,7 +126,7 @@ export class ChatValidator {
       return FAIL_OPEN ? { valid: true } : { valid: false, error: 'Validation unavailable' }
     }
   }
-  
+
   /**
    * Pre-validate multiple chat IDs
    */
@@ -128,17 +135,17 @@ export class ChatValidator {
     chatIds: string[]
   ): Promise<Map<string, boolean>> {
     const results = new Map<string, boolean>()
-    
+
     await Promise.all(
       chatIds.map(async (chatId) => {
         const result = await this.validateChatId(channelAccountId, chatId)
         results.set(chatId, result.valid)
       })
     )
-    
+
     return results
   }
-  
+
   /**
    * Invalidate cache for a chat
    */
@@ -148,7 +155,7 @@ export class ChatValidator {
     chatCache.delete(cacheKey)
     logger.debug({ chatId }, 'Chat validation cache invalidated')
   }
-  
+
   /**
    * Clear all validation cache
    */
@@ -156,7 +163,7 @@ export class ChatValidator {
     this.validationCache.clear()
     logger.info('Chat validation cache cleared')
   }
-  
+
   getMetrics() {
     return {
       cache_size: this.validationCache.size,
@@ -170,4 +177,3 @@ export class ChatValidator {
 
 // Global chat validator
 export const chatValidator = new ChatValidator()
-

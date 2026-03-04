@@ -6,6 +6,10 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
+import {
+  findWhatsAppCloudAccountForWorkspace,
+  getWhatsAppCloudPhoneNumber,
+} from "@/lib/server/whatsapp-accounts"
 
 function buildWebhookUrl(req: NextRequest) {
   const origin = getAppUrlBase(new URL(req.url).origin)
@@ -17,9 +21,7 @@ export async function GET(req: NextRequest) {
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   requireRole(auth, Role.admin)
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { workspaceId: auth.workspace.id, provider: Provider.whatsapp },
-  })
+  const account = await findWhatsAppCloudAccountForWorkspace(auth.workspace.id)
 
   const webhookUrl = buildWebhookUrl(req)
   const verifyTokenConfigured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN)
@@ -36,7 +38,7 @@ export async function GET(req: NextRequest) {
     account: {
       id: account.id,
       name: account.name,
-      phoneNumber: account.externalId,
+      phoneNumber: getWhatsAppCloudPhoneNumber(account.credentials) || undefined,
       status: account.status,
       createdAt: account.createdAt,
     },
@@ -55,9 +57,7 @@ export async function DELETE(req: NextRequest) {
   }
   requireRole(auth, Role.admin)
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { workspaceId: auth.workspace.id, provider: Provider.whatsapp },
-  })
+  const account = await findWhatsAppCloudAccountForWorkspace(auth.workspace.id)
 
   if (!account) {
     return NextResponse.json({ error: "WhatsApp integratsiyasi topilmadi" }, { status: 404 })

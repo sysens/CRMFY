@@ -12,8 +12,8 @@ function timingSafeCompare(a: string, b: string): boolean {
 }
 
 /**
- * Cron endpoint uchun auth: Authorization Bearer, X-Cron-Secret header yoki query ?cron_secret=.
- * Tashqi cron va ichki trigger (inbox POST) ishlashi uchun; proxy Authorization/query ni olib tashlasa X-Cron-Secret ishlatiladi.
+ * Cron endpoint uchun auth: Authorization Bearer yoki X-Cron-Secret header.
+ * Secret query string orqali uzatilmaydi.
  */
 export function verifyCronAuth(req: NextRequest | Request): NextResponse | null {
   const cronSecret = process.env.CRON_SECRET
@@ -41,21 +41,8 @@ export function verifyCronAuth(req: NextRequest | Request): NextResponse | null 
   }
 
   if (!token) {
-    try {
-      const url = new URL(req.url)
-      const querySecret = url.searchParams.get("cron_secret")
-      if (querySecret) token = querySecret
-    } catch (err) {
-      logger.debug(
-        { err: err instanceof Error ? err.message : err },
-        "[cron-auth] req.url parse failed, cron_secret query not available"
-      )
-    }
-  }
-
-  if (!token) {
     logger.warn(
-      "[cron-auth] Unauthorized: no token (Authorization Bearer, X-Cron-Secret or cron_secret query). Check proxy/edge does not strip headers or query."
+      "[cron-auth] Unauthorized: no token (Authorization Bearer or X-Cron-Secret). Check proxy/edge does not strip headers."
     )
     return NextResponse.json(
       { error: "Unauthorized" },

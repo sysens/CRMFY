@@ -6,6 +6,8 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
 import { disconnectClient } from "@/lib/server/whatsapp-client"
+import { disconnectWhatsApp, isWhatsAppServiceConfigured } from "@/lib/server/whatsapp-service"
+import { findWhatsAppWebAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
 import { logger } from "@/lib/server/logger"
 
 export async function POST(req: NextRequest) {
@@ -19,16 +21,18 @@ export async function POST(req: NextRequest) {
 
   const workspaceId = auth.workspace.id
 
-  const account = await prisma.channelAccount.findFirst({
-    where: { workspaceId, provider: Provider.whatsapp },
-  })
+  const account = await findWhatsAppWebAccountForWorkspace(workspaceId)
 
   if (!account) {
     return NextResponse.json({ error: "WhatsApp account topilmadi" }, { status: 404 })
   }
 
     try {
-      await disconnectClient(account.id)
+      if (isWhatsAppServiceConfigured()) {
+        await disconnectWhatsApp(account.id)
+      } else {
+        await disconnectClient(account.id)
+      }
 
       await prisma.whatsAppSession.delete({
         where: { channelAccountId: account.id },

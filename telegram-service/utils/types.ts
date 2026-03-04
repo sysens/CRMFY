@@ -24,7 +24,7 @@ export interface SendMessageData {
 export interface SyncHistoryData {
   channelAccountId: string
   workspaceId: string
-  chatId: string
+  chatId?: string
   limit?: number
 }
 

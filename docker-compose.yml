@@ -1,22 +1,43 @@
 services:
+  crmfy-migrate:
+    image: ${APP_IMAGE}
+    restart: "no"
+    command:
+      - bun
+      - run
+      - migrate:deploy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+    networks:
+      - default
+      - crmfy-internal
   crmfy-web:
-    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    image: ${APP_IMAGE}
     pull_policy: always
     restart: unless-stopped
     command:
       - bun
       - run
-      - start
+      - start:runtime
     env_file:
       - .env
     environment:
       NODE_ENV: production
       TELEGRAM_SERVICE_URL: http://crmfy-telegram:3002
+      WHATSAPP_SERVICE_URL: http://crmfy-whatsapp:3001
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
-      - crmfy-telegram
-      - crmfy-redis
+      crmfy-migrate:
+        condition: service_completed_successfully
+      crmfy-telegram:
+        condition: service_started
+      crmfy-whatsapp:
+        condition: service_started
+      crmfy-redis:
+        condition: service_started
     networks:
       - default
       - crmfy-internal
@@ -35,31 +56,59 @@ services:
       - traefik.http.routers.crmfy-web-elmrca-1-websecure.tls.certresolver=letsencrypt
       - traefik.enable=true
   crmfy-worker:
-    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    image: ${APP_IMAGE}
     pull_policy: always
     restart: unless-stopped
     command:
       - bun
       - run
-      - worker
+      - worker:runtime
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      WHATSAPP_SERVICE_URL: http://crmfy-whatsapp:3001
     volumes:
       - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
-      - crmfy-redis
+      crmfy-migrate:
+        condition: service_completed_successfully
+      crmfy-whatsapp:
+        condition: service_started
+      crmfy-redis:
+        condition: service_started
+    networks:
+      - default
+      - crmfy-internal
+  crmfy-whatsapp:
+    image: ${APP_IMAGE}
+    pull_policy: always
+    restart: unless-stopped
+    command:
+      - bun
+      - run
+      - whatsapp-service:runtime
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+    volumes:
+      - whatsapp_sessions:/app/.whatsapp-sessions
+    depends_on:
+      crmfy-migrate:
+        condition: service_completed_successfully
     networks:
       - default
       - crmfy-internal
   crmfy-telegram:
-    image: ${APP_IMAGE:-ghcr.io/1sfandyor/educrm:latest}
+    image: ${APP_IMAGE}
     pull_policy: always
     restart: unless-stopped
     command:
-      - node
-      - telegram-service/dist/server.js
+      - bun
+      - run
+      - telegram-service:runtime
     env_file:
       - .env
     environment:
@@ -68,7 +117,10 @@ services:
       TELEGRAM_API_ID: ${TELEGRAM_API_ID}
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
     depends_on:
-      - crmfy-redis
+      crmfy-migrate:
+        condition: service_completed_successfully
+      crmfy-redis:
+        condition: service_started
     networks:
       - default
       - crmfy-internal
@@ -100,6 +152,8 @@ services:
   crmfy-redis-tls:
     image: haproxy:3.1-alpine
     user: "0:0"
+    profiles:
+      - redis-tls
     restart: unless-stopped
     depends_on:
       - crmfy-redis

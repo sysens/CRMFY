@@ -5,7 +5,7 @@
  */
 
 import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
+import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { 
@@ -76,29 +76,31 @@ export async function sendTelegramMessage(
 
     // CRITICAL: Subscribe to response channel BEFORE publishing request
     // to avoid race condition where telegram-service responds before we subscribe
-    const responsePromise = waitForResponse(
+    const responseWait = await createResponseWait(
       telegramChannels.sent,
       (data) => data.messageId === messageId,
       TIMEOUT.MESSAGE_SEND
     )
 
-    // Small delay to ensure subscription is active (Redis pub/sub timing)
-    await new Promise(resolve => setTimeout(resolve, 100))
-
     // Publish send message request
-    await pub.publish(
-      telegramChannels.send,
-      JSON.stringify({
-        channelAccountId,
-        chatId: String(chatId), // Normalize to string
-        text,
-        messageId,
-      })
-    )
+    try {
+      await pub.publish(
+        telegramChannels.send,
+        JSON.stringify({
+          channelAccountId,
+          chatId: String(chatId), // Normalize to string
+          text,
+          messageId,
+        })
+      )
+    } catch (error) {
+      await responseWait.cancel()
+      throw error
+    }
 
     // Wait for response from telegram-service
     try {
-      const response = await responsePromise
+      const response = await responseWait.promise
 
       if (!response.success) {
         if (account) trackMessageSent(account.workspaceId, false)

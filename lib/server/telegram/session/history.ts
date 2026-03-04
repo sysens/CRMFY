@@ -20,7 +20,8 @@ import { TelegramConnectionError } from '../errors/telegram-errors'
  */
 export async function syncTelegramHistory(
   channelAccountId: string,
-  workspaceId: string
+  workspaceId: string,
+  chatId?: string
 ): Promise<void> {
   const pub = getPublisher()
   if (!pub) {
@@ -34,8 +35,9 @@ export async function syncTelegramHistory(
     JSON.stringify({
       channelAccountId,
       workspaceId,
+      chatId,
     })
   )
 
-  logger.info({ channelAccountId, workspaceId }, '[telegram] History sync requested')
+  logger.info({ channelAccountId, workspaceId, chatId }, '[telegram] History sync requested')
 }

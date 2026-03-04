@@ -12,6 +12,11 @@ export async function GET(req: NextRequest) {
 
   const verifyToken = process.env.FACEBOOK_VERIFY_TOKEN
 
+  if (!verifyToken) {
+    logger.error("[facebook webhook] FACEBOOK_VERIFY_TOKEN is not configured")
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+  }
+
   if (mode === "subscribe" && challenge != null && token != null && verifyToken != null && token === verifyToken) {
     logger.info("[facebook webhook] verified")
     return new Response(challenge, { status: 200, headers: { "Content-Type": "text/plain" } })
@@ -28,7 +33,12 @@ export async function POST(req: NextRequest) {
     const signature = req.headers.get("x-hub-signature-256") || ""
     const appSecret = process.env.FACEBOOK_APP_SECRET
 
-    if (appSecret && !verifyMetaSignature(rawBody, signature, appSecret)) {
+    if (!appSecret) {
+      logger.error("[facebook webhook] FACEBOOK_APP_SECRET is not configured")
+      return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+    }
+
+    if (!verifyMetaSignature(rawBody, signature, appSecret)) {
       logger.warn("[facebook webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }

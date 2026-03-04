@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 FROM oven/bun:1.3.9-alpine AS base
 
 RUN apk add --no-cache nodejs npm libc6-compat
@@ -19,33 +20,32 @@ FROM deps AS builder
 
 COPY . .
 
-ENV DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
-ENV DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
-ENV REDIS_URL=redis://127.0.0.1:6379
-ENV SESSION_SECRET=0123456789abcdef0123456789abcdef
-ENV TELEGRAM_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-ENV INTERNAL_SECRET=dummy_internal_secret
-ENV CRON_SECRET=dummy_cron_secret
-ENV PUSHER_APP_ID=dummy_app_id
-ENV PUSHER_SECRET=dummy_secret
-
 ARG NEXT_PUBLIC_PUSHER_KEY
 ARG NEXT_PUBLIC_PUSHER_CLUSTER
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG R2_PUBLIC_DOMAIN
-ARG SENTRY_AUTH_TOKEN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
 
-ENV NEXT_PUBLIC_PUSHER_KEY=$NEXT_PUBLIC_PUSHER_KEY
-ENV NEXT_PUBLIC_PUSHER_CLUSTER=$NEXT_PUBLIC_PUSHER_CLUSTER
-ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
-ENV R2_PUBLIC_DOMAIN=$R2_PUBLIC_DOMAIN
-ENV SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN
-ENV SENTRY_ORG=$SENTRY_ORG
-ENV SENTRY_PROJECT=$SENTRY_PROJECT
-ENV NEXT_DISABLE_TURBOPACK=1
-RUN bun run build
+RUN --mount=type=secret,id=sentry_auth_token,required=false \
+    export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" && \
+    DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable \
+    DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable \
+    REDIS_URL=redis://127.0.0.1:6379 \
+    SESSION_SECRET=0123456789abcdef0123456789abcdef \
+    TELEGRAM_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    INTERNAL_SECRET=dummy_internal_secret \
+    CRON_SECRET=dummy_cron_secret \
+    PUSHER_APP_ID=dummy_app_id \
+    PUSHER_SECRET=dummy_secret \
+    NEXT_PUBLIC_PUSHER_KEY="$NEXT_PUBLIC_PUSHER_KEY" \
+    NEXT_PUBLIC_PUSHER_CLUSTER="$NEXT_PUBLIC_PUSHER_CLUSTER" \
+    NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
+    R2_PUBLIC_DOMAIN="$R2_PUBLIC_DOMAIN" \
+    SENTRY_ORG="$SENTRY_ORG" \
+    SENTRY_PROJECT="$SENTRY_PROJECT" \
+    NEXT_DISABLE_TURBOPACK=1 \
+    bun run build
 RUN cd telegram-service && bun run build
 
 FROM base AS runtime

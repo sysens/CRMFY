@@ -219,7 +219,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const baseUrl = getAppUrlBaseForInternalFetch(req.nextUrl.origin)
     const cronSecret = process.env.CRON_SECRET
     if (baseUrl && cronSecret) {
-      const url = `${baseUrl}/api/cron/process-queues?cron_secret=${encodeURIComponent(cronSecret)}`
+      const url = `${baseUrl}/api/cron/process-queues`
       fetch(url, {
         method: 'GET',
         headers: {

@@ -70,7 +70,12 @@ export async function POST(req: NextRequest) {
 
     const clientSecret = process.env.TIKTOK_CLIENT_SECRET
 
-    if (clientSecret && !verifyTikTokSignature(rawBody, signature, clientSecret)) {
+    if (!clientSecret) {
+      logger.error("[tiktok webhook] TIKTOK_CLIENT_SECRET is not configured")
+      return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
+    }
+
+    if (!verifyTikTokSignature(rawBody, signature, clientSecret)) {
       logger.warn(
         { hasSignature: Boolean(signature) },
         "[tiktok webhook] invalid signature"

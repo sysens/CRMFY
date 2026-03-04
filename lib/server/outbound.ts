@@ -12,6 +12,10 @@ import {
   sendWhatsAppMessage,
   waitForWhatsAppClientConnected,
 } from "./whatsapp-client"
+import {
+  isWhatsAppServiceConfigured,
+  sendWhatsAppMessageViaService,
+} from "./whatsapp-service"
 import { decryptSecret } from "./crypto"
 
 export const OUTBOUND_MESSAGE_QUEUE = "outbound-messages"
@@ -133,29 +137,41 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     }
   } else if (provider === Provider.whatsapp) {
     try {
-      let client = await getWhatsAppClient(conversation.channelAccount.id)
+      let externalMessageId: string | undefined
 
-      if (!client) {
-        await createWhatsAppClient(conversation.channelAccount.id, job.workspaceId).catch(() => { })
-        client = await waitForWhatsAppClientConnected(conversation.channelAccount.id, 20000)
+      if (isWhatsAppServiceConfigured()) {
+        const result = await sendWhatsAppMessageViaService(
+          conversation.channelAccount.id,
+          conversation.externalChatId,
+          message.text
+        )
+        externalMessageId = result.messageId
+      } else {
+        let client = await getWhatsAppClient(conversation.channelAccount.id)
+
+        if (!client) {
+          await createWhatsAppClient(conversation.channelAccount.id, job.workspaceId).catch(() => {})
+          client = await waitForWhatsAppClientConnected(conversation.channelAccount.id, 20000)
+        }
+
+        if (!client) {
+          throw new Error("WhatsApp client not connected")
+        }
+
+        const result = await sendWhatsAppMessage(
+          conversation.channelAccount.id,
+          conversation.externalChatId,
+          message.text
+        )
+        externalMessageId = result?.key?.id || undefined
       }
 
-      if (!client) {
-        throw new Error("WhatsApp client not connected")
-      }
-
-      const result = await sendWhatsAppMessage(
-        conversation.channelAccount.id,
-        conversation.externalChatId,
-        message.text
-      )
-
-      if (result) {
+      if (externalMessageId) {
         await prisma.message.update({
           where: { id: message.id },
           data: {
             status: "sent",
-            externalMessageId: result.key?.id || undefined,
+            externalMessageId,
           },
         })
 
@@ -172,7 +188,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
           payload: {
             provider: "whatsapp",
             messageId: message.id,
-            externalMessageId: result.key?.id,
+            externalMessageId,
             text: message.text,
           },
         })

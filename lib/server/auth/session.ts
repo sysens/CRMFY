@@ -38,6 +38,10 @@ import {
   CachedSession,
   SESSION_TTL_SECONDS,
 } from "./redis-session"
+import {
+  extractRequestContext,
+  isRequestContextCompatible,
+} from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
 
 interface AuthUser {
@@ -396,8 +400,7 @@ export async function createSession(
 ) {
   const { invalidateExisting = true, maxConcurrentSessions = 5 } = options
 
-  const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  const userAgent = req?.headers.get("user-agent") || "unknown"
+  const { ipAddress, userAgent } = extractRequestContext(req)
 
   if (invalidateExisting) {
     void deleteAllUserSessions(userId).catch((error) => {
@@ -502,8 +505,7 @@ export async function createSession(
 }
 
 export async function createRefreshToken(userId: string, req?: NextRequest) {
-  const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  const userAgent = req?.headers.get("user-agent") || "unknown"
+  const { ipAddress, userAgent } = extractRequestContext(req)
 
   return createRefreshTokenRedis(userId, ipAddress, userAgent)
 }
@@ -524,22 +526,26 @@ export async function invalidateAllUserSessions(userId: string) {
 }
 
 function validateSessionContext(cached: CachedSession, req: NextRequest): { valid: boolean; reason?: string } {
-  const currentIP = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  const currentUA = req.headers.get("user-agent") || "unknown"
+  const currentContext = extractRequestContext(req)
 
-  if (cached.session.ipAddress !== "unknown" && currentIP !== "unknown") {
-    const cachedIPParts = cached.session.ipAddress.split(".").slice(0, 2).join(".")
-    const currentIPParts = currentIP.split(".").slice(0, 2).join(".")
-
-    if (cachedIPParts !== currentIPParts && cached.session.ipAddress !== currentIP) {
-      const cachedUABase = cached.session.userAgent.split("/")[0]
-      const currentUABase = currentUA.split("/")[0]
-
-      if (cachedUABase !== currentUABase) {
-        logger.warn({ sessionId: cached.session.id, oldIP: cached.session.ipAddress, newIP: currentIP }, "[Session Security] Suspicious context change")
-        return { valid: false, reason: "context_changed" }
-      }
-    }
+  if (
+    !isRequestContextCompatible(
+      {
+        ipAddress: cached.session.ipAddress,
+        userAgent: cached.session.userAgent,
+      },
+      currentContext
+    )
+  ) {
+    logger.warn(
+      {
+        sessionId: cached.session.id,
+        oldIP: cached.session.ipAddress,
+        newIP: currentContext.ipAddress,
+      },
+      "[Session Security] Suspicious context change"
+    )
+    return { valid: false, reason: "context_changed" }
   }
 
   return { valid: true }
@@ -610,7 +616,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     return null
   }
 
-  const refreshData = await validateRefreshToken(refreshToken)
+  const refreshData = await validateRefreshToken(refreshToken, extractRequestContext(req))
   if (!refreshData) {
     return null
   }
@@ -639,8 +645,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
   const membership = user.memberships[0] || null
   const workspace = membership?.workspace || null
 
-  const ipAddress = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  const userAgent = req.headers.get("user-agent") || "unknown"
+  const { ipAddress, userAgent } = extractRequestContext(req)
 
   const userInfo = {
     id: user.id,

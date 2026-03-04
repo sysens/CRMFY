@@ -5,7 +5,7 @@
  */
 
 import { getPublisher } from '../redis/publisher'
-import { waitForResponse } from '../redis/subscriber'
+import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
@@ -45,25 +45,31 @@ export async function getMe(
   }
 
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const responseWait = await createResponseWait(
+    telegramChannels.userInfo,
+    (data) => data.requestId === requestId,
+    TIMEOUT.USER_INFO
+  )
   logger.info(
     { channelAccountId, requestId, publishChannel: telegramChannels.getMe, listenChannel: telegramChannels.userInfo, timeoutMs: TIMEOUT.USER_INFO },
     '[getMe] Redis ga publish qilinmoqda – telegram-service dan javob kutiladi',
   )
 
-  await pub.publish(
-    telegramChannels.getMe,
-    JSON.stringify({
-      channelAccountId,
-      requestId,
-    })
-  )
+  try {
+    await pub.publish(
+      telegramChannels.getMe,
+      JSON.stringify({
+        channelAccountId,
+        requestId,
+      })
+    )
+  } catch (error) {
+    await responseWait.cancel()
+    throw error
+  }
 
   logger.info({ channelAccountId, requestId, channel: telegramChannels.userInfo }, '[getMe] Javob kutilmoqda (timeout ' + TIMEOUT.USER_INFO + 'ms)')
-  const response = await waitForResponse(
-    telegramChannels.userInfo,
-    (data) => data.requestId === requestId,
-    TIMEOUT.USER_INFO
-  )
+  const response = await responseWait.promise
 
   if (!response.success) {
     logger.warn({ channelAccountId, requestId, error: response.error }, '[getMe] telegram-service javobida success=false')

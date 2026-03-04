@@ -4,6 +4,7 @@ import { prisma } from "@/lib/server/db"
 import { checkPermission } from "@/lib/server/permissions"
 import { sendTelegramMessage } from "@/lib/server/telegram-client"
 import { sendWhatsAppMessage } from "@/lib/server/whatsapp-client"
+import { isWhatsAppServiceConfigured, sendWhatsAppMessageViaService } from "@/lib/server/whatsapp-service"
 import { sendInstagramMessage, sendFacebookMessage } from "@/lib/server/services/meta/meta-messaging.service"
 import { Direction, MessageStatus, Provider } from "@prisma/client"
 import { logger } from "@/lib/server/logger"
@@ -37,6 +38,11 @@ async function sendMessageByProvider(
     }
     
     case Provider.whatsapp: {
+      if (isWhatsAppServiceConfigured()) {
+        const waResult = await sendWhatsAppMessageViaService(channelAccountId, externalChatId, text)
+        return { messageId: waResult.messageId }
+      }
+
       const waResult = await sendWhatsAppMessage(channelAccountId, externalChatId, text)
       return { messageId: waResult?.key?.id }
     }
