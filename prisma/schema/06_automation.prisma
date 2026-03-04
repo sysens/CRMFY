@@ -106,9 +106,26 @@ model WebhookSubscription {
   @@index([workspaceId])
 }
 
+model ServiceType {
+  id                     String                  @id @default(cuid())
+  workspaceId            String
+  key                    String
+  name                   String
+  isSystem               Boolean                 @default(false)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  workspace              Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  customFieldDefinitions CustomFieldDefinition[]
+
+  @@unique([workspaceId, key])
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
 model CustomFieldDefinition {
   id          String                @id @default(cuid())
   workspaceId String
+  serviceTypeId String
   entityType  CustomFieldEntityType
   key         String
   label       String
@@ -119,10 +136,12 @@ model CustomFieldDefinition {
   deletedAt   DateTime?
   createdAt   DateTime              @default(now())
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  serviceType ServiceType           @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
   values      CustomFieldValue[]
 
-  @@unique([workspaceId, entityType, key])
+  @@unique([workspaceId, entityType, serviceTypeId, key])
   @@index([workspaceId])
+  @@index([workspaceId, serviceTypeId])
   @@index([workspaceId, deletedAt])
 }
 

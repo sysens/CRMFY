@@ -1,18 +1,21 @@
-import { CustomFieldEntityType, CustomFieldType, Role } from "@prisma/client"
-import { NextRequest, NextResponse } from "next/server"
+import { CustomFieldEntityType, CustomFieldType } from "@prisma/client"
+import { NextRequest } from "next/server"
 import { z } from "zod"
 
-import { getAuth } from "@/lib/server/auth"
-import { validateCsrfToken } from "@/lib/server/csrf"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import {
+  normalizeCustomFieldOptions,
+  getCustomFieldDefinitionsForService,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
-
-interface PrismaError extends Error {
-  code?: string
-}
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { badRequest, conflict, forbidden, jsonSuccess } from "@/lib/server/responses"
+import { ensureDefaultServiceTypes } from "@/lib/server/service-types"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 const createSchema = z.object({
   entityType: z.nativeEnum(CustomFieldEntityType),
+  serviceTypeId: z.string().cuid(),
   key: z.string().regex(/^[a-zA-Z0-9_-]+$/).min(1),
   label: z.string().trim().min(1),
   type: z.nativeEnum(CustomFieldType),
@@ -21,75 +24,142 @@ const createSchema = z.object({
   order: z.number().int().optional(),
 })
 
-export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+const querySchema = z.object({
+  entityType: z.nativeEnum(CustomFieldEntityType).optional(),
+  serviceTypeKey: z.string().trim().min(1).optional(),
+  allServiceTypes: z.coerce.boolean().optional(),
+})
 
-  const url = new URL(req.url)
-  const entityType = url.searchParams.get("entityType") as CustomFieldEntityType | null
-
-  const where = {
-    workspaceId: auth.workspace.id,
-    ...(entityType ? { entityType } : {}),
-  }
-
-  const definitions = await prisma.customFieldDefinition.findMany({
-    where,
-    orderBy: [{ entityType: "asc" }, { order: "asc" }, { createdAt: "asc" }],
-  })
-
-  return NextResponse.json({ definitions })
+const ENTITY_RESOURCE_MAP: Record<CustomFieldEntityType, string> = {
+  [CustomFieldEntityType.contact]: "contacts",
+  [CustomFieldEntityType.deal]: "deals",
+  [CustomFieldEntityType.lead]: "leads",
+  [CustomFieldEntityType.university]: "universities",
 }
 
-export async function POST(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const url = new URL(req.url)
+  const parsedQuery = querySchema.safeParse(Object.fromEntries(url.searchParams))
+  if (!parsedQuery.success) {
+    return badRequest("Invalid query", parsedQuery.error.flatten() as Record<string, unknown>)
   }
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+
+  const canViewSettings = await hasResourceActionForAuth(auth, "settings", "view")
+  const isScopedEntityRequest =
+    !!parsedQuery.data.entityType && !parsedQuery.data.allServiceTypes
+
+  if (!canViewSettings && !isScopedEntityRequest) {
+    return forbidden("Missing permission: settings:view")
+  }
+
+  if (isScopedEntityRequest) {
+    const resource = ENTITY_RESOURCE_MAP[parsedQuery.data.entityType!]
+    const canViewEntity =
+      canViewSettings ||
+      (await hasResourceActionForAuth(auth, resource, "view")) ||
+      (await hasResourceActionForAuth(auth, resource, "create")) ||
+      (await hasResourceActionForAuth(auth, resource, "edit"))
+
+    if (!canViewEntity) {
+      return forbidden(`Missing permission: ${resource}:view`)
+    }
+  }
+
+  await ensureDefaultServiceTypes(auth.workspace.id)
+
+  let definitions
+  if (parsedQuery.data.entityType && !parsedQuery.data.allServiceTypes) {
+    definitions = await getCustomFieldDefinitionsForService({
+      workspaceId: auth.workspace.id,
+      entityType: parsedQuery.data.entityType,
+      serviceTypeKey: parsedQuery.data.serviceTypeKey ?? GENERAL_SERVICE_TYPE_KEY,
+    })
+  } else {
+    definitions = await prisma.customFieldDefinition.findMany({
+      where: {
+        workspaceId: auth.workspace.id,
+        ...(parsedQuery.data.entityType ? { entityType: parsedQuery.data.entityType } : {}),
+        deletedAt: null,
+      },
+      include: {
+        serviceType: true,
+      },
+      orderBy: [
+        { serviceType: { name: "asc" } },
+        { entityType: "asc" },
+        { order: "asc" },
+        { createdAt: "asc" },
+      ],
+    })
+  }
+
+  return jsonSuccess({ definitions })
+})
+
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
   const body = parsed.data
+  const options = normalizeCustomFieldOptions(body.options)
+
   if (
     (body.type === CustomFieldType.single_select || body.type === CustomFieldType.multi_select) &&
-    (!body.options || body.options.length === 0)
+    options.length === 0
   ) {
-    return NextResponse.json({ error: "Options are required for select fields" }, { status: 400 })
+    return badRequest("Options are required for select fields")
+  }
+
+  if (
+    !(body.type === CustomFieldType.single_select || body.type === CustomFieldType.multi_select) &&
+    options.length > 0
+  ) {
+    return badRequest("Options only valid for select fields")
+  }
+
+  const serviceType = await prisma.serviceType.findFirst({
+    where: {
+      id: body.serviceTypeId,
+      workspaceId: auth.workspace.id,
+    },
+  })
+  if (!serviceType) {
+    return badRequest("Service type not found")
   }
 
   try {
     const definition = await prisma.customFieldDefinition.create({
       data: {
-        workspaceId: auth.workspace!.id,
+        workspaceId: auth.workspace.id,
+        serviceTypeId: body.serviceTypeId,
         entityType: body.entityType,
         key: body.key,
         label: body.label,
         type: body.type,
         optionsJson:
           body.type === CustomFieldType.single_select || body.type === CustomFieldType.multi_select
-            ? body.options
+            ? options
             : undefined,
         required: body.required ?? false,
         order: body.order ?? 0,
       },
+      include: {
+        serviceType: true,
+      },
     })
 
-    return NextResponse.json({ definition })
+    return jsonSuccess({ definition }, 201)
   } catch (err) {
-    const prismaError = err as PrismaError
-    if (prismaError?.code === "P2002") {
-      return NextResponse.json({ error: "Field key already exists" }, { status: 409 })
+    const prismaError = err as Error & { code?: string }
+    if (prismaError.code === "P2002") {
+      return conflict("Field key already exists for this entity and service type")
     }
-    return NextResponse.json({ error: "Failed to create definition" }, { status: 500 })
+    throw err
   }
-}
+})

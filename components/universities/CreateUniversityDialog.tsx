@@ -1,17 +1,25 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
+
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+  type CustomFieldFormValue,
+} from '@/lib/client/custom-fields'
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
   SelectContent,
@@ -19,256 +27,533 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Plus, Trash2 } from 'lucide-react'
-import { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
-import type { CreateUniversityPayload } from './useUniversities'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import type {
+  CreateUniversityPayload,
+  UniversityCustomFieldDefinition,
+  UniversityProgramDraft,
+} from './types'
 
 interface CreateUniversityDialogProps {
   open: boolean
+  canCreate: boolean
+  customFieldDefinitions: UniversityCustomFieldDefinition[]
   onOpenChange: (open: boolean) => void
   onSubmit: (payload: CreateUniversityPayload) => Promise<boolean>
 }
 
-const defaultProgram = () => ({
-  name: '',
-  degree: 'BACHELOR',
-  language: 'Turkish',
-  durationYears: 4,
-  tuitionFee: null as number | null,
-  currency: 'USD',
-})
+function createEmptyProgram(): UniversityProgramDraft {
+  return {
+    name: '',
+    facultyId: null,
+    facultyName: null,
+    degree: 'BACHELOR',
+    language: 'Turkish',
+    durationYears: 4,
+    tuitionFee: null,
+    currency: 'USD',
+    description: null,
+    requirements: null,
+    isActive: true,
+  }
+}
 
-type ProgramRow = ReturnType<typeof defaultProgram>
-
-const initialPrograms: ProgramRow[] = [defaultProgram()]
-
-export function CreateUniversityDialog({ open, onOpenChange, onSubmit }: CreateUniversityDialogProps) {
+export function CreateUniversityDialog({
+  open,
+  canCreate,
+  customFieldDefinitions,
+  onOpenChange,
+  onSubmit,
+}: CreateUniversityDialogProps) {
   const [name, setName] = useState('')
+  const [country, setCountry] = useState('Turkey')
+  const [city, setCity] = useState('Istanbul')
+  const [website, setWebsite] = useState('')
+  const [logoUrl, setLogoUrl] = useState('')
   const [description, setDescription] = useState('')
+  const [isActive, setIsActive] = useState(true)
   const [faculties, setFaculties] = useState<string[]>([''])
-  const [programs, setPrograms] = useState<ProgramRow[]>(initialPrograms)
+  const [programs, setPrograms] = useState<UniversityProgramDraft[]>([createEmptyProgram()])
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
+    {}
+  )
+  const [formError, setFormError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const trimmedName = name.trim()
-    if (!trimmedName) return
-    const payload: CreateUniversityPayload = {
-      name: trimmedName,
-      description: description.trim() || null,
-      faculties: faculties.map((f) => f.trim()).filter(Boolean),
-      programs: programs
-        .filter((p) => p.name.trim())
-        .map((p) => ({
-          name: p.name.trim(),
-          degree: p.degree,
-          language: p.language || 'Turkish',
-          durationYears: p.durationYears ?? 4,
-          tuitionFee: p.tuitionFee ?? null,
-          currency: p.currency || 'USD',
-        })),
-    }
-    const ok = await onSubmit(payload)
-    if (ok) {
-      onOpenChange(false)
-      setName('')
-      setDescription('')
-      setFaculties([''])
-      setPrograms([defaultProgram()])
-    }
+  const facultyOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          faculties
+            .map((faculty) => faculty.trim())
+            .filter(Boolean)
+        )
+      ),
+    [faculties]
+  )
+
+  const resetForm = () => {
+    setName('')
+    setCountry('Turkey')
+    setCity('Istanbul')
+    setWebsite('')
+    setLogoUrl('')
+    setDescription('')
+    setIsActive(true)
+    setFaculties([''])
+    setPrograms([createEmptyProgram()])
+    setCustomFieldValues({})
+    setFormError(null)
   }
 
-  const addFaculty = () => setFaculties((prev) => [...prev, ''])
-  const removeFaculty = (index: number) =>
-    setFaculties((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : ['']))
-  const setFacultyAt = (index: number, value: string) =>
-    setFaculties((prev) => prev.map((f, i) => (i === index ? value : f)))
+  const setFacultyAt = (index: number, value: string) => {
+    setFaculties((current) => current.map((faculty, currentIndex) => (
+      currentIndex === index ? value : faculty
+    )))
+  }
 
-  const addProgram = () => setPrograms((prev) => [...prev, defaultProgram()])
-  const removeProgram = (index: number) =>
-    setPrograms((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : [defaultProgram()]))
-  const setProgramAt = <K extends keyof ProgramRow>(
+  const addFaculty = () => {
+    setFaculties((current) => [...current, ''])
+  }
+
+  const removeFaculty = (index: number) => {
+    setFaculties((current) => {
+      if (current.length === 1) {
+        return ['']
+      }
+      return current.filter((_, currentIndex) => currentIndex !== index)
+    })
+  }
+
+  const setProgramAt = <K extends keyof UniversityProgramDraft>(
     index: number,
-    field: K,
-    value: ProgramRow[K]
+    key: K,
+    value: UniversityProgramDraft[K]
   ) => {
-    setPrograms((prev) =>
-      prev.map((p, i) => (i === index ? { ...p, [field]: value } : p))
+    setPrograms((current) =>
+      current.map((program, currentIndex) => (
+        currentIndex === index ? { ...program, [key]: value } : program
+      ))
     )
   }
 
+  const addProgram = () => {
+    setPrograms((current) => [...current, createEmptyProgram()])
+  }
+
+  const removeProgram = (index: number) => {
+    setPrograms((current) => {
+      if (current.length === 1) {
+        return [createEmptyProgram()]
+      }
+      return current.filter((_, currentIndex) => currentIndex !== index)
+    })
+  }
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      setFormError('Universitet nomini kiriting')
+      return
+    }
+
+    const missingRequiredFields = getMissingRequiredCustomFields(
+      customFieldDefinitions,
+      customFieldValues
+    )
+    if (missingRequiredFields.length > 0) {
+      setFormError(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
+    const payload: CreateUniversityPayload = {
+      name: trimmedName,
+      country: country.trim() || 'Turkey',
+      city: city.trim() || 'Istanbul',
+      website: website.trim() || null,
+      logoUrl: logoUrl.trim() || null,
+      description: description.trim() || null,
+      isActive,
+      faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
+      programs: programs
+        .filter((program) => program.name.trim())
+        .map((program) => ({
+          ...program,
+          name: program.name.trim(),
+          facultyId: null,
+          facultyName: program.facultyName?.trim() || null,
+          language: program.language.trim() || 'Turkish',
+          currency: program.currency.trim() || 'USD',
+          description: program.description?.trim() || null,
+          requirements: program.requirements?.trim() || null,
+        })),
+      customFields: buildCustomFieldPayload(customFieldValues),
+    }
+
+    setSubmitting(true)
+    const isSuccessful = await onSubmit(payload)
+    setSubmitting(false)
+
+    if (isSuccessful) {
+      resetForm()
+      onOpenChange(false)
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          resetForm()
+        }
+        onOpenChange(nextOpen)
+      }}
+    >
       <DialogTrigger asChild>
-        <Button>
-          <Plus className="w-4 h-4 mr-2" />
-          Universitet qo&apos;shish
+        <Button disabled={!canCreate}>
+          <Plus className="mr-2 h-4 w-4" />
+          Universitet qo'shish
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Yangi universitet</DialogTitle>
+          <DialogDescription>
+            Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
+            qo'shimcha maydonlarni birga yarating.
+          </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="name">Nomi *</Label>
-            <Input
-              id="name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              placeholder="Universitet nomi"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="description">Tavsif</Label>
-            <Textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ixtiyoriy"
-            />
-          </div>
 
-          <div className="space-y-2 border-t pt-4">
-            <div className="flex items-center justify-between">
-              <Label>Fakultetlar</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addFaculty}>
-                <Plus className="w-4 h-4 mr-1" />
-                Qo&apos;shish
-              </Button>
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {formError ? (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
             </div>
-            {faculties.map((facultyName, index) => (
-              <div key={index} className="flex gap-2">
-                <Input
-                  value={facultyName}
-                  onChange={(e) => setFacultyAt(index, e.target.value)}
-                  placeholder={`Fakultet ${index + 1} nomi`}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-muted-foreground"
-                  onClick={() => removeFaculty(index)}
-                  aria-label="O'chirish"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
+          ) : null}
+
+          <section className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="university-name">Nomi</Label>
+              <Input
+                id="university-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Masalan: Istanbul Aydin University"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="university-city">Shahar</Label>
+              <Input
+                id="university-city"
+                value={city}
+                onChange={(event) => setCity(event.target.value)}
+                placeholder="Istanbul"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="university-country">Mamlakat</Label>
+              <Input
+                id="university-country"
+                value={country}
+                onChange={(event) => setCountry(event.target.value)}
+                placeholder="Turkey"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="university-website">Veb-sayt</Label>
+              <Input
+                id="university-website"
+                type="url"
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+                placeholder="https://example.edu"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="university-logo">Logo URL</Label>
+              <Input
+                id="university-logo"
+                type="url"
+                value={logoUrl}
+                onChange={(event) => setLogoUrl(event.target.value)}
+                placeholder="https://cdn.example.edu/logo.png"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label htmlFor="university-description">Tavsif</Label>
+              <Textarea
+                id="university-description"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Universitet haqida qisqacha ma'lumot"
+                rows={4}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">Faol holat</p>
+                <p className="text-xs text-muted-foreground">
+                  Faol bo'lmagan universitetlar listda saqlanadi, lekin yangi oqimlarda cheklanishi mumkin.
+                </p>
               </div>
-            ))}
-          </div>
+              <Switch checked={isActive} onCheckedChange={setIsActive} />
+            </div>
+          </section>
 
-          <div className="space-y-2 border-t pt-4">
+          <section className="space-y-4 rounded-lg border border-border p-4">
             <div className="flex items-center justify-between">
-              <Label>Dasturlar</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addProgram}>
-                <Plus className="w-4 h-4 mr-1" />
-                Qo&apos;shish
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Fakultetlar</h3>
+                <p className="text-xs text-muted-foreground">
+                  Dasturlarni fakultetlarga bog'lash uchun ro'yxatni oldindan kiriting.
+                </p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={addFaculty}>
+                <Plus className="mr-2 h-4 w-4" />
+                Fakultet qo'shish
               </Button>
             </div>
-            {programs.map((prog, index) => (
-              <div key={index} className="rounded-lg border p-3 space-y-2">
-                <div className="flex justify-end">
+
+            <div className="space-y-2">
+              {faculties.map((faculty, index) => (
+                <div key={`faculty-${index}`} className="flex gap-2">
+                  <Input
+                    value={faculty}
+                    onChange={(event) => setFacultyAt(index, event.target.value)}
+                    placeholder={`Fakultet ${index + 1} nomi`}
+                  />
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-muted-foreground"
-                    onClick={() => removeProgram(index)}
-                    aria-label="O'chirish"
+                    className="text-muted-foreground"
+                    onClick={() => removeFaculty(index)}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Dastur nomi *</Label>
-                    <Input
-                      value={prog.name}
-                      onChange={(e) => setProgramAt(index, 'name', e.target.value)}
-                      placeholder="Dastur nomi"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Daraja</Label>
-                    <Select
-                      value={prog.degree}
-                      onValueChange={(v) => setProgramAt(index, 'degree', v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {DEGREE_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Til</Label>
-                    <Input
-                      value={prog.language}
-                      onChange={(e) => setProgramAt(index, 'language', e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Davomiyligi (yil)</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={prog.durationYears}
-                      onChange={(e) =>
-                        setProgramAt(index, 'durationYears', parseInt(e.target.value, 10) || 4)
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">To&apos;lov (ixtiyoriy)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={prog.tuitionFee ?? ''}
-                      onChange={(e) =>
-                        setProgramAt(
-                          index,
-                          'tuitionFee',
-                          e.target.value === '' ? null : parseInt(e.target.value, 10)
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Valyuta</Label>
-                    <Select
-                      value={prog.currency}
-                      onValueChange={(v) => setProgramAt(index, 'currency', v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CURRENCY_OPTIONS.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </section>
 
-          <Button type="submit" className="w-full">
-            Saqlash
-          </Button>
+          <section className="space-y-4 rounded-lg border border-border p-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
+                <p className="text-xs text-muted-foreground">
+                  Har bir dastur uchun daraja, fakultet, to'lov va talablarni kiriting.
+                </p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={addProgram}>
+                <Plus className="mr-2 h-4 w-4" />
+                Dastur qo'shish
+              </Button>
+            </div>
+
+            <div className="space-y-4">
+              {programs.map((program, index) => (
+                <div key={`program-${index}`} className="space-y-4 rounded-lg border border-border p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-foreground">Dastur #{index + 1}</p>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground"
+                      onClick={() => removeProgram(index)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Dastur nomi</Label>
+                      <Input
+                        value={program.name}
+                        onChange={(event) => setProgramAt(index, 'name', event.target.value)}
+                        placeholder="Masalan: Computer Engineering"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Fakultet</Label>
+                      <Select
+                        value={program.facultyName || '__none__'}
+                        onValueChange={(value) =>
+                          setProgramAt(index, 'facultyName', value === '__none__' ? null : value)
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Fakultetni tanlang" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">Bog'lanmagan</SelectItem>
+                          {facultyOptions.map((facultyName) => (
+                            <SelectItem key={facultyName} value={facultyName}>
+                              {facultyName}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Daraja</Label>
+                      <Select
+                        value={String(program.degree)}
+                        onValueChange={(value) => setProgramAt(index, 'degree', value)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {DEGREE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Til</Label>
+                      <Input
+                        value={program.language}
+                        onChange={(event) => setProgramAt(index, 'language', event.target.value)}
+                        placeholder="Turkish"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Davomiyligi (yil)</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={program.durationYears}
+                        onChange={(event) =>
+                          setProgramAt(index, 'durationYears', Number(event.target.value) || 4)
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Valyuta</Label>
+                      <Select
+                        value={program.currency}
+                        onValueChange={(value) => setProgramAt(index, 'currency', value)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCY_OPTIONS.map((currencyOption) => (
+                            <SelectItem key={currencyOption} value={currencyOption}>
+                              {currencyOption}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>To'lov</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={program.tuitionFee ?? ''}
+                        onChange={(event) =>
+                          setProgramAt(
+                            index,
+                            'tuitionFee',
+                            event.target.value ? Number(event.target.value) : null
+                          )
+                        }
+                        placeholder="0"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-foreground">Faol dastur</p>
+                        <p className="text-xs text-muted-foreground">
+                          Faol bo'lmagan dasturlar yangi arizalarda tanlanmaydi.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={program.isActive}
+                        onCheckedChange={(checked) => setProgramAt(index, 'isActive', checked)}
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Tavsif</Label>
+                      <Textarea
+                        value={program.description ?? ''}
+                        onChange={(event) => setProgramAt(index, 'description', event.target.value)}
+                        placeholder="Dastur haqida qisqacha ma'lumot"
+                        rows={3}
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Talablar</Label>
+                      <Textarea
+                        value={program.requirements ?? ''}
+                        onChange={(event) => setProgramAt(index, 'requirements', event.target.value)}
+                        placeholder="Qabul talablari"
+                        rows={3}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {customFieldDefinitions.length > 0 ? (
+            <section className="space-y-4 rounded-lg border border-border p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Universitet maydonlari</h3>
+                <p className="text-xs text-muted-foreground">
+                  Settingsdagi `Xizmat yo'nalishi = Universitet` va `Tur = Universitet`
+                  maydonlari shu yerda chiqadi.
+                </p>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {customFieldDefinitions.map((field) => (
+                  <div key={field.id} className="space-y-2">
+                    <Label>
+                      {field.label}
+                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                    </Label>
+                    <CustomFieldValueInput
+                      field={field}
+                      value={customFieldValues[field.id] as never}
+                      disabled={submitting}
+                      onChange={(value) =>
+                        setCustomFieldValues((current) => ({
+                          ...current,
+                          [field.id]: value,
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Bekor qilish
+            </Button>
+            <Button type="submit" disabled={submitting || !canCreate}>
+              Saqlash
+            </Button>
+          </div>
         </form>
       </DialogContent>
     </Dialog>

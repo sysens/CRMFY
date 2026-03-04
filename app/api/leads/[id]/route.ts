@@ -7,6 +7,15 @@ import { leadService } from "@/lib/server/services/lead.service"
 import { sanitizeEmail, sanitizePhoneNumber, sanitizeText } from "@/lib/server/sanitize"
 import { isValidLeadStage } from "@/lib/server/lead-stages"
 import { z } from "zod"
+import { CustomFieldEntityType } from "@prisma/client"
+import { customFieldValueSchema } from "@/lib/validations/schemas"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
+import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 export const dynamic = "force-dynamic"
 
@@ -22,6 +31,7 @@ const updateLeadSchema = z.object({
   email: z.string().trim().email().max(255).optional().nullable(),
   ownerId: z.string().trim().min(1).optional(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
+  customFields: z.array(customFieldValueSchema).optional(),
 })
 
 export const GET = withAuth<RouteParams>(async (req, auth, params) => {
@@ -38,7 +48,13 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
     return forbidden("No access to this lead")
   }
 
-  return jsonSuccess(lead)
+  const serializedLead = await serializeEntityWithCustomFields(
+    CustomFieldEntityType.lead,
+    auth.workspace.id,
+    async () => lead
+  )
+
+  return jsonSuccess(serializedLead ?? lead)
 })
 
 export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
@@ -111,6 +127,16 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       }
     }
 
+    if (parsed.data.customFields) {
+      await assertRequiredCustomFields({
+        workspaceId: auth.workspace.id,
+        entityType: CustomFieldEntityType.lead,
+        entityId: id,
+        values: parsed.data.customFields,
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      })
+    }
+
     const updateInput = canEditAll
       ? {
           ...parsed.data,
@@ -119,6 +145,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           name: sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
+          customFields: undefined,
         }
       : {
           ...parsed.data,
@@ -128,11 +155,31 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           phone: sanitizedPhone,
           email: sanitizedEmail,
           ownerId: undefined,
+          customFields: undefined,
         }
 
     const lead = await leadService.update(id, auth.workspace.id, updateInput)
-    return jsonSuccess(lead)
+    if (parsed.data.customFields) {
+      await upsertCustomFieldValues({
+        workspaceId: auth.workspace.id,
+        entityType: CustomFieldEntityType.lead,
+        entityId: id,
+        values: parsed.data.customFields,
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      })
+    }
+
+    const serializedLead = await serializeEntityWithCustomFields(
+      CustomFieldEntityType.lead,
+      auth.workspace.id,
+      async () => lead
+    )
+
+    return jsonSuccess(serializedLead ?? lead)
   } catch (error) {
+    if (error instanceof Error && error.name === "CustomFieldValidationError") {
+      return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
+    }
     return handleApiError(error, "leads/[id]/PATCH")
   }
 })

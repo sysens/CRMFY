@@ -1,47 +1,96 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { StudentsTable, StudentDetailModal } from '@/components/universities'
-import type { ApplicationTableRow } from '@/components/universities'
+import { StudentDetailModal, StudentsTable } from '@/components/universities'
+import type { ApplicationTableRow, University } from '@/components/universities'
+
+const PAGE_SIZE = 20
 
 export default function UniversityStudentsPage() {
   const params = useParams()
   const router = useRouter()
   const universityId = typeof params.universityId === 'string' ? params.universityId : null
 
-  const [universityName, setUniversityName] = useState<string | null>(null)
+  const [university, setUniversity] = useState<University | null>(null)
   const [applications, setApplications] = useState<ApplicationTableRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [applicationsError, setApplicationsError] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [totalApplications, setTotalApplications] = useState(0)
   const [selectedStudent, setSelectedStudent] = useState<ApplicationTableRow | null>(null)
   const [studentModalOpen, setStudentModalOpen] = useState(false)
 
   const fetchData = useCallback(async () => {
     if (!universityId) return
+
     setLoading(true)
+    setError(null)
+    setApplicationsError(null)
+
     try {
-      const [uniRes, appRes] = await Promise.all([
-        fetch(`/api/universities/${universityId}`),
-        fetch(`/api/applications?universityId=${universityId}&limit=100`),
-      ])
-      const uniData = await uniRes.json()
-      const appData = await appRes.json()
-      setUniversityName(uniData.university?.name ?? null)
-      setApplications(appData.applications ?? [])
-    } catch {
-      setUniversityName(null)
+      const universityResponse = await fetch(`/api/universities/${universityId}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+      const universityBody = await universityResponse.json().catch(() => ({}))
+
+      if (!universityResponse.ok) {
+        throw new Error(
+          universityBody.error || "Universitet ma'lumotlarini yuklab bo'lmadi"
+        )
+      }
+
+      setUniversity(universityBody.university ?? null)
+
+      const applicationsResponse = await fetch(
+        `/api/applications?universityId=${universityId}&page=${page}&limit=${PAGE_SIZE}`,
+        {
+          credentials: 'include',
+          cache: 'no-store',
+        }
+      )
+      const applicationsBody = await applicationsResponse.json().catch(() => ({}))
+
+      if (applicationsResponse.status === 403) {
+        setApplications([])
+        setTotalApplications(0)
+        setTotalPages(1)
+        setApplicationsError(
+          applicationsBody.error ||
+            "Talabalar ro'yxatini ko'rish uchun applications:view huquqi kerak"
+        )
+        return
+      }
+
+      if (!applicationsResponse.ok) {
+        throw new Error(applicationsBody.error || "Arizalarni yuklab bo'lmadi")
+      }
+
+      setApplications(applicationsBody.applications ?? [])
+      setTotalApplications(applicationsBody.total ?? 0)
+      setTotalPages(applicationsBody.totalPages ?? 1)
+    } catch (fetchError) {
+      setUniversity(null)
       setApplications([])
+      setError(
+        fetchError instanceof Error
+          ? fetchError.message
+          : "Universitet ma'lumotlarini yuklab bo'lmadi"
+      )
     } finally {
       setLoading(false)
     }
-  }, [universityId])
+  }, [page, universityId])
 
   useEffect(() => {
-    fetchData()
+    void fetchData()
   }, [fetchData])
 
   const handleStudentClick = useCallback((application: ApplicationTableRow) => {
@@ -53,7 +102,7 @@ export default function UniversityStudentsPage() {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" onClick={() => router.push('/settings/universities')}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
+          <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
         <p className="text-muted-foreground">Universitet topilmadi.</p>
@@ -65,12 +114,17 @@ export default function UniversityStudentsPage() {
     return (
       <div className="space-y-4">
         <Button variant="ghost" size="sm" onClick={() => router.push('/settings/universities')}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
+          <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
         <div className="space-y-3">
           <Skeleton className="h-7 w-72" />
           <Skeleton className="h-4 w-96" />
+          <div className="grid gap-3 md:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <Skeleton key={index} className="h-24 w-full rounded-xl" />
+            ))}
+          </div>
           <div className="rounded-lg border bg-card p-4 space-y-3">
             {Array.from({ length: 6 }).map((_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
@@ -83,37 +137,92 @@ export default function UniversityStudentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-start gap-4">
         <Button
           variant="ghost"
           size="sm"
           onClick={() => router.push('/settings/universities')}
           className="shrink-0"
         >
-          <ArrowLeft className="h-4 w-4 mr-2" />
+          <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
-        <div>
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold">
-            {universityName ? `${universityName} - o'quvchilar` : "O'quvchilar"}
+            {university?.name ? `${university.name} - talabalar va arizalar` : 'Talabalar va arizalar'}
           </h1>
-          <p className="text-muted-foreground text-sm">
-            Bu universitet bo&apos;yicha ariza topshirgan o&apos;quvchilar ro&apos;yxati
+          <p className="text-sm text-muted-foreground">
+            Universitet kesimida talabalar soni va ariza tafsilotlarini kuzating.
           </p>
         </div>
       </div>
 
-      <div className="rounded-lg border bg-card">
-        <div className="p-4">
-          {applications.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">
-              Bu universitet bo&apos;yicha o&apos;quvchilar topilmadi
-            </div>
-          ) : (
-            <StudentsTable applications={applications} onStudentClick={handleStudentClick} />
-          )}
+      {error ? (
+        <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
         </div>
-      </div>
+      ) : null}
+
+      {university ? (
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-xl border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Talabalar soni</div>
+            <div className="mt-2 text-3xl font-semibold">{university.uniqueStudentCount ?? 0}</div>
+          </div>
+          <div className="rounded-xl border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Arizalar soni</div>
+            <div className="mt-2 text-3xl font-semibold">{totalApplications}</div>
+          </div>
+          <div className="rounded-xl border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Shahar</div>
+            <div className="mt-2 text-xl font-semibold">{university.city || '-'}</div>
+          </div>
+        </div>
+      ) : null}
+
+      {applicationsError ? (
+        <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          {applicationsError}
+        </div>
+      ) : (
+        <div className="rounded-lg border bg-card">
+          <div className="p-4">
+            {applications.length === 0 ? (
+              <div className="py-12 text-center text-muted-foreground">
+                Bu universitet bo'yicha arizalar topilmadi.
+              </div>
+            ) : (
+              <StudentsTable applications={applications} onStudentClick={handleStudentClick} />
+            )}
+          </div>
+
+          {totalPages > 1 ? (
+            <div className="flex items-center justify-between border-t px-4 py-3">
+              <div className="text-sm text-muted-foreground">
+                Sahifa {page} / {totalPages}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Oldingi
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                >
+                  Keyingi
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
 
       <StudentDetailModal
         application={selectedStudent}

@@ -4,7 +4,14 @@ import { CustomFieldEntityType } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  assertRequiredCustomFields,
+  ensureCustomFieldEntityEditable,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { prisma } from "@/lib/server/db"
 
 const jsonValueSchema = z.union([
   z.string(),
@@ -18,8 +25,9 @@ const jsonValueSchema = z.union([
 ])
 
 const batchSchema = z.object({
-  entityType: z.enum(["deal", "contact", "lead"]),
+  entityType: z.nativeEnum(CustomFieldEntityType),
   entityId: z.string().min(1),
+  serviceTypeKey: z.string().trim().min(1).optional(),
   values: z.array(z.object({
     fieldId: z.string().min(1),
     value: jsonValueSchema,
@@ -41,29 +49,68 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { entityType, entityId, values } = parsed.data
+  const { entityType, entityId, values, serviceTypeKey } = parsed.data
   const workspaceId = auth.workspace.id
 
   if (values.length === 0) {
     return NextResponse.json({ success: true, count: 0 })
   }
 
-  const entityTypeMap: Record<string, CustomFieldEntityType> = {
-    deal: CustomFieldEntityType.deal,
-    contact: CustomFieldEntityType.contact,
-    lead: CustomFieldEntityType.lead,
+  const access = await ensureCustomFieldEntityEditable(auth, entityType, entityId)
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
+
+  let resolvedServiceTypeKey = serviceTypeKey ?? GENERAL_SERVICE_TYPE_KEY
+  if (!serviceTypeKey) {
+    const definitions = await prisma.customFieldDefinition.findMany({
+      where: {
+        workspaceId,
+        entityType,
+        id: { in: values.map((value) => value.fieldId) },
+        deletedAt: null,
+      },
+      select: {
+        serviceType: {
+          select: {
+            key: true,
+          },
+        },
+      },
+    })
+
+    const detectedKeys = Array.from(
+      new Set(definitions.map((definition) => definition.serviceType.key))
+    )
+    if (detectedKeys.length === 1) {
+      resolvedServiceTypeKey = detectedKeys[0]
+    } else if (detectedKeys.length > 1) {
+      return NextResponse.json(
+        { error: "Batch custom field save bitta xizmat yo'nalishi doirasida bo'lishi kerak" },
+        { status: 400 }
+      )
+    }
   }
 
   try {
-    await upsertCustomFieldValues({
+    await assertRequiredCustomFields({
       workspaceId,
-      entityType: entityTypeMap[entityType],
+      entityType,
       entityId,
       values,
+      serviceTypeKey: resolvedServiceTypeKey,
+    })
+
+    await upsertCustomFieldValues({
+      workspaceId,
+      entityType,
+      entityId,
+      values,
+      serviceTypeKey: resolvedServiceTypeKey,
     })
 
     return NextResponse.json({ success: true, count: values.length })
   } catch (err) {
-    return NextResponse.json({ error: "Failed to save custom fields" }, { status: 500 })
+    return NextResponse.json({ error: getCustomFieldValidationMessage(err) }, { status: 400 })
   }
 }

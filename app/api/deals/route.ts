@@ -3,7 +3,11 @@ import { NextRequest } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateDealCache } from "@/lib/server/cache"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
@@ -15,6 +19,7 @@ import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { sanitizeSearchQuery } from "@/lib/server/sanitize"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 async function serializeDeal(workspaceId: string, dealId: string) {
   return serializeEntityWithCustomFields(
@@ -140,6 +145,17 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const initialStatus = getStatusFromStageType(stage.stageType)
+  try {
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: CustomFieldEntityType.deal,
+      values: body.customFields ?? [],
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
+  } catch (error) {
+    return badRequest(getCustomFieldValidationMessage(error))
+  }
+
   const deal = await prisma.deal.create({
     data: {
       workspaceId,
@@ -173,9 +189,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         entityType: CustomFieldEntityType.deal,
         entityId: deal.id,
         values: body.customFields,
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
       })
-    } catch {
-      return badRequest("Invalid custom field values")
+    } catch (error) {
+      return badRequest(getCustomFieldValidationMessage(error))
     }
   }
 

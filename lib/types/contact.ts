@@ -29,6 +29,11 @@ export interface CustomFieldDefinition {
   required: boolean
   order: number
   createdAt: Date
+  serviceType?: {
+    id: string
+    key: string
+    name: string
+  }
 }
 
 export interface CustomFieldValue {
@@ -39,7 +44,7 @@ export interface CustomFieldValue {
   valueNumber: string | null
   valueBool: boolean | null
   valueDate: string | null
-  valueJson: string[] | null
+  valueJson: string[] | { url: string; text?: string } | null
   field: CustomFieldDefinition
 }
 
@@ -71,7 +76,7 @@ export interface CreateContactPayload {
   email?: string
   ownerId?: string
   leadSourceId?: string
-  customFields?: { fieldId: string; value: string | number | boolean | string[] }[]
+  customFields?: { fieldId: string; value: string | number | boolean | string[] | { url: string; text?: string } | null }[]
 }
 
 export interface UpdateContactPayload {
@@ -81,5 +86,5 @@ export interface UpdateContactPayload {
   ownerId?: string | null
   leadSourceId?: string | null
   archived?: boolean
-  customFields?: { fieldId: string; value: string | number | boolean | string[] }[]
+  customFields?: { fieldId: string; value: string | number | boolean | string[] | { url: string; text?: string } | null }[]
 }

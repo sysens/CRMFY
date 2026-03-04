@@ -1,34 +1,130 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useEffect, useMemo, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
+
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+  parseCustomFieldFormValues,
+  type CustomFieldFormValue,
+} from '@/lib/client/custom-fields'
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { Plus, Trash2 } from 'lucide-react'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
-import type { University, Faculty, Program } from './types'
 
-function getDegreeLabel(value: string): string {
-  return DEGREE_OPTIONS.find((o) => o.value === value)?.label ?? value
-}
+import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import type {
+  Faculty,
+  FacultyPayload,
+  Program,
+  ProgramPayload,
+  University,
+  UniversityCustomFieldDefinition,
+  UniversityProgramDraft,
+  UpdateUniversityPayload,
+} from './types'
 
 interface EditUniversityDialogProps {
   university: University | null
+  canEdit: boolean
+  canDelete: boolean
+  customFieldDefinitions: UniversityCustomFieldDefinition[]
   onOpenChange: (open: boolean) => void
-  onSubmit: (id: string, formData: FormData) => Promise<boolean>
-  onAddFaculty: (universityId: string, formData: FormData) => Promise<boolean>
-  onUpdateFaculty: (universityId: string, facultyId: string, formData: FormData) => Promise<boolean>
-  onDeleteFaculty: (universityId: string, facultyId: string, onSuccess?: () => void) => void
-  onAddProgram: (universityId: string, formData: FormData) => Promise<boolean>
-  onUpdateProgram: (universityId: string, programId: string, formData: FormData) => Promise<boolean>
-  onDeleteProgram: (universityId: string, programId: string, onSuccess?: () => void) => void
+  onSubmit: (id: string, payload: UpdateUniversityPayload) => Promise<boolean>
+  onAddFaculty: (universityId: string, payload: FacultyPayload) => Promise<boolean>
+  onUpdateFaculty: (
+    universityId: string,
+    facultyId: string,
+    payload: FacultyPayload
+  ) => Promise<boolean>
+  onDeleteFaculty: (universityId: string, facultyId: string) => Promise<boolean>
+  onAddProgram: (universityId: string, payload: ProgramPayload) => Promise<boolean>
+  onUpdateProgram: (
+    universityId: string,
+    programId: string,
+    payload: ProgramPayload
+  ) => Promise<boolean>
+  onDeleteProgram: (universityId: string, programId: string) => Promise<boolean>
+}
+
+type UniversityFormState = {
+  name: string
+  country: string
+  city: string
+  website: string
+  logoUrl: string
+  description: string
+  isActive: boolean
+}
+
+function createProgramDraft(program?: Program): UniversityProgramDraft {
+  return {
+    id: program?.id,
+    name: program?.name ?? '',
+    facultyId: program?.facultyId ?? null,
+    facultyName: program?.faculty?.name ?? null,
+    degree: program?.degree ?? 'BACHELOR',
+    language: program?.language ?? 'Turkish',
+    durationYears: program?.durationYears ?? 4,
+    tuitionFee: program?.tuitionFee ?? null,
+    currency: program?.currency ?? 'USD',
+    description: program?.description ?? null,
+    requirements: program?.requirements ?? null,
+    isActive: program?.isActive ?? true,
+  }
+}
+
+function getInitialFormState(university: University | null): UniversityFormState {
+  return {
+    name: university?.name ?? '',
+    country: university?.country ?? 'Turkey',
+    city: university?.city ?? 'Istanbul',
+    website: university?.website ?? '',
+    logoUrl: university?.logoUrl ?? '',
+    description: university?.description ?? '',
+    isActive: university?.isActive ?? true,
+  }
+}
+
+function toProgramPayload(program: UniversityProgramDraft): ProgramPayload {
+  return {
+    name: program.name.trim(),
+    facultyId: program.facultyId || null,
+    degree: program.degree,
+    language: program.language.trim() || 'Turkish',
+    durationYears: program.durationYears || 4,
+    tuitionFee: program.tuitionFee ?? null,
+    currency: program.currency.trim() || 'USD',
+    description: program.description?.trim() || null,
+    requirements: program.requirements?.trim() || null,
+    isActive: program.isActive,
+  }
 }
 
 export function EditUniversityDialog({
   university,
+  canEdit,
+  canDelete,
+  customFieldDefinitions,
   onOpenChange,
   onSubmit,
   onAddFaculty,
@@ -38,345 +134,774 @@ export function EditUniversityDialog({
   onUpdateProgram,
   onDeleteProgram,
 }: EditUniversityDialogProps) {
+  const [formState, setFormState] = useState<UniversityFormState>(getInitialFormState(university))
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
+    {}
+  )
+  const [facultyEdits, setFacultyEdits] = useState<Record<string, string>>({})
+  const [programEdits, setProgramEdits] = useState<Record<string, UniversityProgramDraft>>({})
   const [newFacultyName, setNewFacultyName] = useState('')
+  const [newProgram, setNewProgram] = useState<UniversityProgramDraft>(createProgramDraft())
+  const [savingUniversity, setSavingUniversity] = useState(false)
+  const [savingFacultyId, setSavingFacultyId] = useState<string | null>(null)
+  const [savingProgramId, setSavingProgramId] = useState<string | null>(null)
+  const [deletingFacultyId, setDeletingFacultyId] = useState<string | null>(null)
+  const [deletingProgramId, setDeletingProgramId] = useState<string | null>(null)
   const [addingFaculty, setAddingFaculty] = useState(false)
-  const [newProgram, setNewProgram] = useState(false)
-  const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
+  const [addingProgram, setAddingProgram] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
-  if (!university) return null
+  useEffect(() => {
+    setFormState(getInitialFormState(university))
+    setCustomFieldValues(parseCustomFieldFormValues(university?.customFields))
+    setFacultyEdits(
+      Object.fromEntries((university?.faculties ?? []).map((faculty) => [faculty.id, faculty.name]))
+    )
+    setProgramEdits(
+      Object.fromEntries(
+        (university?.programs ?? []).map((program) => [program.id, createProgramDraft(program)])
+      )
+    )
+    setNewFacultyName('')
+    setNewProgram(createProgramDraft())
+    setFormError(null)
+  }, [university])
 
-  const handleUniversitySubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formData = new FormData(e.currentTarget)
-    const ok = await onSubmit(university.id, formData)
-    if (ok) onOpenChange(false)
+  const faculties = university?.faculties ?? []
+  const facultyOptions = useMemo(
+    () => faculties.map((faculty) => ({ id: faculty.id, name: faculty.name })),
+    [faculties]
+  )
+
+  if (!university) {
+    return null
   }
 
-  const handleAddFaculty = async () => {
-    const name = newFacultyName.trim()
-    if (!name) return
-    const formData = new FormData()
-    formData.set('name', name)
-    const ok = await onAddFaculty(university.id, formData)
-    if (ok) {
+  const handleUniversitySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+
+    const missingRequiredFields = getMissingRequiredCustomFields(
+      customFieldDefinitions,
+      customFieldValues
+    )
+    if (missingRequiredFields.length > 0) {
+      setFormError(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
+    const payload: UpdateUniversityPayload = {
+      name: formState.name.trim(),
+      country: formState.country.trim() || 'Turkey',
+      city: formState.city.trim() || 'Istanbul',
+      website: formState.website.trim() || null,
+      logoUrl: formState.logoUrl.trim() || null,
+      description: formState.description.trim() || null,
+      isActive: formState.isActive,
+      customFields: buildCustomFieldPayload(customFieldValues),
+    }
+
+    setSavingUniversity(true)
+    const isSuccessful = await onSubmit(university.id, payload)
+    setSavingUniversity(false)
+
+    if (isSuccessful) {
+      setFormError(null)
+    }
+  }
+
+  const handleFacultySave = async (faculty: Faculty) => {
+    const nextName = facultyEdits[faculty.id]?.trim()
+    if (!nextName || nextName === faculty.name) {
+      return
+    }
+
+    setSavingFacultyId(faculty.id)
+    await onUpdateFaculty(university.id, faculty.id, { name: nextName })
+    setSavingFacultyId(null)
+  }
+
+  const handleFacultyDelete = async (facultyId: string) => {
+    setDeletingFacultyId(facultyId)
+    await onDeleteFaculty(university.id, facultyId)
+    setDeletingFacultyId(null)
+  }
+
+  const handleAddFacultyClick = async () => {
+    const nextName = newFacultyName.trim()
+    if (!nextName) {
+      return
+    }
+
+    setAddingFaculty(true)
+    const isSuccessful = await onAddFaculty(university.id, { name: nextName })
+    setAddingFaculty(false)
+
+    if (isSuccessful) {
       setNewFacultyName('')
-      setAddingFaculty(false)
     }
   }
 
-  const handleFacultyNameBlur = async (faculty: Faculty, newName: string) => {
-    const trimmed = newName.trim()
-    if (trimmed === faculty.name || !trimmed) return
-    const formData = new FormData()
-    formData.set('name', trimmed)
-    await onUpdateFaculty(university.id, faculty.id, formData)
+  const handleProgramSave = async (program: Program) => {
+    const draft = programEdits[program.id]
+    if (!draft || !draft.name.trim()) {
+      return
+    }
+
+    setSavingProgramId(program.id)
+    await onUpdateProgram(university.id, program.id, toProgramPayload(draft))
+    setSavingProgramId(null)
   }
 
-  const handleAddProgramSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const formData = new FormData(form)
-    const ok = await onAddProgram(university.id, formData)
-    if (ok) {
-      setNewProgram(false)
-      form.reset()
+  const handleProgramDelete = async (programId: string) => {
+    setDeletingProgramId(programId)
+    await onDeleteProgram(university.id, programId)
+    setDeletingProgramId(null)
+  }
+
+  const handleAddProgramClick = async () => {
+    if (!newProgram.name.trim()) {
+      return
+    }
+
+    setAddingProgram(true)
+    const isSuccessful = await onAddProgram(university.id, toProgramPayload(newProgram))
+    setAddingProgram(false)
+
+    if (isSuccessful) {
+      setNewProgram(createProgramDraft())
     }
   }
-
-  const handleUpdateProgramSubmit = async (e: React.FormEvent<HTMLFormElement>, program: Program) => {
-    e.preventDefault()
-    const form = e.currentTarget
-    const formData = new FormData()
-    const get = (name: string) => {
-      const el = form.querySelector<HTMLInputElement>(`input[name="${name}"]`)
-      return el?.value ?? ''
-    }
-    formData.set('name', (form.querySelector('input[name="programName"]') as HTMLInputElement | null)?.value?.trim() ?? '')
-    formData.set('degree', get('degree'))
-    formData.set('currency', get('currency'))
-    formData.set('language', get('language'))
-    formData.set('durationYears', get('durationYears'))
-    formData.set('tuitionFee', get('tuitionFee'))
-    const ok = await onUpdateProgram(university.id, program.id, formData)
-    if (ok) setEditingProgramId(null)
-  }
-
-  const faculties = university.faculties ?? []
-  const programs = university.programs ?? []
 
   return (
-    <Dialog open={!!university} onOpenChange={() => onOpenChange(false)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+    <Dialog open={Boolean(university)} onOpenChange={(open) => !open && onOpenChange(false)}>
+      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Universitetni tahrirlash</DialogTitle>
+          <DialogDescription>
+            Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
+            qo'shimcha maydonlarni shu oynada boshqaring.
+          </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <form onSubmit={handleUniversitySubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-name">Nomi *</Label>
-              <Input id="edit-name" name="name" defaultValue={university.name} required />
+
+        <div className="space-y-6">
+          <div className="flex flex-wrap gap-2">
+            <Badge variant={university.isActive ? 'default' : 'secondary'}>
+              {university.isActive ? 'Faol' : 'Faol emas'}
+            </Badge>
+            <Badge variant="outline">{university.uniqueStudentCount ?? 0} talaba</Badge>
+            <Badge variant="outline">{university._count?.applications ?? 0} ariza</Badge>
+          </div>
+
+          {formError ? (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-description">Tavsif</Label>
-              <Textarea
-                id="edit-description"
-                name="description"
-                defaultValue={university.description ?? ''}
-              />
+          ) : null}
+
+          <form onSubmit={handleUniversitySubmit} className="space-y-4 rounded-lg border border-border p-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-university-name">Nomi</Label>
+                <Input
+                  id="edit-university-name"
+                  value={formState.name}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, name: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-university-city">Shahar</Label>
+                <Input
+                  id="edit-university-city"
+                  value={formState.city}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, city: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-university-country">Mamlakat</Label>
+                <Input
+                  id="edit-university-country"
+                  value={formState.country}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, country: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-university-website">Veb-sayt</Label>
+                <Input
+                  id="edit-university-website"
+                  type="url"
+                  value={formState.website}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, website: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="edit-university-logo">Logo URL</Label>
+                <Input
+                  id="edit-university-logo"
+                  type="url"
+                  value={formState.logoUrl}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, logoUrl: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
+              <div className="space-y-2 md:col-span-2">
+                <Label htmlFor="edit-university-description">Tavsif</Label>
+                <Textarea
+                  id="edit-university-description"
+                  value={formState.description}
+                  onChange={(event) =>
+                    setFormState((current) => ({ ...current, description: event.target.value }))
+                  }
+                  disabled={!canEdit}
+                  rows={4}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">Faol holat</p>
+                  <p className="text-xs text-muted-foreground">
+                    Faol bo'lmagan universitet listda qoladi, lekin yangi oqimlarda cheklanadi.
+                  </p>
+                </div>
+                <Switch
+                  checked={formState.isActive}
+                  onCheckedChange={(checked) =>
+                    setFormState((current) => ({ ...current, isActive: checked }))
+                  }
+                  disabled={!canEdit}
+                />
+              </div>
             </div>
-            <Button type="submit" className="w-full">
-              Universitetni saqlash
-            </Button>
+
+            {customFieldDefinitions.length > 0 ? (
+              <div className="space-y-4 border-t border-border pt-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">Universitet maydonlari</h3>
+                  <p className="text-xs text-muted-foreground">
+                    `Universitet` yo'nalishi uchun yaratilgan custom fieldlar shu yerda saqlanadi.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {customFieldDefinitions.map((field) => (
+                    <div key={field.id} className="space-y-2">
+                      <Label>
+                        {field.label}
+                        {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                      </Label>
+                      <CustomFieldValueInput
+                        field={field}
+                        value={customFieldValues[field.id]}
+                        disabled={!canEdit || savingUniversity}
+                        onChange={(value) =>
+                          setCustomFieldValues((current) => ({
+                            ...current,
+                            [field.id]: value,
+                          }))
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex justify-end gap-3">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Yopish
+              </Button>
+              {canEdit ? <Button type="submit" disabled={savingUniversity}>Saqlash</Button> : null}
+            </div>
           </form>
 
-          <div className="space-y-2 border-t pt-4">
-            <div className="flex items-center justify-between">
-              <Label>Fakultetlar</Label>
-              {!addingFaculty ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setAddingFaculty(true)}>
-                  <Plus className="w-4 h-4 mr-1" />
-                  Qo&apos;shish
-                </Button>
-              ) : null}
+          <section className="space-y-4 rounded-lg border border-border p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Fakultetlar</h3>
+              <p className="text-xs text-muted-foreground">
+                Fakultetlar program mapping uchun ishlatiladi.
+              </p>
             </div>
-            {faculties.map((f) => (
-              <div key={f.id} className="flex gap-2">
-                <Input
-                  defaultValue={f.name}
-                  onBlur={(e) => handleFacultyNameBlur(f, e.target.value)}
-                  placeholder="Fakultet nomi"
-                  className="flex-1"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-destructive hover:text-destructive"
-                  onClick={() => onDeleteFaculty(university.id, f.id)}
-                  aria-label="O'chirish"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            ))}
-            {addingFaculty && (
-              <div className="flex gap-2">
+
+            <div className="space-y-3">
+              {faculties.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                  Hozircha fakultet yo'q.
+                </div>
+              ) : (
+                faculties.map((faculty) => (
+                  <div key={faculty.id} className="flex gap-2">
+                    <Input
+                      value={facultyEdits[faculty.id] ?? faculty.name}
+                      onChange={(event) =>
+                        setFacultyEdits((current) => ({
+                          ...current,
+                          [faculty.id]: event.target.value,
+                        }))
+                      }
+                      disabled={!canEdit}
+                    />
+                    {canEdit ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={savingFacultyId === faculty.id}
+                          onClick={() => handleFacultySave(faculty)}
+                        >
+                          Saqlash
+                        </Button>
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            disabled={deletingFacultyId === faculty.id}
+                            onClick={() => handleFacultyDelete(faculty.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {canEdit ? (
+              <div className="flex gap-2 border-t border-border pt-4">
                 <Input
                   value={newFacultyName}
-                  onChange={(e) => setNewFacultyName(e.target.value)}
+                  onChange={(event) => setNewFacultyName(event.target.value)}
                   placeholder="Yangi fakultet nomi"
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddFaculty())}
                 />
-                <Button type="button" onClick={handleAddFaculty} disabled={!newFacultyName.trim()}>
-                  Qo&apos;shish
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => setAddingFaculty(false)}>
-                  Bekor
+                <Button type="button" disabled={addingFaculty} onClick={handleAddFacultyClick}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Qo'shish
                 </Button>
               </div>
-            )}
-          </div>
+            ) : null}
+          </section>
 
-          <div className="space-y-2 border-t pt-4">
-            <div className="flex items-center justify-between">
-              <Label>Dasturlar</Label>
-              {!newProgram ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setNewProgram(true)}>
-                  <Plus className="w-4 h-4 mr-1" />
-                  Qo&apos;shish
-                </Button>
-              ) : null}
+          <section className="space-y-4 rounded-lg border border-border p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
+              <p className="text-xs text-muted-foreground">
+                Har bir dastur alohida saqlanadi va fakultetga biriktirilishi mumkin.
+              </p>
             </div>
-            {programs.map((prog) =>
-              editingProgramId === prog.id ? (
-                <ProgramForm
-                  key={prog.id}
-                  program={prog}
-                  onSave={(e) => handleUpdateProgramSubmit(e, prog)}
-                  onCancel={() => setEditingProgramId(null)}
-                />
+
+            <div className="space-y-4">
+              {university.programs.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                  Hozircha dastur yo'q.
+                </div>
               ) : (
-                <div key={prog.id} className="flex items-center justify-between rounded-lg border p-3">
-                  <div>
-                    <span className="font-medium">{prog.name}</span>
-                    <span className="text-muted-foreground ml-2">({getDegreeLabel(prog.degree)})</span>
+                university.programs.map((program) => {
+                  const draft = programEdits[program.id] ?? createProgramDraft(program)
+
+                  return (
+                    <div key={program.id} className="space-y-4 rounded-lg border border-border p-4">
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label>Dastur nomi</Label>
+                          <Input
+                            value={draft.name}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, name: event.target.value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Fakultet</Label>
+                          <Select
+                            value={draft.facultyId || '__none__'}
+                            onValueChange={(value) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: {
+                                  ...draft,
+                                  facultyId: value === '__none__' ? null : value,
+                                },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Bog'lanmagan" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">Bog'lanmagan</SelectItem>
+                              {facultyOptions.map((facultyOption) => (
+                                <SelectItem key={facultyOption.id} value={facultyOption.id}>
+                                  {facultyOption.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Daraja</Label>
+                          <Select
+                            value={String(draft.degree)}
+                            onValueChange={(value) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, degree: value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {DEGREE_OPTIONS.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Til</Label>
+                          <Input
+                            value={draft.language}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, language: event.target.value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Davomiyligi (yil)</Label>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={draft.durationYears}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: {
+                                  ...draft,
+                                  durationYears: Number(event.target.value) || 4,
+                                },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Valyuta</Label>
+                          <Select
+                            value={draft.currency}
+                            onValueChange={(value) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, currency: value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {CURRENCY_OPTIONS.map((currencyOption) => (
+                                <SelectItem key={currencyOption} value={currencyOption}>
+                                  {currencyOption}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label>To'lov</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={draft.tuitionFee ?? ''}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: {
+                                  ...draft,
+                                  tuitionFee: event.target.value ? Number(event.target.value) : null,
+                                },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                          <div className="space-y-1">
+                            <p className="text-sm font-medium text-foreground">Faol dastur</p>
+                            <p className="text-xs text-muted-foreground">
+                              Faol bo'lmagan dastur yangi arizalarda tanlanmaydi.
+                            </p>
+                          </div>
+                          <Switch
+                            checked={draft.isActive}
+                            onCheckedChange={(checked) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, isActive: checked },
+                              }))
+                            }
+                            disabled={!canEdit}
+                          />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                          <Label>Tavsif</Label>
+                          <Textarea
+                            value={draft.description ?? ''}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, description: event.target.value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                            rows={3}
+                          />
+                        </div>
+                        <div className="space-y-2 md:col-span-2">
+                          <Label>Talablar</Label>
+                          <Textarea
+                            value={draft.requirements ?? ''}
+                            onChange={(event) =>
+                              setProgramEdits((current) => ({
+                                ...current,
+                                [program.id]: { ...draft, requirements: event.target.value },
+                              }))
+                            }
+                            disabled={!canEdit}
+                            rows={3}
+                          />
+                        </div>
+                      </div>
+
+                      {canEdit ? (
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={savingProgramId === program.id}
+                            onClick={() => handleProgramSave(program)}
+                          >
+                            Saqlash
+                          </Button>
+                          {canDelete ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              disabled={deletingProgramId === program.id}
+                              onClick={() => handleProgramDelete(program.id)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              O'chirish
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+
+            {canEdit ? (
+              <div className="space-y-4 border-t border-border pt-4">
+                <div>
+                  <h4 className="text-sm font-medium text-foreground">Yangi dastur</h4>
+                  <p className="text-xs text-muted-foreground">
+                    Quyidagi forma orqali yangi dastur qo'shing.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Dastur nomi</Label>
+                    <Input
+                      value={newProgram.name}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({ ...current, name: event.target.value }))
+                      }
+                    />
                   </div>
-                  <div className="flex gap-1">
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingProgramId(prog.id)}>
-                      Tahrirlash
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive"
-                      onClick={() => onDeleteProgram(university.id, prog.id)}
-                      aria-label="O'chirish"
+                  <div className="space-y-2">
+                    <Label>Fakultet</Label>
+                    <Select
+                      value={newProgram.facultyId || '__none__'}
+                      onValueChange={(value) =>
+                        setNewProgram((current) => ({
+                          ...current,
+                          facultyId: value === '__none__' ? null : value,
+                        }))
+                      }
                     >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Bog'lanmagan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Bog'lanmagan</SelectItem>
+                        {facultyOptions.map((facultyOption) => (
+                          <SelectItem key={facultyOption.id} value={facultyOption.id}>
+                            {facultyOption.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Daraja</Label>
+                    <Select
+                      value={String(newProgram.degree)}
+                      onValueChange={(value) =>
+                        setNewProgram((current) => ({ ...current, degree: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEGREE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Til</Label>
+                    <Input
+                      value={newProgram.language}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({ ...current, language: event.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Davomiyligi (yil)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={newProgram.durationYears}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({
+                          ...current,
+                          durationYears: Number(event.target.value) || 4,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Valyuta</Label>
+                    <Select
+                      value={newProgram.currency}
+                      onValueChange={(value) =>
+                        setNewProgram((current) => ({ ...current, currency: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CURRENCY_OPTIONS.map((currencyOption) => (
+                          <SelectItem key={currencyOption} value={currencyOption}>
+                            {currencyOption}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>To'lov</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={newProgram.tuitionFee ?? ''}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({
+                          ...current,
+                          tuitionFee: event.target.value ? Number(event.target.value) : null,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">Faol dastur</p>
+                      <p className="text-xs text-muted-foreground">
+                        Faol bo'lmagan dastur yangi arizalarda tanlanmaydi.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={newProgram.isActive}
+                      onCheckedChange={(checked) =>
+                        setNewProgram((current) => ({ ...current, isActive: checked }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2 md:col-span-2">
+                    <Label>Tavsif</Label>
+                    <Textarea
+                      value={newProgram.description ?? ''}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({ ...current, description: event.target.value }))
+                      }
+                      rows={3}
+                    />
+                  </div>
+                  <div className="space-y-2 md:col-span-2">
+                    <Label>Talablar</Label>
+                    <Textarea
+                      value={newProgram.requirements ?? ''}
+                      onChange={(event) =>
+                        setNewProgram((current) => ({ ...current, requirements: event.target.value }))
+                      }
+                      rows={3}
+                    />
                   </div>
                 </div>
-              )
-            )}
-            {newProgram && (
-              <form onSubmit={handleAddProgramSubmit} className="rounded-lg border p-3 space-y-2">
-                <ProgramFormFields />
-                <div className="flex gap-2">
-                  <Button type="submit">Qo&apos;shish</Button>
-                  <Button type="button" variant="ghost" onClick={() => setNewProgram(false)}>
-                    Bekor
+
+                <div className="flex justify-end">
+                  <Button type="button" disabled={addingProgram} onClick={handleAddProgramClick}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Dastur qo'shish
                   </Button>
                 </div>
-              </form>
-            )}
-          </div>
+              </div>
+            ) : null}
+          </section>
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function ProgramFormFields() {
-  const [degree, setDegree] = useState('BACHELOR')
-  const [currency, setCurrency] = useState('USD')
-  return (
-    <>
-      <input type="hidden" name="degree" value={degree} />
-      <input type="hidden" name="currency" value={currency} />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="space-y-1">
-          <Label className="text-xs">Dastur nomi *</Label>
-          <Input name="name" required placeholder="Dastur nomi" />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Daraja</Label>
-          <Select value={degree} onValueChange={setDegree}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DEGREE_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1">
-          <Label className="text-xs">Til</Label>
-          <Input name="language" defaultValue="Turkish" />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Davomiyligi (yil)</Label>
-          <Input name="durationYears" type="number" min={1} max={10} defaultValue={4} />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">To&apos;lov (ixtiyoriy)</Label>
-          <Input name="tuitionFee" type="number" min={0} placeholder="0" />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Valyuta</Label>
-          <Select value={currency} onValueChange={setCurrency}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCY_OPTIONS.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    </>
-  )
-}
-
-function ProgramForm({
-  program,
-  onSave,
-  onCancel,
-}: {
-  program: Program
-  onSave: (e: React.FormEvent<HTMLFormElement>) => void
-  onCancel: () => void
-}) {
-  const [degree, setDegree] = useState(program.degree)
-  const [currency, setCurrency] = useState(program.currency)
-  const degreeInputRef = useRef<HTMLInputElement>(null)
-  const currencyInputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (degreeInputRef.current) degreeInputRef.current.value = degree
-  }, [degree])
-  useEffect(() => {
-    if (currencyInputRef.current) currencyInputRef.current.value = currency
-  }, [currency])
-  return (
-    <form onSubmit={onSave} className="rounded-lg border p-3 space-y-2">
-      <input ref={degreeInputRef} type="hidden" name="degree" value={degree} readOnly aria-hidden />
-      <input ref={currencyInputRef} type="hidden" name="currency" value={currency} readOnly aria-hidden />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="space-y-1">
-          <Label className="text-xs">Dastur nomi *</Label>
-          <Input name="programName" defaultValue={program.name} required />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Daraja</Label>
-          <Select value={degree} onValueChange={setDegree}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DEGREE_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1">
-          <Label className="text-xs">Til</Label>
-          <Input name="language" defaultValue={program.language} />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Davomiyligi (yil)</Label>
-          <Input name="durationYears" type="number" min={1} max={10} defaultValue={program.durationYears} />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">To&apos;lov (ixtiyoriy)</Label>
-          <Input name="tuitionFee" type="number" min={0} defaultValue={program.tuitionFee ?? ''} />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Valyuta</Label>
-          <Select value={currency} onValueChange={setCurrency}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCY_OPTIONS.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <Button type="submit">Saqlash</Button>
-        <Button type="button" variant="ghost" onClick={onCancel}>
-          Bekor
-        </Button>
-      </div>
-    </form>
   )
 }

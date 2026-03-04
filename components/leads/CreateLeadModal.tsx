@@ -5,9 +5,16 @@ import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { api, ApiError } from '@/lib/client/api'
+import type { CustomFieldDefinition } from '@/lib/types/inbox'
+import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+} from '@/lib/client/custom-fields'
 
 interface CreateLeadModalProps {
   onClose: () => void
@@ -40,6 +47,8 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   const [leadStages, setLeadStages] = useState<LeadStage[]>([])
   const [newStageName, setNewStageName] = useState('')
   const [isCreatingStage, setIsCreatingStage] = useState(false)
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
 
   useEffect(() => {
     fetch('/api/lead-sources', { credentials: 'include' })
@@ -52,6 +61,14 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
         }
       })
       .catch(() => setLeadSources([]))
+  }, [])
+
+  useEffect(() => {
+    void api.request<{ definitions?: CustomFieldDefinition[] }>(
+      '/api/custom-fields/definitions?entityType=lead&serviceTypeKey=general'
+    )
+      .then((data) => setCustomFields(data.definitions || []))
+      .catch(() => setCustomFields([]))
   }, [])
 
   const loadLeadStages = async () => {
@@ -112,6 +129,12 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       return
     }
 
+    const missingRequiredFields = getMissingRequiredCustomFields(customFields, customFieldValues)
+    if (missingRequiredFields.length > 0) {
+      toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
     setIsSaving(true)
     try {
       const payload = {
@@ -121,6 +144,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
         email: formData.email || null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
         status: formData.status,
+        customFields: buildCustomFieldPayload(customFieldValues),
       }
       const res = await fetchWithCsrf('/api/leads', {
         method: 'POST',
@@ -236,6 +260,33 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </Button>
             </div>
           </div>
+
+          {customFields.length > 0 && (
+            <div className="space-y-3 rounded-md border border-border p-4">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Qo'shimcha maydonlar</label>
+              <div className="space-y-3">
+                {customFields.map((field) => (
+                  <div key={field.id} className="space-y-1">
+                    <label className="text-xs text-muted-foreground">
+                      {field.label}
+                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                    </label>
+                    <CustomFieldValueInput
+                      field={field}
+                      value={customFieldValues[field.id]}
+                      disabled={isSaving}
+                      onChange={(value) =>
+                        setCustomFieldValues((prev) => ({
+                          ...prev,
+                          [field.id]: value,
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="pt-4 flex gap-3">
             <Button variant="outline" type="button" className="flex-1 border-border hover:bg-muted" onClick={onClose}>Bekor qilish</Button>

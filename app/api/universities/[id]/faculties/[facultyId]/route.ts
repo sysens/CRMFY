@@ -2,6 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
@@ -34,6 +35,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     where: { id: params!.facultyId },
     data: { name: parsed.data.name },
   })
+  await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ faculty: updated })
 })
 
@@ -47,9 +49,21 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
       id: params?.facultyId,
       university: { workspaceId: auth.workspace.id, id: params?.id },
     },
+    include: {
+      _count: {
+        select: {
+          programs: true,
+        },
+      },
+    },
   })
   if (!faculty) return notFound("Faculty not found")
 
+  if (faculty._count.programs > 0) {
+    return badRequest("Bu fakultetga bog'langan dasturlar bor, avval dasturlarni ko'chiring yoki o'chiring")
+  }
+
   await prisma.faculty.delete({ where: { id: params!.facultyId } })
+  await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ success: true })
 })

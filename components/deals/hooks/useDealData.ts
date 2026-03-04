@@ -134,7 +134,7 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
       const fetchPromises: Promise<void>[] = [
         // Custom fields
         fetchWithTimeout(
-          `${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}`,
+          `${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}&serviceTypeKey=general`,
           {},
           FETCH_TIMEOUT_MS
         )

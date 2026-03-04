@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+
 import type { ApplicationTableRow } from './table-types'
 
 export interface StudentsTableProps {
@@ -24,21 +25,14 @@ function StatusBadge({ application }: { application: ApplicationTableRow }) {
       <Badge
         variant="secondary"
         className="border-0"
-        style={
-          stage.color
-            ? { backgroundColor: `${stage.color}20`, color: stage.color }
-            : undefined
-        }
+        style={stage.color ? { backgroundColor: `${stage.color}20`, color: stage.color } : undefined}
       >
         {stage.name}
       </Badge>
     )
   }
-  return (
-    <Badge variant="outline">
-      {application.status}
-    </Badge>
-  )
+
+  return <Badge variant="outline">{application.status}</Badge>
 }
 
 export function StudentsTable({ applications, onStudentClick }: StudentsTableProps) {
@@ -54,26 +48,35 @@ export function StudentsTable({ applications, onStudentClick }: StudentsTablePro
         </TableRow>
       </TableHeader>
       <TableBody>
-        {applications.map((app) => (
-          <TableRow key={app.id}>
+        {applications.map((application) => (
+          <TableRow key={application.id}>
             <TableCell>
               <Button
                 variant="ghost"
                 className="h-auto p-0 font-medium text-left hover:underline"
-                onClick={() => onStudentClick(app)}
+                onClick={() => onStudentClick(application)}
               >
-                {app.contact.name ?? '—'}
+                {application.contact.name ?? '-'}
               </Button>
             </TableCell>
             <TableCell className="text-muted-foreground">
-              {app.contact.phone ?? '—'}
+              {application.contact.phone ?? '-'}
             </TableCell>
             <TableCell className="text-muted-foreground">
-              {app.contact.email ?? '—'}
+              {application.contact.email ?? '-'}
             </TableCell>
-            <TableCell>{app.program.name}</TableCell>
             <TableCell>
-              <StatusBadge application={app} />
+              <div className="space-y-1">
+                <div>{application.program.name}</div>
+                {application.program.faculty?.name ? (
+                  <div className="text-xs text-muted-foreground">
+                    {application.program.faculty.name}
+                  </div>
+                ) : null}
+              </div>
+            </TableCell>
+            <TableCell>
+              <StatusBadge application={application} />
             </TableCell>
           </TableRow>
         ))}

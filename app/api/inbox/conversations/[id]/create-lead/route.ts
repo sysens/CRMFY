@@ -1,14 +1,22 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { CustomFieldEntityType } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, type ContactIdentityInput } from "@/lib/server/contacts"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { customFieldValueSchema } from "@/lib/validations/schemas"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -25,6 +33,7 @@ const createLeadSchema = z.object({
   valueCents: z.number().int().min(0).default(0),
   universityId: z.string().cuid().optional(),
   programId: z.string().cuid().optional(),
+  customFields: z.array(customFieldValueSchema).optional().default([]),
 })
 
 export async function POST(req: NextRequest, { params }: RouteParams) {
@@ -43,7 +52,19 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { contactName, contactAge, dealTitle, entityType, leadStatus, pipelineId, stageId, valueCents, universityId, programId } = parsed.data
+  const {
+    contactName,
+    contactAge,
+    dealTitle,
+    entityType,
+    leadStatus,
+    pipelineId,
+    stageId,
+    valueCents,
+    universityId,
+    programId,
+    customFields,
+  } = parsed.data
   const workspaceId = auth.workspace.id
   if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
     return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
@@ -58,6 +79,17 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   // Validate required fields based on entity type
   if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
     return NextResponse.json({ error: "dealTitle, pipelineId, and stageId are required for deal creation" }, { status: 400 })
+  }
+
+  try {
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: entityType === "lead" ? CustomFieldEntityType.lead : CustomFieldEntityType.deal,
+      values: customFields,
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
+  } catch (error) {
+    return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
   }
 
   // Validate university and program if provided (both required together)
@@ -218,6 +250,17 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         },
       })
 
+      if (customFields.length > 0) {
+        await upsertCustomFieldValues({
+          db: tx,
+          workspaceId,
+          entityType: CustomFieldEntityType.lead,
+          entityId: lead.id,
+          values: customFields,
+          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        })
+      }
+
       await tx.conversation.update({
         where: { id },
         data: { contactId: contact.id },
@@ -254,6 +297,17 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
         },
       })
+
+      if (customFields.length > 0) {
+        await upsertCustomFieldValues({
+          db: tx,
+          workspaceId,
+          entityType: CustomFieldEntityType.deal,
+          entityId: deal.id,
+          values: customFields,
+          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        })
+      }
 
       await tx.conversation.update({
         where: { id },

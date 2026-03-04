@@ -217,7 +217,7 @@ const SettingsPage = () => {
       case 'others':
         return (
           <div className="space-y-6">
-            <CustomFieldsSettings />
+            <CustomFieldsSettings canEdit={can('settings', 'edit')} />
             <LeadSourcesSettings />
             <WebformsSettings />
             <SavedRepliesSettings />

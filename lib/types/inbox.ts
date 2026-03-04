@@ -106,11 +106,18 @@ export interface Stage {
 
 export interface CustomFieldDefinition {
   id: string;
+  key: string;
   label: string;
   type: 'text' | 'number' | 'date' | 'boolean' | 'single_select' | 'multi_select' | 'file' | 'phone' | 'email';
   optionsJson?: string[] | null;
   entityType: string;
-  isRequired: boolean;
+  required: boolean;
+  order?: number;
+  serviceType?: {
+    id: string;
+    key: string;
+    name: string;
+  };
 }
 
 export type CustomFieldValue = string | number | boolean | string[] | { url: string; text?: string } | null;

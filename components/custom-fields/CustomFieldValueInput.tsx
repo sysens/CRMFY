@@ -1,0 +1,279 @@
+'use client'
+
+import { useState } from 'react'
+import { Loader2, Plus, X } from 'lucide-react'
+
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
+
+export interface CustomFieldValueInputDefinition {
+  id: string
+  label: string
+  type:
+    | 'text'
+    | 'number'
+    | 'date'
+    | 'boolean'
+    | 'single_select'
+    | 'multi_select'
+    | 'phone'
+    | 'email'
+    | 'file'
+  optionsJson?: string[] | null
+  required?: boolean
+}
+
+interface CustomFieldValueInputProps {
+  field: CustomFieldValueInputDefinition
+  value: CustomFieldFormValue | undefined
+  disabled?: boolean
+  onChange: (value: CustomFieldFormValue) => void
+  onCommit?: (value: CustomFieldFormValue) => void | Promise<void>
+}
+
+function getStringValue(value: CustomFieldFormValue | undefined) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number') return String(value)
+  return ''
+}
+
+function getBooleanValue(value: CustomFieldFormValue | undefined) {
+  return typeof value === 'boolean' ? value : false
+}
+
+function getArrayValue(value: CustomFieldFormValue | undefined) {
+  return Array.isArray(value) ? value : []
+}
+
+function getFileValue(value: CustomFieldFormValue | undefined) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && 'url' in value) {
+    return value
+  }
+  return null
+}
+
+export function CustomFieldValueInput({
+  field,
+  value,
+  disabled,
+  onChange,
+  onCommit,
+}: CustomFieldValueInputProps) {
+  const [uploading, setUploading] = useState(false)
+  const stringValue = getStringValue(value)
+  const booleanValue = getBooleanValue(value)
+  const arrayValue = getArrayValue(value)
+  const fileValue = getFileValue(value)
+
+  if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
+    return (
+      <Input
+        type={field.type === 'email' ? 'email' : 'text'}
+        value={stringValue}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={() => void onCommit?.(stringValue)}
+        disabled={disabled}
+        placeholder={`${field.label} kiriting`}
+      />
+    )
+  }
+
+  if (field.type === 'number') {
+    return (
+      <Input
+        type="number"
+        value={stringValue}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={() => void onCommit?.(stringValue)}
+        disabled={disabled}
+        placeholder={`${field.label} kiriting`}
+      />
+    )
+  }
+
+  if (field.type === 'date') {
+    return (
+      <Input
+        type="date"
+        value={stringValue}
+        onChange={(event) => {
+          const nextValue = event.target.value
+          onChange(nextValue)
+          void onCommit?.(nextValue)
+        }}
+        disabled={disabled}
+      />
+    )
+  }
+
+  if (field.type === 'boolean') {
+    return (
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={booleanValue}
+          onChange={(event) => {
+            const nextValue = event.target.checked
+            onChange(nextValue)
+            void onCommit?.(nextValue)
+          }}
+          disabled={disabled}
+          className="h-4 w-4 rounded border-border"
+        />
+        <span className="text-sm text-muted-foreground">{booleanValue ? 'Ha' : "Yo'q"}</span>
+      </label>
+    )
+  }
+
+  if (field.type === 'single_select') {
+    return (
+      <Select
+        value={stringValue}
+        onValueChange={(nextValue) => {
+          onChange(nextValue)
+          void onCommit?.(nextValue)
+        }}
+        disabled={disabled}
+      >
+        <SelectTrigger>
+          <SelectValue placeholder="Tanlang" />
+        </SelectTrigger>
+        <SelectContent>
+          {(field.optionsJson ?? []).map((option) => (
+            <SelectItem key={option} value={option}>
+              {option}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+
+  if (field.type === 'multi_select') {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {(field.optionsJson ?? []).map((option) => {
+          const isSelected = arrayValue.includes(option)
+          return (
+            <button
+              key={option}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                const nextValue = isSelected
+                  ? arrayValue.filter((item) => item !== option)
+                  : [...arrayValue, option]
+                onChange(nextValue)
+                void onCommit?.(nextValue)
+              }}
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs transition-colors',
+                isSelected
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-muted text-foreground'
+              )}
+            >
+              {option}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
+  if (field.type === 'file') {
+    return (
+      <div className="space-y-2">
+        {fileValue?.url ? (
+          <div className="flex items-center justify-between rounded-lg border border-border bg-muted p-2">
+            <a
+              href={fileValue.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="truncate text-sm text-primary hover:underline"
+            >
+              {fileValue.text || fileValue.url.split('/').pop()}
+            </a>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onChange(null)
+                void onCommit?.(null)
+              }}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="relative">
+            <input
+              id={`custom-field-file-${field.id}`}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg"
+              className="hidden"
+              disabled={disabled || uploading}
+              onChange={async (event) => {
+                const file = event.target.files?.[0]
+                if (!file) return
+
+                const formData = new FormData()
+                formData.append('file', file)
+
+                try {
+                  setUploading(true)
+                  const response = await fetchWithCsrf('/api/upload', {
+                    method: 'POST',
+                    body: formData,
+                  })
+                  const body = await response.json().catch(() => ({}))
+                  if (!response.ok) {
+                    throw new Error(body.error || 'Upload failed')
+                  }
+
+                  const nextValue = { url: body.url as string, text: body.text as string | undefined }
+                  onChange(nextValue)
+                  await onCommit?.(nextValue)
+                } finally {
+                  setUploading(false)
+                  event.target.value = ''
+                }
+              }}
+            />
+            <label
+              htmlFor={`custom-field-file-${field.id}`}
+              className={cn(
+                'flex h-10 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground transition-colors hover:bg-muted/50',
+                (disabled || uploading) && 'cursor-not-allowed opacity-50'
+              )}
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Yuklanmoqda...
+                </>
+              ) : (
+                <>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Fayl yuklash
+                </>
+              )}
+            </label>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return null
+}

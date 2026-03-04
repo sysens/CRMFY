@@ -7,6 +7,7 @@
 import { useState, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { api } from '@/lib/client/api'
 import type { FileUploadResult } from '../types'
 import { getFileValidationError } from '../utils/validators'
 import {
@@ -53,19 +54,12 @@ export function useFileUpload(): UseFileUploadReturn {
       const formData = new FormData()
       formData.append('file', file)
 
-      const res = await fetch(API_UPLOAD, {
+      const data = await api.request<FileUploadResult>(API_UPLOAD, {
         method: 'POST',
         body: formData,
         signal: abortControllerRef.current.signal,
       })
-
       clearTimeout(timeoutId)
-
-      if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`)
-      }
-
-      const data: FileUploadResult = await res.json()
       toast.success(SUCCESS_FILE_UPLOADED)
       
       return data

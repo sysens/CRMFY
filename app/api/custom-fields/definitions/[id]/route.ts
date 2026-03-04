@@ -1,17 +1,22 @@
-import { CustomFieldType, Role } from "@prisma/client"
-import { NextRequest, NextResponse } from "next/server"
+import { CustomFieldType } from "@prisma/client"
+import { NextRequest } from "next/server"
 import { z } from "zod"
 
-import { getAuth } from "@/lib/server/auth"
-import { validateCsrfToken } from "@/lib/server/csrf"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import {
+  findInUseRemovedSelectOptions,
+  normalizeCustomFieldOptions,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
-import { requireRole } from "@/lib/server/tenant"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { badRequest, conflict, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
 
 interface CustomFieldUpdateData {
   label?: string
   required?: boolean
   order?: number
   optionsJson?: string[]
+  serviceTypeId?: string
 }
 
 const updateSchema = z.object({
@@ -19,38 +24,46 @@ const updateSchema = z.object({
   required: z.boolean().optional(),
   order: z.number().int().optional(),
   options: z.array(z.string()).optional(),
+  serviceTypeId: z.string().cuid().optional(),
 })
 
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: { id: string }) => {
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
   }
-  const { id } = await params
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
+
+  const id = params?.id
+  if (!id) return notFound("Custom field not found")
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
   const definition = await prisma.customFieldDefinition.findUnique({
-    where: { id: id, workspaceId: auth.workspace.id },
+    where: { id },
+    include: { serviceType: true },
   })
-  if (!definition) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!definition || definition.workspaceId !== auth.workspace.id) return notFound("Custom field not found")
+
+  const normalizedOptions = parsed.data.options
+    ? normalizeCustomFieldOptions(parsed.data.options)
+    : undefined
 
   if (
-    parsed.data.options &&
-    parsed.data.options.length > 0 &&
+    normalizedOptions &&
+    normalizedOptions.length > 0 &&
     !(definition.type === CustomFieldType.single_select || definition.type === CustomFieldType.multi_select)
   ) {
-    return NextResponse.json({ error: "Options only valid for select fields" }, { status: 400 })
+    return badRequest("Options only valid for select fields")
+  }
+
+  if (
+    normalizedOptions &&
+    normalizedOptions.length === 0 &&
+    (definition.type === CustomFieldType.single_select || definition.type === CustomFieldType.multi_select)
+  ) {
+    return badRequest("Options are required for select fields")
   }
 
   const updateData: CustomFieldUpdateData = {
@@ -59,41 +72,67 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     order: parsed.data.order ?? undefined,
   }
 
-  if (parsed.data.options) {
-    updateData.optionsJson = parsed.data.options
+  if (normalizedOptions) {
+    const inUseRemovedOptions = await findInUseRemovedSelectOptions({
+      fieldId: definition.id,
+      nextOptions: normalizedOptions,
+    })
+    if (inUseRemovedOptions.length > 0) {
+      return conflict(`Quyidagi variantlar allaqachon ishlatilgan: ${inUseRemovedOptions.join(", ")}`)
+    }
+    updateData.optionsJson = normalizedOptions
   }
 
-  const updated = await prisma.customFieldDefinition.update({
-    where: { id: id },
-    data: updateData,
-  })
-
-  return NextResponse.json({ definition: updated })
-}
-
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  if (parsed.data.serviceTypeId) {
+    const serviceType = await prisma.serviceType.findFirst({
+      where: {
+        id: parsed.data.serviceTypeId,
+        workspaceId: auth.workspace.id,
+      },
+      select: { id: true },
+    })
+    if (!serviceType) {
+      return badRequest("Service type not found")
+    }
+    updateData.serviceTypeId = serviceType.id
   }
-  const { id } = await params
+
   try {
-    requireRole(auth, Role.admin)
-  } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    const updated = await prisma.customFieldDefinition.update({
+      where: { id: id },
+      data: updateData,
+      include: {
+        serviceType: true,
+      },
+    })
+
+    return jsonSuccess({ definition: updated })
+  } catch (err) {
+    const prismaError = err as Error & { code?: string }
+    if (prismaError.code === "P2002") {
+      return conflict("Field key already exists for this entity and service type")
+    }
+    throw err
   }
+})
+
+export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: { id: string }) => {
+  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return forbidden("Missing permission: settings:edit")
+  }
+
+  const id = params?.id
+  if (!id) return notFound("Custom field not found")
 
   const definition = await prisma.customFieldDefinition.findUnique({
-    where: { id: id, workspaceId: auth.workspace.id },
+    where: { id },
   })
-  if (!definition) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!definition || definition.workspaceId !== auth.workspace.id) return notFound("Custom field not found")
 
   await prisma.$transaction([
     prisma.customFieldValue.deleteMany({ where: { fieldId: id } }),
     prisma.customFieldDefinition.delete({ where: { id: id } }),
   ])
 
-  return NextResponse.json({ ok: true })
-}
+  return jsonSuccess({ ok: true })
+})

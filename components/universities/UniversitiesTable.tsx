@@ -27,8 +27,8 @@ export interface UniversitiesTableProps {
 }
 
 export function UniversitiesTable({ rows, onUniversityClick, actions }: UniversitiesTableProps) {
-  const maxApplications = useMemo(() => {
-    const counts = rows.map((r) => r._count?.applications ?? 0)
+  const maxStudents = useMemo(() => {
+    const counts = rows.map((row) => row.uniqueStudentCount ?? 0)
     return counts.length > 0 ? Math.max(...counts, 1) : 1
   }, [rows])
 
@@ -37,7 +37,8 @@ export function UniversitiesTable({ rows, onUniversityClick, actions }: Universi
       <TableHeader>
         <TableRow>
           <TableHead>Universitet nomi</TableHead>
-          <TableHead>O&apos;quvchilar soni</TableHead>
+          <TableHead>Talabalar soni</TableHead>
+          <TableHead>Arizalar</TableHead>
           <TableHead>Qabul</TableHead>
           <TableHead>Fakultetlar</TableHead>
           <TableHead>Dasturlar</TableHead>
@@ -60,9 +61,12 @@ export function UniversitiesTable({ rows, onUniversityClick, actions }: Universi
             </TableCell>
             <TableCell>
               <StudentCountBar
-                count={row._count?.applications ?? 0}
-                maxCount={maxApplications}
+                count={row.uniqueStudentCount ?? 0}
+                maxCount={maxStudents}
               />
+            </TableCell>
+            <TableCell className="text-muted-foreground">
+              {row._count?.applications ?? 0}
             </TableCell>
             <TableCell>
               <AdmissionStatusBadge isActive={row.isActive} />

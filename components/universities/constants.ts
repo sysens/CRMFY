@@ -2,6 +2,8 @@ export const DEGREE_OPTIONS: { value: string; label: string }[] = [
   { value: 'BACHELOR', label: 'Bakalavr' },
   { value: 'MASTER', label: 'Magistr' },
   { value: 'PHD', label: 'Doktorantura' },
+  { value: 'ASSOCIATE', label: 'Associate' },
+  { value: 'CERTIFICATE', label: 'Sertifikat' },
   { value: 'LANGUAGE_COURSE', label: 'Til kursi' },
 ]
 

@@ -1,13 +1,22 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
+import { CustomFieldEntityType } from "@prisma/client"
+
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { leadService } from "@/lib/server/services/lead.service"
-import { leadSearchSchema } from "@/lib/validations/schemas"
+import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { prisma } from "@/lib/server/db"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import { isValidLeadStage } from "@/lib/server/lead-stages"
+import { serializeEntitiesWithCustomFields, serializeEntityWithCustomFields } from "@/lib/server/serialization"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 export const dynamic = "force-dynamic"
 
@@ -19,6 +28,7 @@ const leadCreateSchema = z.object({
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional().nullable(),
   status: z.string().trim().min(1).max(128).optional(),
+  customFields: z.array(customFieldValueSchema).optional(),
 })
 const leadStatusSchema = z.string().trim().min(1).max(128)
 
@@ -33,7 +43,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Invalid body", parsedBody.error.flatten())
     }
 
-    const { title, name, phone, email, leadSourceId, ownerId, status } = parsedBody.data
+    const { title, name, phone, email, leadSourceId, ownerId, status, customFields = [] } = parsedBody.data
     const normalizedStatus = typeof status === "string" ? status.trim() : undefined
     if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
       return badRequest("Lead bosqichi topilmadi")
@@ -74,6 +84,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       scopedLeadSourceId = leadSource.id
     }
 
+    await assertRequiredCustomFields({
+      workspaceId: auth.workspace.id,
+      entityType: CustomFieldEntityType.lead,
+      values: customFields,
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
+
     const lead = await leadService.create({
       workspaceId: auth.workspace.id,
       title: title ? sanitizeText(title) : null,
@@ -85,8 +102,27 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       status: normalizedStatus,
     })
 
-    return jsonSuccess(lead)
+    if (customFields.length > 0) {
+      await upsertCustomFieldValues({
+        workspaceId: auth.workspace.id,
+        entityType: CustomFieldEntityType.lead,
+        entityId: lead.id,
+        values: customFields,
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      })
+    }
+
+    const serializedLead = await serializeEntityWithCustomFields(
+      CustomFieldEntityType.lead,
+      auth.workspace.id,
+      async () => lead
+    )
+
+    return jsonSuccess(serializedLead ?? lead)
   } catch (err) {
+    if (err instanceof Error && err.name === "CustomFieldValidationError") {
+      return badRequest(getCustomFieldValidationMessage(err))
+    }
     return handleApiError(err, "leads.create")
   }
 })
@@ -125,8 +161,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     limit,
   })
 
+  const serializedLeads = await serializeEntitiesWithCustomFields(
+    CustomFieldEntityType.lead,
+    auth.workspace.id,
+    result.data
+  )
+
   return jsonSuccess({
-    leads: result.data,
+    leads: serializedLeads,
     total: result.pagination.total,
     page: result.pagination.page,
     limit: result.pagination.limit,

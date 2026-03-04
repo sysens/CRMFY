@@ -1,252 +1,356 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+
 import { api, ApiError } from '@/lib/client/api'
 import { toast } from 'sonner'
-import type { University, Faculty, Program } from './types'
 
-export type CreateUniversityPayload = {
-  name: string
-  description?: string | null
-  faculties?: string[]
-  programs?: Array<{
-    name: string
-    degree: string
-    language?: string
-    durationYears?: number
-    tuitionFee?: number | null
-    currency?: string
-  }>
+import type {
+  CreateUniversityPayload,
+  FacultyPayload,
+  ProgramPayload,
+  University,
+  UniversityCustomFieldDefinition,
+  UniversityPermissions,
+  UpdateUniversityPayload,
+} from './types'
+
+type PermissionMatrix = Record<string, Record<string, boolean>>
+
+const EMPTY_PERMISSIONS: UniversityPermissions = {
+  canView: false,
+  canCreate: false,
+  canEdit: false,
+  canDelete: false,
+  canViewApplications: false,
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+function mapPermissions(
+  isAdmin: boolean,
+  permissions: PermissionMatrix | undefined
+): UniversityPermissions {
+  if (isAdmin) {
+    return {
+      canView: true,
+      canCreate: true,
+      canEdit: true,
+      canDelete: true,
+      canViewApplications: true,
+    }
+  }
+
+  return {
+    canView: Boolean(permissions?.universities?.view),
+    canCreate: Boolean(permissions?.universities?.create),
+    canEdit: Boolean(permissions?.universities?.edit),
+    canDelete: Boolean(permissions?.universities?.delete),
+    canViewApplications: Boolean(permissions?.applications?.view),
+  }
 }
 
 export function useUniversities() {
   const [universities, setUniversities] = useState<University[]>([])
+  const [customFieldDefinitions, setCustomFieldDefinitions] = useState<
+    UniversityCustomFieldDefinition[]
+  >([])
+  const [permissions, setPermissions] = useState<UniversityPermissions>(EMPTY_PERMISSIONS)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  const fetchUniversities = useCallback(async () => {
-    try {
-      const res = await fetch('/api/universities?includeInactive=true')
-      const data = await res.json()
-      setUniversities(data.universities || [])
-    } catch {
-      toast.error('Universitetlarni yuklashda xatolik')
-    } finally {
-      setLoading(false)
-    }
+  const loadPermissions = useCallback(async () => {
+    const [meData, permissionData] = await Promise.all([
+      api.request<{ membership?: { role?: string | null } }>('/api/me'),
+      api
+        .request<{ permissions?: PermissionMatrix }>('/api/me/permissions')
+        .catch(() => ({ permissions: {} })),
+    ])
+
+    return mapPermissions(
+      meData.membership?.role === 'admin',
+      permissionData.permissions
+    )
   }, [])
 
+  const loadUniversities = useCallback(async () => {
+    const data = await api.request<{ universities?: University[] }>(
+      '/api/universities?includeInactive=true'
+    )
+    return Array.isArray(data.universities) ? data.universities : []
+  }, [])
+
+  const loadCustomFieldDefinitions = useCallback(async () => {
+    const data = await api.request<{ definitions?: UniversityCustomFieldDefinition[] }>(
+      '/api/custom-fields/definitions?entityType=university&serviceTypeKey=university'
+    )
+    return Array.isArray(data.definitions) ? data.definitions : []
+  }, [])
+
+  const hydrate = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true)
+    } else {
+      setRefreshing(true)
+    }
+    setError(null)
+
+    try {
+      const nextPermissions = await loadPermissions()
+      setPermissions(nextPermissions)
+
+      if (!nextPermissions.canView) {
+        setUniversities([])
+        setCustomFieldDefinitions([])
+        setError("Bu bo'limga kirish huquqingiz yo'q.")
+        return
+      }
+
+      const [universityList, definitions] = await Promise.all([
+        loadUniversities(),
+        loadCustomFieldDefinitions(),
+      ])
+
+      setUniversities(universityList)
+      setCustomFieldDefinitions(definitions)
+    } catch (loadError) {
+      const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
+      setError(message)
+      setUniversities([])
+      setCustomFieldDefinitions([])
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [loadCustomFieldDefinitions, loadPermissions, loadUniversities])
+
   useEffect(() => {
-    fetchUniversities()
-  }, [fetchUniversities])
+    void hydrate()
+  }, [hydrate])
 
-  const handleCreate = useCallback(async (formData: FormData) => {
-    const body = {
-      name: formData.get('name'),
-      description: formData.get('description') || null,
-    }
+  const refreshUniversities = useCallback(async () => {
+    if (!permissions.canView) return
+
     try {
-      await api.request('/api/universities', { method: 'POST', body: JSON.stringify(body) })
-      toast.success('Universitet qo\'shildi')
-      await fetchUniversities()
+      const universityList = await loadUniversities()
+      setError(null)
+      setUniversities(universityList)
+    } catch (loadError) {
+      const message = getErrorMessage(loadError, "Universitetlarni yangilashda xatolik")
+      setError(message)
+      toast.error(message)
+    }
+  }, [loadUniversities, permissions.canView])
+
+  const handleCreate = useCallback(async (payload: CreateUniversityPayload) => {
+    try {
+      await api.request<{ university: University }>('/api/universities', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      setError(null)
+      toast.success("Universitet muvaffaqiyatli qo'shildi")
+      await refreshUniversities()
       return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
+    } catch (error) {
+      const message = getErrorMessage(error, "Universitetni yaratib bo'lmadi")
+      setError(message)
+      toast.error(message)
       return false
     }
-  }, [fetchUniversities])
+  }, [refreshUniversities])
 
-  const handleCreateWithDetails = useCallback(async (payload: CreateUniversityPayload) => {
-    const { name, description, faculties = [], programs = [] } = payload
-    try {
-      const res = await api.request<{ university: { id: string } }>('/api/universities', {
-        method: 'POST',
-        body: JSON.stringify({ name, description: description ?? null }),
-      })
-      const universityId = res?.university?.id
-      if (!universityId) {
-        toast.error('Universitet yaratildi, lekin ID olinmadi')
-        await fetchUniversities()
+  const handleUpdate = useCallback(
+    async (id: string, payload: UpdateUniversityPayload) => {
+      try {
+        await api.request<{ university: University }>(`/api/universities/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        setError(null)
+        toast.success('Universitet yangilandi')
+        await refreshUniversities()
         return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Universitetni yangilab bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
       }
-      for (const facultyName of faculties) {
-        const trimmed = facultyName.trim()
-        if (trimmed) {
-          await api.request(`/api/universities/${universityId}/faculties`, {
-            method: 'POST',
-            body: JSON.stringify({ name: trimmed }),
-          })
-        }
+    },
+    [refreshUniversities]
+  )
+
+  const handleDelete = useCallback(
+    async (id: string) => {
+      if (!window.confirm("Universitetni o'chirishni xohlaysizmi?")) {
+        return false
       }
-      for (const prog of programs) {
-        if (prog.name?.trim() && prog.degree) {
-          await api.request(`/api/universities/${universityId}/programs`, {
-            method: 'POST',
-            body: JSON.stringify({
-              name: prog.name.trim(),
-              degree: prog.degree,
-              language: prog.language ?? 'Turkish',
-              durationYears: prog.durationYears ?? 4,
-              tuitionFee: prog.tuitionFee ?? null,
-              currency: prog.currency ?? 'USD',
-            }),
-          })
-        }
+
+      try {
+        await api.request(`/api/universities/${id}`, { method: 'DELETE' })
+        setError(null)
+        toast.success("Universitet o'chirildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Universitetni o'chirib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
       }
-      toast.success('Universitet, fakultetlar va dasturlar qo\'shildi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+    },
+    [refreshUniversities]
+  )
 
-  const handleUpdate = useCallback(async (id: string, formData: FormData) => {
-    const body = {
-      name: formData.get('name'),
-      description: formData.get('description') || null,
-    }
-    try {
-      await api.request(`/api/universities/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
-      toast.success('Universitet yangilandi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+  const handleAddFaculty = useCallback(
+    async (universityId: string, payload: FacultyPayload) => {
+      try {
+        await api.request(`/api/universities/${universityId}/faculties`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setError(null)
+        toast.success("Fakultet qo'shildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Fakultetni qo'shib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
-  const handleDelete = useCallback(async (id: string) => {
-    if (!confirm('Universitetni o\'chirishni xohlaysizmi?')) return
-    try {
-      await api.request(`/api/universities/${id}`, { method: 'DELETE' })
-      toast.success('Universitet o\'chirildi')
-      await fetchUniversities()
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-    }
-  }, [fetchUniversities])
+  const handleUpdateFaculty = useCallback(
+    async (universityId: string, facultyId: string, payload: FacultyPayload) => {
+      try {
+        await api.request(`/api/universities/${universityId}/faculties/${facultyId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        setError(null)
+        toast.success('Fakultet yangilandi')
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Fakultetni yangilab bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
-  const handleAddFaculty = useCallback(async (universityId: string, formData: FormData) => {
-    const name = (formData.get('name') as string)?.trim()
-    if (!name) return false
-    try {
-      await api.request(`/api/universities/${universityId}/faculties`, {
-        method: 'POST',
-        body: JSON.stringify({ name }),
-      })
-      toast.success('Fakultet qo\'shildi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+  const handleDeleteFaculty = useCallback(
+    async (universityId: string, facultyId: string) => {
+      if (!window.confirm("Fakultetni o'chirishni xohlaysizmi?")) {
+        return false
+      }
 
-  const handleUpdateFaculty = useCallback(async (universityId: string, facultyId: string, formData: FormData) => {
-    const name = (formData.get('name') as string)?.trim()
-    if (!name) return false
-    try {
-      await api.request(`/api/universities/${universityId}/faculties/${facultyId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ name }),
-      })
-      toast.success('Fakultet yangilandi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+      try {
+        await api.request(`/api/universities/${universityId}/faculties/${facultyId}`, {
+          method: 'DELETE',
+        })
+        setError(null)
+        toast.success("Fakultet o'chirildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Fakultetni o'chirib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
-  const handleDeleteFaculty = useCallback(async (universityId: string, facultyId: string, onSuccess?: () => void) => {
-    if (!confirm('Fakultetni o\'chirishni xohlaysizmi?')) return
-    try {
-      await api.request(`/api/universities/${universityId}/faculties/${facultyId}`, { method: 'DELETE' })
-      toast.success('Fakultet o\'chirildi')
-      await fetchUniversities()
-      onSuccess?.()
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-    }
-  }, [fetchUniversities])
+  const handleAddProgram = useCallback(
+    async (universityId: string, payload: ProgramPayload) => {
+      try {
+        await api.request(`/api/universities/${universityId}/programs`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setError(null)
+        toast.success("Dastur qo'shildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
-  const handleAddProgram = useCallback(async (universityId: string, formData: FormData) => {
-    const name = (formData.get('name') as string)?.trim()
-    const degree = formData.get('degree') as string
-    if (!name || !degree) return false
-    const language = (formData.get('language') as string) || 'Turkish'
-    const durationYears = parseInt(formData.get('durationYears') as string, 10) || 4
-    const tuitionFeeRaw = formData.get('tuitionFee') as string
-    const tuitionFee = tuitionFeeRaw ? parseInt(tuitionFeeRaw, 10) : null
-    const currency = (formData.get('currency') as string) || 'USD'
-    try {
-      await api.request(`/api/universities/${universityId}/programs`, {
-        method: 'POST',
-        body: JSON.stringify({ name, degree, language, durationYears, tuitionFee, currency }),
-      })
-      toast.success('Dastur qo\'shildi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+  const handleUpdateProgram = useCallback(
+    async (universityId: string, programId: string, payload: ProgramPayload) => {
+      try {
+        await api.request(`/api/universities/${universityId}/programs/${programId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        setError(null)
+        toast.success('Dastur yangilandi')
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
-  const handleUpdateProgram = useCallback(async (
-    universityId: string,
-    programId: string,
-    formData: FormData
-  ) => {
-    const name = (formData.get('name') as string)?.trim()
-    const degree = (formData.get('degree') as string)?.trim()
-    if (!name || !degree) return false
-    const language = (formData.get('language') as string)?.trim() || 'Turkish'
-    const durationYearsRaw = (formData.get('durationYears') as string)?.trim()
-    const durationYearsNum = durationYearsRaw ? parseInt(durationYearsRaw, 10) : NaN
-    const durationYears = Number.isNaN(durationYearsNum) || durationYearsNum < 1 || durationYearsNum > 10 ? undefined : durationYearsNum
-    const tuitionFeeRaw = (formData.get('tuitionFee') as string)?.trim()
-    const tuitionFee = tuitionFeeRaw === '' || tuitionFeeRaw === undefined ? null : parseInt(tuitionFeeRaw, 10)
-    const currency = (formData.get('currency') as string)?.trim() || 'USD'
-    const body: Record<string, unknown> = { name, degree, language, currency }
-    if (durationYears !== undefined) body.durationYears = durationYears
-    body.tuitionFee = Number.isNaN(tuitionFee as number) ? null : tuitionFee
-    try {
-      await api.request(`/api/universities/${universityId}/programs/${programId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      })
-      toast.success('Dastur yangilandi')
-      await fetchUniversities()
-      return true
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-      return false
-    }
-  }, [fetchUniversities])
+  const handleDeleteProgram = useCallback(
+    async (universityId: string, programId: string) => {
+      if (
+        !window.confirm(
+          "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi."
+        )
+      ) {
+        return false
+      }
 
-  const handleDeleteProgram = useCallback(async (universityId: string, programId: string, onSuccess?: () => void) => {
-    if (!confirm('Dasturni o\'chirishni xohlaysizmi? Ariza qilingan dasturlar o\'chirilmaydi.')) return
-    try {
-      await api.request(`/api/universities/${universityId}/programs/${programId}`, { method: 'DELETE' })
-      toast.success('Dastur o\'chirildi')
-      await fetchUniversities()
-      onSuccess?.()
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : 'Xatolik yuz berdi')
-    }
-  }, [fetchUniversities])
+      try {
+        await api.request(`/api/universities/${universityId}/programs/${programId}`, {
+          method: 'DELETE',
+        })
+        setError(null)
+        toast.success("Dastur o'chirildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
 
   return {
     universities,
+    customFieldDefinitions,
+    permissions,
     loading,
-    fetchUniversities,
+    refreshing,
+    error,
+    refresh: () => hydrate({ silent: true }),
     handleCreate,
-    handleCreateWithDetails,
     handleUpdate,
     handleDelete,
     handleAddFaculty,
@@ -257,5 +361,3 @@ export function useUniversities() {
     handleDeleteProgram,
   }
 }
-
-// Fix: handleUpdate references setEditingUniversity which doesn't exist in hook - remove that line

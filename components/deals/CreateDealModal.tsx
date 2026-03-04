@@ -13,6 +13,10 @@ import type { EditableCustomFieldValue } from './types'
 import { api } from '@/lib/client/api'
 import type { DealCreateInput } from '@/lib/validations/schemas'
 import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+} from '@/lib/client/custom-fields'
+import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
   LABEL_DEAL_NAME,
@@ -63,6 +67,15 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
     e.preventDefault()
     if (!form.title || !form.stageId) return
 
+    const missingRequiredFields = getMissingRequiredCustomFields(
+      form.customFields,
+      form.customFieldValues
+    )
+    if (missingRequiredFields.length > 0) {
+      toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
     form.setLoading(true)
     try {
       const payload: DealCreateInput = {
@@ -72,15 +85,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
         valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
         currency: form.currency,
-        customFields: form.customFields
-          .filter(field => {
-            const cfValue = form.customFieldValues[field.id]
-            return cfValue !== undefined && cfValue !== '' && cfValue !== null
-          })
-          .map(field => ({
-            fieldId: field.id,
-            value: form.customFieldValues[field.id],
-          })),
+        customFields: buildCustomFieldPayload(form.customFieldValues),
       }
       await api.deals.create(payload)
 

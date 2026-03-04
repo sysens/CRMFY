@@ -1,99 +1,342 @@
 import { CustomFieldEntityType, CustomFieldType, Prisma } from "@prisma/client"
 
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+
+import type { AuthContext } from "./auth"
 import { prisma } from "./db"
+import { canAccessEntity, hasResourceActionForAuth } from "./permissions"
+import { ensureDefaultServiceTypes, getServiceTypeByKey } from "./service-types"
+
+type DbClient = Prisma.TransactionClient | typeof prisma
 
 export type CustomFieldValueInput = {
   fieldId: string
   value: unknown
 }
 
-function coerceValue(def: { type: CustomFieldType; optionsJson: unknown }, raw: unknown) {
+export class CustomFieldValidationError extends Error {
+  code: string
+  fieldId?: string
+  fieldLabel?: string
+
+  constructor(code: string, fieldId?: string, fieldLabel?: string) {
+    super(code)
+    this.name = "CustomFieldValidationError"
+    this.code = code
+    this.fieldId = fieldId
+    this.fieldLabel = fieldLabel
+  }
+}
+
+export function normalizeCustomFieldOptions(options: string[] | null | undefined) {
+  if (!options) return []
+  return Array.from(
+    new Set(
+      options
+        .map((option) => option.trim())
+        .filter(Boolean)
+    )
+  )
+}
+
+export function isFilledCustomFieldValue(value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  if (typeof value === "string") return value.trim().length > 0
+  if (typeof value === "number") return !Number.isNaN(value)
+  if (typeof value === "boolean") return true
+  if (value instanceof Date) return !Number.isNaN(value.getTime())
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === "object") {
+    if ("url" in (value as Record<string, unknown>)) {
+      const url = (value as Record<string, unknown>).url
+      return typeof url === "string" && url.trim().length > 0
+    }
+    return Object.keys(value as Record<string, unknown>).length > 0
+  }
+  return false
+}
+
+function getStoredCustomFieldValue(value: {
+  valueString: string | null
+  valueNumber: Prisma.Decimal | number | string | null
+  valueBool: boolean | null
+  valueDate: Date | string | null
+  valueJson: Prisma.JsonValue | null
+}) {
+  if (value.valueString !== null && value.valueString !== undefined) return value.valueString
+  if (value.valueNumber !== null && value.valueNumber !== undefined) return Number(value.valueNumber)
+  if (value.valueBool !== null && value.valueBool !== undefined) return value.valueBool
+  if (value.valueDate !== null && value.valueDate !== undefined) return value.valueDate
+  if (value.valueJson !== null && value.valueJson !== undefined) return value.valueJson
+  return null
+}
+
+function asFieldError(def: { id: string; label: string }, code: string) {
+  return new CustomFieldValidationError(code, def.id, def.label)
+}
+
+function coerceValue(
+  def: { id: string; label: string; type: CustomFieldType; optionsJson: unknown },
+  raw: unknown
+) {
   switch (def.type) {
     case CustomFieldType.text:
     case CustomFieldType.email:
     case CustomFieldType.phone:
     case CustomFieldType.single_select: {
-      if (raw == null) return null
-      const str = String(raw)
-      if (!str.length) return null
+      if (!isFilledCustomFieldValue(raw)) return null
+      const str = String(raw).trim()
+      if (!str) return null
       if (def.type === CustomFieldType.single_select && Array.isArray(def.optionsJson)) {
-        if (!(def.optionsJson as string[]).includes(str)) {
-          throw new Error("invalid_option")
+        const options = normalizeCustomFieldOptions(def.optionsJson as string[])
+        if (!options.includes(str)) {
+          throw asFieldError(def, "invalid_option")
         }
       }
       return { valueString: str }
     }
     case CustomFieldType.number: {
-      if (raw == null || raw === "") return null
+      if (!isFilledCustomFieldValue(raw)) return null
       const num = typeof raw === "number" ? raw : Number(raw)
-      if (Number.isNaN(num)) throw new Error("invalid_number")
+      if (Number.isNaN(num)) {
+        throw asFieldError(def, "invalid_number")
+      }
       return { valueNumber: new Prisma.Decimal(num) }
     }
     case CustomFieldType.boolean: {
-      if (raw == null || raw === "") return null
+      if (raw === null || raw === undefined || raw === "") return null
+      if (typeof raw === "string") {
+        const normalized = raw.trim().toLowerCase()
+        if (["true", "1", "yes", "ha"].includes(normalized)) return { valueBool: true }
+        if (["false", "0", "no", "yo'q", "yoq"].includes(normalized)) return { valueBool: false }
+      }
       return { valueBool: Boolean(raw) }
     }
     case CustomFieldType.date: {
-      if (raw == null || raw === "") return null
-      const d = new Date(raw as string | number | Date)
-      if (Number.isNaN(d.getTime())) throw new Error("invalid_date")
-      return { valueDate: d }
+      if (!isFilledCustomFieldValue(raw)) return null
+      const date = new Date(raw as string | number | Date)
+      if (Number.isNaN(date.getTime())) {
+        throw asFieldError(def, "invalid_date")
+      }
+      return { valueDate: date }
     }
     case CustomFieldType.multi_select: {
-      if (raw == null) return null
-      const arr = Array.isArray(raw) ? raw : [raw]
-      const values = arr.map((v) => String(v))
+      if (!isFilledCustomFieldValue(raw)) return null
+      const values = Array.from(
+        new Set(
+          (Array.isArray(raw) ? raw : [raw])
+            .map((value) => String(value).trim())
+            .filter(Boolean)
+        )
+      )
+      if (values.length === 0) return null
       if (Array.isArray(def.optionsJson)) {
-        for (const v of values) {
-          if (!(def.optionsJson as string[]).includes(v)) throw new Error("invalid_option")
+        const options = normalizeCustomFieldOptions(def.optionsJson as string[])
+        for (const value of values) {
+          if (!options.includes(value)) {
+            throw asFieldError(def, "invalid_option")
+          }
         }
       }
       return { valueJson: values }
     }
     case CustomFieldType.file: {
-      if (raw == null) return null
-      if (typeof raw === "string") return { valueString: raw }
-      if (typeof raw === "object" && raw !== null) {
-        const rawObj = raw as Record<string, unknown>
-        const res: Record<string, unknown> = { valueJson: rawObj }
-        if (typeof rawObj.text === 'string') {
-          res.valueString = rawObj.text
-        }
-        return res
+      if (!isFilledCustomFieldValue(raw)) return null
+      if (typeof raw === "string") {
+        return { valueString: raw.trim() || null }
       }
-      return null
+      if (typeof raw === "object" && raw !== null) {
+        const fileValue = raw as Record<string, unknown>
+        if (typeof fileValue.url !== "string" || !fileValue.url.trim()) {
+          throw asFieldError(def, "invalid_file")
+        }
+        const result: Record<string, unknown> = {
+          valueJson: {
+            url: fileValue.url.trim(),
+            ...(typeof fileValue.text === "string" && fileValue.text.trim()
+              ? { text: fileValue.text.trim() }
+              : {}),
+          },
+        }
+        if (typeof fileValue.text === "string" && fileValue.text.trim()) {
+          result.valueString = fileValue.text.trim()
+        }
+        return result as {
+          valueString?: string
+          valueJson: Prisma.InputJsonValue
+        }
+      }
+      throw asFieldError(def, "invalid_file")
     }
     default:
       return null
   }
 }
 
-export async function upsertCustomFieldValues(params: {
+export async function getCustomFieldDefinitionsForService(params: {
   workspaceId: string
   entityType: CustomFieldEntityType
-  entityId: string
-  values: CustomFieldValueInput[]
+  serviceTypeKey?: string
+  db?: DbClient
 }) {
-  const { workspaceId, entityType, entityId, values } = params
-  if (!values || values.length === 0) return
+  const {
+    workspaceId,
+    entityType,
+    serviceTypeKey = GENERAL_SERVICE_TYPE_KEY,
+    db = prisma,
+  } = params
 
-  const fieldIds = values.map((v) => v.fieldId)
-  const defs = await prisma.customFieldDefinition.findMany({
-    where: { workspaceId, entityType, id: { in: fieldIds } },
+  await ensureDefaultServiceTypes(workspaceId, db)
+  const serviceType = await getServiceTypeByKey(workspaceId, serviceTypeKey, db)
+  if (!serviceType) {
+    return []
+  }
+
+  return db.customFieldDefinition.findMany({
+    where: {
+      workspaceId,
+      entityType,
+      serviceTypeId: serviceType.id,
+      deletedAt: null,
+    },
+    include: {
+      serviceType: true,
+    },
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+  })
+}
+
+export async function assertRequiredCustomFields(params: {
+  workspaceId: string
+  entityType: CustomFieldEntityType
+  values: CustomFieldValueInput[]
+  serviceTypeKey?: string
+  entityId?: string
+  db?: DbClient
+}) {
+  const {
+    workspaceId,
+    entityType,
+    values,
+    serviceTypeKey = GENERAL_SERVICE_TYPE_KEY,
+    entityId,
+    db = prisma,
+  } = params
+
+  const definitions = await getCustomFieldDefinitionsForService({
+    workspaceId,
+    entityType,
+    serviceTypeKey,
+    db,
   })
 
-  const defMap = new Map(defs.map((d) => [d.id, d]))
-  for (const v of values) {
-    if (!defMap.has(v.fieldId)) {
-      throw new Error("field_not_found")
+  if (definitions.length === 0) return
+
+  const relevantFieldIds = definitions.map((definition) => definition.id)
+  const existingValueMap = new Map<string, unknown>()
+
+  if (entityId) {
+    const existingValues = await db.customFieldValue.findMany({
+      where: {
+        workspaceId,
+        entityType,
+        entityId,
+        fieldId: { in: relevantFieldIds },
+      },
+      select: {
+        fieldId: true,
+        valueString: true,
+        valueNumber: true,
+        valueBool: true,
+        valueDate: true,
+        valueJson: true,
+      },
+    })
+
+    for (const value of existingValues) {
+      existingValueMap.set(value.fieldId, getStoredCustomFieldValue(value))
     }
   }
 
-  const createRows = [] as Prisma.CustomFieldValueCreateManyInput[]
-  for (const input of values) {
-    const def = defMap.get(input.fieldId)!
-    const coerced = coerceValue(def, input.value)
-    if (!coerced) continue
+  const inputValueMap = new Map(values.map((value) => [value.fieldId, value.value]))
+
+  for (const definition of definitions) {
+    if (!definition.required) continue
+    const candidateValue = inputValueMap.has(definition.id)
+      ? inputValueMap.get(definition.id)
+      : existingValueMap.get(definition.id)
+
+    if (!isFilledCustomFieldValue(candidateValue)) {
+      throw new CustomFieldValidationError(
+        "required_field_missing",
+        definition.id,
+        definition.label
+      )
+    }
+  }
+}
+
+async function persistCustomFieldValues(
+  db: DbClient,
+  workspaceId: string,
+  entityType: CustomFieldEntityType,
+  entityId: string,
+  values: CustomFieldValueInput[],
+  serviceTypeKey?: string
+) {
+  const dedupedValues = Array.from(new Map(values.map((value) => [value.fieldId, value])).values())
+  const fieldIds = dedupedValues.map((value) => value.fieldId)
+  let serviceTypeId: string | undefined
+
+  if (serviceTypeKey) {
+    await ensureDefaultServiceTypes(workspaceId, db)
+    const serviceType = await getServiceTypeByKey(workspaceId, serviceTypeKey, db)
+    if (!serviceType) {
+      throw new CustomFieldValidationError("field_not_found")
+    }
+    serviceTypeId = serviceType.id
+  }
+
+  const definitions = await db.customFieldDefinition.findMany({
+    where: {
+      workspaceId,
+      entityType,
+      id: { in: fieldIds },
+      ...(serviceTypeId ? { serviceTypeId } : {}),
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      label: true,
+      type: true,
+      optionsJson: true,
+      required: true,
+    },
+  })
+
+  const definitionMap = new Map(definitions.map((definition) => [definition.id, definition]))
+  for (const value of dedupedValues) {
+    if (!definitionMap.has(value.fieldId)) {
+      throw new CustomFieldValidationError("field_not_found", value.fieldId)
+    }
+  }
+
+  const createRows: Prisma.CustomFieldValueCreateManyInput[] = []
+  for (const input of dedupedValues) {
+    const definition = definitionMap.get(input.fieldId)!
+    const coerced = coerceValue(definition, input.value)
+
+    if (!coerced) {
+      if (definition.required) {
+        throw new CustomFieldValidationError(
+          "required_field_missing",
+          definition.id,
+          definition.label
+        )
+      }
+      continue
+    }
+
     createRows.push({
       workspaceId,
       entityType,
@@ -103,12 +346,208 @@ export async function upsertCustomFieldValues(params: {
     })
   }
 
-  await prisma.$transaction([
-    prisma.customFieldValue.deleteMany({
-      where: { workspaceId, entityType, entityId, fieldId: { in: fieldIds } },
-    }),
-    ...(createRows.length
-      ? [prisma.customFieldValue.createMany({ data: createRows })]
-      : []),
-  ])
+  await db.customFieldValue.deleteMany({
+    where: {
+      workspaceId,
+      entityType,
+      entityId,
+      fieldId: { in: fieldIds },
+    },
+  })
+
+  if (createRows.length > 0) {
+    await db.customFieldValue.createMany({
+      data: createRows,
+    })
+  }
+}
+
+export async function upsertCustomFieldValues(params: {
+  workspaceId: string
+  entityType: CustomFieldEntityType
+  entityId: string
+  values: CustomFieldValueInput[]
+  serviceTypeKey?: string
+  db?: DbClient
+}) {
+  const {
+    workspaceId,
+    entityType,
+    entityId,
+    values,
+    serviceTypeKey,
+    db = prisma,
+  } = params
+  if (!values || values.length === 0) return
+
+  if (db === prisma) {
+    await prisma.$transaction(async (tx) => {
+      await persistCustomFieldValues(tx, workspaceId, entityType, entityId, values, serviceTypeKey)
+    })
+    return
+  }
+
+  await persistCustomFieldValues(db, workspaceId, entityType, entityId, values, serviceTypeKey)
+}
+
+export async function findInUseRemovedSelectOptions(params: {
+  fieldId: string
+  nextOptions: string[]
+  db?: DbClient
+}) {
+  const { fieldId, nextOptions, db = prisma } = params
+  const allowedOptions = new Set(normalizeCustomFieldOptions(nextOptions))
+  const values = await db.customFieldValue.findMany({
+    where: { fieldId },
+    select: {
+      valueString: true,
+      valueJson: true,
+    },
+  })
+
+  const removedOptions = new Set<string>()
+
+  for (const value of values) {
+    if (typeof value.valueString === "string" && value.valueString && !allowedOptions.has(value.valueString)) {
+      removedOptions.add(value.valueString)
+    }
+
+    if (Array.isArray(value.valueJson)) {
+      for (const option of value.valueJson) {
+        if (typeof option === "string" && option && !allowedOptions.has(option)) {
+          removedOptions.add(option)
+        }
+      }
+    }
+  }
+
+  return Array.from(removedOptions).sort((left, right) => left.localeCompare(right))
+}
+
+export async function ensureCustomFieldEntityEditable(
+  auth: AuthContext,
+  entityType: CustomFieldEntityType,
+  entityId: string
+) {
+  if (!auth.workspace || !auth.membership) {
+    return { ok: false as const, status: 401, error: "Unauthorized" }
+  }
+
+  switch (entityType) {
+    case CustomFieldEntityType.contact: {
+      if (!(await hasResourceActionForAuth(auth, "contacts", "edit"))) {
+        return { ok: false as const, status: 403, error: "Missing permission: contacts:edit" }
+      }
+
+      const contact = await prisma.contact.findFirst({
+        where: {
+          id: entityId,
+          workspaceId: auth.workspace.id,
+          deletedAt: null,
+        },
+        select: { id: true, ownerId: true },
+      })
+      if (!contact) {
+        return { ok: false as const, status: 404, error: "Contact not found" }
+      }
+      if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
+        return { ok: false as const, status: 403, error: "No permission to edit this contact" }
+      }
+      return { ok: true as const }
+    }
+    case CustomFieldEntityType.deal: {
+      if (!(await hasResourceActionForAuth(auth, "deals", "edit"))) {
+        return { ok: false as const, status: 403, error: "Missing permission: deals:edit" }
+      }
+
+      const deal = await prisma.deal.findFirst({
+        where: {
+          id: entityId,
+          workspaceId: auth.workspace.id,
+          deletedAt: null,
+        },
+        select: { id: true, ownerId: true },
+      })
+      if (!deal) {
+        return { ok: false as const, status: 404, error: "Deal not found" }
+      }
+      if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
+        return { ok: false as const, status: 403, error: "No permission to edit this deal" }
+      }
+      return { ok: true as const }
+    }
+    case CustomFieldEntityType.lead: {
+      if (!(await hasResourceActionForAuth(auth, "leads", "edit"))) {
+        return { ok: false as const, status: 403, error: "Missing permission: leads:edit" }
+      }
+
+      const lead = await prisma.lead.findFirst({
+        where: {
+          id: entityId,
+          workspaceId: auth.workspace.id,
+          deletedAt: null,
+        },
+        select: { id: true, ownerId: true },
+      })
+      if (!lead) {
+        return { ok: false as const, status: 404, error: "Lead not found" }
+      }
+      if (!(await canAccessEntity(auth, lead, "leads:edit_all"))) {
+        return { ok: false as const, status: 403, error: "No permission to edit this lead" }
+      }
+      return { ok: true as const }
+    }
+    case CustomFieldEntityType.university: {
+      if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
+        return { ok: false as const, status: 403, error: "Missing permission: universities:edit" }
+      }
+
+      const university = await prisma.university.findFirst({
+        where: {
+          id: entityId,
+          workspaceId: auth.workspace.id,
+        },
+        select: { id: true },
+      })
+      if (!university) {
+        return { ok: false as const, status: 404, error: "University not found" }
+      }
+      return { ok: true as const }
+    }
+    default:
+      return { ok: false as const, status: 400, error: "Unsupported entity type" }
+  }
+}
+
+export function getCustomFieldValidationMessage(error: unknown) {
+  if (!(error instanceof CustomFieldValidationError)) {
+    return "Custom field validation failed"
+  }
+
+  switch (error.code) {
+    case "required_field_missing":
+      return error.fieldLabel
+        ? `"${error.fieldLabel}" maydoni majburiy`
+        : "Majburiy custom field to'ldirilmagan"
+    case "invalid_option":
+      return error.fieldLabel
+        ? `"${error.fieldLabel}" uchun noto'g'ri variant tanlandi`
+        : "Tanlangan variant noto'g'ri"
+    case "invalid_number":
+      return error.fieldLabel
+        ? `"${error.fieldLabel}" uchun raqam noto'g'ri`
+        : "Raqam qiymati noto'g'ri"
+    case "invalid_date":
+      return error.fieldLabel
+        ? `"${error.fieldLabel}" uchun sana noto'g'ri`
+        : "Sana qiymati noto'g'ri"
+    case "invalid_file":
+      return error.fieldLabel
+        ? `"${error.fieldLabel}" uchun fayl noto'g'ri`
+        : "Fayl qiymati noto'g'ri"
+    case "field_not_found":
+      return "Custom field topilmadi"
+    default:
+      return "Custom field validation failed"
+  }
 }

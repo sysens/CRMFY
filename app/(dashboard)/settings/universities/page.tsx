@@ -1,18 +1,20 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search } from 'lucide-react'
+import { RefreshCw, Search } from 'lucide-react'
+import { toast } from 'sonner'
+
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
-  useUniversities,
   UniversitiesTable,
+  useUniversities,
 } from '@/components/universities'
-import type { University } from '@/components/universities'
-import type { UniversityTableRow } from '@/components/universities'
+import type { University, UniversityTableRow } from '@/components/universities'
 
 export default function UniversitiesPage() {
   const router = useRouter()
@@ -22,8 +24,13 @@ export default function UniversitiesPage() {
 
   const {
     universities,
+    customFieldDefinitions,
+    permissions,
     loading,
-    handleCreateWithDetails,
+    refreshing,
+    error,
+    refresh,
+    handleCreate,
     handleUpdate,
     handleDelete,
     handleAddFaculty,
@@ -35,21 +42,31 @@ export default function UniversitiesPage() {
   } = useUniversities()
 
   useEffect(() => {
-    if (editingUniversity && universities.length > 0) {
-      const fresh = universities.find((u) => u.id === editingUniversity.id)
-      if (fresh) setEditingUniversity(fresh)
-    }
-  }, [universities, editingUniversity?.id])
+    if (!editingUniversity) return
 
-  const filteredUniversities: UniversityTableRow[] = universities.filter((u) =>
-    u.name.toLowerCase().includes(search.toLowerCase())
+    const nextUniversity = universities.find((university) => university.id === editingUniversity.id)
+    if (nextUniversity) {
+      setEditingUniversity(nextUniversity)
+    }
+  }, [editingUniversity, universities])
+
+  const filteredUniversities: UniversityTableRow[] = useMemo(
+    () =>
+      universities.filter((university) =>
+        university.name.toLowerCase().includes(search.toLowerCase())
+      ),
+    [search, universities]
   )
 
   const handleUniversityClick = useCallback(
     (universityId: string) => {
+      if (!permissions.canViewApplications) {
+        toast.error("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
+        return
+      }
       router.push(`/settings/universities/${universityId}/students`)
     },
-    [router]
+    [permissions.canViewApplications, router]
   )
 
   if (loading) {
@@ -72,26 +89,63 @@ export default function UniversitiesPage() {
     )
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+  if (!permissions.canView) {
+    return (
+      <div className="space-y-4">
         <div>
           <h1 className="text-2xl font-bold">Universitetlar</h1>
           <p className="text-muted-foreground">Hamkor universitetlar va dasturlar</p>
         </div>
-        <CreateUniversityDialog
-          open={isCreateOpen}
-          onOpenChange={setIsCreateOpen}
-          onSubmit={handleCreateWithDetails}
-        />
+        <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error ?? "Bu bo'limga kirish huquqingiz yo'q."}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold">Universitetlar</h1>
+          <p className="text-muted-foreground">
+            Hamkor universitetlar, dasturlar va universitetga tegishli maxsus maydonlarni boshqaring.
+          </p>
+          {!permissions.canViewApplications ? (
+            <p className="text-sm text-muted-foreground">
+              Eslatma: sizda `applications:view` huquqi yo'q, shuning uchun talabalar/arizalar
+              sahifasiga o'tish cheklangan.
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            Yangilash
+          </Button>
+          <CreateUniversityDialog
+            open={isCreateOpen}
+            canCreate={permissions.canCreate}
+            customFieldDefinitions={customFieldDefinitions}
+            onOpenChange={setIsCreateOpen}
+            onSubmit={handleCreate}
+          />
+        </div>
       </div>
 
+      {error ? (
+        <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
+
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="Qidirish..."
+          placeholder="Universitet nomi bo'yicha qidirish..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(event) => setSearch(event.target.value)}
           className="pl-10"
         />
       </div>
@@ -99,20 +153,29 @@ export default function UniversitiesPage() {
       <UniversitiesTable
         rows={filteredUniversities}
         onUniversityClick={handleUniversityClick}
-        actions={{
-          onEdit: setEditingUniversity,
-          onDelete: handleDelete,
-        }}
+        actions={
+          permissions.canEdit || permissions.canDelete
+            ? {
+                onEdit: permissions.canEdit ? setEditingUniversity : undefined,
+                onDelete: permissions.canDelete ? (id) => void handleDelete(id) : undefined,
+              }
+            : undefined
+        }
       />
 
-      {filteredUniversities.length === 0 && (
-        <div className="text-center py-12 text-muted-foreground">
-          Universitetlar topilmadi
+      {filteredUniversities.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-muted-foreground">
+          {search.trim()
+            ? "Qidiruv bo'yicha universitet topilmadi"
+            : "Hozircha universitetlar qo'shilmagan"}
         </div>
-      )}
+      ) : null}
 
       <EditUniversityDialog
         university={editingUniversity}
+        canEdit={permissions.canEdit}
+        canDelete={permissions.canDelete}
+        customFieldDefinitions={customFieldDefinitions}
         onOpenChange={(open) => !open && setEditingUniversity(null)}
         onSubmit={handleUpdate}
         onAddFaculty={handleAddFaculty}

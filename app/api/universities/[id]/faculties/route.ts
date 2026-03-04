@@ -2,6 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
@@ -31,8 +32,8 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
-  if (!(await hasResourceActionForAuth(auth, "universities", "create"))) {
-    return forbidden("Missing permission: universities:create")
+  if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
+    return forbidden("Missing permission: universities:edit")
   }
 
   const parsed = facultyCreateSchema.safeParse(await req.json().catch(() => null))
@@ -48,5 +49,6 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const faculty = await prisma.faculty.create({
     data: { universityId: params!.id, name: parsed.data.name },
   })
+  await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ faculty }, 201)
 })

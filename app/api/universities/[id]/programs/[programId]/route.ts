@@ -10,6 +10,7 @@ import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programUpdateSchema = z.object({
   name: z.string().min(2).max(200).optional(),
+  facultyId: z.string().cuid().optional().nullable(),
   degree: z.nativeEnum(ProgramDegree).optional(),
   language: z.string().optional(),
   durationYears: z.number().int().min(1).max(10).optional(),
@@ -39,6 +40,19 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     },
   })
   if (!program) return notFound("Program not found")
+
+  if (parsed.data.facultyId) {
+    const faculty = await prisma.faculty.findFirst({
+      where: {
+        id: parsed.data.facultyId,
+        universityId: params?.id,
+      },
+      select: { id: true },
+    })
+    if (!faculty) {
+      return badRequest("Faculty not found")
+    }
+  }
 
   const updated = await prisma.program.update({
     where: { id: params!.programId },

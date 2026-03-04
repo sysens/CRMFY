@@ -43,7 +43,10 @@ export async function getCachedUniversities(workspaceId: string) {
           faculties: { orderBy: { name: "asc" } },
           programs: {
             where: { isActive: true },
-            orderBy: { name: "asc" },
+            include: {
+              faculty: true,
+            },
+            orderBy: [{ name: "asc" }],
           },
         },
         orderBy: { name: "asc" },

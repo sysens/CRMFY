@@ -7,6 +7,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { 
   Deal, 
   EditableCustomFieldValue,
@@ -103,7 +104,7 @@ export function useCustomFields({
     try {
       const payload = createCustomFieldPayload(fieldId, fieldType, value, deal.id)
 
-      const res = await fetch(API_CUSTOM_FIELDS, {
+      const res = await fetchWithCsrf(API_CUSTOM_FIELDS, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

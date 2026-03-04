@@ -58,6 +58,7 @@ enum CustomFieldEntityType {
   contact
   deal
   lead
+  university
 }
 
 enum CustomFieldType {

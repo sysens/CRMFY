@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
+import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
@@ -30,13 +31,15 @@ export function useCreateDealForm() {
       controller.abort()
     }, FETCH_TIMEOUT_MS)
 
-    fetch('/api/custom-fields/definitions?entityType=deal', {
-      signal: controller.signal,
-    })
-      .then(res => res.json())
-      .then(data => setCustomFields(data.definitions || []))
-      .catch((err) => {
-        if (err.name !== 'AbortError') {
+    api.request<{ definitions?: CustomFieldDefinition[] }>(
+      '/api/custom-fields/definitions?entityType=deal&serviceTypeKey=general',
+      {
+        signal: controller.signal,
+      }
+    )
+      .then((data: { definitions?: CustomFieldDefinition[] }) => setCustomFields(data.definitions || []))
+      .catch((err: unknown) => {
+        if (!(err instanceof Error) || err.name !== 'AbortError') {
           Sentry.captureException(err, {
             tags: { component: 'CreateDealModal', action: 'fetch-custom-fields' },
           })

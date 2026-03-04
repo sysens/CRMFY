@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+
 import type { ApplicationTableRow } from './table-types'
 
 export interface StudentDetailModalProps {
@@ -19,7 +20,7 @@ function DetailRow({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-sm">{value ?? '—'}</span>
+      <span className="text-sm">{value ?? '-'}</span>
     </div>
   )
 }
@@ -37,7 +38,7 @@ export function StudentDetailModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>O&apos;quvchi ma&apos;lumotlari</DialogTitle>
+          <DialogTitle>O'quvchi ma'lumotlari</DialogTitle>
         </DialogHeader>
         <div className="grid gap-4 py-2">
           <DetailRow label="Ism" value={application.contact.name} />
@@ -46,27 +47,24 @@ export function StudentDetailModal({
           <DetailRow label="Universitet" value={application.university.name} />
           <DetailRow label="Shahar" value={application.university.city} />
           <DetailRow label="Dastur" value={application.program.name} />
+          <DetailRow label="Fakultet" value={application.program.faculty?.name ?? null} />
           <DetailRow label="Daraja" value={application.program.degree} />
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">Ariza holati</span>
             <Badge variant="outline">{application.status}</Badge>
           </div>
-          {stage && (
+          {stage ? (
             <div className="flex flex-col gap-1">
               <span className="text-xs text-muted-foreground">Deal bosqichi</span>
               <Badge
                 variant="secondary"
-                className="border-0 w-fit"
-                style={
-                  stage.color
-                    ? { backgroundColor: `${stage.color}20`, color: stage.color }
-                    : undefined
-                }
+                className="w-fit border-0"
+                style={stage.color ? { backgroundColor: `${stage.color}20`, color: stage.color } : undefined}
               >
                 {stage.name}
               </Badge>
             </div>
-          )}
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

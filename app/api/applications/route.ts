@@ -53,7 +53,20 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       include: {
         contact: { select: { id: true, name: true, email: true, phone: true } },
         university: { select: { id: true, name: true, city: true } },
-        program: { select: { id: true, name: true, degree: true } },
+        program: {
+          select: {
+            id: true,
+            name: true,
+            degree: true,
+            facultyId: true,
+            faculty: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
+        },
         payments: true,
         deal: {
           select: {

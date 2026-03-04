@@ -1,39 +1,56 @@
+import { CustomFieldEntityType } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
-import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
+import { serializeUniversityWithMetrics } from "@/lib/server/universities"
+import { customFieldValueSchema } from "@/lib/validations/schemas"
+import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 const universityUpdateSchema = z.object({
-  name: z.string().min(2).max(200).optional(),
-  country: z.string().optional(),
-  city: z.string().min(2).max(100).optional(),
+  name: z.string().trim().min(2).max(200).optional(),
+  country: z.string().trim().min(2).max(120).optional(),
+  city: z.string().trim().min(2).max(120).optional(),
   website: z.string().url().optional().nullable(),
   logoUrl: z.string().url().optional().nullable(),
-  description: z.string().optional().nullable(),
+  description: z.string().trim().max(4000).optional().nullable(),
   isActive: z.boolean().optional(),
+  customFields: z.array(customFieldValueSchema).optional(),
 })
 
 type Params = { id: string }
 
-export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
     return forbidden("Missing permission: universities:view")
   }
 
-  const university = await prisma.university.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
-    include: {
-      faculties: { orderBy: { name: "asc" } },
-      programs: { orderBy: { name: "asc" } },
-      _count: { select: { applications: true } },
-    },
-  })
+  const university = await serializeUniversityWithMetrics(auth.workspace.id, () =>
+    prisma.university.findFirst({
+      where: { id: params?.id, workspaceId: auth.workspace.id },
+      include: {
+        faculties: { orderBy: { name: "asc" } },
+        programs: {
+          include: { faculty: true },
+          orderBy: [{ name: "asc" }],
+        },
+      },
+    })
+  )
 
-  if (!university) return notFound("University not found")
+  if (!university) {
+    return notFound("University not found")
+  }
+
   return jsonSuccess({ university })
 })
 
@@ -48,29 +65,86 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   const workspaceId = auth.workspace.id
+  const universityId = params?.id
   const existing = await prisma.university.findFirst({
-    where: { id: params?.id, workspaceId },
+    where: { id: universityId, workspaceId },
+    select: { id: true, name: true },
   })
-  if (!existing) return notFound("University not found")
+  if (!existing) {
+    return notFound("University not found")
+  }
 
   if (parsed.data.name && parsed.data.name !== existing.name) {
     const duplicate = await prisma.university.findUnique({
-      where: { workspaceId_name: { workspaceId, name: parsed.data.name } },
+      where: {
+        workspaceId_name: {
+          workspaceId,
+          name: parsed.data.name,
+        },
+      },
+      select: { id: true },
     })
-    if (duplicate) return badRequest("University with this name already exists")
+    if (duplicate) {
+      return badRequest("University with this name already exists")
+    }
   }
 
-  const university = await prisma.university.update({
-    where: { id: params?.id },
-    data: parsed.data,
-    include: { programs: true, faculties: true },
-  })
+  try {
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: CustomFieldEntityType.university,
+      entityId: universityId,
+      values: parsed.data.customFields ?? [],
+      serviceTypeKey: UNIVERSITY_SERVICE_TYPE_KEY,
+    })
+
+    await prisma.$transaction(async (tx) => {
+      const { customFields, ...updateData } = parsed.data
+
+      if (Object.keys(updateData).length > 0) {
+        await tx.university.update({
+          where: { id: universityId },
+          data: updateData,
+        })
+      }
+
+      if (customFields) {
+        await upsertCustomFieldValues({
+          db: tx,
+          workspaceId,
+          entityType: CustomFieldEntityType.university,
+          entityId: universityId!,
+          values: customFields,
+          serviceTypeKey: UNIVERSITY_SERVICE_TYPE_KEY,
+        })
+      }
+    })
+  } catch (error) {
+    return badRequest(getCustomFieldValidationMessage(error))
+  }
 
   await invalidateUniversitiesCache(workspaceId)
+  const university = await serializeUniversityWithMetrics(workspaceId, () =>
+    prisma.university.findFirst({
+      where: { id: universityId, workspaceId },
+      include: {
+        faculties: { orderBy: { name: "asc" } },
+        programs: {
+          include: { faculty: true },
+          orderBy: [{ name: "asc" }],
+        },
+      },
+    })
+  )
+
+  if (!university) {
+    return notFound("University not found")
+  }
+
   return jsonSuccess({ university })
 })
 
-export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
+export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
     return forbidden("Missing permission: universities:delete")
   }
@@ -81,7 +155,9 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
     include: { _count: { select: { applications: true } } },
   })
 
-  if (!university) return notFound("University not found")
+  if (!university) {
+    return notFound("University not found")
+  }
 
   if (university._count.applications > 0) {
     return badRequest("Cannot delete university with existing applications")

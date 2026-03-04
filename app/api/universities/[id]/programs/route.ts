@@ -10,6 +10,7 @@ import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programCreateSchema = z.object({
   name: z.string().min(2).max(200),
+  facultyId: z.string().cuid().optional().nullable(),
   degree: z.nativeEnum(ProgramDegree),
   language: z.string().default("Turkish"),
   durationYears: z.number().int().min(1).max(10).default(4),
@@ -17,10 +18,6 @@ const programCreateSchema = z.object({
   currency: z.string().default("USD"),
   description: z.string().optional().nullable(),
   requirements: z.string().optional().nullable(),
-})
-
-const programUpdateSchema = programCreateSchema.partial().extend({
-  isActive: z.boolean().optional(),
 })
 
 type Params = { id: string }
@@ -37,6 +34,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 
   const programs = await prisma.program.findMany({
     where: { universityId: params?.id },
+    include: { faculty: true },
     orderBy: { name: "asc" },
   })
 
@@ -44,8 +42,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
-  if (!(await hasResourceActionForAuth(auth, "universities", "create"))) {
-    return forbidden("Missing permission: universities:create")
+  if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
+    return forbidden("Missing permission: universities:edit")
   }
 
   const parsed = programCreateSchema.safeParse(await req.json().catch(() => null))
@@ -58,9 +56,23 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   })
   if (!university) return notFound("University not found")
 
+  if (parsed.data.facultyId) {
+    const faculty = await prisma.faculty.findFirst({
+      where: {
+        id: parsed.data.facultyId,
+        universityId: params?.id,
+      },
+      select: { id: true },
+    })
+    if (!faculty) {
+      return badRequest("Faculty not found")
+    }
+  }
+
   const program = await prisma.program.create({
     data: {
       universityId: params?.id!,
+      facultyId: parsed.data.facultyId ?? null,
       ...parsed.data,
     },
   })

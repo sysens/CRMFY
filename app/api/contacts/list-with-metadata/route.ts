@@ -3,6 +3,8 @@ import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { getServiceTypeByKey } from "@/lib/server/service-types"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
 
@@ -58,7 +60,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     total,
     contacts,
     leadSources,
-    customFieldDefinitions,
+    generalServiceType,
     members
   ] = await Promise.all([
     prisma.contact.count({ where }),
@@ -109,19 +111,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       select: { id: true, name: true, slug: true },
       orderBy: { name: "asc" },
     }),
-    prisma.customFieldDefinition.findMany({
-      where: { workspaceId, entityType: CustomFieldEntityType.contact },
-      select: {
-        id: true,
-        key: true,
-        label: true,
-        type: true,
-        optionsJson: true,
-        required: true,
-        order: true,
-      },
-      orderBy: { order: "asc" },
-    }),
+    getServiceTypeByKey(workspaceId, GENERAL_SERVICE_TYPE_KEY),
     prisma.workspaceMember.findMany({
       where: {
         workspaceId,
@@ -139,6 +129,26 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   ])
 
   const contactIds = contacts.map((c) => c.id)
+  const customFieldDefinitions = generalServiceType
+    ? await prisma.customFieldDefinition.findMany({
+        where: {
+          workspaceId,
+          entityType: CustomFieldEntityType.contact,
+          serviceTypeId: generalServiceType.id,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          key: true,
+          label: true,
+          type: true,
+          optionsJson: true,
+          required: true,
+          order: true,
+        },
+        orderBy: { order: "asc" },
+      })
+    : []
 
   const customFieldsData =
     contactIds.length > 0

@@ -1,0 +1,83 @@
+import { CustomFieldEntityType, Prisma } from "@prisma/client"
+
+import { prisma } from "./db"
+import {
+  serializeEntitiesWithCustomFields,
+  serializeEntityWithCustomFields,
+} from "./serialization"
+
+type UniversityEntity = { id: string }
+
+export async function getUniversityUniqueStudentCounts(
+  workspaceId: string,
+  universityIds: string[]
+) {
+  if (universityIds.length === 0) {
+    return new Map<string, number>()
+  }
+
+  const groupedRows = await prisma.application.groupBy({
+    by: ["universityId", "contactId"],
+    where: {
+      workspaceId,
+      universityId: { in: universityIds },
+    },
+  })
+
+  const counts = new Map<string, number>()
+  for (const row of groupedRows) {
+    counts.set(row.universityId, (counts.get(row.universityId) ?? 0) + 1)
+  }
+
+  return counts
+}
+
+export async function serializeUniversityListWithMetrics<T extends UniversityEntity>(
+  workspaceId: string,
+  universities: T[]
+) {
+  const [serializedUniversities, uniqueStudentCounts] = await Promise.all([
+    serializeEntitiesWithCustomFields(
+      CustomFieldEntityType.university,
+      workspaceId,
+      universities
+    ),
+    getUniversityUniqueStudentCounts(
+      workspaceId,
+      universities.map((university) => university.id)
+    ),
+  ])
+
+  return serializedUniversities.map((university) => ({
+    ...university,
+    uniqueStudentCount: uniqueStudentCounts.get(university.id) ?? 0,
+  }))
+}
+
+export async function serializeUniversityWithMetrics<T extends UniversityEntity>(
+  workspaceId: string,
+  findUniversity: () => Promise<T | null>
+) {
+  const serializedUniversity = await serializeEntityWithCustomFields(
+    CustomFieldEntityType.university,
+    workspaceId,
+    findUniversity
+  )
+
+  if (!serializedUniversity) {
+    return null
+  }
+
+  const uniqueStudentCount = await prisma.application.groupBy({
+    by: ["contactId"],
+    where: {
+      workspaceId,
+      universityId: serializedUniversity.id,
+    },
+  })
+
+  return {
+    ...serializedUniversity,
+    uniqueStudentCount: uniqueStudentCount.length,
+  }
+}

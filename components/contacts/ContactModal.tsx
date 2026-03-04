@@ -9,6 +9,10 @@ import { api } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+} from '@/lib/client/custom-fields';
 
 interface ContactModalProps {
   contact: Contact | null;
@@ -17,7 +21,7 @@ interface ContactModalProps {
   onSaved: () => void;
 }
 
-type CustomFieldInputValue = string | number | boolean | string[] | { url: string; text: string } | null;
+type CustomFieldInputValue = string | number | boolean | string[] | { url: string; text?: string } | null;
 
 interface WorkspaceMember {
   user: {
@@ -94,14 +98,13 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     setSaving(true);
 
     try {
-      const cfValues: { fieldId: string; value: string | number | boolean | string[] }[] = [];
-      for (const [fieldId, value] of Object.entries(customValues)) {
-        if (value !== '' && value !== undefined && value !== null) {
-          if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || Array.isArray(value)) {
-            cfValues.push({ fieldId, value });
-          }
-        }
+      const missingRequiredFields = getMissingRequiredCustomFields(customFields, customValues);
+      if (missingRequiredFields.length > 0) {
+        setError(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`);
+        return;
       }
+
+      const cfValues = buildCustomFieldPayload(customValues);
 
         if (isEditing) {
           const payload: UpdateContactPayload = {

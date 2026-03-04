@@ -15,13 +15,18 @@ import {
   upsertIdentitiesForContact,
   type ContactIdentityInput,
 } from "@/lib/server/contacts"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactService } from "@/lib/server/services/contact/contact.service"
 import { serializeEntityWithCustomFields, serializeEntitiesWithCustomFields } from "@/lib/server/serialization"
 import { logger } from "@/lib/server/logger"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
@@ -284,8 +289,7 @@ async function handleContactRelations(
         entityType: CustomFieldEntityType.contact,
         entityId: contactId,
         values: customFields,
-      }).catch((err) => {
-        logger.error({ err, contactId, workspaceId }, "Failed to upsert custom field values")
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
       })
       : Promise.resolve()
 
@@ -338,6 +342,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const validated = await validateContactRequest(body, workspaceId)
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: CustomFieldEntityType.contact,
+      entityId: validated.dedupedContact?.id,
+      values: body.customFields ?? [],
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
     const { contactId, isDeduped } = await createOrUpdateContact(workspaceId, auth.user.id, body, validated)
     await handleContactRelations(workspaceId, contactId, validated.identities, body.customFields)
     await invalidateEntityCache("contacts", workspaceId)
@@ -347,6 +358,9 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof IdentityConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 })
+    }
+    if (err instanceof Error && err.name === "CustomFieldValidationError") {
+      return NextResponse.json({ error: getCustomFieldValidationMessage(err) }, { status: 400 })
     }
     if (err instanceof Error && err.message === "Lead source not found") {
       return NextResponse.json({ error: err.message }, { status: 404 })

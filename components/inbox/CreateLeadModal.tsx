@@ -21,9 +21,13 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { DEGREE_OPTIONS } from '@/components/universities/constants';
-import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue, CustomFieldPayload } from '@/lib/types/inbox';
+import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue } from '@/lib/types/inbox';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { api } from '@/lib/client/api';
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+} from '@/lib/client/custom-fields';
 
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
 
@@ -45,7 +49,13 @@ interface UniversityOption {
   id: string;
   name: string;
   faculties: Array<{ id: string; name: string }>;
-  programs: Array<{ id: string; name: string; degree: string }>;
+  programs: Array<{
+    id: string;
+    name: string;
+    degree: string;
+    facultyId?: string | null;
+    faculty?: { id: string; name: string } | null;
+  }>;
 }
 
 export function CreateLeadModal({ open, onClose, conversationId, onCreated }: CreateLeadModalProps) {
@@ -75,13 +85,8 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
       void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines')
         .then((data) => setPipelines(data.pipelines || []))
         .catch(() => setPipelines([]));
-      fetch('/api/custom-fields/definitions?entityType=deal', { credentials: 'include' })
-        .then(res => res.json())
-        .then(data => setCustomFields(data.definitions || []))
-        .catch(err => console.warn('[CreateLeadModal] Custom fields yuklashda xatolik:', err));
-      fetch('/api/universities?includeInactive=true', { credentials: 'include' })
-        .then(r => r.json())
-        .then((data: { universities?: UniversityOption[] }) => setUniversities(data.universities || []))
+      void api.request<{ universities?: UniversityOption[] }>('/api/universities?includeInactive=true')
+        .then((data) => setUniversities(data.universities || []))
         .catch(err => console.warn('[CreateLeadModal] Universitetlar yuklashda xatolik:', err));
     } else {
       setSelectedUniversityDetails(null);
@@ -101,6 +106,21 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
       setProgramId('');
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    void api.request<{ definitions?: CustomFieldDefinition[] }>(
+      `/api/custom-fields/definitions?entityType=${entityType}&serviceTypeKey=general`
+    )
+      .then((data) => setCustomFields(data.definitions || []))
+      .catch((err) => {
+        console.warn('[CreateLeadModal] Custom fields yuklashda xatolik:', err);
+        setCustomFields([]);
+      });
+  }, [entityType, open]);
 
   useEffect(() => {
     if (pipelineId) {
@@ -141,7 +161,11 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
     setProgramId('');
   }, [programDegree]);
 
-  const programsByDegree = programDegree ? programs.filter((p) => p.degree === programDegree) : programs;
+  const programsByDegree = programs.filter((program) => {
+    const matchesDegree = programDegree ? program.degree === programDegree : true;
+    const matchesFaculty = facultyId ? program.facultyId === facultyId : true;
+    return matchesDegree && matchesFaculty;
+  });
 
   const handleSubmit = async () => {
     // Validate based on entity type
@@ -151,6 +175,12 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
     }
     if (entityType === 'lead' && !dealTitle) {
       toast.error('Lid nomini kiriting');
+      return;
+    }
+
+    const missingRequiredFields = getMissingRequiredCustomFields(customFields, customFieldValues);
+    if (missingRequiredFields.length > 0) {
+      toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`);
       return;
     }
     
@@ -170,6 +200,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
           valueCents: entityType === 'deal' ? ((parseInt(valueCents, 10) || 0) * 100) : 0,
           universityId: universityId || undefined,
           programId: programId || undefined,
+          customFields: buildCustomFieldPayload(customFieldValues),
         }),
       });
       if (!res.ok) {
@@ -177,40 +208,6 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
         toast.error(data.error || `${entityType === 'lead' ? 'Lid' : 'Bitim'} yaratishda xatolik yuz berdi`);
         return;
       }
-      const responseData = await res.json();
-      const entityId = entityType === 'lead' ? responseData.lead?.id : responseData.deal?.id;
-      
-      // Add custom fields only for deals
-      if (entityType === 'deal' && entityId) {
-        for (const field of customFields) {
-          const cfValue = customFieldValues[field.id];
-          if (cfValue !== undefined && cfValue !== '' && cfValue !== null) {
-            const payload: CustomFieldPayload = { fieldId: field.id, entityType: 'deal', entityId };
-            if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
-              payload.valueString = cfValue as string;
-            } else if (field.type === 'number') {
-              payload.valueNumber = parseFloat(String(cfValue));
-            } else if (field.type === 'boolean') {
-              payload.valueBool = cfValue as boolean;
-            } else if (field.type === 'date') {
-              payload.valueDate = cfValue as string;
-            } else if (field.type === 'single_select') {
-              payload.valueString = cfValue as string;
-            } else if (field.type === 'multi_select') {
-              payload.valueJson = cfValue as string[];
-            } else if (field.type === 'file') {
-              payload.valueJson = cfValue as { url: string; text?: string };
-            }
-
-            await fetchWithCsrf('/api/custom-fields', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-            });
-          }
-        }
-      }
-      
       toast.success(entityType === 'lead' ? 'Lid muvaffaqiyatli yaratildi' : 'Bitim muvaffaqiyatli yaratildi');
       onCreated();
       onClose();
@@ -618,7 +615,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
             </div>
           </div>
 
-          {entityType === 'deal' && customFields.length > 0 && (
+          {customFields.length > 0 && (
             <div className="space-y-3 pt-2 border-t border-border">
               <Label className="text-xs font-bold uppercase text-muted-foreground">Qo&apos;shimcha maydonlar</Label>
               <div className="grid grid-cols-2 gap-3">

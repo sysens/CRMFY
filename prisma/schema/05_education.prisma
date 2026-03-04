@@ -103,6 +103,7 @@ model Faculty {
   updatedAt    DateTime   @updatedAt
 
   university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  programs   Program[]
 
   @@index([universityId])
 }
@@ -110,6 +111,7 @@ model Faculty {
 model Program {
   id            String        @id @default(cuid())
   universityId  String
+  facultyId     String?
   name          String
   degree        ProgramDegree
   language      String        @default("Turkish")
@@ -123,9 +125,11 @@ model Program {
   updatedAt     DateTime      @updatedAt
 
   university    University    @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  faculty       Faculty?      @relation(fields: [facultyId], references: [id], onDelete: SetNull)
   applications  Application[]
 
   @@index([universityId])
+  @@index([facultyId])
   @@index([degree])
 }
 

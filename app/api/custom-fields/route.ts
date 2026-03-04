@@ -3,14 +3,22 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import {
+  assertRequiredCustomFields,
+  ensureCustomFieldEntityEditable,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { CustomFieldEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-
-import { Prisma } from "@prisma/client"
 
 const upsertSchema = z.object({
   fieldId: z.string().cuid(),
-  entityType: z.enum(["deal", "contact"]),
+  entityType: z.nativeEnum(CustomFieldEntityType),
   entityId: z.string().cuid(),
+  serviceTypeKey: z.string().trim().min(1).optional(),
+  value: z.unknown().optional(),
   valueString: z.string().nullable().optional(),
   valueNumber: z.number().nullable().optional(),
   valueBool: z.boolean().nullable().optional(),
@@ -31,46 +39,74 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { fieldId, entityType, entityId, valueString, valueNumber, valueBool, valueDate, valueJson } = parsed.data
-
-  const field = await prisma.customFieldDefinition.findFirst({
-    where: { id: fieldId, workspaceId: auth.workspace.id },
-  })
-
-  if (!field) {
-    return NextResponse.json({ error: "Field not found" }, { status: 404 })
-  }
-
-  const existing = await prisma.customFieldValue.findFirst({
-    where: {
-      workspaceId: auth.workspace.id,
-      fieldId,
-      entityType,
-      entityId,
-    },
-  })
-
-  const data = {
-    workspaceId: auth.workspace.id,
+  const {
     fieldId,
     entityType,
     entityId,
-    valueString: valueString ?? null,
-    valueNumber: valueNumber ?? null,
-    valueBool: valueBool ?? null,
-    valueDate: valueDate ? new Date(valueDate) : null,
-    valueJson: (valueJson as Prisma.InputJsonValue) ?? null,
+    serviceTypeKey,
+    value,
+    valueString,
+    valueNumber,
+    valueBool,
+    valueDate,
+    valueJson,
+  } = parsed.data
+
+  const access = await ensureCustomFieldEntityEditable(auth, entityType, entityId)
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
   }
 
-  let cfValue
-  if (existing) {
-    cfValue = await prisma.customFieldValue.update({
-      where: { id: existing.id },
-      data,
+  let resolvedServiceTypeKey = serviceTypeKey ?? GENERAL_SERVICE_TYPE_KEY
+  if (!serviceTypeKey) {
+    const definition = await prisma.customFieldDefinition.findFirst({
+      where: {
+        id: fieldId,
+        workspaceId: auth.workspace.id,
+        entityType,
+        deletedAt: null,
+      },
+      select: {
+        serviceType: {
+          select: {
+            key: true,
+          },
+        },
+      },
     })
-  } else {
-    cfValue = await prisma.customFieldValue.create({ data })
+    if (definition?.serviceType.key) {
+      resolvedServiceTypeKey = definition.serviceType.key
+    }
   }
 
-  return NextResponse.json({ customFieldValue: cfValue })
+  const normalizedValue = value ?? (
+    valueString !== undefined ? valueString :
+    valueNumber !== undefined ? valueNumber :
+    valueBool !== undefined ? valueBool :
+    valueDate !== undefined ? valueDate :
+    valueJson !== undefined ? valueJson :
+    null
+  )
+
+  try {
+    await assertRequiredCustomFields({
+      workspaceId: auth.workspace.id,
+      entityType,
+      entityId,
+      serviceTypeKey: resolvedServiceTypeKey,
+      values: [{ fieldId, value: normalizedValue }],
+    })
+
+    await upsertCustomFieldValues({
+      workspaceId: auth.workspace.id,
+      entityType,
+      entityId,
+      serviceTypeKey: resolvedServiceTypeKey,
+      values: [{ fieldId, value: normalizedValue }],
+    })
+
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
+  }
 }

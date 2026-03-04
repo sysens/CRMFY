@@ -20,6 +20,7 @@ model Workspace {
   conversations          Conversation[]
   customFieldDefinitions CustomFieldDefinition[]
   customFieldValues      CustomFieldValue[]
+  serviceTypes           ServiceType[]
   deals                  Deal[]
   leads                  Lead[]
   leadSources            LeadSource[]

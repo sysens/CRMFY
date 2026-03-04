@@ -6,12 +6,17 @@ import { getAuth } from "@/lib/server/auth"
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { DealStatus, getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 const jsonValueSchema = z.union([
   z.string(),
@@ -155,6 +160,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const contactUpdate = await handleContact()
     const ownerUpdate = await handleOwner()
 
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: CustomFieldEntityType.deal,
+      entityId: deal.id,
+      values: body.customFields ?? [],
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
+
     let stageChanged = false
     let statusChanged = false
     
@@ -202,9 +215,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           entityType: CustomFieldEntityType.deal,
           entityId: deal.id,
           values: body.customFields,
+          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
         })
       } catch (err) {
-        return NextResponse.json({ error: "Invalid custom field values" }, { status: 400 })
+        return NextResponse.json(
+          { error: getCustomFieldValidationMessage(err) },
+          { status: 400 }
+        )
       }
     }
 
@@ -227,7 +244,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ deal: result })
 
   } catch (error) {
-      return NextResponse.json({ error: error instanceof Error ? error.message : "An error occurred" }, { status: 400 })
+      return NextResponse.json({
+        error:
+          error instanceof Error && error.name === "CustomFieldValidationError"
+            ? getCustomFieldValidationMessage(error)
+            : error instanceof Error
+              ? error.message
+              : "An error occurred",
+      }, { status: 400 })
   }
 }
 

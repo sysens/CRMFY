@@ -1,0 +1,117 @@
+import { Prisma } from "@prisma/client"
+
+import { DEFAULT_SERVICE_TYPES } from "@/lib/service-types"
+
+import { prisma } from "./db"
+
+type DbClient = Prisma.TransactionClient | typeof prisma
+
+function slugifyServiceTypeKey(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+}
+
+export async function ensureDefaultServiceTypes(workspaceId: string, db: DbClient = prisma) {
+  if (!workspaceId) return []
+
+  await db.serviceType.createMany({
+    data: DEFAULT_SERVICE_TYPES.map((serviceType) => ({
+      workspaceId,
+      key: serviceType.key,
+      name: serviceType.name,
+      isSystem: serviceType.isSystem,
+    })),
+    skipDuplicates: true,
+  })
+
+  return db.serviceType.findMany({
+    where: { workspaceId },
+    orderBy: [{ isSystem: "desc" }, { name: "asc" }],
+  })
+}
+
+export async function listServiceTypes(workspaceId: string, db: DbClient = prisma) {
+  await ensureDefaultServiceTypes(workspaceId, db)
+  return db.serviceType.findMany({
+    where: { workspaceId },
+    orderBy: [{ isSystem: "desc" }, { name: "asc" }],
+  })
+}
+
+export async function getServiceTypeById(workspaceId: string, serviceTypeId: string, db: DbClient = prisma) {
+  await ensureDefaultServiceTypes(workspaceId, db)
+  return db.serviceType.findFirst({
+    where: {
+      id: serviceTypeId,
+      workspaceId,
+    },
+  })
+}
+
+export async function getServiceTypeByKey(workspaceId: string, key: string, db: DbClient = prisma) {
+  await ensureDefaultServiceTypes(workspaceId, db)
+  return db.serviceType.findFirst({
+    where: {
+      workspaceId,
+      key,
+    },
+  })
+}
+
+export async function createServiceType(workspaceId: string, name: string, db: DbClient = prisma) {
+  const trimmedName = name.trim()
+  if (!trimmedName) {
+    throw new Error("invalid_service_type_name")
+  }
+
+  await ensureDefaultServiceTypes(workspaceId, db)
+
+  const existingByName = await db.serviceType.findFirst({
+    where: {
+      workspaceId,
+      name: {
+        equals: trimmedName,
+        mode: "insensitive",
+      },
+    },
+  })
+  if (existingByName) {
+    return existingByName
+  }
+
+  const baseKey = slugifyServiceTypeKey(trimmedName)
+  if (!baseKey) {
+    throw new Error("invalid_service_type_name")
+  }
+
+  let key = baseKey
+  let suffix = 2
+
+  for (;;) {
+    const existing = await db.serviceType.findFirst({
+      where: {
+        workspaceId,
+        key,
+      },
+      select: { id: true },
+    })
+    if (!existing) break
+    key = `${baseKey}-${suffix}`
+    suffix += 1
+  }
+
+  return db.serviceType.create({
+    data: {
+      workspaceId,
+      key,
+      name: trimmedName,
+      isSystem: false,
+    },
+  })
+}

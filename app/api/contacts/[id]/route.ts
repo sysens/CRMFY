@@ -14,11 +14,16 @@ import {
     upsertIdentitiesForContact,
     type ContactIdentityInput,
   } from "@/lib/server/contacts"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  assertRequiredCustomFields,
+  getCustomFieldValidationMessage,
+  upsertCustomFieldValues,
+} from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
+import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 const identitySchema = z.object({
   provider: z.nativeEnum(Provider),
@@ -212,6 +217,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       identities: identityUpdates,
     })
 
+    await assertRequiredCustomFields({
+      workspaceId,
+      entityType: CustomFieldEntityType.contact,
+      entityId: contact.id,
+      values: parsed.data.customFields ?? [],
+      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+    })
+
     if (Object.keys(data).length) {
       await prisma.contact.update({ where: { id: contact.id }, data: data as Prisma.ContactUpdateInput })
       await createAuditLog({
@@ -234,6 +247,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         entityType: CustomFieldEntityType.contact,
         entityId: contact.id,
         values: body.customFields,
+        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
       })
     }
 
@@ -243,6 +257,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (error instanceof IdentityConflictError) {
       const conflictErr = new ConflictError(error.message)
       return conflictErr.toResponse()
+    }
+    if (error instanceof Error && error.name === "CustomFieldValidationError") {
+      return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
     }
     return handleError(error)
   }

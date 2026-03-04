@@ -20,10 +20,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import type { CustomFieldDefinition } from '@/lib/types/inbox'
+import type { CustomFieldFormValue, FrontendCustomFieldEntry } from '@/lib/client/custom-fields'
+import { parseCustomFieldFormValues } from '@/lib/client/custom-fields'
 
 interface LeadDetailModalProps {
   leadId: string
@@ -68,6 +72,7 @@ interface Lead {
   status: string
   leadSource?: LeadSource
   notes?: LeadNote[]
+  customFields?: FrontendCustomFieldEntry[]
 }
 
 export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalProps) => {
@@ -82,12 +87,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const [selectedStageId, setSelectedStageId] = useState('')
   const [newNote, setNewNote] = useState('')
+  const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
+  const [savingCustomFieldId, setSavingCustomFieldId] = useState<string | null>(null)
 
   useEffect(() => {
     fetchLead()
     fetchPipelines()
     fetchLeadStages()
     fetchPermissions()
+    fetchCustomFieldDefinitions()
   }, [leadId])
 
   const fetchLead = async () => {
@@ -97,11 +106,23 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       if (!res.ok) throw new Error('Not found')
       const data = await res.json()
       setLead(data)
+      setCustomFieldValues(parseCustomFieldFormValues(data.customFields))
     } catch (err) {
       toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
       onClose()
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  const fetchCustomFieldDefinitions = async () => {
+    try {
+      const data = await api.request<{ definitions?: CustomFieldDefinition[] }>(
+        '/api/custom-fields/definitions?entityType=lead&serviceTypeKey=general'
+      )
+      setCustomFieldDefinitions(data.definitions || [])
+    } catch {
+      setCustomFieldDefinitions([])
     }
   }
 
@@ -157,6 +178,31 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       console.error('[LeadDetailModal] Lead yangilashda xatolik:', err)
     } finally {
       setIsSaving(false)
+    }
+  }
+
+  const handleSaveCustomField = async (fieldId: string, value: CustomFieldFormValue) => {
+    setSavingCustomFieldId(fieldId)
+    try {
+      const response = await fetchWithCsrf('/api/custom-fields/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          entityType: 'lead',
+          entityId: leadId,
+          serviceTypeKey: 'general',
+          values: [{ fieldId, value }],
+        }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(body.error || "Custom fieldni saqlab bo'lmadi")
+      }
+      await fetchLead()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Custom fieldni saqlab bo'lmadi")
+    } finally {
+      setSavingCustomFieldId(null)
     }
   }
 
@@ -327,6 +373,36 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               </div>
             </div>
           </div>
+
+          {customFieldDefinitions.length > 0 && (
+            <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">
+                Qo'shimcha maydonlar
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {customFieldDefinitions.map((field) => (
+                  <div key={field.id} className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">
+                      {field.label}
+                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                    </label>
+                    <CustomFieldValueInput
+                      field={field}
+                      value={customFieldValues[field.id]}
+                      disabled={savingCustomFieldId === field.id}
+                      onChange={(value) =>
+                        setCustomFieldValues((prev) => ({
+                          ...prev,
+                          [field.id]: value,
+                        }))
+                      }
+                      onCommit={(value) => handleSaveCustomField(field.id, value)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="bg-primary p-6 rounded-xl text-primary-foreground shadow-lg space-y-4">
             <div className="flex items-center gap-2">
