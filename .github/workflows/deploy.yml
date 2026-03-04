@@ -12,6 +12,9 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     env:
+      DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
+      DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+      DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
       DOKPLOY_DEPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}
 
     steps:
@@ -55,8 +58,14 @@ jobs:
             ${{ steps.meta.outputs.image_latest }}
             ${{ steps.meta.outputs.image_sha }}
 
-      - name: Trigger Dokploy (optional)
-        if: ${{ env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
+      - name: Sync Dokploy compose and deploy
+        if: ${{ env.DOKPLOY_API_URL != '' && env.DOKPLOY_API_KEY != '' && env.DOKPLOY_COMPOSE_ID != '' }}
+        env:
+          TARGET_APP_IMAGE: ${{ steps.meta.outputs.image_sha }}
+        run: node scripts/sync-dokploy-compose.mjs
+
+      - name: Trigger Dokploy webhook fallback (optional)
+        if: ${{ (env.DOKPLOY_API_URL == '' || env.DOKPLOY_API_KEY == '' || env.DOKPLOY_COMPOSE_ID == '') && env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
         run: curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
 
       - name: Show image refs
@@ -64,3 +73,11 @@ jobs:
           echo "IMAGE_LATEST=${{ steps.meta.outputs.image_latest }}"
           echo "IMAGE_SHA=${{ steps.meta.outputs.image_sha }}"
           echo "APP_IMAGE=${{ steps.meta.outputs.image_sha }}" >> $GITHUB_STEP_SUMMARY
+          if [ -n "${DOKPLOY_API_URL}" ] && [ -n "${DOKPLOY_API_KEY}" ] && [ -n "${DOKPLOY_COMPOSE_ID}" ]; then
+            echo "DOKPLOY_DEPLOY_MODE=api-sync" >> $GITHUB_STEP_SUMMARY
+            echo "DOKPLOY_COMPOSE_ID=${DOKPLOY_COMPOSE_ID}" >> $GITHUB_STEP_SUMMARY
+          elif [ -n "${DOKPLOY_DEPLOY_WEBHOOK_URL}" ]; then
+            echo "DOKPLOY_DEPLOY_MODE=webhook-fallback" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "DOKPLOY_DEPLOY_MODE=not-configured" >> $GITHUB_STEP_SUMMARY
+          fi
