@@ -46,11 +46,28 @@ function cleanFacebookOAuthParams() {
   const url = new URL(window.location.href)
   const keys = ["facebook_code", "facebook_state", "facebook_error"]
   let changed = false
+  const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
   for (const key of keys) {
     if (url.searchParams.has(key)) {
       url.searchParams.delete(key)
       changed = true
     }
+    if (hashParams.has(key)) {
+      hashParams.delete(key)
+      changed = true
+    }
+  }
+  if (url.hash && !changed) {
+    const nextHashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
+    for (const key of keys) {
+      if (nextHashParams.has(key)) {
+        nextHashParams.delete(key)
+        changed = true
+      }
+    }
+    url.hash = nextHashParams.toString()
+  } else if (changed) {
+    url.hash = hashParams.toString()
   }
   if (changed) {
     window.history.replaceState({}, "", url.toString())
@@ -135,15 +152,17 @@ export function FacebookSettings() {
     void fetchStatus()
     if (typeof window === "undefined") return
 
-    const params = new URLSearchParams(window.location.search)
-    const oauthError = params.get("facebook_error")
+    const url = new URL(window.location.href)
+    const params = url.searchParams
+    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
+    const oauthError = params.get("facebook_error") ?? hashParams.get("facebook_error")
     if (oauthError) {
       cleanFacebookOAuthParams()
       return
     }
 
-    const code = params.get("facebook_code")
-    const state = params.get("facebook_state")
+    const code = params.get("facebook_code") ?? hashParams.get("facebook_code")
+    const state = params.get("facebook_state") ?? hashParams.get("facebook_state")
     if (code && state) {
       void handleOAuthCallback(code, state)
     }

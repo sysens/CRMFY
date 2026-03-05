@@ -21,7 +21,7 @@ interface CustomFieldUpdateData {
 }
 
 const updateSchema = z.object({
-  label: z.string().min(1).optional(),
+  label: z.string().trim().min(1).optional(),
   required: z.boolean().optional(),
   order: z.number().int().optional(),
   options: z.array(z.string()).optional(),

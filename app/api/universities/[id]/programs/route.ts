@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ProgramDegree } from "@prisma/client"
+import { ProgramDegree, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -85,21 +85,29 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Program with this name and degree already exists")
   }
 
-  const program = await prisma.program.create({
-    data: {
-      universityId: params?.id!,
-      facultyId: parsed.data.facultyId ?? null,
-      name: parsed.data.name,
-      degree: parsed.data.degree,
-      language: parsed.data.language,
-      durationYears: parsed.data.durationYears,
-      tuitionFee: parsed.data.tuitionFee ?? null,
-      currency: parsed.data.currency,
-      description: parsed.data.description ?? null,
-      requirements: parsed.data.requirements ?? null,
-      isActive: parsed.data.isActive ?? true,
-    },
-  })
+  let program
+  try {
+    program = await prisma.program.create({
+      data: {
+        universityId: params?.id!,
+        facultyId: parsed.data.facultyId ?? null,
+        name: parsed.data.name,
+        degree: parsed.data.degree,
+        language: parsed.data.language,
+        durationYears: parsed.data.durationYears,
+        tuitionFee: parsed.data.tuitionFee ?? null,
+        currency: parsed.data.currency,
+        description: parsed.data.description ?? null,
+        requirements: parsed.data.requirements ?? null,
+        isActive: parsed.data.isActive ?? true,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return badRequest("Program with this name and degree already exists")
+    }
+    throw error
+  }
 
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ program }, 201)

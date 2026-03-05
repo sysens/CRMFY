@@ -151,6 +151,8 @@ export async function POST(req: NextRequest) {
       await setRedisValue(
         pagesKey(state),
         {
+          workspaceId,
+          userId,
           userAccessToken: longLivedToken.access_token,
           pages: pages.map(p => ({ id: p.id, name: p.name, accessToken: p.access_token })),
           expiresAt: Date.now() + STATE_TTL_SECONDS * 1000,
@@ -179,6 +181,8 @@ export async function POST(req: NextRequest) {
 
     try {
       const stored = await getRedisValue<{
+        workspaceId: string
+        userId: string
         pages: Array<{ id: string; name: string; accessToken: string }>
         expiresAt: number
       }>(pagesKey(state))
@@ -186,6 +190,10 @@ export async function POST(req: NextRequest) {
       if (!stored || stored.expiresAt < Date.now()) {
         await deleteRedisValue(pagesKey(state))
         return NextResponse.json({ error: "Invalid or expired state" }, { status: 400 })
+      }
+      if (stored.workspaceId !== workspaceId || stored.userId !== userId) {
+        await deleteRedisValue(pagesKey(state))
+        return NextResponse.json({ error: "State mismatch" }, { status: 400 })
       }
 
       const page = stored.pages.find((p) => p.id === pageId)

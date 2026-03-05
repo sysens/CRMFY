@@ -1,4 +1,4 @@
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -76,11 +76,13 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   if (parsed.data.name && parsed.data.name !== existing.name) {
-    const duplicate = await prisma.university.findUnique({
+    const duplicate = await prisma.university.findFirst({
       where: {
-        workspaceId_name: {
-          workspaceId,
-          name: parsed.data.name,
+        workspaceId,
+        id: { not: universityId },
+        name: {
+          equals: parsed.data.name,
+          mode: "insensitive",
         },
       },
       select: { id: true },
@@ -123,6 +125,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   } catch (error) {
     if (error instanceof CustomFieldValidationError) {
       return badRequest(getCustomFieldValidationMessage(error))
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return badRequest("University with this name already exists")
     }
     throw error
   }

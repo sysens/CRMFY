@@ -1,4 +1,4 @@
-import { ProgramDegree, CustomFieldEntityType } from "@prisma/client"
+import { ProgramDegree, CustomFieldEntityType, Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -54,23 +54,41 @@ function normalizeFacultyNames(
   faculties: Array<z.infer<typeof facultyInputSchema>>,
   programs: Array<z.infer<typeof programInputSchema>>
 ) {
-  const names = new Set<string>()
+  const normalizedNames = new Map<string, string>()
 
   for (const faculty of faculties) {
     const name = typeof faculty === "string" ? faculty.trim() : faculty.name.trim()
-    if (name) {
-      names.add(name)
+    const key = name.toLocaleLowerCase()
+    if (name && !normalizedNames.has(key)) {
+      normalizedNames.set(key, name)
     }
   }
 
   for (const program of programs) {
     const facultyName = program.facultyName?.trim()
-    if (facultyName) {
-      names.add(facultyName)
+    const key = facultyName?.toLocaleLowerCase()
+    if (facultyName && key && !normalizedNames.has(key)) {
+      normalizedNames.set(key, facultyName)
     }
   }
 
-  return Array.from(names).sort((left, right) => left.localeCompare(right))
+  return Array.from(normalizedNames.values()).sort((left, right) => left.localeCompare(right))
+}
+
+function findDuplicateProgramInputs(programs: Array<z.infer<typeof programInputSchema>>): string[] {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+
+  for (const program of programs) {
+    const key = `${program.degree}:${program.name.trim().toLocaleLowerCase()}`
+    if (seen.has(key)) {
+      duplicates.add(`${program.name.trim()} (${program.degree})`)
+      continue
+    }
+    seen.add(key)
+  }
+
+  return Array.from(duplicates)
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -115,6 +133,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const workspaceId = auth.workspace.id
   const body = parsed.data
+  const duplicateProgramInputs = findDuplicateProgramInputs(body.programs)
+  if (duplicateProgramInputs.length > 0) {
+    return badRequest(`Duplicate programs in request: ${duplicateProgramInputs.join(", ")}`)
+  }
 
   try {
     await assertRequiredCustomFields({
@@ -134,11 +156,12 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   try {
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.university.findUnique({
+      const existing = await tx.university.findFirst({
         where: {
-          workspaceId_name: {
-            workspaceId,
-            name: body.name,
+          workspaceId,
+          name: {
+            equals: body.name,
+            mode: "insensitive",
           },
         },
         select: { id: true },
@@ -212,6 +235,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
     if (error instanceof CustomFieldValidationError) {
       return badRequest(getCustomFieldValidationMessage(error))
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return badRequest("University with this name already exists")
     }
     throw error
   }

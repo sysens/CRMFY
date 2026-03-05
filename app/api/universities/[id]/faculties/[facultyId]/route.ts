@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
+import { Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
@@ -46,10 +47,18 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     return badRequest("Faculty with this name already exists")
   }
 
-  const updated = await prisma.faculty.update({
-    where: { id: params!.facultyId },
-    data: { name: parsed.data.name },
-  })
+  let updated
+  try {
+    updated = await prisma.faculty.update({
+      where: { id: params!.facultyId },
+      data: { name: parsed.data.name },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return badRequest("Faculty with this name already exists")
+    }
+    throw error
+  }
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ faculty: updated })
 })

@@ -15,7 +15,12 @@ interface MetaWebhookEntry {
     sender: { id: string }
     recipient: { id: string }
     timestamp: number
-    message?: { mid: string; text?: string; attachments?: MetaMessageAttachment[] }
+    message?: {
+      mid: string
+      text?: string
+      is_echo?: boolean
+      attachments?: MetaMessageAttachment[]
+    }
   }>
   changes?: Array<{
     field: string
@@ -107,148 +112,150 @@ export async function processInstagramMessage(
   channelAccountId: string,
   entry: MetaWebhookEntry
 ): Promise<void> {
-  const messaging = entry.messaging?.[0]
-  if (!messaging) return
+  const messagingEvents = entry.messaging ?? []
+  for (const messaging of messagingEvents) {
+    const senderId = messaging.sender?.id
+    const recipientId = messaging.recipient?.id
+    const message = messaging.message
 
-  const senderId = messaging.sender?.id
-  const recipientId = messaging.recipient?.id
-  const message = messaging.message
+    if (!senderId || !message || message.is_echo || senderId === recipientId) continue
 
-  if (!senderId || !message || senderId === recipientId) return
+    const messageId = message.mid
+    const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
 
-  const messageId = message.mid
-  const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
-  const firstAttachment = getFirstAttachment(message.attachments)
-  const uploadedAttachment = firstAttachment
-    ? await uploadMetaAttachment({
-        workspaceId,
-        provider: Provider.instagram,
-        channelAccountId,
-        externalMessageId: messageId,
-        attachment: firstAttachment,
+    try {
+      const firstAttachment = getFirstAttachment(message.attachments)
+      const uploadedAttachment = firstAttachment
+        ? await uploadMetaAttachment({
+            workspaceId,
+            provider: Provider.instagram,
+            channelAccountId,
+            externalMessageId: messageId,
+            attachment: firstAttachment,
+          })
+        : null
+
+      const text =
+        message.text?.trim() ||
+        (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
+      if (!text && !uploadedAttachment?.mediaUrl) continue
+
+      logger.info({ workspaceId, senderId, messageId }, "[instagram] webhook message")
+
+      const existingIdentity = await prisma.contactIdentity.findUnique({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId,
+            provider: Provider.instagram,
+            externalId: senderId,
+          },
+        },
       })
-    : null
 
-  const text =
-    message.text?.trim() ||
-    (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
-  if (!text && !uploadedAttachment?.mediaUrl) return
+      let contactId = existingIdentity?.contactId
+      if (!contactId) {
+        const leadSource = await ensureLeadSource(workspaceId, "instagram", "Instagram")
+        const contact = await prisma.contact.create({
+          data: {
+            workspaceId,
+            name: `Instagram User ${senderId.slice(-6)}`,
+            leadSourceId: leadSource.id,
+          },
+        })
+        contactId = contact.id
+        await prisma.contactIdentity.create({
+          data: {
+            workspaceId,
+            contactId,
+            provider: Provider.instagram,
+            externalId: senderId,
+          },
+        })
+      }
 
-  logger.info({ workspaceId, senderId, messageId }, "[instagram] webhook message")
+      const conversation = await prisma.conversation.upsert({
+        where: {
+          workspaceId_channelAccountId_externalChatId: {
+            workspaceId,
+            channelAccountId,
+            externalChatId: senderId,
+          },
+        },
+        update: {
+          lastMessageAt: messageAt,
+          unreadCount: { increment: 1 },
+          contactId,
+          channelAccountId,
+        },
+        create: {
+          workspaceId,
+          channelAccountId,
+          externalChatId: senderId,
+          contactId,
+          lastMessageAt: messageAt,
+          unreadCount: 1,
+        },
+      })
 
-  const existingIdentity = await prisma.contactIdentity.findUnique({
-    where: {
-      workspaceId_provider_externalId: {
+      const savedMessage = await prisma.message.create({
+        data: {
+          workspaceId,
+          conversationId: conversation.id,
+          direction: Direction.in,
+          externalMessageId: messageId,
+          text,
+          mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
+          mediaType: uploadedAttachment?.mediaType ?? undefined,
+          status: MessageStatus.sent,
+          createdAt: messageAt,
+        },
+      })
+
+      await recordTimelineEvent({
         workspaceId,
-        provider: Provider.instagram,
-        externalId: senderId,
-      },
-    },
-  })
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "message.received.instagram",
+        payload: {
+          messageId: savedMessage.id,
+          text,
+          mediaUrl: savedMessage.mediaUrl,
+          mediaType: savedMessage.mediaType,
+        },
+      })
 
-  let contactId = existingIdentity?.contactId
-  if (!contactId) {
-    const leadSource = await ensureLeadSource(workspaceId, "instagram", "Instagram")
-    const contact = await prisma.contact.create({
-      data: {
+      await emitEvent({
+        name: "message.received",
         workspaceId,
-        name: `Instagram User ${senderId.slice(-6)}`,
-        leadSourceId: leadSource.id,
-      },
-    })
-    contactId = contact.id
-    await prisma.contactIdentity.create({
-      data: {
-        workspaceId,
-        contactId,
-        provider: Provider.instagram,
-        externalId: senderId,
-      },
-    })
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          channel: Provider.instagram,
+        },
+      })
+
+      broadcastRealtime(workspaceId, {
+        type: "message.received",
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          message: {
+            id: savedMessage.id,
+            text: savedMessage.text,
+            mediaType: savedMessage.mediaType,
+            mediaUrl: savedMessage.mediaUrl,
+            hasMedia: Boolean(savedMessage.mediaUrl),
+            direction: savedMessage.direction,
+            createdAt: savedMessage.createdAt,
+          },
+        },
+      })
+    } catch (error) {
+      logger.error({ err: error, senderId, messageId }, "[instagram] webhook process failed")
+    }
   }
-
-  // Use channelAccountId if needed for conversation creation or updates
-  // Here we use existing logic but explicit undefined check might be needed if prisma types require it
-  // Assuming optional
-
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      workspaceId_externalChatId: {
-        workspaceId,
-        externalChatId: senderId,
-      },
-    },
-    update: {
-      lastMessageAt: messageAt,
-      unreadCount: { increment: 1 },
-      contactId,
-      channelAccountId,
-    },
-    create: {
-      workspaceId,
-      channelAccountId,
-      externalChatId: senderId,
-      contactId,
-      lastMessageAt: messageAt,
-      unreadCount: 1,
-    },
-  })
-
-  const savedMessage = await prisma.message.create({
-    data: {
-      workspaceId,
-      conversationId: conversation.id,
-      direction: Direction.in,
-      externalMessageId: messageId,
-      text,
-      mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
-      mediaType: uploadedAttachment?.mediaType ?? undefined,
-      status: MessageStatus.sent,
-      createdAt: messageAt,
-    },
-  })
-
-  await recordTimelineEvent({
-    workspaceId,
-    entityType: TimelineEntityType.conversation,
-    entityId: conversation.id,
-    type: "message.received.instagram",
-    payload: {
-      messageId: savedMessage.id,
-      text,
-      mediaUrl: savedMessage.mediaUrl,
-      mediaType: savedMessage.mediaType,
-    },
-  })
-
-  await emitEvent({
-    name: "message.received",
-    workspaceId,
-    entityType: TimelineEntityType.conversation,
-    entityId: conversation.id,
-    payload: {
-      conversationId: conversation.id,
-      messageId: savedMessage.id,
-      channel: Provider.instagram,
-    },
-  })
-
-  broadcastRealtime(workspaceId, {
-    type: "message.received",
-    payload: {
-      conversationId: conversation.id,
-      messageId: savedMessage.id,
-      message: {
-        id: savedMessage.id,
-        text: savedMessage.text,
-        mediaType: savedMessage.mediaType,
-        mediaUrl: savedMessage.mediaUrl,
-        hasMedia: Boolean(savedMessage.mediaUrl),
-        direction: savedMessage.direction,
-        createdAt: savedMessage.createdAt,
-      },
-    },
-  })
 }
 
 export async function processFacebookMessage(
@@ -256,169 +263,170 @@ export async function processFacebookMessage(
   channelAccountId: string,
   entry: MetaWebhookEntry
 ): Promise<void> {
-  const messaging = entry.messaging?.[0]
-  if (!messaging) return
+  const messagingEvents = entry.messaging ?? []
+  for (const messaging of messagingEvents) {
+    const senderId = messaging.sender?.id
+    const recipientId = messaging.recipient?.id
+    const message = messaging.message
 
-  const senderId = messaging.sender?.id
-  const recipientId = messaging.recipient?.id
-  const message = messaging.message
+    if (!senderId || !message || message.is_echo || senderId === recipientId) continue
 
-  if (!senderId || !message || senderId === recipientId) return
+    const messageId = message.mid
+    const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
 
-  const messageId = message.mid
-  const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
-
-  let idempotencyId: string | null = null
-  try {
-    const idempotent = await prisma.webhookIdempotency.create({
-      data: {
-        workspaceId,
-        provider: Provider.facebook,
-        externalEventId: messageId,
-      },
-      select: { id: true },
-    })
-    idempotencyId = idempotent.id
-  } catch (error) {
-    if (isDuplicateError(error)) {
-      logger.debug({ workspaceId, messageId }, "[facebook] duplicate webhook message ignored")
-      return
-    }
-    throw error
-  }
-
-  try {
-  const firstAttachment = getFirstAttachment(message.attachments)
-  const uploadedAttachment = firstAttachment
-    ? await uploadMetaAttachment({
-        workspaceId,
-        provider: Provider.facebook,
-        channelAccountId,
-        externalMessageId: messageId,
-        attachment: firstAttachment,
+    let idempotencyId: string | null = null
+    try {
+      const idempotent = await prisma.webhookIdempotency.create({
+        data: {
+          workspaceId,
+          provider: Provider.facebook,
+          externalEventId: messageId,
+        },
+        select: { id: true },
       })
-    : null
-
-  const text =
-    message.text?.trim() ||
-    (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
-  if (!text && !uploadedAttachment?.mediaUrl) return
-
-  logger.info({ workspaceId, senderId, messageId }, "[facebook] webhook message")
-
-  const existingIdentity = await prisma.contactIdentity.findUnique({
-    where: {
-      workspaceId_provider_externalId: {
-        workspaceId,
-        provider: Provider.facebook,
-        externalId: senderId,
-      },
-    },
-  })
-
-  let contactId = existingIdentity?.contactId
-  if (!contactId) {
-    const leadSource = await ensureLeadSource(workspaceId, "facebook", "Facebook Messenger")
-    const contact = await prisma.contact.create({
-      data: {
-        workspaceId,
-        name: `Facebook User ${senderId.slice(-6)}`,
-        leadSourceId: leadSource.id,
-      },
-    })
-    contactId = contact.id
-    await prisma.contactIdentity.create({
-      data: {
-        workspaceId,
-        contactId,
-        provider: Provider.facebook,
-        externalId: senderId,
-      },
-    })
-  }
-
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      workspaceId_externalChatId: {
-        workspaceId,
-        externalChatId: senderId,
-      },
-    },
-    update: {
-      lastMessageAt: messageAt,
-      unreadCount: { increment: 1 },
-      contactId,
-      channelAccountId,
-    },
-    create: {
-      workspaceId,
-      channelAccountId,
-      externalChatId: senderId,
-      contactId,
-      lastMessageAt: messageAt,
-      unreadCount: 1,
-    },
-  })
-
-  const savedMessage = await prisma.message.create({
-    data: {
-      workspaceId,
-      conversationId: conversation.id,
-      direction: Direction.in,
-      externalMessageId: messageId,
-      text,
-      mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
-      mediaType: uploadedAttachment?.mediaType ?? undefined,
-      status: MessageStatus.sent,
-      createdAt: messageAt,
-    },
-  })
-
-  await recordTimelineEvent({
-    workspaceId,
-    entityType: TimelineEntityType.conversation,
-    entityId: conversation.id,
-    type: "message.received.facebook",
-    payload: {
-      messageId: savedMessage.id,
-      text,
-      mediaUrl: savedMessage.mediaUrl,
-      mediaType: savedMessage.mediaType,
-    },
-  })
-
-  await emitEvent({
-    name: "message.received",
-    workspaceId,
-    entityType: TimelineEntityType.conversation,
-    entityId: conversation.id,
-    payload: {
-      conversationId: conversation.id,
-      messageId: savedMessage.id,
-      channel: Provider.facebook,
-    },
-  })
-
-  broadcastRealtime(workspaceId, {
-    type: "message.received",
-    payload: {
-      conversationId: conversation.id,
-      messageId: savedMessage.id,
-      message: {
-        id: savedMessage.id,
-        text: savedMessage.text,
-        mediaType: savedMessage.mediaType,
-        mediaUrl: savedMessage.mediaUrl,
-        hasMedia: Boolean(savedMessage.mediaUrl),
-        direction: savedMessage.direction,
-        createdAt: savedMessage.createdAt,
-      },
-    },
-  })
-  } catch (error) {
-    if (idempotencyId) {
-      await prisma.webhookIdempotency.delete({ where: { id: idempotencyId } }).catch(() => {})
+      idempotencyId = idempotent.id
+    } catch (error) {
+      if (isDuplicateError(error)) {
+        logger.debug({ workspaceId, messageId }, "[facebook] duplicate webhook message ignored")
+        continue
+      }
+      throw error
     }
-    throw error
+
+    try {
+      const firstAttachment = getFirstAttachment(message.attachments)
+      const uploadedAttachment = firstAttachment
+        ? await uploadMetaAttachment({
+            workspaceId,
+            provider: Provider.facebook,
+            channelAccountId,
+            externalMessageId: messageId,
+            attachment: firstAttachment,
+          })
+        : null
+
+      const text =
+        message.text?.trim() ||
+        (firstAttachment ? buildMetaAttachmentPlaceholder(firstAttachment.type) : "")
+      if (!text && !uploadedAttachment?.mediaUrl) continue
+
+      logger.info({ workspaceId, senderId, messageId }, "[facebook] webhook message")
+
+      const existingIdentity = await prisma.contactIdentity.findUnique({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId,
+            provider: Provider.facebook,
+            externalId: senderId,
+          },
+        },
+      })
+
+      let contactId = existingIdentity?.contactId
+      if (!contactId) {
+        const leadSource = await ensureLeadSource(workspaceId, "facebook", "Facebook Messenger")
+        const contact = await prisma.contact.create({
+          data: {
+            workspaceId,
+            name: `Facebook User ${senderId.slice(-6)}`,
+            leadSourceId: leadSource.id,
+          },
+        })
+        contactId = contact.id
+        await prisma.contactIdentity.create({
+          data: {
+            workspaceId,
+            contactId,
+            provider: Provider.facebook,
+            externalId: senderId,
+          },
+        })
+      }
+
+      const conversation = await prisma.conversation.upsert({
+        where: {
+          workspaceId_channelAccountId_externalChatId: {
+            workspaceId,
+            channelAccountId,
+            externalChatId: senderId,
+          },
+        },
+        update: {
+          lastMessageAt: messageAt,
+          unreadCount: { increment: 1 },
+          contactId,
+          channelAccountId,
+        },
+        create: {
+          workspaceId,
+          channelAccountId,
+          externalChatId: senderId,
+          contactId,
+          lastMessageAt: messageAt,
+          unreadCount: 1,
+        },
+      })
+
+      const savedMessage = await prisma.message.create({
+        data: {
+          workspaceId,
+          conversationId: conversation.id,
+          direction: Direction.in,
+          externalMessageId: messageId,
+          text,
+          mediaUrl: uploadedAttachment?.mediaUrl ?? undefined,
+          mediaType: uploadedAttachment?.mediaType ?? undefined,
+          status: MessageStatus.sent,
+          createdAt: messageAt,
+        },
+      })
+
+      await recordTimelineEvent({
+        workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "message.received.facebook",
+        payload: {
+          messageId: savedMessage.id,
+          text,
+          mediaUrl: savedMessage.mediaUrl,
+          mediaType: savedMessage.mediaType,
+        },
+      })
+
+      await emitEvent({
+        name: "message.received",
+        workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          channel: Provider.facebook,
+        },
+      })
+
+      broadcastRealtime(workspaceId, {
+        type: "message.received",
+        payload: {
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          message: {
+            id: savedMessage.id,
+            text: savedMessage.text,
+            mediaType: savedMessage.mediaType,
+            mediaUrl: savedMessage.mediaUrl,
+            hasMedia: Boolean(savedMessage.mediaUrl),
+            direction: savedMessage.direction,
+            createdAt: savedMessage.createdAt,
+          },
+        },
+      })
+    } catch (error) {
+      if (idempotencyId) {
+        await prisma.webhookIdempotency.delete({ where: { id: idempotencyId } }).catch(() => {})
+      }
+      throw error
+    }
   }
 }

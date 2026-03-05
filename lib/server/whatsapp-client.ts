@@ -568,8 +568,9 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
 
         const conversation = await prisma.conversation.upsert({
           where: {
-            workspaceId_externalChatId: {
+            workspaceId_channelAccountId_externalChatId: {
               workspaceId,
+              channelAccountId,
               externalChatId: chatId,
             },
           },

@@ -158,9 +158,26 @@ export function useInboxMessages() {
 
   const replaceMessage = useCallback(
     (tempId: string, newMessage: Message) => {
-      syncMessages((prevMessages) =>
-        prevMessages.map((item) => (item.id === tempId ? newMessage : item))
-      )
+      syncMessages((prevMessages) => {
+        const withoutTemp = prevMessages.filter((item) => item.id !== tempId)
+        const existingIndex = withoutTemp.findIndex((item) => item.id === newMessage.id)
+
+        if (existingIndex !== -1) {
+          const merged = { ...withoutTemp[existingIndex], ...newMessage }
+          const next = [...withoutTemp]
+          next[existingIndex] = merged
+          return next
+        }
+
+        const tempIndex = prevMessages.findIndex((item) => item.id === tempId)
+        if (tempIndex === -1) {
+          return [...withoutTemp, newMessage]
+        }
+
+        const next = [...withoutTemp]
+        next.splice(Math.min(tempIndex, next.length), 0, newMessage)
+        return next
+      })
     },
     [syncMessages]
   )
@@ -186,6 +203,29 @@ export function useInboxMessages() {
       syncMessages((prevMessages) => {
         if (prevMessages.some((item) => item.id === incoming.id)) {
           return prevMessages
+        }
+        if (normalized.direction === 'out' && normalized.text) {
+          const normalizedCreatedAtMs = Date.parse(normalized.createdAt)
+          const optimisticIndex = prevMessages.findIndex(
+            (item) =>
+              item.id.startsWith('temp-') &&
+              item.direction === 'out' &&
+              item.status === 'pending' &&
+              item.text === normalized.text &&
+              (() => {
+                const itemCreatedAtMs = Date.parse(item.createdAt)
+                if (!Number.isFinite(itemCreatedAtMs) || !Number.isFinite(normalizedCreatedAtMs)) {
+                  return true
+                }
+                return Math.abs(itemCreatedAtMs - normalizedCreatedAtMs) <= 2 * 60 * 1000
+              })()
+          )
+
+          if (optimisticIndex !== -1) {
+            const next = [...prevMessages]
+            next[optimisticIndex] = normalized
+            return next
+          }
         }
         return [...prevMessages, normalized]
       })

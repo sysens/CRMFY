@@ -60,6 +60,9 @@ export interface NotificationEvent {
 export interface ConversationUpdatedEvent {
   conversationId: string
   unreadCount?: number
+  archivedAt?: string | null
+  blockedAt?: string | null
+  deletedAt?: string | null
   lastMessage?: {
     text: string
     createdAt: string

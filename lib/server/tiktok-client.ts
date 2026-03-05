@@ -500,8 +500,9 @@ export async function processTikTokWebhook(
 
   const conversation = await prisma.conversation.upsert({
     where: {
-      workspaceId_externalChatId: {
+      workspaceId_channelAccountId_externalChatId: {
         workspaceId,
+        channelAccountId,
         externalChatId: peerOpenId,
       },
     },

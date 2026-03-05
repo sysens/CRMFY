@@ -15,6 +15,29 @@ const AUTH_RATE_LIMIT_WINDOW_MS = 60_000
 const AUTH_RATE_LIMIT_MAX = 30
 const authRateLimit = new Map<string, { count: number; windowStart: number }>()
 
+function isRedisReady(client: Redis | null): boolean {
+  if (!client) return false
+  return client.status === 'ready'
+}
+
+function buildHealthPayload(subscriber: Redis | null, publisher: Redis | null) {
+  const subscriberReady = isRedisReady(subscriber)
+  const publisherReady = isRedisReady(publisher)
+  const redisConnected = subscriberReady && publisherReady
+
+  return {
+    status: redisConnected ? 'ok' : 'degraded',
+    service: 'telegram',
+    redisConnected,
+    redis: {
+      subscriber: subscriber?.status ?? 'absent',
+      publisher: publisher?.status ?? 'absent',
+    },
+    activeClients: activeClients.size,
+    tempClients: tempClients.size,
+  }
+}
+
 function isAuthorized(req: http.IncomingMessage): boolean {
   const apiKey = req.headers['x-telegram-service-key']
   const expected = process.env.TELEGRAM_SERVICE_API_KEY
@@ -117,6 +140,13 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
       }
     }
 
+    if (req.url === '/ready') {
+      const payload = buildHealthPayload(subscriber, publisher)
+      res.writeHead(payload.redisConnected ? 200 : 503, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(payload))
+      return
+    }
+
     if (req.url === '/health') {
       const authorized = isAuthorized(req)
 
@@ -134,16 +164,9 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
       }
 
       // Ichki servislar (Next.js app va boshqalar) uchun to'liq health ma'lumot
+      const payload = buildHealthPayload(subscriber, publisher)
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(
-        JSON.stringify({
-          status: 'ok',
-          service: 'telegram',
-          redisConnected: subscriber !== null && publisher !== null,
-          activeClients: activeClients.size,
-          tempClients: tempClients.size,
-        })
-      )
+      res.end(JSON.stringify(payload))
     } else if (req.url === '/stats') {
       if (!isAuthorized(req)) {
         res.writeHead(401, { 'Content-Type': 'application/json' })

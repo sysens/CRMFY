@@ -191,8 +191,9 @@ export async function processInboundMessage(job: InboundMessageJob) {
 
         const conversation = await tx.conversation.upsert({
           where: {
-            workspaceId_externalChatId: {
+            workspaceId_channelAccountId_externalChatId: {
               workspaceId,
+              channelAccountId,
               externalChatId,
             },
           },

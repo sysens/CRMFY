@@ -6,22 +6,25 @@ export async function GET(req: NextRequest) {
   const state = searchParams.get("state")
   const error = searchParams.get("error")
   const errorDescription = searchParams.get("error_description")
+  const redirectUrl = new URL("/settings", req.nextUrl.origin)
+  redirectUrl.searchParams.set("tab", "integrations")
+  const fragment = new URLSearchParams()
 
   if (error) {
-    const redirectUrl = new URL("/settings", req.nextUrl.origin)
-    redirectUrl.searchParams.set("facebook_error", errorDescription || error)
+    fragment.set("facebook_error", errorDescription || error)
+    redirectUrl.hash = fragment.toString()
     return NextResponse.redirect(redirectUrl)
   }
 
   if (!code || !state) {
-    const redirectUrl = new URL("/settings", req.nextUrl.origin)
-    redirectUrl.searchParams.set("facebook_error", "Missing code or state")
+    fragment.set("facebook_error", "Missing code or state")
+    redirectUrl.hash = fragment.toString()
     return NextResponse.redirect(redirectUrl)
   }
 
-  const redirectUrl = new URL("/settings", req.nextUrl.origin)
-  redirectUrl.searchParams.set("facebook_code", code)
-  redirectUrl.searchParams.set("facebook_state", state)
-  
+  fragment.set("facebook_code", code)
+  fragment.set("facebook_state", state)
+  redirectUrl.hash = fragment.toString()
+
   return NextResponse.redirect(redirectUrl)
 }

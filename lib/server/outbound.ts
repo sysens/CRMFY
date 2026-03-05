@@ -53,6 +53,10 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     logger.warn({ job }, "[outbound] message or conversation missing")
     return
   }
+  if (message.status !== "pending") {
+    logger.debug({ messageId: message.id, status: message.status }, "[outbound] skip non-pending message")
+    return
+  }
 
   const conversation = message.conversation
   const provider = conversation.channelAccount.provider

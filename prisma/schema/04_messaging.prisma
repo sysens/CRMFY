@@ -56,7 +56,7 @@ model Conversation {
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages         Message[]
 
-  @@unique([workspaceId, externalChatId])
+  @@unique([workspaceId, channelAccountId, externalChatId])
   @@index([workspaceId, channelAccountId, deletedAt])
   @@index([contactId])
   @@index([dealId])

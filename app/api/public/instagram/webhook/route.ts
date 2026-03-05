@@ -287,8 +287,9 @@ export async function POST(req: NextRequest) {
 
           const conversation = await prisma.conversation.upsert({
             where: {
-              workspaceId_externalChatId: {
+              workspaceId_channelAccountId_externalChatId: {
                 workspaceId,
+                channelAccountId: account.id,
                 externalChatId: senderId,
               },
             },

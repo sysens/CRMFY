@@ -30,7 +30,7 @@ const batchSchema = z.object({
   entityId: z.string().min(1),
   serviceTypeKey: z.string().trim().min(1).optional(),
   values: z.array(z.object({
-    fieldId: z.string().min(1),
+    fieldId: z.string().cuid(),
     value: jsonValueSchema,
   })),
 })

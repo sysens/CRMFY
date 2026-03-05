@@ -156,7 +156,11 @@ export async function handleIncomingTelegramMessage(
       const messageAt = new Date(timestamp)
       let existing = await prisma.conversation.findUnique({
         where: {
-          workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+          workspaceId_channelAccountId_externalChatId: {
+            workspaceId,
+            channelAccountId,
+            externalChatId: chatId,
+          },
         },
         select: { id: true, contactId: true },
       })
@@ -308,7 +312,11 @@ export async function handleIncomingTelegramMessage(
 
     let conversation = await prisma.conversation.findUnique({
       where: {
-        workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+        workspaceId_channelAccountId_externalChatId: {
+          workspaceId,
+          channelAccountId,
+          externalChatId: chatId,
+        },
       },
       select: { id: true },
     })

@@ -95,11 +95,28 @@ function cleanInstagramOAuthParams() {
   const url = new URL(window.location.href)
   const keys = ["instagram_code", "instagram_state", "instagram_error"]
   let changed = false
+  const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
   for (const key of keys) {
     if (url.searchParams.has(key)) {
       url.searchParams.delete(key)
       changed = true
     }
+    if (hashParams.has(key)) {
+      hashParams.delete(key)
+      changed = true
+    }
+  }
+  if (changed) {
+    url.hash = hashParams.toString()
+  } else if (url.hash) {
+    const nextHashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
+    for (const key of keys) {
+      if (nextHashParams.has(key)) {
+        nextHashParams.delete(key)
+        changed = true
+      }
+    }
+    url.hash = nextHashParams.toString()
   }
   if (changed) {
     window.history.replaceState({}, "", url.toString())
@@ -238,16 +255,18 @@ export function InstagramSettings() {
     void fetchStatus()
 
     if (typeof window === "undefined") return
-    const params = new URLSearchParams(window.location.search)
-    const oauthError = params.get("instagram_error")
+    const url = new URL(window.location.href)
+    const params = url.searchParams
+    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
+    const oauthError = params.get("instagram_error") ?? hashParams.get("instagram_error")
     if (oauthError) {
       setErrorMessage(oauthError)
       cleanInstagramOAuthParams()
       return
     }
 
-    const code = params.get("instagram_code")
-    const state = params.get("instagram_state")
+    const code = params.get("instagram_code") ?? hashParams.get("instagram_code")
+    const state = params.get("instagram_state") ?? hashParams.get("instagram_state")
     if (code && state) {
       void handleOAuthCallback(code, state)
     }

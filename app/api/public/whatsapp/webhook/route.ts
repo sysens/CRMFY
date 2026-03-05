@@ -34,6 +34,13 @@ const messageSchema = z.object({
   sticker: mediaSchema.optional(),
 })
 
+const statusSchema = z.object({
+  id: z.string(),
+  status: z.string(),
+  timestamp: z.string().optional(),
+  recipient_id: z.string().optional(),
+})
+
 const changeSchema = z.object({
   value: z.object({
     metadata: z.object({ phone_number_id: z.string().optional() }).optional(),
@@ -46,6 +53,7 @@ const changeSchema = z.object({
       )
       .optional(),
     messages: z.array(messageSchema).optional(),
+    statuses: z.array(statusSchema).optional(),
   }),
 })
 
@@ -176,6 +184,14 @@ function getWhatsappMessageText(msg: z.infer<typeof messageSchema>): string {
   return msg.text?.body ?? msg.image?.caption ?? msg.video?.caption ?? msg.document?.caption ?? placeholder
 }
 
+function mapWhatsAppDeliveryStatus(status: string): MessageStatus | null {
+  const normalized = status.toLowerCase()
+  if (normalized === "sent" || normalized === "delivered") return MessageStatus.sent
+  if (normalized === "read") return MessageStatus.read
+  if (normalized === "failed") return MessageStatus.failed
+  return null
+}
+
 export async function GET(req: NextRequest) {
   const url = new URL(req.url)
   const mode = url.searchParams.get("hub.mode")
@@ -250,6 +266,48 @@ export async function POST(req: NextRequest) {
 
       const messages = change.value.messages ?? []
       const contacts = change.value.contacts ?? []
+      const statuses = change.value.statuses ?? []
+
+      for (const statusEvent of statuses) {
+        const mappedStatus = mapWhatsAppDeliveryStatus(statusEvent.status)
+        if (!mappedStatus) continue
+
+        const matchedMessages = await prisma.message.findMany({
+          where: {
+            workspaceId,
+            externalMessageId: statusEvent.id,
+            direction: Direction.out,
+          },
+          select: {
+            id: true,
+            conversationId: true,
+            status: true,
+          },
+        })
+        if (matchedMessages.length === 0) continue
+
+        await prisma.message.updateMany({
+          where: {
+            id: { in: matchedMessages.map((item) => item.id) },
+            status: { not: mappedStatus },
+          },
+          data: {
+            status: mappedStatus,
+          },
+        })
+
+        for (const message of matchedMessages) {
+          if (message.status === mappedStatus) continue
+          await broadcastRealtime(workspaceId, {
+            type: "message.sent",
+            payload: {
+              conversationId: message.conversationId,
+              messageId: message.id,
+              status: mappedStatus,
+            },
+          })
+        }
+      }
 
       for (const msg of messages) {
         const externalEventId = msg.id
@@ -342,8 +400,9 @@ export async function POST(req: NextRequest) {
 
           const conversation = await prisma.conversation.upsert({
             where: {
-              workspaceId_externalChatId: {
+              workspaceId_channelAccountId_externalChatId: {
                 workspaceId,
+                channelAccountId: account.id,
                 externalChatId: waId,
               },
             },

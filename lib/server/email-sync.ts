@@ -84,8 +84,9 @@ export async function syncEmail(channelAccountId: string) {
                 // 1. Conversation topish yoki yaratish
                 let conversation = await prisma.conversation.findUnique({
                   where: {
-                    workspaceId_externalChatId: {
+                    workspaceId_channelAccountId_externalChatId: {
                       workspaceId: account.workspaceId,
+                      channelAccountId: account.id,
                       externalChatId: fromAddress
                     }
                   }

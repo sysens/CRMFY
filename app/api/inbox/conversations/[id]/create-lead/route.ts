@@ -106,17 +106,23 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
     const university = await prisma.university.findFirst({
       where: { id: universityId, workspaceId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     })
     if (!university) {
       return NextResponse.json({ error: "University not found" }, { status: 404 })
     }
+    if (!university.isActive) {
+      return NextResponse.json({ error: "Selected university is inactive" }, { status: 400 })
+    }
     const program = await prisma.program.findFirst({
       where: { id: programId, universityId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     })
     if (!program) {
       return NextResponse.json({ error: "Program not found or does not belong to the selected university" }, { status: 404 })
+    }
+    if (!program.isActive) {
+      return NextResponse.json({ error: "Selected program is inactive" }, { status: 400 })
     }
   }
 

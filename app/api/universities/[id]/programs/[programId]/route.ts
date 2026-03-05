@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ProgramDegree } from "@prisma/client"
+import { ProgramDegree, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -72,10 +72,18 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     return badRequest("Program with this name and degree already exists")
   }
 
-  const updated = await prisma.program.update({
-    where: { id: params!.programId },
-    data: parsed.data,
-  })
+  let updated
+  try {
+    updated = await prisma.program.update({
+      where: { id: params!.programId },
+      data: parsed.data,
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return badRequest("Program with this name and degree already exists")
+    }
+    throw error
+  }
 
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ program: updated })

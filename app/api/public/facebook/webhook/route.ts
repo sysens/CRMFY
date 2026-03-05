@@ -73,7 +73,14 @@ export async function POST(req: NextRequest) {
         continue
       }
 
-      await processFacebookWebhook(channelAccount.workspaceId, channelAccount.id, entry)
+      try {
+        await processFacebookWebhook(channelAccount.workspaceId, channelAccount.id, entry)
+      } catch (error) {
+        logger.error(
+          { err: error, workspaceId: channelAccount.workspaceId, pageId },
+          "[facebook webhook] failed to process entry"
+        )
+      }
     }
 
     return NextResponse.json({ status: "ok" }, { status: 200 })

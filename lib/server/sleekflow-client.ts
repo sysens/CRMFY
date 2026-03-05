@@ -121,8 +121,9 @@ export async function processSleekFlowWebhook(
   // 2. Upsert conversation
   const conversation = await prisma.conversation.upsert({
     where: {
-      workspaceId_externalChatId: {
+      workspaceId_channelAccountId_externalChatId: {
         workspaceId,
+        channelAccountId,
         externalChatId: senderId,
       },
     },

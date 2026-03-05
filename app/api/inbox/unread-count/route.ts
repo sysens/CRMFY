@@ -16,6 +16,9 @@ export async function GET(req: NextRequest) {
   const where: Prisma.ConversationWhereInput = {
     workspaceId: auth.workspace.id,
     unreadCount: { gt: 0 },
+    deletedAt: null,
+    archivedAt: null,
+    blockedAt: null,
   }
   const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
   if (!canViewAllConversations) {

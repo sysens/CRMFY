@@ -264,6 +264,18 @@ export function InboxPage() {
 
   const handleConversationUpdated = useCallback(
     (event: ConversationUpdatedEvent) => {
+      if (event.deletedAt || event.archivedAt || event.blockedAt) {
+        removeConversation(event.conversationId)
+        if (selectedIdRef.current === event.conversationId) {
+          selectedIdRef.current = null
+          setSelectedId(null)
+          clearMessages()
+        }
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+        return
+      }
+
       const patch: Partial<Conversation> = {}
       if (typeof event.unreadCount === 'number') {
         patch.unreadCount =
@@ -274,7 +286,7 @@ export function InboxPage() {
         updateConversation(event.conversationId, patch)
       }
     },
-    [updateConversation]
+    [clearMessages, removeConversation, updateConversation]
   )
 
   const handleMessageSent = useCallback(
@@ -320,16 +332,24 @@ export function InboxPage() {
     if (!conv || conv.channel?.provider !== 'telegram') return
 
     try {
-      const res = await fetchWithCsrf(`/api/inbox/conversations/${conv.id}/read`, { method: 'POST' })
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${conv.id}/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lastMessageAt: conv.lastMessageAt ?? null }),
+      })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         toast.error(data.error || "O'qilgan sifatida belgilashda xatolik")
         return
       }
+      const data = (await res.json().catch(() => ({}))) as { unreadCount?: number }
+      const unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0
 
-      updateConversation(conv.id, { unreadCount: 0 })
-      window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-      void globalMutate(INBOX_UNREAD_KEY)
+      updateConversation(conv.id, { unreadCount })
+      if (unreadCount === 0) {
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+      }
     } catch {
       toast.error("O'qilgan sifatida belgilashda xatolik")
     }
@@ -347,10 +367,33 @@ export function InboxPage() {
     if (selectedId) {
       const conv = conversationsRef.current.find((item) => item.id === selectedId)
       const useCache = !!conv && (conv.unreadCount ?? 0) === 0
-      void fetchMessagesRef.current(selectedId, { useCache }).then(() => {
-        updateConversationRef.current(selectedId, { unreadCount: 0 })
-        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-        void globalMutate(INBOX_UNREAD_KEY)
+      void fetchMessagesRef.current(selectedId, { useCache }).then(async () => {
+        if (!conv || (conv.unreadCount ?? 0) <= 0) {
+          updateConversationRef.current(selectedId, { unreadCount: 0 })
+          window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+          void globalMutate(INBOX_UNREAD_KEY)
+          return
+        }
+
+        try {
+          const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/read`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lastMessageAt: conv.lastMessageAt ?? null }),
+          })
+          if (!res.ok) return
+
+          const data = (await res.json().catch(() => ({}))) as { unreadCount?: number }
+          const unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0
+          updateConversationRef.current(selectedId, { unreadCount })
+
+          if (unreadCount === 0) {
+            window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+            void globalMutate(INBOX_UNREAD_KEY)
+          }
+        } catch {
+          // ignore transient read-sync failures
+        }
       })
     } else {
       clearMessagesRef.current()

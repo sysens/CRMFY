@@ -6,25 +6,25 @@ export async function GET(req: NextRequest) {
   const state = searchParams.get("state")
   const error = searchParams.get("error")
   const errorDescription = searchParams.get("error_description")
+  const redirectUrl = new URL("/settings", req.nextUrl.origin)
+  redirectUrl.searchParams.set("tab", "integrations")
+  const fragment = new URLSearchParams()
 
   if (error) {
-    const redirectUrl = new URL("/settings", req.nextUrl.origin)
-    redirectUrl.searchParams.set("tab", "integrations")
-    redirectUrl.searchParams.set("instagram_error", errorDescription || error)
+    fragment.set("instagram_error", errorDescription || error)
+    redirectUrl.hash = fragment.toString()
     return NextResponse.redirect(redirectUrl)
   }
 
   if (!code || !state) {
-    const redirectUrl = new URL("/settings", req.nextUrl.origin)
-    redirectUrl.searchParams.set("tab", "integrations")
-    redirectUrl.searchParams.set("instagram_error", "Missing code or state")
+    fragment.set("instagram_error", "Missing code or state")
+    redirectUrl.hash = fragment.toString()
     return NextResponse.redirect(redirectUrl)
   }
 
-  const redirectUrl = new URL("/settings", req.nextUrl.origin)
-  redirectUrl.searchParams.set("tab", "integrations")
-  redirectUrl.searchParams.set("instagram_code", code)
-  redirectUrl.searchParams.set("instagram_state", state)
-  
+  fragment.set("instagram_code", code)
+  fragment.set("instagram_state", state)
+  redirectUrl.hash = fragment.toString()
+
   return NextResponse.redirect(redirectUrl)
 }

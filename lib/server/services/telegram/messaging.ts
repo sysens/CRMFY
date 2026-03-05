@@ -126,7 +126,11 @@ export async function saveIncomingMessage(params: {
 
   const conversation = await prisma.conversation.upsert({
     where: {
-      workspaceId_externalChatId: { workspaceId, externalChatId: chatId },
+      workspaceId_channelAccountId_externalChatId: {
+        workspaceId,
+        channelAccountId: accountId,
+        externalChatId: chatId,
+      },
     },
     update: {
       lastMessageAt: messageAt,

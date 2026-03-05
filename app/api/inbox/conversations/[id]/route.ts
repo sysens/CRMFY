@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { broadcastRealtime } from "@/lib/server/realtime"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 type RouteParams = { params: Promise<{ id: string }> }
@@ -110,10 +112,29 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   if (action === "block") updateData.blockedAt = new Date()
   if (action === "unblock") updateData.blockedAt = null
 
-  await prisma.conversation.update({
+  const updatedConversation = await prisma.conversation.update({
     where: { id },
     data: updateData,
+    select: {
+      id: true,
+      archivedAt: true,
+      blockedAt: true,
+      unreadCount: true,
+    },
   })
+
+  await Promise.all([
+    invalidateConversationsCache(workspaceId),
+    broadcastRealtime(workspaceId, {
+      type: "conversation_updated",
+      payload: {
+        conversationId: updatedConversation.id,
+        unreadCount: updatedConversation.unreadCount,
+        archivedAt: updatedConversation.archivedAt?.toISOString() ?? null,
+        blockedAt: updatedConversation.blockedAt?.toISOString() ?? null,
+      },
+    }),
+  ])
 
   return NextResponse.json({ success: true })
 }
@@ -152,6 +173,17 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   await prisma.$transaction([
     prisma.message.deleteMany({ where: { conversationId: id, workspaceId } }),
     prisma.conversation.delete({ where: { id } }),
+  ])
+
+  await Promise.all([
+    invalidateConversationsCache(workspaceId),
+    broadcastRealtime(workspaceId, {
+      type: "conversation_updated",
+      payload: {
+        conversationId: id,
+        deletedAt: new Date().toISOString(),
+      },
+    }),
   ])
 
   return NextResponse.json({ success: true })

@@ -54,8 +54,6 @@ const stateListeners = new Set<(state: ConnectionState) => void>()
 const seenTraceEvents = new Set<string>()
 const channelRefCounts = new Map<string, number>()
 
-const MAX_RECONNECT_ATTEMPTS = 5
-const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000]
 const SLOW_REALTIME_EVENT_MS = 800
 const VERY_SLOW_REALTIME_EVENT_MS = 1500
 const TRACE_DEBUG_ENABLED = process.env.NEXT_PUBLIC_REALTIME_TRACE === "1"
@@ -236,7 +234,6 @@ export function usePusher({
   const pusherRef = useRef<PusherClient | null>(null)
   const subscribedChannelsRef = useRef<Set<string>>(new Set())
   const boundHandlersRef = useRef<Map<string, BoundEventHandlers>>(new Map())
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const [state, setState] = useState<ConnectionState>(connectionState)
 
   const handlersRef = useRef({
@@ -444,43 +441,10 @@ export function usePusher({
   }, [enabled, workspaceId, userId, subscribeToChannel, unsubscribeFromChannel])
 
   const unsubscribe = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current)
-    }
     for (const channelName of Array.from(subscribedChannelsRef.current)) {
       unsubscribeFromChannel(channelName)
     }
   }, [unsubscribeFromChannel])
-
-  const scheduleReconnect = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current)
-    }
-
-    if (connectionState.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-      connectionState = {
-        ...connectionState,
-        state: "failed",
-        error: "Max reconnection attempts reached",
-      }
-      notifyStateListeners()
-      return
-    }
-
-    const delay = RECONNECT_DELAYS[connectionState.reconnectAttempts] || RECONNECT_DELAYS[RECONNECT_DELAYS.length - 1]
-
-    reconnectTimeoutRef.current = setTimeout(() => {
-      connectionState = {
-        ...connectionState,
-        reconnectAttempts: connectionState.reconnectAttempts + 1,
-        state: "connecting",
-      }
-      notifyStateListeners()
-
-      unsubscribe()
-      subscribe()
-    }, delay)
-  }, [subscribe, unsubscribe])
 
   const reconnect = useCallback(() => {
     connectionState = { ...connectionState, reconnectAttempts: 0 }
@@ -508,7 +472,6 @@ export function usePusher({
         error: "Network offline",
       }
       notifyStateListeners()
-      scheduleReconnect()
     }
 
     const handleVisibilityChange = () => {
@@ -526,7 +489,7 @@ export function usePusher({
       window.removeEventListener("offline", handleOffline)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
-  }, [state.isConnected, reconnect, scheduleReconnect])
+  }, [state.isConnected, reconnect])
 
   return {
     isConnected: state.isConnected,

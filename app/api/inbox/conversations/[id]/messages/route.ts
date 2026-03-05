@@ -4,21 +4,28 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
+import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import {
   OUTBOUND_MESSAGE_QUEUE,
   enqueueOutboundMessage,
   processOutboundMessage,
   type OutboundMessageJob,
 } from "@/lib/server/outbound"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { logger } from "@/lib/server/logger"
-import { validateCsrfToken } from "@/lib/server/csrf"
-import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
 type RouteParams = { params: Promise<{ id: string }> }
+
+const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
+  Provider.telegram,
+  Provider.whatsapp,
+  Provider.instagram,
+  Provider.tiktok,
+])
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
@@ -32,9 +39,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const url = new URL(req.url)
   const limitRaw = Number(url.searchParams.get("limit") ?? "50")
   const limit =
-    Number.isFinite(limitRaw) && limitRaw > 0
-      ? Math.min(Math.trunc(limitRaw), 100)
-      : 50
+    Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.trunc(limitRaw), 100) : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
   const workspaceId = auth.workspace.id
 
@@ -43,7 +48,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     select: {
       id: true,
       assignedUserId: true,
-      unreadCount: true,
       channelAccount: { select: { userId: true } },
     },
   })
@@ -62,42 +66,24 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   }
 
   const messages = await prisma.message.findMany({
-      where: { conversationId: id, workspaceId, deletedAt: null },
-      take: limit + 1,
-      cursor: cursor ? { id: cursor } : undefined,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        direction: true,
-        text: true,
-        mediaUrl: true,
-        mediaType: true,
-        mediaGroupId: true,
-        status: true,
-        createdAt: true,
-        externalMessageId: true,
-        callType: true,
-        callDurationSeconds: true,
-      },
-    })
-
-  if (conversation.unreadCount > 0) {
-    await prisma.conversation.update({
-      where: { id: conversation.id },
-      data: { unreadCount: 0 },
-    })
-
-    await Promise.all([
-      broadcastRealtime(workspaceId, {
-        type: "conversation_updated",
-        payload: {
-          conversationId: conversation.id,
-          unreadCount: 0,
-        },
-      }),
-      invalidateConversationsCache(workspaceId),
-    ])
-  }
+    where: { conversationId: id, workspaceId, deletedAt: null },
+    take: limit + 1,
+    cursor: cursor ? { id: cursor } : undefined,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      direction: true,
+      text: true,
+      mediaUrl: true,
+      mediaType: true,
+      mediaGroupId: true,
+      status: true,
+      createdAt: true,
+      externalMessageId: true,
+      callType: true,
+      callDurationSeconds: true,
+    },
+  })
 
   const hasMore = messages.length > limit
   const data = hasMore ? messages.slice(0, -1) : messages
@@ -123,7 +109,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const { id } = await params
   const parsed = sendSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json(
+      { error: "Invalid body", issues: parsed.error.flatten() },
+      { status: 400 }
+    )
   }
 
   const body = parsed.data
@@ -153,40 +142,46 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!trimmedText) {
     return NextResponse.json({ error: "Message text is empty" }, { status: 400 })
   }
-
-    const message = await prisma.message.create({
-      data: {
-        workspaceId,
-        conversationId: id,
-        direction: "out",
-        text: trimmedText,
-        status: "pending",
+  if (!OUTBOUND_SUPPORTED_PROVIDERS.has(conversation.channelAccount.provider)) {
+    return NextResponse.json(
+      {
+        error: `Outbound messaging is not supported for provider: ${conversation.channelAccount.provider}`,
       },
-      select: {
-        id: true,
-        direction: true,
-        text: true,
-        status: true,
-        createdAt: true,
-      },
-    })
+      { status: 400 }
+    )
+  }
 
-    // Update conversation and SLA
-      const updateData: Prisma.ConversationUpdateInput = {
-        lastMessageAt: message.createdAt,
-        unreadCount: 0,
-        slaStatus: "ok",
-        slaBreachAt: null
-      }
-      
-      if (!conversation.firstResponseAt) {
-        updateData.firstResponseAt = message.createdAt
-      }
+  const message = await prisma.message.create({
+    data: {
+      workspaceId,
+      conversationId: id,
+      direction: "out",
+      text: trimmedText,
+      status: "pending",
+    },
+    select: {
+      id: true,
+      direction: true,
+      text: true,
+      status: true,
+      createdAt: true,
+    },
+  })
 
-    await prisma.conversation.update({
-      where: { id },
-      data: updateData
-    })
+  const updateData: Prisma.ConversationUpdateInput = {
+    lastMessageAt: message.createdAt,
+    unreadCount: 0,
+    slaStatus: "ok",
+    slaBreachAt: null,
+  }
+  if (!conversation.firstResponseAt) {
+    updateData.firstResponseAt = message.createdAt
+  }
+
+  await prisma.conversation.update({
+    where: { id },
+    data: updateData,
+  })
 
   await invalidateConversationsCache(workspaceId)
 
@@ -207,78 +202,61 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     },
   })
 
-  if (
-    conversation.channelAccount.provider === Provider.telegram ||
-    conversation.channelAccount.provider === Provider.whatsapp ||
-    conversation.channelAccount.provider === Provider.instagram ||
-    conversation.channelAccount.provider === Provider.tiktok
-  ) {
-    const outboundJob: OutboundMessageJob = {
-      workspaceId,
-      conversationId: conversation.id,
-      messageId: message.id,
-    }
-    await enqueueOutboundMessage(outboundJob)
+  const outboundJob: OutboundMessageJob = {
+    workspaceId,
+    conversationId: conversation.id,
+    messageId: message.id,
+  }
+  await enqueueOutboundMessage(outboundJob)
 
-    const OUTBOUND_AWAIT_MS = 8000
-    const sentPromise = processOutboundMessage(outboundJob)
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('outbound_timeout')), OUTBOUND_AWAIT_MS)
-    )
-    try {
-      await Promise.race([sentPromise, timeoutPromise])
-      const updated = await prisma.message.findUnique({
-        where: { id: message.id },
-        select: { id: true, direction: true, text: true, status: true, createdAt: true },
-      })
-      if (updated) return NextResponse.json({ message: updated })
-    } catch (err) {
-      if ((err as Error)?.message !== 'outbound_timeout') {
-        logger.warn(
-          { err: err instanceof Error ? err.message : String(err), messageId: message.id },
-          '[inbox/messages] processOutboundMessage failed; realtime will update status'
-        )
-      }
-    }
-
-    // Eski joblarni ham qayta ishlash (navbatni tozalash)
-    void processQueueOnce(
+  try {
+    await processQueueOnce(
       OUTBOUND_MESSAGE_QUEUE,
       (data) => processOutboundMessage(data as OutboundMessageJob),
       1
     )
-
-    // Chiquvchi xabar yuborilishi uchun navbatni darhol qayta ishlashni trigger qilamiz
-    // (tashqi cron bo‘lmasa ham xabar ketadi). Internal fetch uchun dev da http ishlatamiz (ERR_SSL_PACKET_LENGTH_TOO_LONG oldini olish).
-    const baseUrl = getAppUrlBaseForInternalFetch(req.nextUrl.origin)
-    const cronSecret = process.env.CRON_SECRET
-    if (baseUrl && cronSecret) {
-      const url = `${baseUrl}/api/cron/process-queues`
-      fetch(url, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${cronSecret}`,
-          'X-Cron-Secret': cronSecret,
-        },
-      })
-        .then((res) => {
-          if (!res.ok) {
-            logger.warn(
-              { status: res.status, statusText: res.statusText, messageId: message.id },
-              '[inbox/messages] process-queues returned non-OK; queue will be processed by cron or next trigger'
-            )
-          }
-        })
-        .catch((err) => {
-          logger.warn(
-            { err: err instanceof Error ? err.message : String(err), messageId: message.id },
-            '[inbox/messages] process-queues trigger failed; queue will be processed by cron or next trigger'
-          )
-        })
-    }
-
-    return NextResponse.json({ message })
+  } catch (err) {
+    logger.warn(
+      {
+        err: err instanceof Error ? err.message : String(err),
+        messageId: message.id,
+      },
+      "[inbox/messages] immediate queue processing failed; background worker/cron will continue"
+    )
   }
 
-  return NextResponse.json({ message })
+  // Internal queue trigger (fallback when dedicated worker is not running).
+  const baseUrl = getAppUrlBaseForInternalFetch(req.nextUrl.origin)
+  const cronSecret = process.env.CRON_SECRET
+  if (baseUrl && cronSecret) {
+    const url = `${baseUrl}/api/cron/process-queues`
+    fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${cronSecret}`,
+        "X-Cron-Secret": cronSecret,
+      },
+    })
+      .then((res) => {
+        if (!res.ok) {
+          logger.warn(
+            { status: res.status, statusText: res.statusText, messageId: message.id },
+            "[inbox/messages] process-queues returned non-OK; queue worker will continue retries"
+          )
+        }
+      })
+      .catch((err) => {
+        logger.warn(
+          { err: err instanceof Error ? err.message : String(err), messageId: message.id },
+          "[inbox/messages] process-queues trigger failed; queue worker will continue retries"
+        )
+      })
+  }
+
+  const latestMessage = await prisma.message.findUnique({
+    where: { id: message.id },
+    select: { id: true, direction: true, text: true, status: true, createdAt: true },
+  })
+
+  return NextResponse.json({ message: latestMessage ?? message })
 }
