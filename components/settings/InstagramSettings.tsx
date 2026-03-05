@@ -20,7 +20,6 @@ interface InstagramAccount {
   username: string
   pageId?: string
   pageName?: string
-  pageAccessToken?: string
 }
 
 interface ConnectedInstagramAccount {
@@ -68,6 +67,12 @@ function getResponseOauthUrl(payload: unknown): string | null {
   return typeof oauthUrl === "string" ? oauthUrl : null
 }
 
+function getResponseSelectionTicket(payload: unknown): string | null {
+  if (!isObjectRecord(payload)) return null
+  const selectionTicket = payload.selectionTicket
+  return typeof selectionTicket === "string" ? selectionTicket : null
+}
+
 function getResponseInstagramAccounts(payload: unknown): InstagramAccount[] {
   if (!isObjectRecord(payload)) return []
   const raw = payload.instagramAccounts
@@ -80,8 +85,6 @@ function getResponseInstagramAccounts(payload: unknown): InstagramAccount[] {
       username: typeof item.username === "string" ? item.username : "",
       pageId: typeof item.pageId === "string" ? item.pageId : undefined,
       pageName: typeof item.pageName === "string" ? item.pageName : undefined,
-      pageAccessToken:
-        typeof item.pageAccessToken === "string" ? item.pageAccessToken : undefined,
     }))
     .filter((item) => item.id.length > 0 && item.username.length > 0)
 }
@@ -113,6 +116,7 @@ export function InstagramSettings() {
 
   const [accountOptions, setAccountOptions] = useState<InstagramAccount[]>([])
   const [accountPickerOpen, setAccountPickerOpen] = useState(false)
+  const [selectionTicket, setSelectionTicket] = useState<string | null>(null)
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -128,8 +132,9 @@ export function InstagramSettings() {
   }, [])
 
   const finalizeAccountSelection = useCallback(
-    async (account: InstagramAccount) => {
-      if (!account.pageId || !account.pageAccessToken || !account.username) {
+    async (account: InstagramAccount, ticketOverride?: string) => {
+      const ticket = ticketOverride ?? selectionTicket
+      if (!ticket || !account.id || !account.username) {
         setErrorMessage("Instagram akkaunt ma'lumotlari to'liq emas")
         return
       }
@@ -142,10 +147,8 @@ export function InstagramSettings() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             step: "select_account",
+            selectionTicket: ticket,
             instagramAccountId: account.id,
-            pageId: account.pageId,
-            pageAccessToken: account.pageAccessToken,
-            username: account.username,
           }),
         })
         const data = (await res.json().catch(() => null)) as ConnectResponse | null
@@ -157,6 +160,7 @@ export function InstagramSettings() {
 
         setAccountPickerOpen(false)
         setAccountOptions([])
+        setSelectionTicket(null)
         cleanInstagramOAuthParams()
         await fetchStatus()
       } catch (error) {
@@ -165,7 +169,7 @@ export function InstagramSettings() {
         setConnecting(false)
       }
     },
-    [fetchStatus]
+    [fetchStatus, selectionTicket]
   )
 
   const handleOAuthCallback = useCallback(
@@ -199,6 +203,12 @@ export function InstagramSettings() {
 
         if (step === "select_account") {
           const accounts = getResponseInstagramAccounts(data)
+          const ticket = getResponseSelectionTicket(data)
+          if (!ticket) {
+            setErrorMessage("Instagram tanlov holati topilmadi")
+            cleanInstagramOAuthParams()
+            return
+          }
           if (accounts.length === 0) {
             setErrorMessage("Instagram Business akkaunt topilmadi")
             cleanInstagramOAuthParams()
@@ -206,10 +216,11 @@ export function InstagramSettings() {
           }
 
           if (accounts.length === 1) {
-            await finalizeAccountSelection(accounts[0])
+            await finalizeAccountSelection(accounts[0], ticket)
             return
           }
 
+          setSelectionTicket(ticket)
           setAccountOptions(accounts)
           setAccountPickerOpen(true)
         }

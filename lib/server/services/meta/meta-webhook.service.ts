@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/server/db"
-import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
+import { Prisma, Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { broadcastRealtime } from "@/lib/server/realtime"
@@ -21,6 +21,10 @@ interface MetaWebhookEntry {
     field: string
     value: Record<string, unknown>
   }>
+}
+
+function isDuplicateError(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 function inferMetaAttachmentMimeType(type: string | undefined): string | undefined {
@@ -263,6 +267,27 @@ export async function processFacebookMessage(
 
   const messageId = message.mid
   const messageAt = messaging.timestamp ? new Date(messaging.timestamp) : new Date()
+
+  let idempotencyId: string | null = null
+  try {
+    const idempotent = await prisma.webhookIdempotency.create({
+      data: {
+        workspaceId,
+        provider: Provider.facebook,
+        externalEventId: messageId,
+      },
+      select: { id: true },
+    })
+    idempotencyId = idempotent.id
+  } catch (error) {
+    if (isDuplicateError(error)) {
+      logger.debug({ workspaceId, messageId }, "[facebook] duplicate webhook message ignored")
+      return
+    }
+    throw error
+  }
+
+  try {
   const firstAttachment = getFirstAttachment(message.attachments)
   const uploadedAttachment = firstAttachment
     ? await uploadMetaAttachment({
@@ -390,4 +415,10 @@ export async function processFacebookMessage(
       },
     },
   })
+  } catch (error) {
+    if (idempotencyId) {
+      await prisma.webhookIdempotency.delete({ where: { id: idempotencyId } }).catch(() => {})
+    }
+    throw error
+  }
 }

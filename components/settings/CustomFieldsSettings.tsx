@@ -135,6 +135,13 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
     [serviceTypes]
   )
 
+  const getAllowedServiceTypes = (entityType: EntityType) => {
+    if (entityType === 'university') {
+      return serviceTypes.filter((serviceType) => serviceType.key === 'university')
+    }
+    return serviceTypes
+  }
+
   const filteredDefinitions = useMemo(() => {
     return definitions.filter((definition) => {
       const matchesEntity = filterEntity === 'all' || definition.entityType === filterEntity
@@ -482,7 +489,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>
-                  {serviceTypes.map((serviceType) => (
+                  {getAllowedServiceTypes(newField.entityType).map((serviceType) => (
                     <SelectItem key={serviceType.id} value={serviceType.id}>
                       {serviceType.name}
                     </SelectItem>
@@ -641,6 +648,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                         {canEdit ? (
                           <Select
                             value={draft?.serviceTypeId ?? definition.serviceType.id}
+                            disabled={definition.entityType === 'university'}
                             onValueChange={(value) =>
                               setEdits((current) => ({
                                 ...current,
@@ -663,7 +671,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {serviceTypes.map((serviceType) => (
+                              {getAllowedServiceTypes(definition.entityType).map((serviceType) => (
                                 <SelectItem key={serviceType.id} value={serviceType.id}>
                                   {serviceType.name}
                                 </SelectItem>

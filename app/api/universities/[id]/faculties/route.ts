@@ -8,7 +8,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 
 const facultyCreateSchema = z.object({
-  name: z.string().min(2).max(200),
+  name: z.string().trim().min(2).max(200),
 })
 
 type Params = { id: string }
@@ -45,6 +45,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
   if (!university) return notFound("University not found")
+
+  const duplicateFaculty = await prisma.faculty.findFirst({
+    where: {
+      universityId: params!.id,
+      name: {
+        equals: parsed.data.name,
+        mode: "insensitive",
+      },
+    },
+    select: { id: true },
+  })
+  if (duplicateFaculty) {
+    return badRequest("Faculty with this name already exists")
+  }
 
   const faculty = await prisma.faculty.create({
     data: { universityId: params!.id, name: parsed.data.name },

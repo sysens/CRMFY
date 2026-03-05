@@ -3,6 +3,7 @@ import { prisma } from "@/lib/server/db"
 import { Provider } from "@prisma/client"
 import { processFacebookWebhook } from "@/lib/server/meta-client"
 import { logger } from "@/lib/server/logger"
+import { resolveUniqueConnectedAccount } from "@/lib/server/channel-account-resolution"
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams
@@ -55,17 +56,20 @@ export async function POST(req: NextRequest) {
 
     for (const entry of entries) {
       const pageId = entry.id
-
-      const channelAccount = await prisma.channelAccount.findFirst({
-        where: {
-          provider: Provider.facebook,
-          externalId: pageId,
-          status: "connected",
-        },
+      const channelAccount = await resolveUniqueConnectedAccount({
+        provider: Provider.facebook,
+        externalIds: [pageId],
       })
 
       if (!channelAccount) {
-        logger.warn({ pageId }, "[facebook webhook] no channel account for page")
+        const count = await prisma.channelAccount.count({
+          where: {
+            provider: Provider.facebook,
+            status: { in: ["connected", "active"] },
+            externalId: pageId,
+          },
+        })
+        logger.warn({ pageId, count }, "[facebook webhook] no unique connected channel account for page")
         continue
       }
 

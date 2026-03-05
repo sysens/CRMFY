@@ -10,6 +10,7 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
+import { resolveUniqueConnectedAccount } from "@/lib/server/channel-account-resolution"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -154,15 +155,22 @@ export async function POST(req: NextRequest) {
 
     for (const entry of webhookData.entry) {
       const igPageId = entry.id
-      const account = await prisma.channelAccount.findFirst({
-        where: {
-          provider: Provider.instagram,
-          status: "connected",
-          externalId: igPageId,
-        },
+      const account = await resolveUniqueConnectedAccount({
+        provider: Provider.instagram,
+        externalIds: [igPageId],
       })
 
-      if (!account) continue
+      if (!account) {
+        const count = await prisma.channelAccount.count({
+          where: {
+            provider: Provider.instagram,
+            status: { in: ["connected", "active"] },
+            externalId: igPageId,
+          },
+        })
+        logger.warn({ igPageId, count }, "[instagram webhook] no unique connected channel account for id")
+        continue
+      }
 
       const workspaceId = account.workspaceId
       let accessToken: string | null = null
@@ -346,6 +354,15 @@ export async function POST(req: NextRequest) {
             payload: {
               conversationId: conversation.id,
               messageId: savedMessage.id,
+              message: {
+                id: savedMessage.id,
+                text: savedMessage.text,
+                mediaType: savedMessage.mediaType,
+                mediaUrl: savedMessage.mediaUrl,
+                hasMedia: Boolean(savedMessage.mediaUrl),
+                direction: savedMessage.direction,
+                createdAt: savedMessage.createdAt,
+              },
             },
           })
 

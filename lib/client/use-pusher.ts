@@ -1,21 +1,22 @@
 "use client"
 
-import { useEffect, useRef, useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import PusherClient from "pusher-js"
 import type { Channel } from "pusher-js"
+
 import type {
-  MessageReceivedEvent,
-  DealUpdatedEvent,
-  NotificationEvent,
   ConversationUpdatedEvent,
+  DealUpdatedEvent,
+  MessageReceivedEvent,
+  NotificationEvent,
   UserStatusEvent,
 } from "@/lib/types/pusher"
 
-// Generic event data type for Pusher events (used for raw channel data)
 type PusherEventData = Record<string, unknown>
 
 interface UsePusherOptions {
   workspaceId: string | null
+  userId?: string | null
   onMessage?: (data: MessageReceivedEvent) => void
   onDealUpdate?: (data: DealUpdatedEvent) => void
   onNotification?: (data: NotificationEvent) => void
@@ -39,6 +40,8 @@ interface RealtimeTraceMeta {
   sourceTs?: number
 }
 
+type BoundEventHandlers = Record<string, (data: PusherEventData) => void>
+
 let globalPusher: PusherClient | null = null
 let connectionState: ConnectionState = {
   isConnected: false,
@@ -46,8 +49,10 @@ let connectionState: ConnectionState = {
   error: null,
   reconnectAttempts: 0,
 }
+
 const stateListeners = new Set<(state: ConnectionState) => void>()
 const seenTraceEvents = new Set<string>()
+const channelRefCounts = new Map<string, number>()
 
 const MAX_RECONNECT_ATTEMPTS = 5
 const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000]
@@ -176,7 +181,7 @@ function getPusher(): PusherClient | null {
       notifyStateListeners()
     })
 
-    globalPusher.connection.bind("state_change", (states: { current: string; previous: string }) => {
+    globalPusher.connection.bind("state_change", (states: { current: string }) => {
       if (states.current === "unavailable") {
         connectionState = {
           ...connectionState,
@@ -193,15 +198,34 @@ function getPusher(): PusherClient | null {
 }
 
 function handleBatchedEvent<T>(data: PusherEventData, handler: (item: T) => void) {
-  if (data?.batch && Array.isArray(data.items)) {
-    (data.items as T[]).forEach(handler)
-  } else {
-    handler(data as T)
+  if (Array.isArray(data.items)) {
+    ;(data.items as T[]).forEach(handler)
+    return
   }
+  handler(data as T)
+}
+
+function incrementChannelRefCount(channelName: string): number {
+  const current = channelRefCounts.get(channelName) ?? 0
+  const next = current + 1
+  channelRefCounts.set(channelName, next)
+  return next
+}
+
+function decrementChannelRefCount(channelName: string): number {
+  const current = channelRefCounts.get(channelName) ?? 0
+  const next = Math.max(0, current - 1)
+  if (next === 0) {
+    channelRefCounts.delete(channelName)
+  } else {
+    channelRefCounts.set(channelName, next)
+  }
+  return next
 }
 
 export function usePusher({
   workspaceId,
+  userId = null,
   onMessage,
   onDealUpdate,
   onNotification,
@@ -209,18 +233,11 @@ export function usePusher({
   onUserStatus,
   enabled = true,
 }: UsePusherOptions) {
-  const channelRef = useRef<Channel | null>(null)
   const pusherRef = useRef<PusherClient | null>(null)
+  const subscribedChannelsRef = useRef<Set<string>>(new Set())
+  const boundHandlersRef = useRef<Map<string, BoundEventHandlers>>(new Map())
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const [state, setState] = useState<ConnectionState>(connectionState)
-
-  useEffect(() => {
-    const listener = (newState: ConnectionState) => setState(newState)
-    stateListeners.add(listener)
-    return () => {
-      stateListeners.delete(listener)
-    }
-  }, [])
 
   const handlersRef = useRef({
     onMessage,
@@ -229,6 +246,7 @@ export function usePusher({
     onConversationUpdate,
     onUserStatus,
   })
+
   useEffect(() => {
     handlersRef.current = {
       onMessage,
@@ -239,110 +257,200 @@ export function usePusher({
     }
   }, [onMessage, onDealUpdate, onNotification, onConversationUpdate, onUserStatus])
 
-  const subscribe = useCallback(() => {
-    if (!workspaceId || !enabled) return
+  useEffect(() => {
+    const listener = (newState: ConnectionState) => setState(newState)
+    stateListeners.add(listener)
+    return () => {
+      stateListeners.delete(listener)
+    }
+  }, [])
 
+  const bindChannelEvents = useCallback((channel: Channel, channelName: string) => {
+    const emitMessageStatusEvents = (data: PusherEventData, fallbackStatus?: "sent" | "read" | "failed") => {
+      observeRealtimeLatency("message.status", data)
+      const payload = (isRecord(data.payload) ? data.payload : data) as Record<string, unknown>
+      const conversationId =
+        typeof payload.conversationId === "string"
+          ? payload.conversationId
+          : undefined
+      const status =
+        (typeof payload.status === "string" ? payload.status : fallbackStatus) as
+          | "sent"
+          | "read"
+          | "failed"
+          | undefined
+
+      const messageIds = Array.isArray(payload.messageIds)
+        ? payload.messageIds.filter((item): item is string => typeof item === "string")
+        : []
+
+      if (messageIds.length > 0) {
+        for (const messageId of messageIds) {
+          handlersRef.current.onMessage?.({
+            conversationId: conversationId ?? "",
+            messageId,
+            status,
+          } as MessageReceivedEvent)
+        }
+        return
+      }
+
+      handleBatchedEvent<MessageReceivedEvent>(data, (item) => {
+        const messageId =
+          (item as unknown as Record<string, unknown>).messageId ??
+          payload.messageId
+        if (typeof messageId === "string") {
+          handlersRef.current.onMessage?.({
+            ...item,
+            conversationId: item.conversationId || conversationId || "",
+            messageId,
+            status,
+          } as MessageReceivedEvent)
+        }
+      })
+    }
+
+    const boundHandlers: BoundEventHandlers = {
+      "message.received": (data) => {
+        observeRealtimeLatency("message.received", data)
+        handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
+      },
+      "message:new": (data) => {
+        observeRealtimeLatency("message:new", data)
+        handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
+      },
+      "message.created": (data) => {
+        observeRealtimeLatency("message.created", data)
+        handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
+      },
+      "message.sent": (data) => emitMessageStatusEvents(data, "sent"),
+      "message.read": (data) => emitMessageStatusEvents(data, "read"),
+      "deal.updated": (data) => {
+        observeRealtimeLatency("deal.updated", data)
+        handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
+      "deal:change": (data) => {
+        observeRealtimeLatency("deal:change", data)
+        handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
+      "deal.stage_changed": (data) => {
+        observeRealtimeLatency("deal.stage_changed", data)
+        handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
+      notification: (data) => {
+        observeRealtimeLatency("notification", data)
+        handleBatchedEvent<NotificationEvent>(data, (item) => handlersRef.current.onNotification?.(item))
+      },
+      "TASK_REMINDER": (data) => {
+        observeRealtimeLatency("TASK_REMINDER", data)
+        handleBatchedEvent<NotificationEvent>(data, (item) => handlersRef.current.onNotification?.(item))
+      },
+      "conversation.updated": (data) => {
+        observeRealtimeLatency("conversation.updated", data)
+        handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+      },
+      conversation_updated: (data) => {
+        observeRealtimeLatency("conversation_updated", data)
+        handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
+      },
+      "user.status": (data) => {
+        observeRealtimeLatency("user.status", data)
+        const payload = (data.payload ?? data) as UserStatusEvent
+        if (payload?.userId != null) handlersRef.current.onUserStatus?.(payload)
+      },
+      "telegram.session_terminated": (data) => {
+        observeRealtimeLatency("telegram.session_terminated", data)
+        window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
+      },
+      "telegram.auth_code_sent": (data) => {
+        observeRealtimeLatency("telegram.auth_code_sent", data)
+        window.dispatchEvent(new CustomEvent("telegram.auth_code_sent", { detail: data }))
+      },
+      "telegram.user_info_updated": (data) => {
+        observeRealtimeLatency("telegram.user_info_updated", data)
+        window.dispatchEvent(new CustomEvent("telegram.user_info_updated", { detail: data }))
+      },
+      "telegram.user_info_failed": (data) => {
+        observeRealtimeLatency("telegram.user_info_failed", data)
+        window.dispatchEvent(new CustomEvent("telegram.user_info_failed", { detail: data }))
+      },
+    }
+
+    for (const [eventName, handler] of Object.entries(boundHandlers)) {
+      channel.bind(eventName, handler)
+    }
+
+    boundHandlersRef.current.set(channelName, boundHandlers)
+  }, [])
+
+  const unbindChannelEvents = useCallback((channel: Channel, channelName: string) => {
+    const boundHandlers = boundHandlersRef.current.get(channelName)
+    if (!boundHandlers) return
+
+    for (const [eventName, handler] of Object.entries(boundHandlers)) {
+      channel.unbind(eventName, handler)
+    }
+
+    boundHandlersRef.current.delete(channelName)
+  }, [])
+
+  const subscribeToChannel = useCallback((channelName: string) => {
     const pusher = getPusher()
     if (!pusher) return
 
     pusherRef.current = pusher
-    const channelName = `private-workspace-${workspaceId}`
+    const channel = pusher.subscribe(channelName)
+    incrementChannelRefCount(channelName)
+    subscribedChannelsRef.current.add(channelName)
 
-    // Agar allaqachon shu workspacening kanaliga ulangan bo'lsak,
-    // eski kanalni qayta ishlatamiz va faqat yangi handlerlarni bind qilamiz.
-    let channel: Channel
-    if (channelRef.current && channelRef.current.name === channelName) {
-      channel = channelRef.current
-    } else {
-      if (channelRef.current) {
-        pusher.unsubscribe(channelRef.current.name)
-      }
-      channel = pusher.subscribe(channelName)
-      channelRef.current = channel
+    bindChannelEvents(channel, channelName)
+  }, [bindChannelEvents])
 
-      channel.bind("pusher:subscription_succeeded", () => {
-        connectionState = { ...connectionState, reconnectAttempts: 0 }
-        notifyStateListeners()
-      })
+  const unsubscribeFromChannel = useCallback((channelName: string) => {
+    const pusher = pusherRef.current
+    if (!pusher) return
 
-      channel.bind("pusher:subscription_error", (err: { message?: string }) => {
-        console.error("Pusher subscription error:", err)
-        scheduleReconnect()
-      })
+    const channel = pusher.channel(channelName)
+    if (channel) {
+      unbindChannelEvents(channel, channelName)
     }
 
-    // Har bir hook instansiyasi o'z handlerlarini bind qiladi –
-    // shunda Sidebar, Inbox va boshqa joylar parallel tinglay oladi.
-    channel.bind("message.received", (data: PusherEventData) => {
-      observeRealtimeLatency("message.received", data)
-      handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
-    })
+    subscribedChannelsRef.current.delete(channelName)
+    const remaining = decrementChannelRefCount(channelName)
+    if (remaining === 0) {
+      pusher.unsubscribe(channelName)
+    }
+  }, [unbindChannelEvents])
 
-    channel.bind("message:new", (data: PusherEventData) => {
-      observeRealtimeLatency("message:new", data)
-      handleBatchedEvent<MessageReceivedEvent>(data, (item) => handlersRef.current.onMessage?.(item))
-    })
+  const subscribe = useCallback(() => {
+    if (!enabled || !workspaceId) return
 
-    channel.bind("deal.updated", (data: PusherEventData) => {
-      observeRealtimeLatency("deal.updated", data)
-      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
-    })
+    const desiredChannels = [`private-workspace-${workspaceId}`]
+    if (userId) {
+      desiredChannels.push(`private-user-${userId}`)
+    }
 
-    channel.bind("deal:change", (data: PusherEventData) => {
-      observeRealtimeLatency("deal:change", data)
-      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
-    })
+    for (const existing of Array.from(subscribedChannelsRef.current)) {
+      if (!desiredChannels.includes(existing)) {
+        unsubscribeFromChannel(existing)
+      }
+    }
 
-    channel.bind("deal.stage_changed", (data: PusherEventData) => {
-      observeRealtimeLatency("deal.stage_changed", data)
-      handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
-    })
+    for (const channelName of desiredChannels) {
+      if (!subscribedChannelsRef.current.has(channelName)) {
+        subscribeToChannel(channelName)
+      }
+    }
+  }, [enabled, workspaceId, userId, subscribeToChannel, unsubscribeFromChannel])
 
-    channel.bind("notification", (data: PusherEventData) => {
-      observeRealtimeLatency("notification", data)
-      handleBatchedEvent<NotificationEvent>(data, (item) => handlersRef.current.onNotification?.(item))
-    })
-
-    channel.bind("conversation.updated", (data: PusherEventData) => {
-      observeRealtimeLatency("conversation.updated", data)
-      handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
-    })
-
-    channel.bind("conversation_updated", (data: PusherEventData) => {
-      observeRealtimeLatency("conversation_updated", data)
-      handleBatchedEvent<ConversationUpdatedEvent>(data, (item) => handlersRef.current.onConversationUpdate?.(item))
-    })
-
-    channel.bind("user.status", (data: PusherEventData) => {
-      observeRealtimeLatency("user.status", data)
-      const payload = (data?.payload ?? data) as UserStatusEvent
-      if (payload?.userId != null) handlersRef.current.onUserStatus?.(payload)
-    })
-
-    channel.bind("contact:change", (data: PusherEventData) => {
-      handleBatchedEvent<PusherEventData>(data, () => {})
-    })
-
-    channel.bind("telegram.session_terminated", (data: PusherEventData) => {
-      observeRealtimeLatency("telegram.session_terminated", data)
-      window.dispatchEvent(new CustomEvent("telegram.session_terminated", { detail: data }))
-    })
-
-    channel.bind("telegram.auth_code_sent", (data: PusherEventData) => {
-      observeRealtimeLatency("telegram.auth_code_sent", data)
-      window.dispatchEvent(new CustomEvent("telegram.auth_code_sent", { detail: data }))
-    })
-
-    channel.bind("telegram.user_info_updated", (data: PusherEventData) => {
-      observeRealtimeLatency("telegram.user_info_updated", data)
-      window.dispatchEvent(new CustomEvent("telegram.user_info_updated", { detail: data }))
-    })
-
-    channel.bind("telegram.user_info_failed", (data: PusherEventData) => {
-      observeRealtimeLatency("telegram.user_info_failed", data)
-      window.dispatchEvent(new CustomEvent("telegram.user_info_failed", { detail: data }))
-    })
-  }, [workspaceId, enabled])
+  const unsubscribe = useCallback(() => {
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current)
+    }
+    for (const channelName of Array.from(subscribedChannelsRef.current)) {
+      unsubscribeFromChannel(channelName)
+    }
+  }, [unsubscribeFromChannel])
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimeoutRef.current) {
@@ -369,24 +477,10 @@ export function usePusher({
       }
       notifyStateListeners()
 
-      if (channelRef.current && pusherRef.current) {
-        pusherRef.current.unsubscribe(channelRef.current.name)
-        channelRef.current = null
-      }
-
+      unsubscribe()
       subscribe()
     }, delay)
-  }, [subscribe])
-
-  const unsubscribe = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current)
-    }
-    if (channelRef.current && pusherRef.current) {
-      pusherRef.current.unsubscribe(channelRef.current.name)
-      channelRef.current = null
-    }
-  }, [])
+  }, [subscribe, unsubscribe])
 
   const reconnect = useCallback(() => {
     connectionState = { ...connectionState, reconnectAttempts: 0 }
@@ -414,6 +508,7 @@ export function usePusher({
         error: "Network offline",
       }
       notifyStateListeners()
+      scheduleReconnect()
     }
 
     const handleVisibilityChange = () => {
@@ -431,19 +526,21 @@ export function usePusher({
       window.removeEventListener("offline", handleOffline)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
-  }, [state.isConnected, reconnect])
+  }, [state.isConnected, reconnect, scheduleReconnect])
 
   return {
     isConnected: state.isConnected,
     state: state.state,
     error: state.error,
     reconnectAttempts: state.reconnectAttempts,
-    channel: channelRef.current,
     reconnect,
   }
 }
 
-export function usePusherMessages(workspaceId: string | null, onMessage: (data: MessageReceivedEvent) => void) {
+export function usePusherMessages(
+  workspaceId: string | null,
+  onMessage: (data: MessageReceivedEvent) => void
+) {
   return usePusher({
     workspaceId,
     onMessage,
@@ -470,6 +567,7 @@ export function disconnectPusher() {
   if (globalPusher) {
     globalPusher.disconnect()
     globalPusher = null
+    channelRefCounts.clear()
     connectionState = {
       isConnected: false,
       state: "disconnected",

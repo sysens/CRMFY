@@ -5,6 +5,7 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 import {
+  CustomFieldValidationError,
   assertRequiredCustomFields,
   getCustomFieldValidationMessage,
   upsertCustomFieldValues,
@@ -120,7 +121,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       }
     })
   } catch (error) {
-    return badRequest(getCustomFieldValidationMessage(error))
+    if (error instanceof CustomFieldValidationError) {
+      return badRequest(getCustomFieldValidationMessage(error))
+    }
+    throw error
   }
 
   await invalidateUniversitiesCache(workspaceId)
@@ -163,7 +167,16 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
     return badRequest("Cannot delete university with existing applications")
   }
 
-  await prisma.university.delete({ where: { id: params?.id } })
+  await prisma.$transaction([
+    prisma.customFieldValue.deleteMany({
+      where: {
+        workspaceId,
+        entityType: CustomFieldEntityType.university,
+        entityId: university.id,
+      },
+    }),
+    prisma.university.delete({ where: { id: university.id } }),
+  ])
   await invalidateUniversitiesCache(workspaceId)
 
   return jsonSuccess({ success: true })

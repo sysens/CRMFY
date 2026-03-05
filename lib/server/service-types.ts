@@ -82,7 +82,7 @@ export async function createServiceType(workspaceId: string, name: string, db: D
     },
   })
   if (existingByName) {
-    return existingByName
+    return { serviceType: existingByName, created: false as const }
   }
 
   const baseKey = slugifyServiceTypeKey(trimmedName)
@@ -106,7 +106,7 @@ export async function createServiceType(workspaceId: string, name: string, db: D
     suffix += 1
   }
 
-  return db.serviceType.create({
+  const createdServiceType = await db.serviceType.create({
     data: {
       workspaceId,
       key,
@@ -114,4 +114,6 @@ export async function createServiceType(workspaceId: string, name: string, db: D
       isSystem: false,
     },
   })
+
+  return { serviceType: createdServiceType, created: true as const }
 }

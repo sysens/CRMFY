@@ -23,8 +23,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing socket_id or channel_name" }, { status: 400 })
   }
 
-  const expectedChannel = `private-workspace-${auth.workspace?.id}`
-  if (channelName !== expectedChannel) {
+  const expectedWorkspaceChannel = auth.workspace?.id
+    ? `private-workspace-${auth.workspace.id}`
+    : null
+  const expectedUserChannel = `private-user-${auth.user.id}`
+  if (channelName !== expectedWorkspaceChannel && channelName !== expectedUserChannel) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

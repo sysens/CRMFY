@@ -16,6 +16,7 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -39,7 +40,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   const conversation = await prisma.conversation.findFirst({
     where: { id, workspaceId },
-    select: { id: true, assignedUserId: true, channelAccount: { select: { userId: true } } },
+    select: {
+      id: true,
+      assignedUserId: true,
+      unreadCount: true,
+      channelAccount: { select: { userId: true } },
+    },
   })
 
   if (!conversation) {
@@ -55,7 +61,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     }
   }
 
-    const messages = await prisma.message.findMany({
+  const messages = await prisma.message.findMany({
       where: { conversationId: id, workspaceId, deletedAt: null },
       take: limit + 1,
       cursor: cursor ? { id: cursor } : undefined,
@@ -74,6 +80,24 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         callDurationSeconds: true,
       },
     })
+
+  if (conversation.unreadCount > 0) {
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { unreadCount: 0 },
+    })
+
+    await Promise.all([
+      broadcastRealtime(workspaceId, {
+        type: "conversation_updated",
+        payload: {
+          conversationId: conversation.id,
+          unreadCount: 0,
+        },
+      }),
+      invalidateConversationsCache(workspaceId),
+    ])
+  }
 
   const hasMore = messages.length > limit
   const data = hasMore ? messages.slice(0, -1) : messages
@@ -148,21 +172,23 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     })
 
     // Update conversation and SLA
-      const updateData: Prisma.ConversationUpdateInput = { 
+      const updateData: Prisma.ConversationUpdateInput = {
         lastMessageAt: message.createdAt,
+        unreadCount: 0,
         slaStatus: "ok",
-        slaBreachAt: null 
+        slaBreachAt: null
       }
       
       if (!conversation.firstResponseAt) {
         updateData.firstResponseAt = message.createdAt
       }
 
-    await prisma.conversation.update({ 
-      where: { id }, 
-      data: updateData 
+    await prisma.conversation.update({
+      where: { id },
+      data: updateData
     })
 
+  await invalidateConversationsCache(workspaceId)
 
   broadcastRealtime(workspaceId, {
     type: "message.created",
@@ -170,6 +196,14 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       conversationId: id,
       messageId: message.id,
       message,
+    },
+  })
+
+  broadcastRealtime(workspaceId, {
+    type: "conversation_updated",
+    payload: {
+      conversationId: id,
+      unreadCount: 0,
     },
   })
 

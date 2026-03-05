@@ -30,9 +30,12 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   try {
-    const serviceType = await createServiceType(auth.workspace.id, parsed.data.name)
-    return jsonSuccess({ serviceType }, 201)
+    const result = await createServiceType(auth.workspace.id, parsed.data.name)
+    return jsonSuccess({ serviceType: result.serviceType }, result.created ? 201 : 200)
   } catch (error) {
-    return badRequest("Service type name is invalid")
+    if (error instanceof Error && error.message === "invalid_service_type_name") {
+      return badRequest("Service type name is invalid")
+    }
+    throw error
   }
 })

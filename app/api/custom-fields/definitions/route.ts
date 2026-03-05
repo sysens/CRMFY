@@ -12,6 +12,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, conflict, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { ensureDefaultServiceTypes } from "@/lib/server/service-types"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { isServiceTypeAllowedForEntity } from "@/lib/server/custom-field-service-types"
 
 const createSchema = z.object({
   entityType: z.nativeEnum(CustomFieldEntityType),
@@ -128,16 +129,23 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       id: body.serviceTypeId,
       workspaceId: auth.workspace.id,
     },
+    select: {
+      id: true,
+      key: true,
+    },
   })
   if (!serviceType) {
     return badRequest("Service type not found")
+  }
+  if (!isServiceTypeAllowedForEntity({ entityType: body.entityType, serviceTypeKey: serviceType.key })) {
+    return badRequest("Selected service type is not allowed for this entity")
   }
 
   try {
     const definition = await prisma.customFieldDefinition.create({
       data: {
         workspaceId: auth.workspace.id,
-        serviceTypeId: body.serviceTypeId,
+        serviceTypeId: serviceType.id,
         entityType: body.entityType,
         key: body.key,
         label: body.label,

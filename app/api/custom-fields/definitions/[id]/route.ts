@@ -7,6 +7,7 @@ import {
   findInUseRemovedSelectOptions,
   normalizeCustomFieldOptions,
 } from "@/lib/server/custom-fields"
+import { isServiceTypeAllowedForEntity } from "@/lib/server/custom-field-service-types"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, conflict, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
@@ -89,10 +90,18 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
         id: parsed.data.serviceTypeId,
         workspaceId: auth.workspace.id,
       },
-      select: { id: true },
+      select: { id: true, key: true },
     })
     if (!serviceType) {
       return badRequest("Service type not found")
+    }
+    if (
+      !isServiceTypeAllowedForEntity({
+        entityType: definition.entityType,
+        serviceTypeKey: serviceType.key,
+      })
+    ) {
+      return badRequest("Selected service type is not allowed for this entity")
     }
     updateData.serviceTypeId = serviceType.id
   }

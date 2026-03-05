@@ -1,4 +1,5 @@
 import crypto from "crypto"
+import { lookup } from "dns/promises"
 import net from "net"
 
 import { prisma } from "./db"
@@ -86,7 +87,11 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
       return { success: false, error: "Insecure webhook URL" }
     }
 
-    if (isPrivateHost(parsedUrl.hostname)) {
+    if (parsedUrl.username || parsedUrl.password) {
+      return { success: false, error: "Webhook URL must not include credentials" }
+    }
+
+    if (await isBlockedWebhookHost(parsedUrl.hostname)) {
       logger.warn({ url: delivery.url }, "[webhooks] blocked private host")
       return { success: false, error: "Blocked webhook host" }
     }
@@ -119,7 +124,7 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
   }
 }
 
-function isPrivateHost(hostname: string): boolean {
+async function isBlockedWebhookHost(hostname: string): Promise<boolean> {
   const lower = hostname.toLowerCase()
   if (lower === "localhost" || lower.endsWith(".local")) return true
 
@@ -127,23 +132,51 @@ function isPrivateHost(hostname: string): boolean {
     return isPrivateIp(hostname)
   }
 
-  return false
+  try {
+    const addresses = await lookup(hostname, { all: true, verbatim: true })
+    if (addresses.length === 0) {
+      return true
+    }
+
+    return addresses.some((address) => isPrivateIp(address.address))
+  } catch (error) {
+    logger.warn({ err: error, hostname }, "[webhooks] dns lookup failed")
+    return true
+  }
 }
 
 function isPrivateIp(ip: string): boolean {
-  if (ip === "::1") return true
-  if (ip.startsWith("fc") || ip.startsWith("fd")) return true
-  if (ip.startsWith("fe80:")) return true
+  const normalized = ip.trim().toLowerCase()
+  if (!normalized) return true
 
-  const parts = ip.split(".").map((p) => Number(p))
+  if (normalized === "::" || normalized === "::1") return true
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true
+  if (normalized.startsWith("fe80:")) return true
+  if (normalized.startsWith("fec0:")) return true
+  if (normalized.startsWith("::ffff:")) {
+    const embeddedIpv4 = normalized.slice("::ffff:".length)
+    if (net.isIP(embeddedIpv4) === 4) {
+      return isPrivateIp(embeddedIpv4)
+    }
+  }
+  if (net.isIP(normalized) === 6) {
+    return false
+  }
+
+  const parts = normalized.split(".").map((p) => Number(p))
   if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return false
 
   const [a, b] = parts
+  if (a === 0) return true
   if (a === 10) return true
   if (a === 127) return true
   if (a === 169 && b === 254) return true
   if (a === 172 && b >= 16 && b <= 31) return true
   if (a === 192 && b === 168) return true
+  if (a === 100 && b >= 64 && b <= 127) return true
+  if (a === 192 && b === 0) return true
+  if (a === 198 && (b === 18 || b === 19)) return true
+  if (a >= 224) return true
 
   return false
 }

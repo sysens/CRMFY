@@ -160,6 +160,7 @@ model CustomFieldValue {
   field       CustomFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Cascade)
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
+  @@unique([workspaceId, entityType, entityId, fieldId])
   @@index([workspaceId, entityType, entityId])
   @@index([fieldId])
 }

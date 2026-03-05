@@ -105,6 +105,7 @@ model Faculty {
   university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
   programs   Program[]
 
+  @@unique([universityId, name])
   @@index([universityId])
 }
 
@@ -128,6 +129,7 @@ model Program {
   faculty       Faculty?      @relation(fields: [facultyId], references: [id], onDelete: SetNull)
   applications  Application[]
 
+  @@unique([universityId, name, degree])
   @@index([universityId])
   @@index([facultyId])
   @@index([degree])

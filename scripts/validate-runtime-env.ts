@@ -9,6 +9,10 @@ const REQUIRED_ENV: Record<RuntimeProfile, string[]> = {
     "SESSION_SECRET",
     "INTERNAL_SECRET",
     "CRON_SECRET",
+    "PUSHER_APP_ID",
+    "PUSHER_SECRET",
+    "NEXT_PUBLIC_PUSHER_KEY",
+    "NEXT_PUBLIC_PUSHER_CLUSTER",
   ],
   worker: [
     "DATABASE_URL",
@@ -28,6 +32,8 @@ const REQUIRED_ENV: Record<RuntimeProfile, string[]> = {
     "DATABASE_URL",
     "REDIS_URL",
     "INTERNAL_SECRET",
+    "TELEGRAM_API_ID",
+    "TELEGRAM_API_HASH",
     "TELEGRAM_ENCRYPTION_KEY",
     "TELEGRAM_SERVICE_API_KEY",
     "R2_ACCOUNT_ID",
@@ -38,7 +44,7 @@ const REQUIRED_ENV: Record<RuntimeProfile, string[]> = {
 }
 
 const OPTIONAL_WARNINGS: Record<RuntimeProfile, string[]> = {
-  web: ["APP_URL", "PUSHER_APP_ID", "PUSHER_SECRET", "NEXT_PUBLIC_PUSHER_KEY", "NEXT_PUBLIC_PUSHER_CLUSTER"],
+  web: ["APP_URL"],
   worker: [],
   migrate: [],
   whatsapp: ["WHATSAPP_SERVICE_URL"],
@@ -77,6 +83,14 @@ if (missingOptional.length > 0) {
   console.warn(
     `[runtime-env] Optional but recommended environment variables for ${profile} are missing: ${missingOptional.join(", ")}`
   )
+}
+
+if (profile === "telegram") {
+  const apiId = process.env.TELEGRAM_API_ID?.trim() ?? ""
+  if (!/^\d+$/.test(apiId)) {
+    console.error("[runtime-env] TELEGRAM_API_ID must be a numeric string")
+    process.exit(1)
+  }
 }
 
 console.log(`[runtime-env] ${profile} environment validation passed`)

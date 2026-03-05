@@ -1,4 +1,4 @@
-import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import { CustomFieldEntityType } from "@prisma/client"
 
 import { prisma } from "./db"
 import {
@@ -32,11 +32,38 @@ export async function getUniversityUniqueStudentCounts(
   return counts
 }
 
+export async function getUniversityApplicationCounts(
+  workspaceId: string,
+  universityIds: string[]
+) {
+  if (universityIds.length === 0) {
+    return new Map<string, number>()
+  }
+
+  const groupedRows = await prisma.application.groupBy({
+    by: ["universityId"],
+    where: {
+      workspaceId,
+      universityId: { in: universityIds },
+    },
+    _count: {
+      _all: true,
+    },
+  })
+
+  const counts = new Map<string, number>()
+  for (const row of groupedRows) {
+    counts.set(row.universityId, row._count._all)
+  }
+
+  return counts
+}
+
 export async function serializeUniversityListWithMetrics<T extends UniversityEntity>(
   workspaceId: string,
   universities: T[]
 ) {
-  const [serializedUniversities, uniqueStudentCounts] = await Promise.all([
+  const [serializedUniversities, uniqueStudentCounts, applicationCounts] = await Promise.all([
     serializeEntitiesWithCustomFields(
       CustomFieldEntityType.university,
       workspaceId,
@@ -46,12 +73,29 @@ export async function serializeUniversityListWithMetrics<T extends UniversityEnt
       workspaceId,
       universities.map((university) => university.id)
     ),
+    getUniversityApplicationCounts(
+      workspaceId,
+      universities.map((university) => university.id)
+    ),
   ])
 
-  return serializedUniversities.map((university) => ({
-    ...university,
-    uniqueStudentCount: uniqueStudentCounts.get(university.id) ?? 0,
-  }))
+  return serializedUniversities.map((university) => {
+    const existingCount =
+      typeof (university as { _count?: { applications?: number } })._count?.applications === "number"
+        ? (university as { _count?: { applications?: number } })._count?.applications ?? 0
+        : 0
+
+    const applicationCount = applicationCounts.get(university.id) ?? existingCount
+
+    return {
+      ...university,
+      _count: {
+        ...((university as { _count?: Record<string, unknown> })._count ?? {}),
+        applications: applicationCount,
+      },
+      uniqueStudentCount: uniqueStudentCounts.get(university.id) ?? 0,
+    }
+  })
 }
 
 export async function serializeUniversityWithMetrics<T extends UniversityEntity>(

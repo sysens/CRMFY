@@ -321,7 +321,16 @@ async function persistCustomFieldValues(
     }
   }
 
-  const createRows: Prisma.CustomFieldValueCreateManyInput[] = []
+  const upsertRows: Array<{
+    fieldId: string
+    valueString?: string | null
+    valueNumber?: Prisma.Decimal | null
+    valueBool?: boolean | null
+    valueDate?: Date | null
+    valueJson?: Prisma.InputJsonValue | null
+  }> = []
+  const deleteFieldIds: string[] = []
+
   for (const input of dedupedValues) {
     const definition = definitionMap.get(input.fieldId)!
     const coerced = coerceValue(definition, input.value)
@@ -334,30 +343,62 @@ async function persistCustomFieldValues(
           definition.label
         )
       }
+      deleteFieldIds.push(input.fieldId)
       continue
     }
 
-    createRows.push({
-      workspaceId,
-      entityType,
-      entityId,
+    upsertRows.push({
       fieldId: input.fieldId,
       ...coerced,
     })
   }
 
-  await db.customFieldValue.deleteMany({
-    where: {
-      workspaceId,
-      entityType,
-      entityId,
-      fieldId: { in: fieldIds },
-    },
-  })
+  if (deleteFieldIds.length > 0) {
+    await db.customFieldValue.deleteMany({
+      where: {
+        workspaceId,
+        entityType,
+        entityId,
+        fieldId: { in: deleteFieldIds },
+      },
+    })
+  }
 
-  if (createRows.length > 0) {
-    await db.customFieldValue.createMany({
-      data: createRows,
+  for (const row of upsertRows) {
+    const normalizedJsonValue =
+      row.valueJson === undefined
+        ? undefined
+        : row.valueJson === null
+          ? Prisma.DbNull
+          : row.valueJson
+
+    await db.customFieldValue.upsert({
+      where: {
+        workspaceId_entityType_entityId_fieldId: {
+          workspaceId,
+          entityType,
+          entityId,
+          fieldId: row.fieldId,
+        },
+      },
+      update: {
+        valueString: row.valueString ?? null,
+        valueNumber: row.valueNumber ?? null,
+        valueBool: row.valueBool ?? null,
+        valueDate: row.valueDate ?? null,
+        valueJson: normalizedJsonValue,
+      },
+      create: {
+        workspaceId,
+        entityType,
+        entityId,
+        fieldId: row.fieldId,
+        valueString: row.valueString ?? null,
+        valueNumber: row.valueNumber ?? null,
+        valueBool: row.valueBool ?? null,
+        valueDate: row.valueDate ?? null,
+        valueJson: normalizedJsonValue,
+      },
     })
   }
 }

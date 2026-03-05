@@ -5,6 +5,7 @@ import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { Provider } from "@prisma/client"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
   buildInstagramOAuthUrl,
   exchangeCodeForToken,
@@ -28,10 +29,8 @@ const callbackSchema = z.object({
 
 const selectAccountSchema = z.object({
   step: z.literal("select_account"),
+  selectionTicket: z.string().min(8),
   instagramAccountId: z.string(),
-  pageId: z.string(),
-  pageAccessToken: z.string(),
-  username: z.string(),
 })
 
 const connectSchema = z.discriminatedUnion("step", [
@@ -42,10 +41,29 @@ const connectSchema = z.discriminatedUnion("step", [
 
 const STATE_TTL_SECONDS = 10 * 60
 const stateKey = (state: string) => `oauth:instagram:state:${state}`
+const selectionKey = (ticket: string) => `oauth:instagram:selection:${ticket}`
+
+type PendingInstagramSelectionAccount = {
+  id: string
+  username: string
+  pageId: string
+  pageAccessToken: string
+  pageName?: string
+}
+
+type PendingInstagramSelection = {
+  workspaceId: string
+  userId: string
+  expiresAt: number
+  accounts: PendingInstagramSelectionAccount[]
+}
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
@@ -144,11 +162,55 @@ export async function POST(req: NextRequest) {
         })
       }
 
+      const accountsForSelection = instagramAccounts
+        .filter((account) =>
+          typeof account.id === "string" &&
+          account.id.trim().length > 0 &&
+          typeof account.username === "string" &&
+          account.username.trim().length > 0 &&
+          typeof account.pageId === "string" &&
+          account.pageId.trim().length > 0 &&
+          typeof account.pageAccessToken === "string" &&
+          account.pageAccessToken.trim().length > 0
+        )
+        .map((account) => ({
+          id: account.id.trim(),
+          username: account.username.trim(),
+          pageId: account.pageId!.trim(),
+          pageAccessToken: account.pageAccessToken!.trim(),
+          pageName: account.pageName,
+        })) satisfies PendingInstagramSelectionAccount[]
+
+      if (accountsForSelection.length === 0) {
+        return NextResponse.json({
+          success: false,
+          step: "no_accounts",
+          error: "Instagram Business akkaunt topilmadi. Facebook Page ga Instagram Business akkaunt ulang.",
+        })
+      }
+
+      const selectionTicket = crypto.randomBytes(24).toString("hex")
+      await setRedisValue(
+        selectionKey(selectionTicket),
+        {
+          workspaceId,
+          userId,
+          expiresAt: Date.now() + STATE_TTL_SECONDS * 1000,
+          accounts: accountsForSelection,
+        } satisfies PendingInstagramSelection,
+        STATE_TTL_SECONDS
+      )
+
       return NextResponse.json({
         success: true,
         step: "select_account",
-        instagramAccounts,
-        userAccessToken: longLivedToken.access_token,
+        selectionTicket,
+        instagramAccounts: accountsForSelection.map((account) => ({
+          id: account.id,
+          username: account.username,
+          pageId: account.pageId,
+          pageName: account.pageName,
+        })),
         expiresIn: longLivedToken.expires_in,
       })
       } catch (error) {
@@ -159,7 +221,24 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.step === "select_account") {
-    const { instagramAccountId, pageId, pageAccessToken, username } = parsed.data
+    const { selectionTicket, instagramAccountId } = parsed.data
+
+    const pendingSelection = await getRedisValue<PendingInstagramSelection>(selectionKey(selectionTicket))
+    if (!pendingSelection || pendingSelection.expiresAt < Date.now()) {
+      await deleteRedisValue(selectionKey(selectionTicket))
+      return NextResponse.json({ error: "Instagram tanlov holati eskirgan. Qayta ulanishni boshlang." }, { status: 400 })
+    }
+    if (pendingSelection.workspaceId !== workspaceId || pendingSelection.userId !== userId) {
+      return NextResponse.json({ error: "Selection mismatch" }, { status: 400 })
+    }
+
+    const selectedAccount = pendingSelection.accounts.find((account) => account.id === instagramAccountId)
+    if (!selectedAccount) {
+      return NextResponse.json({ error: "Tanlangan Instagram akkaunt topilmadi" }, { status: 400 })
+    }
+    if (!selectedAccount.pageAccessToken) {
+      return NextResponse.json({ error: "Instagram access token topilmadi" }, { status: 400 })
+    }
 
     try {
       const existingAccount = await prisma.channelAccount.findFirst({
@@ -175,16 +254,18 @@ export async function POST(req: NextRequest) {
           where: { id: existingAccount.id },
           data: {
             userId,
-            accessTokenEncrypted: encryptSecret(pageAccessToken),
+            accessTokenEncrypted: encryptSecret(selectedAccount.pageAccessToken),
             status: "connected",
             credentials: {
               igUserId: instagramAccountId,
               instagramAccountId,
-              pageId,
-              username,
+              pageId: selectedAccount.pageId,
+              username: selectedAccount.username,
             },
           },
         })
+
+        await deleteRedisValue(selectionKey(selectionTicket))
 
         return NextResponse.json({
           success: true,
@@ -193,7 +274,7 @@ export async function POST(req: NextRequest) {
             id: updated.id,
             name: updated.name,
             status: updated.status,
-            username,
+            username: selectedAccount.username,
           },
         })
       }
@@ -203,18 +284,20 @@ export async function POST(req: NextRequest) {
           workspaceId,
           userId,
           provider: Provider.instagram,
-          name: `Instagram @${username}`,
+          name: `Instagram @${selectedAccount.username}`,
           externalId: instagramAccountId,
-          accessTokenEncrypted: encryptSecret(pageAccessToken),
+          accessTokenEncrypted: encryptSecret(selectedAccount.pageAccessToken),
           status: "connected",
           credentials: {
             igUserId: instagramAccountId,
             instagramAccountId,
-            pageId,
-            username,
+            pageId: selectedAccount.pageId,
+            username: selectedAccount.username,
           },
         },
       })
+
+      await deleteRedisValue(selectionKey(selectionTicket))
 
       return NextResponse.json({
         success: true,
@@ -223,7 +306,7 @@ export async function POST(req: NextRequest) {
           id: account.id,
           name: account.name,
           status: account.status,
-          username,
+          username: selectedAccount.username,
         },
       })
       } catch (error) {

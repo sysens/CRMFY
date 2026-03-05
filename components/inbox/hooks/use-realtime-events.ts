@@ -3,6 +3,7 @@ import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/push
 
 interface RealtimeEventPayload {
   messageId?: string
+  messageIds?: string[]
   status?: 'sent' | 'read' | 'failed'
   conversationId?: string
   message?: {
@@ -55,12 +56,21 @@ export function useRealtimeEvents({
 }: UseRealtimeEventsOptions) {
   const handleMessage = (data: RealtimeEventData) => {
     const type = data?.type
-    const payload = data?.payload ?? data
+    const payload = (data?.payload ?? data) as RealtimeEventPayload
 
     // message.sent / message.read oqimi: faqat status yangilash
     if (type === 'message.sent' || type === 'message.read' || payload?.status) {
+      const bulkMessageIds = Array.isArray(payload?.messageIds)
+        ? payload.messageIds.filter((id: unknown): id is string => typeof id === 'string')
+        : []
       const messageId = payload?.messageId ?? data?.messageId
       const status = payload?.status ?? data?.status
+      if (bulkMessageIds.length > 0 && status) {
+        for (const currentMessageId of bulkMessageIds) {
+          onMessageSent(currentMessageId, status)
+        }
+        return
+      }
       if (messageId && status) {
         onMessageSent(messageId, status)
       }

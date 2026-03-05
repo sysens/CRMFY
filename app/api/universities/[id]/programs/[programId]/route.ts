@@ -9,15 +9,15 @@ import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/respo
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programUpdateSchema = z.object({
-  name: z.string().min(2).max(200).optional(),
+  name: z.string().trim().min(2).max(200).optional(),
   facultyId: z.string().cuid().optional().nullable(),
   degree: z.nativeEnum(ProgramDegree).optional(),
-  language: z.string().optional(),
+  language: z.string().trim().min(1).max(120).optional(),
   durationYears: z.number().int().min(1).max(10).optional(),
   tuitionFee: z.number().int().optional().nullable(),
-  currency: z.string().optional(),
-  description: z.string().optional().nullable(),
-  requirements: z.string().optional().nullable(),
+  currency: z.string().trim().min(1).max(12).optional(),
+  description: z.string().trim().max(4000).optional().nullable(),
+  requirements: z.string().trim().max(4000).optional().nullable(),
   isActive: z.boolean().optional(),
 })
 
@@ -52,6 +52,24 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     if (!faculty) {
       return badRequest("Faculty not found")
     }
+  }
+
+  const nextName = parsed.data.name ?? program.name
+  const nextDegree = parsed.data.degree ?? program.degree
+  const duplicateProgram = await prisma.program.findFirst({
+    where: {
+      universityId: params!.id,
+      id: { not: params!.programId },
+      degree: nextDegree,
+      name: {
+        equals: nextName,
+        mode: "insensitive",
+      },
+    },
+    select: { id: true },
+  })
+  if (duplicateProgram) {
+    return badRequest("Program with this name and degree already exists")
   }
 
   const updated = await prisma.program.update({

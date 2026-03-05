@@ -4,11 +4,15 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { logger } from "@/lib/server/logger"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth) {
+  if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
   const { session } = auth

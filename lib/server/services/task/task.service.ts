@@ -229,6 +229,8 @@ export async function processTaskReminders(): Promise<number> {
         description: `"${task.title}" vazifasi uchun eslatma`,
         link: `/tasks?id=${task.id}`,
         taskId: task.id,
+      }, {
+        userId: task.ownerId,
       })
     } catch (err) {
       logger.warn({ err, taskId: task.id }, "[task] Failed to send realtime task reminder")

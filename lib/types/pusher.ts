@@ -26,7 +26,7 @@ export interface MessageReceivedEvent {
 
 export interface MessageSentEvent {
   messageId: string
-  status: 'sent' | 'failed'
+  status: 'sent' | 'read' | 'failed'
   conversationId?: string
 }
 

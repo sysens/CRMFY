@@ -107,7 +107,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
   const currentView = getCurrentView()
 
 return (
-      <RealtimeProvider workspaceId={workspace.id}>
+      <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
           <Toaster position="top-right" richColors />
           <div className="h-screen overflow-hidden bg-background text-foreground font-sans">

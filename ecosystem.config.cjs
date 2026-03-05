@@ -5,7 +5,7 @@ module.exports = {
       cwd: "/var/www/EduCRM/current",
       env_file: ".env",
       script: "bun",
-      args: "run start",
+      args: "run start:runtime",
       interpreter: "none",
       exec_mode: "fork",
       instances: 1,
@@ -37,7 +37,7 @@ module.exports = {
       script: "dist/server.js",
 
       // Node interpreter
-      interpreter: "/root/.nvm/versions/node/v24.13.0/bin/node",
+      interpreter: "node",
 
       exec_mode: "fork",
       instances: 1,
@@ -64,7 +64,7 @@ module.exports = {
       cwd: "/var/www/EduCRM/current",
       env_file: ".env",
       script: "bun",
-      args: "run worker",
+      args: "run worker:runtime",
       interpreter: "none",
       exec_mode: "fork",
       instances: 1,

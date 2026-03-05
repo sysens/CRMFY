@@ -5,6 +5,7 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache, getCachedUniversities } from "@/lib/server/cached-queries"
 import {
+  CustomFieldValidationError,
   assertRequiredCustomFields,
   getCustomFieldValidationMessage,
   upsertCustomFieldValues,
@@ -123,7 +124,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       serviceTypeKey: UNIVERSITY_SERVICE_TYPE_KEY,
     })
   } catch (error) {
-    return badRequest(getCustomFieldValidationMessage(error))
+    if (error instanceof CustomFieldValidationError) {
+      return badRequest(getCustomFieldValidationMessage(error))
+    }
+    throw error
   }
 
   let universityId: string | null = null
@@ -206,7 +210,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (error instanceof Error && error.message === "duplicate_university_name") {
       return badRequest("University with this name already exists")
     }
-    return badRequest(getCustomFieldValidationMessage(error))
+    if (error instanceof CustomFieldValidationError) {
+      return badRequest(getCustomFieldValidationMessage(error))
+    }
+    throw error
   }
 
   if (!universityId) {

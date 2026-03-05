@@ -9,15 +9,16 @@ import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/respo
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 
 const programCreateSchema = z.object({
-  name: z.string().min(2).max(200),
+  name: z.string().trim().min(2).max(200),
   facultyId: z.string().cuid().optional().nullable(),
   degree: z.nativeEnum(ProgramDegree),
-  language: z.string().default("Turkish"),
+  language: z.string().trim().min(1).max(120).default("Turkish"),
   durationYears: z.number().int().min(1).max(10).default(4),
   tuitionFee: z.number().int().optional().nullable(),
-  currency: z.string().default("USD"),
-  description: z.string().optional().nullable(),
-  requirements: z.string().optional().nullable(),
+  currency: z.string().trim().min(1).max(12).default("USD"),
+  description: z.string().trim().max(4000).optional().nullable(),
+  requirements: z.string().trim().max(4000).optional().nullable(),
+  isActive: z.boolean().optional().default(true),
 })
 
 type Params = { id: string }
@@ -69,11 +70,34 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
   }
 
+  const existingProgram = await prisma.program.findFirst({
+    where: {
+      universityId: params?.id,
+      degree: parsed.data.degree,
+      name: {
+        equals: parsed.data.name,
+        mode: "insensitive",
+      },
+    },
+    select: { id: true },
+  })
+  if (existingProgram) {
+    return badRequest("Program with this name and degree already exists")
+  }
+
   const program = await prisma.program.create({
     data: {
       universityId: params?.id!,
       facultyId: parsed.data.facultyId ?? null,
-      ...parsed.data,
+      name: parsed.data.name,
+      degree: parsed.data.degree,
+      language: parsed.data.language,
+      durationYears: parsed.data.durationYears,
+      tuitionFee: parsed.data.tuitionFee ?? null,
+      currency: parsed.data.currency,
+      description: parsed.data.description ?? null,
+      requirements: parsed.data.requirements ?? null,
+      isActive: parsed.data.isActive ?? true,
     },
   })
 

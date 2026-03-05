@@ -4,6 +4,7 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import {
+  CustomFieldValidationError,
   assertRequiredCustomFields,
   ensureCustomFieldEntityEditable,
   getCustomFieldValidationMessage,
@@ -107,6 +108,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true })
   } catch (error) {
-    return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
+    if (error instanceof CustomFieldValidationError) {
+      return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
+    }
+    throw error
   }
 }

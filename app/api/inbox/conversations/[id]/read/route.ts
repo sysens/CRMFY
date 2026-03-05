@@ -5,6 +5,7 @@ import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/per
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -42,26 +43,28 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
   }
 
-  if (!conversation.channelAccount || conversation.channelAccount.provider !== "telegram") {
-    return NextResponse.json({ error: "Only telegram conversations can be marked as read externally" }, { status: 400 })
-  }
-
   try {
-    // CRM ichida unreadCount ni nolga tushiramiz
-    await prisma.conversation.update({
+    const updatedConversation = await prisma.conversation.update({
       where: { id: conversation.id },
       data: { unreadCount: 0 },
+      select: { id: true, unreadCount: true },
     })
 
-    // Boshqa klientlarga ham yangilanishni yuboramiz
-    await broadcastConversationUpdated(workspaceId, conversation.id, {
-      unreadCount: 0,
+    await Promise.all([
+      broadcastConversationUpdated(workspaceId, conversation.id, {
+        unreadCount: updatedConversation.unreadCount,
+      }),
+      invalidateConversationsCache(workspaceId),
+    ])
+
+    if (conversation.channelAccount?.provider === "telegram") {
+      await markTelegramChatRead(conversation.channelAccount.id, conversation.externalChatId, workspaceId)
+    }
+
+    return NextResponse.json({
+      success: true,
+      provider: conversation.channelAccount?.provider,
     })
-
-    // Telegram servisiga chatni o'qilgan deb belgilash signalini yuboramiz
-    await markTelegramChatRead(conversation.channelAccount.id, conversation.externalChatId, workspaceId)
-
-    return NextResponse.json({ success: true })
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to mark conversation as read" },
@@ -69,4 +72,3 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     )
   }
 }
-
