@@ -12,8 +12,10 @@ function createIoredisClient(redisUrl: string): RedisClientLike {
 
   const client = new IORedis(redisUrl, {
     tls: useTls ? { rejectUnauthorized: !allowInsecureTls } : undefined,
-    maxRetriesPerRequest: 3,
+    // Persistent server process: keep commands queued until Redis reconnects.
+    maxRetriesPerRequest: null,
     lazyConnect: false,
+    retryStrategy: (times) => Math.min(times * 200, 5000),
   })
 
   client.on("error", (err) => {

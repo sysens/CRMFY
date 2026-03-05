@@ -44,13 +44,10 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     tls: redisUrl.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
-    maxRetriesPerRequest: 3,
+    // Long-running pub/sub service should not fail requests on transient outages.
+    maxRetriesPerRequest: null,
     retryStrategy(times) {
-      if (times > 10) {
-        logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} max retries reached`)
-        return null
-      }
-      const delay = Math.min(times * 100, 3000)
+      const delay = Math.min(times * 200, 5000)
       return delay
     },
     reconnectOnError: (err) => {
@@ -118,5 +115,4 @@ export async function safeRedisPublish(
     logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
   }
 }
-
 

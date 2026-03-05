@@ -31,10 +31,9 @@ export async function createTelegramSubscriber(
     tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
-    maxRetriesPerRequest: 3,
+    maxRetriesPerRequest: null,
     retryStrategy: (times) => {
-      if (times > 3) return null
-      return Math.min(times * 100, 3000)
+      return Math.min(times * 200, 5000)
     },
     lazyConnect: true,
   })
@@ -84,7 +83,8 @@ export function createTelegramPublisher(): Redis {
     tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
-    maxRetriesPerRequest: 3,
+    maxRetriesPerRequest: null,
+    retryStrategy: (times) => Math.min(times * 200, 5000),
   })
 }
 
@@ -102,8 +102,7 @@ export function getRedisOptions() {
     tls: REDIS_URL.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
-    maxRetriesPerRequest: 3,
+    maxRetriesPerRequest: null,
   }
 }
-
 

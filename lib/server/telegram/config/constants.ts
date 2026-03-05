@@ -74,7 +74,7 @@ export const RETRY = {
  */
 export const REDIS = {
   /** Maximum retries per request */
-  MAX_RETRIES: 3,
+  MAX_RETRIES: null as number | null,
   
   /** Connection retry times before giving up */
   CONNECTION_RETRY_LIMIT: 3,

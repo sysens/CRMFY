@@ -48,10 +48,9 @@ export function createRedisConnection(
   const retryStrategyFn = retryStrategy
     ? (times: number) => {
         if (times > REDIS.CONNECTION_RETRY_LIMIT) {
-          logger.warn({ times, connectionName }, 'Redis retry limit reached')
-          return null
+          logger.warn({ times, connectionName }, 'Redis retrying after repeated failures')
         }
-        const delay = Math.min(times * 100, 3000)
+        const delay = Math.min(times * 200, 5000)
         logger.debug({ times, delay, connectionName }, 'Redis retrying connection')
         return delay
       }
@@ -99,5 +98,4 @@ export function getRedisUrl(): string | null {
 export function isRedisConfigured(): boolean {
   return !!getRedisUrl()
 }
-
 

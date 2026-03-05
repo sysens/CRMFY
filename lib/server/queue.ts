@@ -337,9 +337,10 @@ export function createWorker<T extends JobData>(
         
         // ✅ Exponential backoff on consecutive errors
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-          logger.error({ queue: name }, "Too many consecutive errors, stopping worker")
-          isRunning = false
-          break
+          logger.error(
+            { queue: name, consecutiveErrors },
+            "Too many consecutive errors, keeping worker alive with backoff"
+          )
         }
         
         const backoffDelay = Math.min(1000 * Math.pow(2, consecutiveErrors - 1), 30000)
