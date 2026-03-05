@@ -12,8 +12,83 @@ import { TelegramConnectionError, TelegramTimeoutError } from "../errors/telegra
 import { TIMEOUT } from "../config/constants"
 import type { TelegramResponse, TelegramResponseFilter } from "../types"
 
+type ResponseListener = {
+  filter: TelegramResponseFilter
+  resolve: (value: TelegramResponse) => void
+}
+
 let subscriber: Redis | null = null
 let subscriberInitializing: Promise<Redis | null> | null = null
+const persistentChannels = new Set<string>()
+const subscribedChannels = new Set<string>()
+const responseListeners = new Map<string, Map<string, ResponseListener>>()
+let sharedMessageHandlerBound = false
+
+function detachSharedMessageHandler(currentSubscriber: Redis | null): void {
+  if (!currentSubscriber || !sharedMessageHandlerBound) return
+  currentSubscriber.removeListener("message", handleSharedMessage)
+  sharedMessageHandlerBound = false
+}
+
+function attachSharedMessageHandler(currentSubscriber: Redis): void {
+  if (sharedMessageHandlerBound) return
+  currentSubscriber.on("message", handleSharedMessage)
+  sharedMessageHandlerBound = true
+}
+
+function handleSharedMessage(incomingChannel: string, message: string): void {
+  const listeners = responseListeners.get(incomingChannel)
+  if (!listeners || listeners.size === 0) return
+
+  let data: TelegramResponse
+  try {
+    data = JSON.parse(message) as TelegramResponse
+  } catch (error) {
+    logger.warn({ err: error, channel: incomingChannel }, "Failed to parse Telegram response")
+    return
+  }
+
+  for (const [listenerId, listener] of Array.from(listeners.entries())) {
+    try {
+      if (!listener.filter(data)) continue
+      listeners.delete(listenerId)
+      listener.resolve(data)
+    } catch (error) {
+      logger.warn({ err: error, channel: incomingChannel }, "Telegram response listener failed")
+    }
+  }
+
+  if (listeners.size === 0) {
+    responseListeners.delete(incomingChannel)
+  }
+}
+
+async function subscribeChannel(sub: Redis, channel: string, persistent: boolean = false): Promise<void> {
+  if (persistent) {
+    persistentChannels.add(channel)
+  }
+
+  if (subscribedChannels.has(channel)) return
+
+  await sub.subscribe(channel)
+  subscribedChannels.add(channel)
+}
+
+async function unsubscribeChannelIfUnused(channel: string): Promise<void> {
+  if (persistentChannels.has(channel)) return
+  if ((responseListeners.get(channel)?.size ?? 0) > 0) return
+  if (!subscriber) return
+  if (!subscribedChannels.has(channel)) return
+
+  try {
+    await subscriber.unsubscribe(channel)
+  } catch (error) {
+    logger.warn({ err: error, channel }, "Failed to unsubscribe Telegram Redis response channel")
+    return
+  }
+
+  subscribedChannels.delete(channel)
+}
 
 /**
  * Ensure Subscriber is Connected
@@ -27,7 +102,7 @@ export async function ensureSubscriber(): Promise<Redis | null> {
     return subscriberInitializing
   }
 
-  if (subscriber) {
+  if (subscriber && subscriber.status !== "end") {
     return subscriber
   }
 
@@ -45,6 +120,7 @@ export async function ensureSubscriber(): Promise<Redis | null> {
       })
 
       await newSubscriber.connect()
+      attachSharedMessageHandler(newSubscriber)
 
       subscriber = newSubscriber
       return subscriber
@@ -69,30 +145,8 @@ export async function subscribeToChannels(channels: string[]): Promise<void> {
     throw new TelegramConnectionError("Redis subscriber not available")
   }
 
-  await sub.subscribe(...channels)
+  await Promise.all(channels.map((channel) => subscribeChannel(sub, channel, true)))
   logger.info({ channels, count: channels.length }, "Subscribed to Telegram channels")
-}
-
-async function createEphemeralSubscriber(channel: string): Promise<Redis> {
-  const url = getRedisUrl()
-  if (!url) {
-    throw new TelegramConnectionError("Redis subscriber not available")
-  }
-
-  const sub = createRedisConnection(url, {
-    lazyConnect: true,
-    retryStrategy: true,
-    connectionName: `telegram-response-${Date.now()}`,
-  })
-
-  try {
-    await sub.connect()
-    await sub.subscribe(channel)
-    return sub
-  } catch (error) {
-    await sub.quit().catch(() => {})
-    throw error
-  }
 }
 
 export async function createResponseWait(
@@ -103,17 +157,21 @@ export async function createResponseWait(
   promise: Promise<TelegramResponse>
   cancel: () => Promise<void>
 }> {
-  logger.info({ channel, timeoutMs }, "[Telegram Redis] waitForResponse started")
+  logger.debug({ channel, timeoutMs }, "[Telegram Redis] waitForResponse started")
 
-  let sub: Redis
+  const sub = await ensureSubscriber()
+  if (!sub) {
+    throw new TelegramConnectionError(`Failed to subscribe to ${channel}`)
+  }
+
   try {
-    sub = await createEphemeralSubscriber(channel)
+    await subscribeChannel(sub, channel)
   } catch (error) {
     logger.error({ err: error, channel }, "[Telegram Redis] Failed to subscribe for response wait")
     throw new TelegramConnectionError(`Failed to subscribe to ${channel}`)
   }
 
-  let handler: ((incomingChannel: string, message: string) => void) | null = null
+  const listenerId = `${channel}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   let timeoutId: NodeJS.Timeout | null = null
   let settled = false
 
@@ -123,22 +181,15 @@ export async function createResponseWait(
       timeoutId = null
     }
 
-    if (handler) {
-      try {
-        sub.removeListener("message", handler)
-      } catch (error) {
-        logger.warn({ err: error }, "Failed to remove Telegram Redis response listener")
+    const listeners = responseListeners.get(channel)
+    if (listeners) {
+      listeners.delete(listenerId)
+      if (listeners.size === 0) {
+        responseListeners.delete(channel)
       }
-      handler = null
     }
 
-    try {
-      await sub.unsubscribe(channel)
-    } catch (error) {
-      logger.warn({ err: error, channel }, "Failed to unsubscribe Telegram Redis response channel")
-    }
-
-    await sub.quit().catch(() => {})
+    await unsubscribeChannelIfUnused(channel)
   }
 
   const promise = new Promise<TelegramResponse>((resolve, reject) => {
@@ -150,26 +201,17 @@ export async function createResponseWait(
       reject(new TelegramTimeoutError(channel, timeoutMs))
     }, timeoutMs)
 
-    handler = (incomingChannel: string, message: string) => {
-      if (settled || incomingChannel !== channel) {
-        return
-      }
-
-      try {
-        const data = JSON.parse(message) as TelegramResponse
-        if (!filter(data)) {
-          return
-        }
-
+    const listeners = responseListeners.get(channel) ?? new Map<string, ResponseListener>()
+    listeners.set(listenerId, {
+      filter,
+      resolve: (data) => {
+        if (settled) return
         settled = true
         cleanup().catch(() => {})
         resolve(data)
-      } catch (error) {
-        logger.warn({ err: error, channel }, "Failed to parse Telegram response")
-      }
-    }
-
-    sub.on("message", handler)
+      },
+    })
+    responseListeners.set(channel, listeners)
   })
 
   return {
@@ -197,6 +239,10 @@ export async function waitForResponse(
  */
 export async function closeSubscriber(): Promise<void> {
   if (subscriber) {
+    detachSharedMessageHandler(subscriber)
+    responseListeners.clear()
+    subscribedChannels.clear()
+    persistentChannels.clear()
     await subscriber.quit()
     subscriber = null
   }

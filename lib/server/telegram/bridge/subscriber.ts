@@ -25,7 +25,7 @@ let messageSubscriber: Redis | null = null
  */
 export async function startMessageSubscriber(): Promise<void> {
   // Prevent duplicate subscribers
-  if (messageSubscriber) {
+  if (messageSubscriber && messageSubscriber.status !== 'end') {
     logger.debug('Message subscriber already running')
     return
   }

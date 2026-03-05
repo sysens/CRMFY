@@ -35,7 +35,7 @@ export function createRedisConnection(
 ): Redis {
   const {
     lazyConnect = false,
-    retryStrategy = false,
+    retryStrategy = true,
     connectionName = 'telegram',
   } = options
 
@@ -47,14 +47,21 @@ export function createRedisConnection(
   // Retry strategy
   const retryStrategyFn = retryStrategy
     ? (times: number) => {
-        if (times > REDIS.CONNECTION_RETRY_LIMIT) {
+        if (times === REDIS.CONNECTION_RETRY_LIMIT + 1 || times % 10 === 0) {
           logger.warn({ times, connectionName }, 'Redis retrying after repeated failures')
         }
-        const delay = Math.min(times * 200, 5000)
-        logger.debug({ times, delay, connectionName }, 'Redis retrying connection')
+        const exponentialDelay = Math.min(250 * 2 ** Math.min(times, 7), 30000)
+        const delay = Math.min(exponentialDelay + Math.floor(Math.random() * 250), 30000)
+        if (times <= 3 || times % 10 === 0) {
+          logger.debug({ times, delay, connectionName }, 'Redis retrying connection')
+        }
         return delay
       }
     : undefined
+
+  let closeLogged = false
+  let reconnectingLogged = false
+  let connectedAtLeastOnce = false
 
   // Create Redis instance
   const redis = new Redis(url, {
@@ -63,6 +70,11 @@ export function createRedisConnection(
     lazyConnect,
     retryStrategy: retryStrategyFn,
     connectionName,
+    enableReadyCheck: true,
+    keepAlive: 30000,
+    noDelay: true,
+    connectTimeout: 10000,
+    autoResubscribe: true,
   })
 
   // Event handlers
@@ -71,15 +83,30 @@ export function createRedisConnection(
   })
 
   redis.on('close', () => {
+    if (closeLogged) return
+    closeLogged = true
     logger.warn({ connectionName }, 'Redis connection closed')
   })
 
   redis.on('reconnecting', () => {
+    if (reconnectingLogged) return
+    reconnectingLogged = true
     logger.info({ connectionName }, 'Redis reconnecting...')
   })
 
   redis.on('connect', () => {
-    logger.info({ connectionName }, 'Redis connected')
+    if (!connectedAtLeastOnce || closeLogged || reconnectingLogged) {
+      logger.info({ connectionName }, 'Redis connected')
+    }
+    connectedAtLeastOnce = true
+    closeLogged = false
+    reconnectingLogged = false
+  })
+
+  redis.on('end', () => {
+    closeLogged = false
+    reconnectingLogged = false
+    logger.warn({ connectionName }, 'Redis connection ended')
   })
 
   return redis
@@ -98,4 +125,3 @@ export function getRedisUrl(): string | null {
 export function isRedisConfigured(): boolean {
   return !!getRedisUrl()
 }
-

@@ -19,7 +19,7 @@ let publisher: Redis | null = null
  * @throws {TelegramConnectionError} Redis configured bo'lmasa
  */
 export function getPublisher(): Redis {
-  if (!publisher) {
+  if (!publisher || publisher.status === "end") {
     const url = getRedisUrl()
     if (!url) {
       throw new TelegramConnectionError('Redis URL not configured')

@@ -40,6 +40,10 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   }
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
+  let closeLogged = false
+  let reconnectingLogged = false
+  let connectedAtLeastOnce = false
+
   const redis = new Redis(redisUrl, {
     tls: redisUrl.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
@@ -47,7 +51,7 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     // Long-running pub/sub service should not fail requests on transient outages.
     maxRetriesPerRequest: null,
     retryStrategy(times) {
-      const delay = Math.min(times * 200, 5000)
+      const delay = Math.min(250 * 2 ** Math.min(times, 7) + Math.floor(Math.random() * 250), 30000)
       return delay
     },
     reconnectOnError: (err) => {
@@ -59,6 +63,10 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     },
     enableReadyCheck: true,
     lazyConnect: false,
+    keepAlive: 30000,
+    noDelay: true,
+    connectTimeout: 10000,
+    autoResubscribe: true,
   })
 
   redis.on('error', (err) => {
@@ -66,7 +74,12 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('connect', () => {
-    logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
+    if (!connectedAtLeastOnce || closeLogged || reconnectingLogged) {
+      logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connected`)
+    }
+    connectedAtLeastOnce = true
+    closeLogged = false
+    reconnectingLogged = false
   })
 
   redis.on('ready', () => {
@@ -74,11 +87,21 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('close', () => {
+    if (closeLogged) return
+    closeLogged = true
     logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
   })
 
   redis.on('reconnecting', () => {
+    if (reconnectingLogged) return
+    reconnectingLogged = true
     logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} reconnecting...`)
+  })
+
+  redis.on('end', () => {
+    closeLogged = false
+    reconnectingLogged = false
+    logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection ended`)
   })
 
   return redis
@@ -115,4 +138,3 @@ export async function safeRedisPublish(
     logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
   }
 }
-
