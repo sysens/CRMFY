@@ -163,8 +163,14 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       id: true,
       direction: true,
       text: true,
+      mediaUrl: true,
+      mediaType: true,
+      mediaGroupId: true,
       status: true,
       createdAt: true,
+      externalMessageId: true,
+      callType: true,
+      callDurationSeconds: true,
     },
   })
 
@@ -255,7 +261,19 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   const latestMessage = await prisma.message.findUnique({
     where: { id: message.id },
-    select: { id: true, direction: true, text: true, status: true, createdAt: true },
+    select: {
+      id: true,
+      direction: true,
+      text: true,
+      mediaUrl: true,
+      mediaType: true,
+      mediaGroupId: true,
+      status: true,
+      createdAt: true,
+      externalMessageId: true,
+      callType: true,
+      callDurationSeconds: true,
+    },
   })
 
   return NextResponse.json({ message: latestMessage ?? message })

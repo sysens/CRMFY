@@ -30,6 +30,8 @@ export function useInboxMessages() {
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const cacheRef = useRef<Record<string, Message[]>>({})
+  const messagesRef = useRef<Message[]>([])
+  const activeConvIdRef = useRef<string | null>(null)
 
   const key = useMemo(
     () => (activeConvId ? `/api/inbox/conversations/${activeConvId}/messages` : null),
@@ -68,8 +70,38 @@ export function useInboxMessages() {
     }
   }, [])
 
+  const syncRemoteCache = useCallback(
+    (convId: string | null, nextMessages: Message[]) => {
+      if (!convId) return
+
+      saveCache(convId, nextMessages)
+      void mutate(
+        (prev) =>
+          prev
+            ? { ...prev, messages: nextMessages }
+            : { messages: nextMessages, nextCursor: null },
+        false
+      )
+    },
+    [mutate, saveCache]
+  )
+
+  const applyMessages = useCallback(
+    (nextMessages: Message[], convId: string | null = activeConvIdRef.current) => {
+      messagesRef.current = nextMessages
+      setMessages(nextMessages)
+      syncRemoteCache(convId, nextMessages)
+    },
+    [syncRemoteCache]
+  )
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConvId
+  }, [activeConvId])
+
   useEffect(() => {
     if (!activeConvId || !data?.messages) return
+    messagesRef.current = data.messages
     saveCache(activeConvId, data.messages)
     setMessages(data.messages)
     setMessagesLoading(false)
@@ -82,27 +114,15 @@ export function useInboxMessages() {
 
   const syncMessages = useCallback(
     (updater: Message[] | ((prevMessages: Message[]) => Message[])) => {
-      setMessages((prevMessages) => {
-        const nextMessages =
-          typeof updater === 'function'
-            ? (updater as (items: Message[]) => Message[])(prevMessages)
-            : updater
+      const prevMessages = messagesRef.current
+      const nextMessages =
+        typeof updater === 'function'
+          ? (updater as (items: Message[]) => Message[])(prevMessages)
+          : updater
 
-        if (activeConvId) {
-          saveCache(activeConvId, nextMessages)
-          void mutate(
-            (prev) =>
-              prev
-                ? { ...prev, messages: nextMessages }
-                : { messages: nextMessages, nextCursor: null },
-            false
-          )
-        }
-
-        return nextMessages
-      })
+      applyMessages(nextMessages)
     },
-    [activeConvId, mutate, saveCache]
+    [applyMessages]
   )
 
   const fetchMessages = useCallback(
@@ -110,9 +130,12 @@ export function useInboxMessages() {
       const useCache = opts?.useCache ?? false
       const cached = useCache ? loadCache(convId) : undefined
       const hasCachedData = Boolean(useCache && cached)
+      const currentActiveConvId = activeConvIdRef.current
 
+      activeConvIdRef.current = convId
       setActiveConvId(convId)
       if (hasCachedData && cached) {
+        messagesRef.current = cached
         setMessages(cached)
         setMessagesLoading(false)
       }
@@ -121,9 +144,10 @@ export function useInboxMessages() {
 
       try {
         // Bir xil chatda qolgan bo'lsak, darhol revalidate qilamiz.
-        if (activeConvId === convId) {
+        if (currentActiveConvId === convId) {
           const next = await mutate()
           if (next?.messages) {
+            messagesRef.current = next.messages
             saveCache(convId, next.messages)
             setMessages(next.messages)
           }
@@ -137,7 +161,7 @@ export function useInboxMessages() {
         if (!opts?.silent) setMessagesLoading(false)
       }
     },
-    [activeConvId, loadCache, mutate, saveCache]
+    [loadCache, mutate, saveCache]
   )
 
   const addMessage = useCallback(
@@ -235,6 +259,8 @@ export function useInboxMessages() {
   )
 
   const clearMessages = useCallback(() => {
+    activeConvIdRef.current = null
+    messagesRef.current = []
     setMessages([])
     setActiveConvId(null)
     setMessagesLoading(false)
