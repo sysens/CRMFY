@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import type { Deal } from './types'
 import { useQueryClient } from '@tanstack/react-query'
 import { LABEL_OVERDUE_BADGE, LABEL_VALUE_NOT_SET, ARIA_SELECT_DEAL } from './constants'
+import { formatCurrencyValue } from '@/lib/currency'
 
 import { useDebounce } from '@/lib/client/hooks'
 
@@ -45,11 +46,10 @@ export const DealCard = ({
   const contactName = deal.contact?.name || deal.contact?.email || '—'
   const valueFormatted =
     deal.value > 0
-      ? new Intl.NumberFormat('en-US', {
-          style: 'currency',
-          currency: deal.currency || 'USD',
+      ? formatCurrencyValue(deal.value / 100, deal.currency || 'USD', {
+          locale: 'en-US',
           minimumFractionDigits: 0,
-        }).format(deal.value / 100)
+        })
       : null
 
   return (

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import type { University, Program } from './types'
 import { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
+import { currencyToSelectValue, normalizeCurrencyForStorage } from '@/lib/currency'
 
 interface EditProgramDialogProps {
   university: University | null
@@ -31,12 +32,12 @@ export function EditProgramDialog({
   onDelete,
 }: EditProgramDialogProps) {
   const [degree, setDegree] = useState(program?.degree ?? 'BACHELOR')
-  const [currency, setCurrency] = useState(program?.currency ?? 'USD')
+  const [currency, setCurrency] = useState(currencyToSelectValue(program?.currency ?? 'USD'))
 
   useEffect(() => {
     if (program) {
       setDegree(program.degree)
-      setCurrency(program.currency)
+      setCurrency(currencyToSelectValue(program.currency))
     }
   }, [program])
 
@@ -46,7 +47,7 @@ export function EditProgramDialog({
     e.preventDefault()
     const formData = new FormData(e.currentTarget)
     formData.set('degree', degree)
-    formData.set('currency', currency)
+    formData.set('currency', normalizeCurrencyForStorage(currency))
     const ok = await onSubmit(university.id, program.id, formData)
     if (ok) onOpenChange(false)
   }

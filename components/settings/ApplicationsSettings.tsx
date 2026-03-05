@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { formatCurrencyValue } from '@/lib/currency'
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   PREPARING: { label: 'Tayyorlanmoqda', color: 'bg-gray-500' },
@@ -301,7 +302,13 @@ export default function ApplicationsSettings() {
                       <div key={p.id} className="flex items-center justify-between p-2 bg-muted rounded">
                         <span className="text-sm">{p.paymentType}</span>
                         <div className="flex items-center gap-2">
-                          <span className="font-medium">{p.amount} {p.currency}</span>
+                          <span className="font-medium">
+                            {formatCurrencyValue(p.amount, p.currency, {
+                              locale: 'uz-UZ',
+                              minimumFractionDigits: 0,
+                              maximumFractionDigits: 0,
+                            })}
+                          </span>
                           <Badge variant={p.status === 'PAID' ? 'default' : 'secondary'}>
                             {p.status}
                           </Badge>

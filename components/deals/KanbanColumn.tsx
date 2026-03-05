@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import type { DealColumn, Deal } from './types'
 import { SortableDealItem, DroppableColumnBody } from './DealsSortable'
 import { calcColumnTotal } from './utils/calculations'
+import { formatCurrencyValue } from '@/lib/currency'
 import {
   LABEL_STAGE_NAME,
   LABEL_STAGE_CATEGORY,
@@ -172,7 +173,11 @@ export const KanbanColumn = React.memo(function KanbanColumn({
         <div className="text-[11px] text-muted-foreground font-medium">
           {count} {LABEL_DEALS_COUNT}{' '}
           <span className="text-foreground font-bold">
-            {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: column.deals[0]?.currency || 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(totalValueCol / 100)}
+            {formatCurrencyValue(totalValueCol / 100, column.deals[0]?.currency || 'USD', {
+              locale: 'uz-UZ',
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            })}
           </span>
         </div>
       </div>

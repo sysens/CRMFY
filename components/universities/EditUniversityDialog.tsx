@@ -32,6 +32,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import { currencyToSelectValue, normalizeCurrencyForStorage } from '@/lib/currency'
 import type {
   Faculty,
   FacultyPayload,
@@ -86,7 +87,7 @@ function createProgramDraft(program?: Program): UniversityProgramDraft {
     language: program?.language ?? 'Turkish',
     durationYears: program?.durationYears ?? 4,
     tuitionFee: program?.tuitionFee ?? null,
-    currency: program?.currency ?? 'USD',
+    currency: currencyToSelectValue(program?.currency ?? 'USD'),
     description: program?.description ?? null,
     requirements: program?.requirements ?? null,
     isActive: program?.isActive ?? true,
@@ -113,7 +114,7 @@ function toProgramPayload(program: UniversityProgramDraft): ProgramPayload {
     language: program.language.trim() || 'Turkish',
     durationYears: program.durationYears || 4,
     tuitionFee: program.tuitionFee ?? null,
-    currency: program.currency.trim() || 'USD',
+    currency: normalizeCurrencyForStorage(program.currency),
     description: program.description?.trim() || null,
     requirements: program.requirements?.trim() || null,
     isActive: program.isActive,

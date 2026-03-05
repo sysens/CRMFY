@@ -26,6 +26,7 @@ import { useRealtime } from '@/components/realtime-provider';
 import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { toast } from 'sonner';
+import { formatCurrencyValue } from '@/lib/currency';
 
 interface SearchContact {
   id: string;
@@ -275,7 +276,9 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm font-bold truncate">{deal.title}</p>
                                 <p className="text-xs text-muted-foreground truncate">
-                                  {new Intl.NumberFormat('uz-UZ', { style: 'currency', currency: deal.currency }).format(deal.valueCents / 100)}
+                                  {formatCurrencyValue(deal.valueCents / 100, deal.currency, {
+                                    locale: 'uz-UZ',
+                                  })}
                                 </p>
                               </div>
                             </button>

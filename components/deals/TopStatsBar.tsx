@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { formatCurrencyValue } from '@/lib/currency'
 import {
   TEXT_DEALS_IN_PROGRESS,
   TEXT_OVERDUE_LABEL,
@@ -18,12 +19,11 @@ interface TopStatsBarProps {
 
 export function TopStatsBar({ dealsCount, overdueCount, totalValue, currency = 'USD' }: TopStatsBarProps) {
   const formatCurrency = (cents: number) => {
-    return new Intl.NumberFormat('us-US', {
-      style: 'currency',
-      currency: currency,
+    return formatCurrencyValue(cents / 100, currency, {
+      locale: 'en-US',
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
-    }).format(cents / 100)
+    })
   }
   
   return (

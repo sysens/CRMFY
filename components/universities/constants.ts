@@ -1,3 +1,5 @@
+import { CURRENCY_SELECT_OPTIONS } from '@/lib/currency'
+
 export const DEGREE_OPTIONS: { value: string; label: string }[] = [
   { value: 'BACHELOR', label: 'Bakalavr' },
   { value: 'MASTER', label: 'Magistr' },
@@ -7,4 +9,4 @@ export const DEGREE_OPTIONS: { value: string; label: string }[] = [
   { value: 'LANGUAGE_COURSE', label: 'Til kursi' },
 ]
 
-export const CURRENCY_OPTIONS = ['USD', 'EUR', 'TRY', 'UZS']
+export const CURRENCY_OPTIONS = CURRENCY_SELECT_OPTIONS.map((option) => option.value)

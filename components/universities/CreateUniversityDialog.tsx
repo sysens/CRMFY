@@ -31,6 +31,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import { normalizeCurrencyForStorage } from '@/lib/currency'
 import type {
   CreateUniversityPayload,
   UniversityCustomFieldDefinition,
@@ -189,7 +190,7 @@ export function CreateUniversityDialog({
           facultyId: null,
           facultyName: program.facultyName?.trim() || null,
           language: program.language.trim() || 'Turkish',
-          currency: program.currency.trim() || 'USD',
+          currency: normalizeCurrencyForStorage(program.currency),
           description: program.description?.trim() || null,
           requirements: program.requirements?.trim() || null,
         })),

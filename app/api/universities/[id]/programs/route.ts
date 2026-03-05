@@ -7,6 +7,7 @@ import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const programCreateSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -50,6 +51,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const parsed = programCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+  if (!isSupportedCurrencyInput(parsed.data.currency)) {
+    return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
   }
 
   const university = await prisma.university.findFirst({
@@ -96,7 +100,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         language: parsed.data.language,
         durationYears: parsed.data.durationYears,
         tuitionFee: parsed.data.tuitionFee ?? null,
-        currency: parsed.data.currency,
+        currency: normalizeCurrencyForStorage(parsed.data.currency),
         description: parsed.data.description ?? null,
         requirements: parsed.data.requirements ?? null,
         isActive: parsed.data.isActive ?? true,

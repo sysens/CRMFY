@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import type { University } from './types'
 import { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
+import { currencyToSelectValue, normalizeCurrencyForStorage } from '@/lib/currency'
 
 interface AddProgramDialogProps {
   university: University | null
@@ -23,7 +24,7 @@ interface AddProgramDialogProps {
 
 export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProgramDialogProps) {
   const [degree, setDegree] = useState('BACHELOR')
-  const [currency, setCurrency] = useState('USD')
+  const [currency, setCurrency] = useState(currencyToSelectValue('USD'))
 
   if (!university) return null
 
@@ -31,7 +32,7 @@ export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProg
     e.preventDefault()
     const formData = new FormData(e.currentTarget)
     formData.set('degree', degree)
-    formData.set('currency', currency)
+    formData.set('currency', normalizeCurrencyForStorage(currency))
     const ok = await onSubmit(university.id, formData)
     if (ok) onOpenChange(false)
   }

@@ -17,6 +17,7 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog"
+import { formatCurrencyValue } from "@/lib/currency"
 
 import { LucideIcon } from "lucide-react"
 
@@ -172,7 +173,10 @@ export function CommandPalette() {
                     key={item.id} 
                     icon={Briefcase} 
                     title={item.title} 
-                    subtitle={`${item.valueCents / 100} ${item.currency}`}
+                    subtitle={formatCurrencyValue(item.valueCents / 100, item.currency, {
+                      locale: "uz-UZ",
+                      minimumFractionDigits: 0,
+                    })}
                     onClick={() => onSelect(`/deals?id=${item.id}`)} 
                   />
                 ))}

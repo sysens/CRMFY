@@ -5,6 +5,7 @@
  */
 
 import { CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY, LOCALE_EN } from '../constants'
+import { formatCurrencyValue } from '@/lib/currency'
 
 /**
  * Format date to Uzbek locale
@@ -26,10 +27,9 @@ export function formatDate(dateStr: string | Date): string {
  * @returns Formatted currency string
  */
 export function formatCurrency(cents: number, currency: string = DEFAULT_CURRENCY): string {
-  return new Intl.NumberFormat(LOCALE_EN, {
-    style: 'currency',
-    currency: currency || DEFAULT_CURRENCY,
-  }).format(cents / CENTS_TO_CURRENCY_DIVISOR)
+  return formatCurrencyValue(cents / CENTS_TO_CURRENCY_DIVISOR, currency || DEFAULT_CURRENCY, {
+    locale: LOCALE_EN,
+  })
 }
 
 /**

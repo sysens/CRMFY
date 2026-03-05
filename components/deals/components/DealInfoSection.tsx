@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import type { Deal, DealEditForm } from '../types'
 import { formatDate, formatCurrency } from '../utils/formatters'
+import { currencyToSelectValue } from '@/lib/currency'
 import { 
   LABEL_DEAL_INFO, 
   LABEL_VALUE, 
@@ -44,7 +45,7 @@ export function DealInfoSection({
           {isEditing ? (
             <div className="relative">
               <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-xs">
-                {deal.currency}
+                {currencyToSelectValue(deal.currency)}
               </span>
               <Input
                 type="number"

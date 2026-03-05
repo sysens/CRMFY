@@ -7,6 +7,7 @@ import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const programUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
@@ -31,6 +32,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const parsed = programUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+  }
+  if (parsed.data.currency && !isSupportedCurrencyInput(parsed.data.currency)) {
+    return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
   }
 
   const program = await prisma.program.findFirst({
@@ -74,9 +78,14 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   let updated
   try {
+    const updateData = {
+      ...parsed.data,
+      ...(parsed.data.currency ? { currency: normalizeCurrencyForStorage(parsed.data.currency) } : {}),
+    }
+
     updated = await prisma.program.update({
       where: { id: params!.programId },
-      data: parsed.data,
+      data: updateData,
     })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

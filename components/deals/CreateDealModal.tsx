@@ -33,6 +33,7 @@ import {
   ARIA_CLOSE,
   LABEL_CREATE,
 } from './constants'
+import { CURRENCY_SELECT_OPTIONS } from '@/lib/currency'
 
 interface Stage {
   id: string
@@ -46,13 +47,6 @@ interface CreateDealModalProps {
   onClose: () => void
   onCreated: () => void
 }
-
-const CURRENCIES = [
-  { value: 'USD', label: 'USD' },
-  { value: 'UZS', label: 'UZS' },
-  { value: 'EUR', label: 'EUR' },
-  { value: 'RUB', label: 'RUB' },
-]
 
 export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: CreateDealModalProps) {
   const form = useCreateDealForm()
@@ -153,7 +147,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CURRENCIES.map(c => (
+                  {CURRENCY_SELECT_OPTIONS.map(c => (
                     <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
                   ))}
                 </SelectContent>

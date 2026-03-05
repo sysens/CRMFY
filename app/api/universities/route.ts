@@ -16,6 +16,7 @@ import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/respo
 import { serializeUniversityListWithMetrics, serializeUniversityWithMetrics } from "@/lib/server/universities"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const facultyInputSchema = z.union([
   z.string().trim().min(2).max(200),
@@ -138,6 +139,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest(`Duplicate programs in request: ${duplicateProgramInputs.join(", ")}`)
   }
 
+  for (const program of body.programs) {
+    if (!isSupportedCurrencyInput(program.currency)) {
+      return badRequest(
+        `Unsupported currency for program "${program.name}". Allowed: USD, UZS, RUB, EUR, TR`
+      )
+    }
+  }
+
   try {
     await assertRequiredCustomFields({
       workspaceId,
@@ -210,7 +219,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
             language: program.language,
             durationYears: program.durationYears,
             tuitionFee: program.tuitionFee ?? null,
-            currency: program.currency,
+            currency: normalizeCurrencyForStorage(program.currency),
             description: program.description ?? null,
             requirements: program.requirements ?? null,
             isActive: program.isActive ?? true,

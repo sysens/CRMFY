@@ -20,6 +20,7 @@ import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/respo
 import { sanitizeSearchQuery } from "@/lib/server/sanitize"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 async function serializeDeal(workspaceId: string, dealId: string) {
   return serializeEntityWithCustomFields(
@@ -90,6 +91,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const body = parsed.data
   const workspaceId = auth.workspace.id
+  if (body.currency && !isSupportedCurrencyInput(body.currency)) {
+    return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
+  }
 
   const stage = await prisma.stage.findFirst({
     where: { id: body.stageId, workspaceId },
@@ -165,7 +169,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       ownerId,
       title: body.title.charAt(0).toUpperCase() + body.title.slice(1),
       valueCents: body.valueCents ?? 0,
-      currency: (body.currency ?? "USD").trim().toUpperCase(),
+      currency: normalizeCurrencyForStorage(body.currency),
       leadSource: leadSourceSlug,
       leadSourceId: leadSourceIdValue,
       utmSource: body.utmSource,

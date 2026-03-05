@@ -6,6 +6,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),
@@ -112,6 +113,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (!parsed.success) {
       return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
     }
+    if (!isSupportedCurrencyInput(parsed.data.currency)) {
+      return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
+    }
 
     const application = await prisma.application.findFirst({
       where: { id: params?.id, workspaceId: auth.workspace.id },
@@ -122,7 +126,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       data: {
         applicationId: params?.id!,
         amount: parsed.data.amount,
-        currency: parsed.data.currency,
+        currency: normalizeCurrencyForStorage(parsed.data.currency),
         paymentType: parsed.data.paymentType,
         status: parsed.data.status,
         dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,

@@ -17,6 +17,7 @@ import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-so
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { DealStatus, getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const jsonValueSchema = z.union([
   z.string(),
@@ -84,6 +85,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const body = parsed.data
+  if (body.currency && !isSupportedCurrencyInput(body.currency)) {
+    return NextResponse.json(
+      { error: "Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR" },
+      { status: 400 }
+    )
+  }
+
   const workspaceId = auth.workspace.id
   const deal = await prisma.deal.findFirst({ where: { id: id, workspaceId, deletedAt: null } })
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -194,7 +202,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     Object.assign(data, leadSourceUpdate, contactUpdate, ownerUpdate)
     if (body.title) data.title = body.title
     if (body.valueCents !== undefined) data.valueCents = body.valueCents
-    if (body.currency) data.currency = body.currency
+    if (body.currency) data.currency = normalizeCurrencyForStorage(body.currency)
 
     if (Object.keys(data).length > 1) { // > 1 because version is always there
       await prisma.deal.update({ where: { id: deal.id }, data })
