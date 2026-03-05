@@ -29,7 +29,9 @@ function getPublisher() {
       tls: REDIS_URL.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
-      maxRetriesPerRequest: 3,
+      // Long-running publisher should keep retrying after transient Redis outages.
+      maxRetriesPerRequest: null,
+      retryStrategy: (times) => Math.min(times * 200, 5000),
       // Lazily connect, but allow command queueing until the connection is ready
       lazyConnect: true,
       enableOfflineQueue: true,
@@ -390,5 +392,4 @@ async function handleMTProtoMedia(
     }, { status: 504, headers: rateLimitHeaders })
   }
 }
-
 

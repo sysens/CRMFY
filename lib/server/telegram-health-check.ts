@@ -23,6 +23,9 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
       tls: redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
+      // Health-check subscriber is long-lived; do not fail requests after fixed retries.
+      maxRetriesPerRequest: null,
+      retryStrategy: (times) => Math.min(times * 200, 5000),
     })
     await healthCheckSubscriber.subscribe(telegramChannels.userInfo)
   }
@@ -188,5 +191,4 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
   activeHealthChecks.set(requestId, promise)
   return promise
 }
-
 

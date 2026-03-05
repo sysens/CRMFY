@@ -32,6 +32,9 @@ function getSharedSubscriber(): Redis {
       tls: redisUrl.startsWith('rediss://')
         ? { rejectUnauthorized: !allowInsecureTls }
         : undefined,
+      // Keep requests queued while Redis reconnects.
+      maxRetriesPerRequest: null,
+      retryStrategy: (times) => Math.min(times * 200, 5000),
       // Lazily connect; allow offline queue so subscribe/publish
       // can be queued safely until the connection is established.
       lazyConnect: true,
@@ -227,5 +230,4 @@ export async function waitForMediaResponse(
     }
   })
 }
-
 
