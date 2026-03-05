@@ -55,7 +55,14 @@ vi.mock("../server/logger", () => ({
   },
 }))
 
-import { deleteWithCache, getWithCache, invalidateLocalCache, redis, setWithCache } from "../server/redis"
+import {
+  deleteWithCache,
+  getWithCache,
+  invalidateLocalCache,
+  redis,
+  setWithCache,
+  withRedisOperationTimeout,
+} from "../server/redis"
 
 describe("Redis Utils", () => {
   beforeEach(() => {
@@ -118,6 +125,14 @@ describe("Redis Utils", () => {
       mockRedisClient.del.mockResolvedValue(1)
       await expect(deleteWithCache("test-key")).resolves.not.toThrow()
       expect(mockRedisClient.del).toHaveBeenCalledWith("test-key")
+    })
+  })
+
+  describe("withRedisOperationTimeout", () => {
+    it("fails fast when redis command does not resolve", async () => {
+      await expect(
+        withRedisOperationTimeout(new Promise(() => undefined), "redis_test_timeout", 10)
+      ).rejects.toThrow("redis_test_timeout")
     })
   })
 })

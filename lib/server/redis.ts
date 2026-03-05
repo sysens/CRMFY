@@ -3,6 +3,10 @@ import { getRedisClient } from "./redis/client"
 import type { RedisClientLike } from "./redis/types"
 
 let redisHealthy = true
+const DEFAULT_REDIS_OPERATION_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.REDIS_OPERATION_TIMEOUT_MS ?? "1000")
+  return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 1000
+})()
 
 export const redis = new Proxy({} as RedisClientLike, {
   get(_, prop) {
@@ -14,6 +18,26 @@ export const redis = new Proxy({} as RedisClientLike, {
     return value
   },
 })
+
+export async function withRedisOperationTimeout<T>(
+  operation: Promise<T>,
+  operationName: string,
+  timeoutMs: number = DEFAULT_REDIS_OPERATION_TIMEOUT_MS
+): Promise<T> {
+  let timeoutHandle: NodeJS.Timeout | null = null
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(new Error(`${operationName}_timeout`))
+    }, timeoutMs)
+  })
+
+  try {
+    return await Promise.race([operation, timeoutPromise])
+  } finally {
+    if (timeoutHandle) clearTimeout(timeoutHandle)
+  }
+}
 
 const localCache = new Map<string, { value: unknown; expiry: number }>()
 const LOCAL_CACHE_MAX_SIZE = 1000

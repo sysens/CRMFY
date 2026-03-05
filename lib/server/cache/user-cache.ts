@@ -1,4 +1,4 @@
-import { redis } from "../redis"
+import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import type { Prisma } from "@prisma/client"
@@ -28,7 +28,7 @@ async function isRedisAvailable(): Promise<boolean> {
   }
   
   try {
-    await redis.ping()
+    await withRedisOperationTimeout(redis.ping(), "user_cache_ping")
     redisAvailable = true
     lastRedisCheck = now
     return true
@@ -43,7 +43,7 @@ async function isRedisAvailable(): Promise<boolean> {
 async function safeRedisGet<T = string>(key: string): Promise<T | null> {
   if (!await isRedisAvailable()) return null
   try {
-    const data = await redis.get(key)
+    const data = await withRedisOperationTimeout(redis.get(key), "user_cache_get")
     if (!data) return null
     return data as T
   } catch (error) {
@@ -56,7 +56,7 @@ async function safeRedisGet<T = string>(key: string): Promise<T | null> {
 async function safeRedisSet(key: string, value: string, ttl: number): Promise<void> {
   if (!await isRedisAvailable()) return
   try {
-    await redis.set(key, value, { ex: ttl })
+    await withRedisOperationTimeout(redis.set(key, value, { ex: ttl }), "user_cache_set")
   } catch (error) {
     logger.debug({ err: error, key }, "Redis SET failed")
     redisAvailable = false
@@ -66,7 +66,7 @@ async function safeRedisSet(key: string, value: string, ttl: number): Promise<vo
 async function safeRedisDel(key: string): Promise<void> {
   if (!await isRedisAvailable()) return
   try {
-    await redis.del(key)
+    await withRedisOperationTimeout(redis.del(key), "user_cache_del")
   } catch (error) {
     logger.debug({ err: error, key }, "Redis DEL failed")
     redisAvailable = false

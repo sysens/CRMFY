@@ -1,4 +1,4 @@
-import { redis } from "../redis"
+import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import type { Prisma } from "@prisma/client"
@@ -18,7 +18,7 @@ async function isRedisAvailable(): Promise<boolean> {
   }
   
   try {
-    await redis.ping()
+    await withRedisOperationTimeout(redis.ping(), "workspace_cache_ping")
     redisAvailable = true
     lastRedisCheck = now
     return true
@@ -39,7 +39,10 @@ async function getCached<T>(key: string): Promise<T | null> {
   if (!await isRedisAvailable()) return null
   
   try {
-    const data = await redis.get(`${CACHE_PREFIX}${key}`)
+    const data = await withRedisOperationTimeout(
+      redis.get(`${CACHE_PREFIX}${key}`),
+      "workspace_cache_get"
+    )
     if (!data) return null
     if (typeof data === "object") return data as T
     if (typeof data === "string") {
@@ -62,10 +65,16 @@ async function setCached<T>(key: string, data: T, options: CacheOptions = {}): P
   try {
     const { ttl = DEFAULT_TTL } = options
     const fullKey = `${CACHE_PREFIX}${key}`
-    await redis.set(fullKey, JSON.stringify(data), { ex: ttl })
+    await withRedisOperationTimeout(
+      redis.set(fullKey, JSON.stringify(data), { ex: ttl }),
+      "workspace_cache_set"
+    )
     
     const keyPrefix = key.split(":").slice(0, 2).join(":")
-    await redis.sadd(`${CACHE_KEYS_SET}${keyPrefix}`, fullKey)
+    await withRedisOperationTimeout(
+      redis.sadd(`${CACHE_KEYS_SET}${keyPrefix}`, fullKey),
+      "workspace_cache_sadd"
+    )
   } catch (error) {
     logger.warn({ err: error, key }, "Redis set failed")
     redisAvailable = false
@@ -76,7 +85,7 @@ async function invalidateCache(key: string): Promise<void> {
   if (!await isRedisAvailable()) return
   
   try {
-    await redis.del(`${CACHE_PREFIX}${key}`)
+    await withRedisOperationTimeout(redis.del(`${CACHE_PREFIX}${key}`), "workspace_cache_del")
   } catch (error) {
     logger.warn({ err: error, key }, "Redis delete failed")
     redisAvailable = false
@@ -90,14 +99,14 @@ async function invalidateCachePattern(pattern: string): Promise<void> {
   const setKey = `${CACHE_KEYS_SET}${keyPrefix}`
   
   try {
-    const keys = await redis.smembers(setKey)
+    const keys = await withRedisOperationTimeout(redis.smembers(setKey), "workspace_cache_smembers")
     if (keys && keys.length > 0) {
       const pipeline = redis.pipeline()
       for (const key of keys) {
         pipeline.del(key as string)
       }
       pipeline.del(setKey)
-      await pipeline.exec()
+      await withRedisOperationTimeout(pipeline.exec(), "workspace_cache_pipeline_exec")
     }
   } catch (error) {
     logger.warn({ err: error, pattern }, "Cache pattern invalidation failed")

@@ -48,13 +48,18 @@ function reorderWithConversationOnTop(
 }
 
 export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptions) {
-  const key = useMemo(() => buildConversationsKey(unreadOnly, true), [unreadOnly])
+  const key = useMemo(() => buildConversationsKey(unreadOnly, false), [unreadOnly])
 
   const { data, error, isLoading, mutate } = useSWR<ConversationsResponse>(key, conversationsFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 2000,
   })
   const [hasInitialized, setHasInitialized] = useState(false)
+  const [statusHydrated, setStatusHydrated] = useState(false)
+
+  useEffect(() => {
+    setStatusHydrated(false)
+  }, [key])
 
   useEffect(() => {
     if (hasInitialized) return
@@ -68,12 +73,10 @@ export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptio
   const fetchConversations = useCallback(
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
       try {
-        if (opts?.includeStatus === false) {
-          const nextData = await conversationsFetcher(buildConversationsKey(unreadOnly, false))
-          await mutate(nextData, false)
-        } else {
-          await mutate()
-        }
+        const nextData = await conversationsFetcher(
+          buildConversationsKey(unreadOnly, opts?.includeStatus !== false)
+        )
+        await mutate(nextData, false)
         return { success: true }
       } catch (err) {
         console.warn('[InboxPage] Chatlarni yuklashda xatolik:', err)
@@ -83,6 +86,14 @@ export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptio
     },
     [mutate, unreadOnly]
   )
+
+  useEffect(() => {
+    if (statusHydrated) return
+    if (!data) return
+
+    setStatusHydrated(true)
+    void fetchConversations({ silent: true, includeStatus: true })
+  }, [data, fetchConversations, statusHydrated])
 
   const updateConversation = useCallback(
     (id: string, update: Partial<Conversation>) => {
