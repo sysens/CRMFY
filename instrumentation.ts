@@ -5,8 +5,12 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     try {
       const { startTelegramBridge } = await import('./lib/server/telegram-client')
-      await startTelegramBridge()
-      logger.info('[telegram] Bridge started (listening to microservice)')
+      const bridgeStarted = await startTelegramBridge()
+      if (bridgeStarted) {
+        logger.info('[telegram] Bridge started (listening to microservice)')
+      } else {
+        logger.warn('[telegram] Bridge not started')
+      }
     } catch (error) {
       logger.warn({ err: error }, '[telegram] Bridge initialization skipped')
     }

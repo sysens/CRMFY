@@ -11,7 +11,7 @@ const bunExecutable = process.execPath
 const services: ServiceConfig[] = [
   {
     name: "web",
-    script: "dev:web",
+    script: "dev:web:raw",
     env: {
       PORT: "3000",
       APP_URL: "http://127.0.0.1:3000",
@@ -21,7 +21,7 @@ const services: ServiceConfig[] = [
   },
   {
     name: "telegram",
-    script: "dev:telegram",
+    script: "dev:telegram:raw",
     env: {
       PORT: "3002",
     },
@@ -79,6 +79,22 @@ function startService(config: ServiceConfig) {
   void pipeOutput(proc.stderr, config.name)
 
   return proc
+}
+
+const ensurePrisma = Bun.spawnSync({
+  cmd: [bunExecutable, "run", "prisma:ensure"],
+  cwd: process.cwd(),
+  env: {
+    ...process.env,
+    FORCE_COLOR: process.env.FORCE_COLOR || "1",
+  },
+  stdout: "inherit",
+  stderr: "inherit",
+})
+
+if (ensurePrisma.exitCode !== 0) {
+  process.stderr.write(`[dev] Prisma client preparation failed with code ${ensurePrisma.exitCode}\n`)
+  process.exit(ensurePrisma.exitCode)
 }
 
 const running = services.map((service) => ({

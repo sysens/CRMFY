@@ -21,10 +21,10 @@ import { stopMessageSubscriber } from './subscriber'
  * - Session manager
  * - Cache warmer
  */
-export async function startTelegramBridge(): Promise<void> {
+export async function startTelegramBridge(): Promise<boolean> {
   if ((globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted) {
     logger.debug('Telegram bridge already started')
-    return
+    return true
   }
   try {
     // Initialize Redis subscriber
@@ -50,12 +50,15 @@ export async function startTelegramBridge(): Promise<void> {
 
       logger.info('Telegram bridge initialized with session manager and cache warmer')
       ;(globalThis as { __telegramBridgeStarted?: boolean }).__telegramBridgeStarted = true
+      return true
     } else {
-      logger.warn('Telegram bridge not initialized: Redis not configured')
+      logger.warn('Telegram bridge not initialized: Redis subscriber unavailable')
     }
   } catch (error) {
     logger.warn({ err: error }, 'Telegram bridge initialization failed (Redis unavailable)')
   }
+
+  return false
 }
 
 export async function stopTelegramBridge(): Promise<void> {
