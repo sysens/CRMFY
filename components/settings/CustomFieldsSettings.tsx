@@ -19,12 +19,16 @@ import {
 } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-const ENTITY_TYPES = [
+const ALL_ENTITY_TYPES = [
   { value: 'contact', label: 'Kontakt' },
   { value: 'deal', label: 'Bitim' },
   { value: 'lead', label: 'Lid' },
   { value: 'university', label: 'Universitet' },
 ] as const
+
+const MANAGEABLE_ENTITY_TYPES = ALL_ENTITY_TYPES.filter(
+  (entityType) => entityType.value !== 'university'
+)
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Matn' },
@@ -38,8 +42,15 @@ const FIELD_TYPES = [
   { value: 'file', label: 'Fayl' },
 ] as const
 
-type EntityType = (typeof ENTITY_TYPES)[number]['value']
+type EntityType = (typeof ALL_ENTITY_TYPES)[number]['value']
 type FieldType = (typeof FIELD_TYPES)[number]['value']
+
+const ENTITY_LABELS: Record<EntityType, string> = {
+  contact: 'Kontakt',
+  deal: 'Bitim',
+  lead: 'Lid',
+  university: 'Universitet',
+}
 
 interface ServiceType {
   id: string
@@ -130,11 +141,6 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   const [edits, setEdits] = useState<Record<string, EditState>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const universityServiceTypeId = useMemo(
-    () => serviceTypes.find((serviceType) => serviceType.key === 'university')?.id ?? '',
-    [serviceTypes]
-  )
-
   const getAllowedServiceTypes = (entityType: EntityType) => {
     if (entityType === 'university') {
       return serviceTypes.filter((serviceType) => serviceType.key === 'university')
@@ -413,7 +419,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Barcha turlar</SelectItem>
-              {ENTITY_TYPES.map((entityType) => (
+              {MANAGEABLE_ENTITY_TYPES.map((entityType) => (
                 <SelectItem key={entityType.value} value={entityType.value}>
                   {entityType.label}
                 </SelectItem>
@@ -507,18 +513,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
               <Select
                 value={newField.entityType}
                 onValueChange={(value) =>
-                  setNewField((current) => {
-                    const nextEntityType = value as EntityType
-                    if (nextEntityType === 'university' && universityServiceTypeId) {
-                      return {
-                        ...current,
-                        entityType: nextEntityType,
-                        serviceTypeId: universityServiceTypeId,
-                      }
-                    }
-
-                    return { ...current, entityType: nextEntityType }
-                  })
+                  setNewField((current) => ({ ...current, entityType: value as EntityType }))
                 }
                 disabled={!canEdit}
               >
@@ -526,7 +521,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>
-                  {ENTITY_TYPES.map((entityType) => (
+                  {MANAGEABLE_ENTITY_TYPES.map((entityType) => (
                     <SelectItem key={entityType.value} value={entityType.value}>
                       {entityType.label}
                     </SelectItem>
@@ -548,7 +543,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             </div>
 
             <div className="space-y-1">
-              <Label>Turi</Label>
+              <Label>Maydon turi</Label>
               <Select
                 value={newField.type}
                 onValueChange={(value) =>
@@ -632,7 +627,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   <TableHead>Tur</TableHead>
                   <TableHead>Kalit</TableHead>
                   <TableHead>Nomi</TableHead>
-                  <TableHead>Turi</TableHead>
+                  <TableHead>Maydon turi</TableHead>
                   <TableHead>Majburiy</TableHead>
                   <TableHead>Tartib</TableHead>
                   <TableHead>Variantlar</TableHead>
@@ -683,7 +678,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                         )}
                       </TableCell>
                       <TableCell>
-                        {ENTITY_TYPES.find((entityType) => entityType.value === definition.entityType)?.label}
+                        {ENTITY_LABELS[definition.entityType]}
                       </TableCell>
                       <TableCell className="font-mono text-xs">{definition.key}</TableCell>
                       <TableCell>

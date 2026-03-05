@@ -16,6 +16,7 @@ import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields'
+import { DEGREE_OPTIONS } from '@/components/universities/constants'
 import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
@@ -61,9 +62,14 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
     e.preventDefault()
     if (!form.title || !form.stageId) return
 
+    const scopedCustomValues = Object.fromEntries(
+      Object.entries(form.customFieldValues).filter(([fieldId]) =>
+        form.customFields.some((field) => field.id === fieldId)
+      )
+    )
     const missingRequiredFields = getMissingRequiredCustomFields(
       form.customFields,
-      form.customFieldValues
+      scopedCustomValues
     )
     if (missingRequiredFields.length > 0) {
       toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
@@ -79,7 +85,11 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
         valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
         currency: form.currency,
-        customFields: buildCustomFieldPayload(form.customFieldValues),
+        serviceTypeId: form.serviceTypeId || null,
+        universityId: form.isUniversityServiceType ? form.universityId || null : null,
+        facultyId: form.isUniversityServiceType ? form.facultyId || null : null,
+        programId: form.isUniversityServiceType ? form.programId || null : null,
+        customFields: buildCustomFieldPayload(scopedCustomValues),
       }
       await api.deals.create(payload)
 
@@ -128,6 +138,105 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
               />
             </div>
           </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+            <Select value={form.serviceTypeId || undefined} onValueChange={form.setServiceTypeId}>
+              <SelectTrigger className="h-10">
+                <SelectValue placeholder="Yo'nalishni tanlang" />
+              </SelectTrigger>
+              <SelectContent>
+                {form.serviceTypes.map((serviceType) => (
+                  <SelectItem key={serviceType.id} value={serviceType.id}>
+                    {serviceType.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {form.isUniversityServiceType ? (
+            <div className="space-y-3 rounded-md border border-border p-3">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Universitet tanlovi</label>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2 col-span-2">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Universitet</label>
+                  <Select value={form.universityId || undefined} onValueChange={form.setUniversityId}>
+                    <SelectTrigger className="h-10">
+                      <SelectValue placeholder="Universitetni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {form.universities.map((university) => (
+                        <SelectItem key={university.id} value={university.id}>
+                          {university.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Fakultet</label>
+                  <Select
+                    value={form.facultyId || undefined}
+                    onValueChange={(value) => {
+                      form.setFacultyId(value)
+                      form.setProgramId('')
+                    }}
+                    disabled={!form.universityId}
+                  >
+                    <SelectTrigger className="h-10">
+                      <SelectValue placeholder="Fakultet" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {form.faculties.map((faculty) => (
+                        <SelectItem key={faculty.id} value={faculty.id}>
+                          {faculty.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Daraja</label>
+                  <Select
+                    value={form.programDegree || undefined}
+                    onValueChange={form.setProgramDegree}
+                    disabled={!form.universityId}
+                  >
+                    <SelectTrigger className="h-10">
+                      <SelectValue placeholder="Daraja" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DEGREE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 col-span-2">
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Dastur</label>
+                  <Select
+                    value={form.programId || undefined}
+                    onValueChange={form.setProgramId}
+                    disabled={!form.universityId || !form.programDegree}
+                  >
+                    <SelectTrigger className="h-10">
+                      <SelectValue placeholder="Dastur" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {form.programsByDegree.map((program) => (
+                        <SelectItem key={program.id} value={program.id}>
+                          {program.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2 col-span-2">

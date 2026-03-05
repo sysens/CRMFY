@@ -1,10 +1,18 @@
 'use client'
 
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import {
+  fetchServiceTypes,
+  fetchUniversitiesForPreference,
+  fetchUniversityDetails,
+  type ServiceTypeOption,
+  type UniversityOption,
+  type UniversityDetails,
+} from '@/lib/client/entity-preferences'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 
@@ -20,19 +28,55 @@ export function useCreateDealForm() {
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, EditableCustomFieldValue>>({})
   const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null)
-  
-  const abortControllerRef = useRef<AbortController | null>(null)
+
+  const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
+  const [serviceTypeId, setServiceTypeId] = useState('')
+  const [universities, setUniversities] = useState<UniversityOption[]>([])
+  const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null)
+  const [universityId, setUniversityId] = useState('')
+  const [facultyId, setFacultyId] = useState('')
+  const [programDegree, setProgramDegree] = useState('')
+  const [programId, setProgramId] = useState('')
+
+  const selectedServiceType = useMemo(
+    () => serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null,
+    [serviceTypeId, serviceTypes]
+  )
+  const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
+  const isUniversityServiceType = selectedServiceTypeKey === 'university'
+  const faculties = selectedUniversityDetails?.faculties ?? []
+  const programs = selectedUniversityDetails?.programs ?? []
+  const programsByDegree = programs.filter((program) => {
+    const matchesDegree = programDegree ? program.degree === programDegree : true
+    const matchesFaculty = facultyId ? program.facultyId === facultyId : true
+    return matchesDegree && matchesFaculty
+  })
 
   useEffect(() => {
+    void fetchServiceTypes()
+      .then((types) => {
+        setServiceTypes(types)
+        if (types.length === 0) {
+          setServiceTypeId('')
+          return
+        }
+        const general = types.find((serviceType) => serviceType.key === 'general')
+        setServiceTypeId((current) => current || general?.id || types[0].id)
+      })
+      .catch(() => setServiceTypes([]))
+  }, [])
+
+  useEffect(() => {
+    if (!serviceTypeId) return
+
     const controller = new AbortController()
-    abortControllerRef.current = controller
 
     const timeoutId = setTimeout(() => {
       controller.abort()
     }, FETCH_TIMEOUT_MS)
 
     api.request<{ definitions?: CustomFieldDefinition[] }>(
-      '/api/custom-fields/definitions?entityType=deal&serviceTypeKey=general',
+      `/api/custom-fields/definitions?entityType=deal&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`,
       {
         signal: controller.signal,
       }
@@ -43,6 +87,7 @@ export function useCreateDealForm() {
           Sentry.captureException(err, {
             tags: { component: 'CreateDealModal', action: 'fetch-custom-fields' },
           })
+          setCustomFields([])
           toast.error("Maxsus maydonlarni yuklashda xatolik")
         }
       })
@@ -52,10 +97,47 @@ export function useCreateDealForm() {
       controller.abort()
       clearTimeout(timeoutId)
     }
-  }, [])
+  }, [selectedServiceTypeKey, serviceTypeId])
+
+  useEffect(() => {
+    if (!isUniversityServiceType) {
+      setUniversities([])
+      setSelectedUniversityDetails(null)
+      setUniversityId('')
+      setFacultyId('')
+      setProgramDegree('')
+      setProgramId('')
+      return
+    }
+
+    void fetchUniversitiesForPreference()
+      .then((items) => setUniversities(items))
+      .catch(() => setUniversities([]))
+  }, [isUniversityServiceType])
+
+  useEffect(() => {
+    if (!isUniversityServiceType || !universityId) {
+      setSelectedUniversityDetails(null)
+      setFacultyId('')
+      setProgramDegree('')
+      setProgramId('')
+      return
+    }
+
+    setFacultyId('')
+    setProgramDegree('')
+    setProgramId('')
+    void fetchUniversityDetails(universityId)
+      .then((details) => setSelectedUniversityDetails(details))
+      .catch(() => setSelectedUniversityDetails(null))
+  }, [isUniversityServiceType, universityId])
+
+  useEffect(() => {
+    setProgramId('')
+  }, [programDegree])
 
   const setCustomFieldValue = useCallback((fieldId: string, fieldValue: EditableCustomFieldValue) => {
-    setCustomFieldValues(prev => ({ ...prev, [fieldId]: fieldValue }))
+    setCustomFieldValues((prev) => ({ ...prev, [fieldId]: fieldValue }))
   }, [])
 
   const handleFileUpload = useCallback(
@@ -65,25 +147,25 @@ export function useCreateDealForm() {
 
       const formData = new FormData()
       formData.append('file', file)
-      
+
       try {
         setUploadingFieldId(fieldId)
         const res = await fetchWithCsrf('/api/upload', {
           method: 'POST',
-          body: formData
+          body: formData,
         })
         if (res.ok) {
           const data = await res.json()
-          setCustomFieldValues(prev => ({ ...prev, [fieldId]: { url: data.url, text: data.text } }))
+          setCustomFieldValues((prev) => ({ ...prev, [fieldId]: { url: data.url, text: data.text } }))
         } else {
-          toast.error("Fayl yuklashda xatolik")
+          toast.error('Fayl yuklashda xatolik')
         }
       } catch (err) {
         Sentry.captureException(err, {
           tags: { component: 'CreateDealModal', action: 'upload-file' },
           extra: { fileName: file.name, fileSize: file.size },
         })
-        toast.error("Fayl yuklashda xatolik")
+        toast.error('Fayl yuklashda xatolik')
       } finally {
         setUploadingFieldId(null)
       }
@@ -98,6 +180,10 @@ export function useCreateDealForm() {
     setCurrency('USD')
     setStageId('')
     setCustomFieldValues({})
+    setUniversityId('')
+    setFacultyId('')
+    setProgramDegree('')
+    setProgramId('')
   }, [])
 
   return {
@@ -119,5 +205,21 @@ export function useCreateDealForm() {
     uploadingFieldId,
     handleFileUpload,
     resetForm,
+    serviceTypes,
+    serviceTypeId,
+    setServiceTypeId,
+    selectedServiceTypeKey,
+    isUniversityServiceType,
+    universities,
+    universityId,
+    setUniversityId,
+    faculties,
+    facultyId,
+    setFacultyId,
+    programDegree,
+    setProgramDegree,
+    programsByDegree,
+    programId,
+    setProgramId,
   }
 }

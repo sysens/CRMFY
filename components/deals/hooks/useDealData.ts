@@ -91,15 +91,8 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
 
   const fetchDeal = useCallback(async () => {
     const currentDealId = dealIdRef.current
-    
-    console.log('[useDealData] fetchDeal called:', {
-      currentDealId,
-      isMounted: isMountedRef.current,
-      fetchInProgress: fetchInProgressRef.current
-    })
-    
+
     if (!isMountedRef.current || !currentDealId || fetchInProgressRef.current) {
-      console.log('[useDealData] Early return - conditions not met')
       return
     }
     
@@ -130,11 +123,13 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
         return
       }
 
+      const serviceTypeKey = dealData.deal.serviceType?.key ?? 'general'
+
       // Fetch custom fields and stages in parallel
       const fetchPromises: Promise<void>[] = [
         // Custom fields
         fetchWithTimeout(
-          `${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}&serviceTypeKey=general`,
+          `${API_CUSTOM_FIELD_DEFINITIONS}?entityType=${ENTITY_TYPE_DEAL}&serviceTypeKey=${encodeURIComponent(serviceTypeKey)}`,
           {},
           FETCH_TIMEOUT_MS
         )
@@ -209,13 +204,6 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
         },
       })
     } finally {
-      console.log('[useDealData] Finally block:', {
-        currentRequestId,
-        latestRequestId: requestIdRef.current,
-        isMounted: isMountedRef.current,
-        willSetLoadingFalse: currentRequestId === requestIdRef.current && isMountedRef.current
-      })
-      
       if (currentRequestId === requestIdRef.current && isMountedRef.current) {
         setLoading(false)
       }
@@ -225,7 +213,6 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
 
   // Initial fetch - dealId changes trigger fetch
   useEffect(() => {
-    console.log('[useDealData] useEffect triggered:', { dealId })
     if (dealId) {
       fetchDeal()
     }

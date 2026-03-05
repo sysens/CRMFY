@@ -28,6 +28,15 @@ import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
 import type { CustomFieldFormValue, FrontendCustomFieldEntry } from '@/lib/client/custom-fields'
 import { parseCustomFieldFormValues } from '@/lib/client/custom-fields'
+import {
+  fetchServiceTypes,
+  fetchUniversitiesForPreference,
+  fetchUniversityDetails,
+  type ServiceTypeOption,
+  type UniversityOption,
+  type UniversityDetails,
+} from '@/lib/client/entity-preferences'
+import { DEGREE_OPTIONS } from '@/components/universities/constants'
 
 interface LeadDetailModalProps {
   leadId: string
@@ -70,6 +79,14 @@ interface Lead {
   phone?: string
   email?: string
   status: string
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string } | null
   leadSource?: LeadSource
   notes?: LeadNote[]
   customFields?: FrontendCustomFieldEntry[]
@@ -90,13 +107,44 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
   const [savingCustomFieldId, setSavingCustomFieldId] = useState<string | null>(null)
+  const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
+  const [serviceTypeId, setServiceTypeId] = useState('')
+  const [universities, setUniversities] = useState<UniversityOption[]>([])
+  const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null)
+  const [universityId, setUniversityId] = useState('')
+  const [facultyId, setFacultyId] = useState('')
+  const [programDegree, setProgramDegree] = useState('')
+  const [programId, setProgramId] = useState('')
+  const selectedServiceType = serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null
+  const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
+  const isUniversityServiceType = selectedServiceTypeKey === 'university'
+  const faculties = selectedUniversityDetails?.faculties ?? []
+  const programs = selectedUniversityDetails?.programs ?? []
+  const programsByDegree = programs.filter((program) => {
+    const matchesDegree = programDegree ? program.degree === programDegree : true
+    const matchesFaculty = facultyId ? program.facultyId === facultyId : true
+    return matchesDegree && matchesFaculty
+  })
 
   useEffect(() => {
     fetchLead()
     fetchPipelines()
     fetchLeadStages()
     fetchPermissions()
-    fetchCustomFieldDefinitions()
+    void fetchServiceTypes()
+      .then((types) => {
+        setServiceTypes(types)
+        if (types.length === 0) {
+          setServiceTypeId('')
+          return
+        }
+        const general = types.find((serviceType) => serviceType.key === 'general')
+        setServiceTypeId((current) => {
+          if (current && types.some((serviceType) => serviceType.id === current)) return current
+          return general?.id || types[0].id
+        })
+      })
+      .catch(() => setServiceTypes([]))
   }, [leadId])
 
   const fetchLead = async () => {
@@ -105,8 +153,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       const res = await fetch(`/api/leads/${leadId}`)
       if (!res.ok) throw new Error('Not found')
       const data = await res.json()
-      setLead(data)
-      setCustomFieldValues(parseCustomFieldFormValues(data.customFields))
+      const leadData = (data?.lead ?? data) as Lead
+      setLead(leadData)
+      setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
+      setServiceTypeId(leadData.serviceTypeId || '')
+      setUniversityId(leadData.universityId || '')
+      setFacultyId(leadData.facultyId || '')
+      setProgramId(leadData.programId || '')
+      setProgramDegree(leadData.program?.degree || '')
     } catch (err) {
       toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
       onClose()
@@ -115,16 +169,56 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     }
   }
 
-  const fetchCustomFieldDefinitions = async () => {
+  const fetchCustomFieldDefinitions = async (serviceTypeKey: string) => {
     try {
       const data = await api.request<{ definitions?: CustomFieldDefinition[] }>(
-        '/api/custom-fields/definitions?entityType=lead&serviceTypeKey=general'
+        `/api/custom-fields/definitions?entityType=lead&serviceTypeKey=${encodeURIComponent(serviceTypeKey)}`
       )
       setCustomFieldDefinitions(data.definitions || [])
     } catch {
       setCustomFieldDefinitions([])
     }
   }
+
+  useEffect(() => {
+    if (!serviceTypeId) return
+    void fetchCustomFieldDefinitions(selectedServiceTypeKey)
+  }, [selectedServiceTypeKey, serviceTypeId])
+
+  useEffect(() => {
+    if (!isUniversityServiceType) {
+      setUniversities([])
+      setSelectedUniversityDetails(null)
+      setUniversityId('')
+      setFacultyId('')
+      setProgramDegree('')
+      setProgramId('')
+      return
+    }
+
+    void fetchUniversitiesForPreference()
+      .then((items) => setUniversities(items))
+      .catch(() => setUniversities([]))
+  }, [isUniversityServiceType])
+
+  useEffect(() => {
+    if (!isUniversityServiceType || !universityId) {
+      setSelectedUniversityDetails(null)
+      return
+    }
+
+    void fetchUniversityDetails(universityId)
+      .then((details) => setSelectedUniversityDetails(details))
+      .catch(() => setSelectedUniversityDetails(null))
+  }, [isUniversityServiceType, universityId])
+
+  useEffect(() => {
+    if (!selectedUniversityDetails || !programId) return
+    const selectedProgram = selectedUniversityDetails.programs.find((program) => program.id === programId)
+    if (selectedProgram?.degree) {
+      setProgramDegree((current) => current || selectedProgram.degree || '')
+    }
+  }, [programId, selectedUniversityDetails])
 
   const fetchPipelines = async () => {
     try {
@@ -190,7 +284,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         body: JSON.stringify({
           entityType: 'lead',
           entityId: leadId,
-          serviceTypeKey: 'general',
+          serviceTypeKey: selectedServiceTypeKey,
           values: [{ fieldId, value }],
         }),
       })
@@ -370,6 +464,140 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     {lead?.leadSource?.name || 'Nomaʼlum'}
                   </div>
                 </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+                  <Select
+                    value={serviceTypeId || undefined}
+                    onValueChange={(value) => {
+                      setServiceTypeId(value)
+                      setCustomFieldValues({})
+                      if (value !== serviceTypeId) {
+                        void handleUpdateLead({
+                          serviceTypeId: value,
+                          universityId: null,
+                          facultyId: null,
+                          programId: null,
+                        })
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-sm bg-background border-border">
+                      <SelectValue placeholder="Yo'nalishni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {serviceTypes.map((serviceType) => (
+                        <SelectItem key={serviceType.id} value={serviceType.id}>
+                          {serviceType.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {isUniversityServiceType ? (
+                  <div className="space-y-2 rounded-lg border border-border p-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase">Universitet</label>
+                      <Select
+                        value={universityId || undefined}
+                        onValueChange={(value) => {
+                          setUniversityId(value)
+                          setFacultyId('')
+                          setProgramDegree('')
+                          setProgramId('')
+                          void handleUpdateLead({
+                            universityId: value || null,
+                            facultyId: null,
+                            programId: null,
+                          })
+                        }}
+                      >
+                        <SelectTrigger className="h-9 text-sm bg-background border-border">
+                          <SelectValue placeholder="Universitetni tanlang" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {universities.map((university) => (
+                            <SelectItem key={university.id} value={university.id}>
+                              {university.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase">Fakultet</label>
+                      <Select
+                        value={facultyId || undefined}
+                        onValueChange={(value) => {
+                          setFacultyId(value)
+                          setProgramId('')
+                          void handleUpdateLead({
+                            facultyId: value || null,
+                            programId: null,
+                          })
+                        }}
+                        disabled={!universityId}
+                      >
+                        <SelectTrigger className="h-9 text-sm bg-background border-border">
+                          <SelectValue placeholder="Fakultet" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {faculties.map((faculty) => (
+                            <SelectItem key={faculty.id} value={faculty.id}>
+                              {faculty.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase">Daraja</label>
+                      <Select
+                        value={programDegree || undefined}
+                        onValueChange={(value) => {
+                          setProgramDegree(value)
+                          setProgramId('')
+                        }}
+                        disabled={!universityId}
+                      >
+                        <SelectTrigger className="h-9 text-sm bg-background border-border">
+                          <SelectValue placeholder="Daraja" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {DEGREE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground uppercase">Dastur</label>
+                      <Select
+                        value={programId || undefined}
+                        onValueChange={(value) => {
+                          setProgramId(value)
+                          void handleUpdateLead({
+                            programId: value || null,
+                          })
+                        }}
+                        disabled={!universityId || !programDegree}
+                      >
+                        <SelectTrigger className="h-9 text-sm bg-background border-border">
+                          <SelectValue placeholder="Dastur" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {programsByDegree.map((program) => (
+                            <SelectItem key={program.id} value={program.id}>
+                              {program.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

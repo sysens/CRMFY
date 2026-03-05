@@ -64,6 +64,13 @@ vi.mock('@/lib/server/db', () => ({
       findMany: vi.fn(),
       findFirst: vi.fn(),
     },
+    workspaceMember: {
+      findUnique: vi.fn(),
+    },
+    contact: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+    },
   },
   getIsolatedPrisma: vi.fn(() => ({})),
 }))
@@ -73,7 +80,7 @@ vi.mock('@/lib/server/auth', () => ({
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
+  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
   isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
 }))
 
@@ -92,19 +99,22 @@ vi.mock('@/lib/server/logger', () => ({
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
-  hasPermission: vi.fn(() => true),
+  hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
+  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/lib/server/responses', () => ({
   forbidden: vi.fn(() => new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })),
   badRequest: vi.fn((msg: string) => new Response(JSON.stringify({ error: msg }), { status: 400 })),
   jsonSuccess: vi.fn((data: unknown) => new Response(JSON.stringify(data), { status: 200 })),
+  handleApiError: vi.fn((error: unknown) => new Response(JSON.stringify({ error: String(error) }), { status: 500 })),
 }))
 
 vi.mock('@/lib/server/services/deal/deal.service', () => ({
   dealService: {
     findMany: vi.fn(),
     create: vi.fn(),
+    getKanbanBoard: vi.fn(),
   },
 }))
 
@@ -112,6 +122,25 @@ vi.mock('@/lib/server/db/cache', () => ({
   cachedQuery: vi.fn((_key: string, fn: () => Promise<unknown>) => fn()),
   CACHE_STRATEGIES: { deals: { ttl: 300 } },
   getCacheKey: vi.fn((...args: string[]) => args.join(':')),
+}))
+
+vi.mock('@/lib/server/cache', () => ({
+  invalidateDealCache: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/custom-fields', () => ({
+  assertRequiredCustomFields: vi.fn(() => Promise.resolve()),
+  getCustomFieldValidationMessage: vi.fn(() => 'Custom field validation failed'),
+  upsertCustomFieldValues: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/events', () => ({
+  recordTimelineEvent: vi.fn(() => Promise.resolve()),
+  emitEvent: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/serialization', () => ({
+  serializeEntityWithCustomFields: vi.fn(() => Promise.resolve({ id: 'new-deal', title: 'New Deal' })),
 }))
 
 describe('Deals API', () => {
@@ -201,6 +230,10 @@ describe('Deals API', () => {
         ownerId: null,
         leadId: null,
         branchId: null,
+        serviceTypeId: null,
+        universityId: null,
+        facultyId: null,
+        programId: null,
         leadSourceId: null,
         status: 'open',
         priority: 'medium',
@@ -217,6 +250,11 @@ describe('Deals API', () => {
         utmTerm: null,
         utmContent: null,
       } satisfies Prisma.DealGetPayload<{}>)
+
+      vi.mocked(prisma.workspaceMember.findUnique).mockResolvedValue({
+        workspaceId: 'ws-1',
+        userId: 'user-1',
+      } as Prisma.WorkspaceMemberGetPayload<{}>)
 
       const req = new NextRequest('http://localhost:3000/api/deals', {
         method: 'POST',
@@ -239,84 +277,34 @@ describe('Deals API', () => {
   describe('GET /api/deals/kanban', () => {
     it('should return kanban board data', async () => {
       const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+      const { dealService } = await import('@/lib/server/services/deal/deal.service')
 
       vi.mocked(getAuth).mockResolvedValue(createMockAuth())
-
-      // Mock stages
-      vi.mocked(prisma.stage.findMany).mockResolvedValue([
-        {
-          id: 's1',
-          name: 'New',
-          color: '#3b82f6',
-          order: 1,
-          pipelineId: 'p1',
-          stageType: 'normal',
-          workspaceId: 'ws-1',
-          deletedAt: null,
-          createdAt: new Date(),
-          creatorId: null,
-          workspaceName: null,
-          pipelineName: null,
-          creatorName: null,
-          maxInactiveDays: 30,
-        },
-        {
-          id: 's2',
-          name: 'Qualified',
-          color: '#10b981',
-          order: 2,
-          pipelineId: 'p1',
-          stageType: 'normal',
-          workspaceId: 'ws-1',
-          deletedAt: null,
-          createdAt: new Date(),
-          creatorId: null,
-          workspaceName: null,
-          pipelineName: null,
-          creatorName: null,
-          maxInactiveDays: 30,
-        },
-      ] satisfies Prisma.StageGetPayload<{}>[])
-
-      // Mock deals
-      vi.mocked(prisma.deal.findMany).mockResolvedValue([
-        {
-          id: 'd1',
-          title: 'Deal 1',
-          valueCents: 100000,
-          currency: 'USD',
-          stageId: 's1',
-          closedAt: null,
-          createdAt: new Date(),
-          stageChangedAt: new Date(),
-          tags: [],
-          workspaceId: 'ws-1',
-          pipelineId: 'p1',
-          contactId: null,
-          ownerId: null,
-          leadId: null,
-          branchId: null,
-          leadSourceId: null,
-          status: 'open',
-          priority: 'medium',
-          leadSource: null,
-          deletedAt: null,
-          version: 1,
-          utmSource: null,
-          utmMedium: null,
-          utmCampaign: null,
-          utmTerm: null,
-          utmContent: null,
-        },
-      ] satisfies Prisma.DealGetPayload<{}>[])
-
-      // Mock groupBy for aggregations - cast to vi.Mock for proper typing
-      const groupByMock = prisma.deal.groupBy as unknown as ReturnType<typeof vi.fn>
-      groupByMock.mockResolvedValue([
-        { stageId: 's1', _count: { id: 1 }, _sum: { valueCents: 100000 } },
-        { stageId: 's2', _count: { id: 0 }, _sum: { valueCents: null } },
-      ])
+      vi.mocked(dealService.getKanbanBoard).mockResolvedValue({
+        columns: [
+          {
+            id: 's1',
+            name: 'New',
+            color: '#3b82f6',
+            order: 1,
+            pipelineId: 'p1',
+            stageType: 'normal',
+            workspaceId: 'ws-1',
+            deletedAt: null,
+            createdAt: new Date(),
+            creatorId: null,
+            workspaceName: null,
+            pipelineName: null,
+            creatorName: null,
+            maxInactiveDays: 30,
+            deals: [],
+            totalDeals: 0,
+            totalValue: 0,
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      })
 
       const req = new NextRequest('http://localhost:3000/api/deals/kanban')
       const { GET } = await import('@/app/api/deals/kanban/route')
