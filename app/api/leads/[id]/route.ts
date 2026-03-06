@@ -5,7 +5,7 @@ import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/r
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import { sanitizeEmail, sanitizePhoneNumber, sanitizeText } from "@/lib/server/sanitize"
-import { isValidLeadStage } from "@/lib/server/lead-stages"
+import { isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { z } from "zod"
 import { CustomFieldEntityType } from "@prisma/client"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
@@ -101,7 +101,9 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     const sanitizedEmail = parsed.data.email !== undefined && parsed.data.email !== null
       ? sanitizeEmail(parsed.data.email)
       : parsed.data.email
-    const normalizedStatus = parsed.data.status?.trim()
+    const normalizedStatus = parsed.data.status !== undefined
+      ? normalizeLeadStageId(parsed.data.status) ?? parsed.data.status.trim()
+      : undefined
 
     if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
       return forbidden("Lead bosqichi topilmadi")

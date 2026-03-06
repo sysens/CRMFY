@@ -10,17 +10,27 @@
 import { type Prisma } from "@prisma/client"
 import { prisma } from "../db"
 import { logger } from "../logger"
-import { listLeadStages } from "../lead-stages"
+import { getLeadStageFilterIds, listLeadStages, normalizeLeadStageId } from "../lead-stages"
 
 /** Lead status definitions for kanban board */
 export const LEAD_STATUSES = [
   { id: "NEW", name: "Yangi", color: "#3b82f6" },
   { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b" },
-  { id: "QUALIFIED", name: "Saralandi", color: "#10b981" },
-  { id: "UNQUALIFIED", name: "Saralanmagan", color: "#f97316" },
-  { id: "CONVERTED", name: "Bitimga o'tgan", color: "#8b5cf6" },
+  { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6" },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
 ] as const
+
+function mapLeadStatus<T extends { status: string }>(lead: T): T {
+  const normalizedStatus = normalizeLeadStageId(lead.status)
+  if (!normalizedStatus || normalizedStatus === lead.status) {
+    return lead
+  }
+
+  return {
+    ...lead,
+    status: normalizedStatus,
+  }
+}
 
 export interface LeadFilters {
   workspaceId: string
@@ -65,11 +75,14 @@ export interface LeadUpdateInput {
 export class LeadService {
   async findMany(filters: LeadFilters) {
     const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
+    const statusFilterIds = getLeadStageFilterIds(status)
     
     const where: Prisma.LeadWhereInput = {
       workspaceId,
       deletedAt: null,
-      ...(status && { status }),
+      ...(statusFilterIds.length > 0 && {
+        status: { in: statusFilterIds },
+      }),
       ...(leadSourceId && { leadSourceId }),
       ...(ownerId && { ownerId }),
       ...(q && {
@@ -107,7 +120,7 @@ export class LeadService {
     const nextCursor = hasMore && resultLeads.length > 0 ? resultLeads[resultLeads.length - 1].id : null
 
     return {
-      data: resultLeads,
+      data: resultLeads.map((lead) => mapLeadStatus(lead)),
       pagination: {
         page: cursor ? 1 : page,
         limit,
@@ -120,7 +133,7 @@ export class LeadService {
   }
 
   async findById(id: string, workspaceId: string) {
-    return prisma.lead.findFirst({
+    const lead = await prisma.lead.findFirst({
       where: { id, workspaceId, deletedAt: null },
       include: {
         owner: { select: { id: true, name: true, email: true } },
@@ -131,16 +144,19 @@ export class LeadService {
         program: { select: { id: true, name: true, degree: true } },
       },
     })
+
+    return lead ? mapLeadStatus(lead) : null
   }
 
   async create(input: LeadCreateInput) {
     const { workspaceId, ...data } = input
+    const normalizedStatus = normalizeLeadStageId(data.status)
 
     const lead = await prisma.lead.create({
       data: {
         ...data,
         workspaceId,
-        status: data.status || "NEW",
+        status: normalizedStatus || "NEW",
       },
       include: {
         owner: { select: { id: true, name: true, email: true } },
@@ -159,13 +175,20 @@ export class LeadService {
       workspaceId,
     })
 
-    return lead
+    return mapLeadStatus(lead)
   }
 
   async update(id: string, workspaceId: string, input: LeadUpdateInput) {
+    const normalizedStatus = input.status !== undefined
+      ? normalizeLeadStageId(input.status) ?? input.status
+      : undefined
+
     const lead = await prisma.lead.update({
       where: { id, workspaceId },
-      data: input,
+      data: {
+        ...input,
+        status: normalizedStatus,
+      },
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leadSource: { select: { id: true, name: true, slug: true } },
@@ -183,7 +206,7 @@ export class LeadService {
       workspaceId,
     })
 
-    return lead
+    return mapLeadStatus(lead)
   }
 
   async delete(id: string, workspaceId: string) {
@@ -201,9 +224,10 @@ export class LeadService {
   }
 
   async updateStatus(id: string, workspaceId: string, status: string) {
+    const normalizedStatus = normalizeLeadStageId(status) ?? status
     const lead = await prisma.lead.update({
       where: { id, workspaceId },
-      data: { status },
+      data: { status: normalizedStatus },
     })
 
     logger.info({
@@ -211,10 +235,10 @@ export class LeadService {
       event: "lead_status_changed",
       leadId: id,
       workspaceId,
-      status,
+      status: normalizedStatus,
     })
 
-    return lead
+    return mapLeadStatus(lead)
   }
 
   /**
@@ -246,7 +270,7 @@ export class LeadService {
     })
 
     const mappedLeads = leads.map(l => ({
-      ...l,
+      ...mapLeadStatus(l),
       overdueTaskCount: l.tasks.length
     }))
 
@@ -273,10 +297,11 @@ export class LeadService {
       orderBy: { createdAt: "desc" },
     })
 
-    const statuses = ["NEW", "CONTACTED", "QUALIFIED", "UNQUALIFIED", "CONVERTED"]
+    const normalizedLeads = leads.map((lead) => mapLeadStatus(lead))
+    const statuses = LEAD_STATUSES.map((stage) => stage.id)
     const board = statuses.map(status => ({
       status,
-      leads: leads.filter(l => l.status === status),
+      leads: normalizedLeads.filter((lead) => lead.status === status),
     }))
 
     return board

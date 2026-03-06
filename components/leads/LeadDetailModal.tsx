@@ -27,7 +27,11 @@ import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
 import type { CustomFieldFormValue, FrontendCustomFieldEntry } from '@/lib/client/custom-fields'
-import { parseCustomFieldFormValues } from '@/lib/client/custom-fields'
+import {
+  buildCustomFieldPayload,
+  getMissingRequiredCustomFields,
+  parseCustomFieldFormValues,
+} from '@/lib/client/custom-fields'
 import {
   fetchServiceTypes,
   fetchUniversitiesForPreference,
@@ -106,7 +110,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [newNote, setNewNote] = useState('')
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
-  const [savingCustomFieldId, setSavingCustomFieldId] = useState<string | null>(null)
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
   const [serviceTypeId, setServiceTypeId] = useState('')
   const [universities, setUniversities] = useState<UniversityOption[]>([])
@@ -147,6 +150,16 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       .catch(() => setServiceTypes([]))
   }, [leadId])
 
+  const applyLeadSnapshot = (leadData: Lead) => {
+    setLead(leadData)
+    setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
+    setServiceTypeId(leadData.serviceTypeId || '')
+    setUniversityId(leadData.universityId || '')
+    setFacultyId(leadData.facultyId || '')
+    setProgramId(leadData.programId || '')
+    setProgramDegree(leadData.program?.degree || '')
+  }
+
   const fetchLead = async () => {
     setIsLoading(true)
     try {
@@ -154,13 +167,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       if (!res.ok) throw new Error('Not found')
       const data = await res.json()
       const leadData = (data?.lead ?? data) as Lead
-      setLead(leadData)
-      setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
-      setServiceTypeId(leadData.serviceTypeId || '')
-      setUniversityId(leadData.universityId || '')
-      setFacultyId(leadData.facultyId || '')
-      setProgramId(leadData.programId || '')
-      setProgramDegree(leadData.program?.degree || '')
+      applyLeadSnapshot(leadData)
     } catch (err) {
       toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
       onClose()
@@ -257,51 +264,53 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     }
   }
 
-  const handleUpdateLead = async (updates: Partial<Lead>) => {
+  const handleSaveLead = async (options?: { silent?: boolean }) => {
+    if (!lead) return null
+
+    const missingRequiredFields = getMissingRequiredCustomFields(customFieldDefinitions, customFieldValues)
+    if (missingRequiredFields.length > 0) {
+      toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      return null
+    }
+
     setIsSaving(true)
     try {
       const updated = await api.request<Lead>(`/api/leads/${leadId}`, {
         method: 'PATCH',
-        body: JSON.stringify(updates)
+        body: JSON.stringify({
+          title: lead.title || '',
+          name: lead.name || '',
+          phone: lead.phone || '',
+          email: lead.email || null,
+          status: lead.status,
+          serviceTypeId: serviceTypeId || null,
+          universityId: isUniversityServiceType ? universityId || null : null,
+          facultyId: isUniversityServiceType ? facultyId || null : null,
+          programId: isUniversityServiceType ? programId || null : null,
+          customFields: buildCustomFieldPayload(customFieldValues),
+        }),
       })
-      setLead(updated)
+      applyLeadSnapshot(updated)
       onUpdated()
-      toast.success('Maʼlumotlar saqlandi')
+      if (!options?.silent) {
+        toast.success("Ma'lumotlar saqlandi")
+      }
+      return updated
     } catch (err) {
       toast.error('Xatolik yuz berdi')
       console.error('[LeadDetailModal] Lead yangilashda xatolik:', err)
+      return null
     } finally {
       setIsSaving(false)
     }
   }
 
-  const handleSaveCustomField = async (fieldId: string, value: CustomFieldFormValue) => {
-    setSavingCustomFieldId(fieldId)
-    try {
-      const response = await fetchWithCsrf('/api/custom-fields/batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          entityType: 'lead',
-          entityId: leadId,
-          serviceTypeKey: selectedServiceTypeKey,
-          values: [{ fieldId, value }],
-        }),
-      })
-      const body = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        throw new Error(body.error || "Custom fieldni saqlab bo'lmadi")
-      }
-      await fetchLead()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Custom fieldni saqlab bo'lmadi")
-    } finally {
-      setSavingCustomFieldId(null)
-    }
-  }
-
   const handleConvert = async () => {
     if (!selectedPipelineId || !selectedStageId) return
+
+    const savedLead = await handleSaveLead({ silent: true })
+    if (!savedLead) return
+
     setIsConverting(true)
     try {
       await api.request(`/api/leads/${leadId}/convert`, {
@@ -412,7 +421,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   <Input 
                     value={lead?.name || ''} 
                     onChange={(e) => lead && setLead({...lead, name: e.target.value})}
-                    onBlur={() => lead && handleUpdateLead({ name: lead.name })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
@@ -421,7 +429,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   <Input 
                     value={lead?.phone || ''} 
                     onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
-                    onBlur={() => lead && handleUpdateLead({ phone: lead.phone })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
@@ -430,7 +437,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   <Input 
                     value={lead?.email || ''} 
                     onChange={(e) => lead && setLead({...lead, email: e.target.value})}
-                    onBlur={() => lead && handleUpdateLead({ email: lead.email })}
                     className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
                   />
                 </div>
@@ -444,7 +450,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Holati</label>
                   <Select 
                     value={lead?.status} 
-                    onValueChange={(val) => handleUpdateLead({ status: val })}
+                    onValueChange={(val) => lead && setLead({ ...lead, status: val })}
                   >
                     <SelectTrigger className="h-9 text-sm bg-background border-border">
                       <SelectValue />
@@ -471,14 +477,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     onValueChange={(value) => {
                       setServiceTypeId(value)
                       setCustomFieldValues({})
-                      if (value !== serviceTypeId) {
-                        void handleUpdateLead({
-                          serviceTypeId: value,
-                          universityId: null,
-                          facultyId: null,
-                          programId: null,
-                        })
-                      }
+                      setUniversityId('')
+                      setFacultyId('')
+                      setProgramDegree('')
+                      setProgramId('')
                     }}
                   >
                     <SelectTrigger className="h-9 text-sm bg-background border-border">
@@ -505,11 +507,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                           setFacultyId('')
                           setProgramDegree('')
                           setProgramId('')
-                          void handleUpdateLead({
-                            universityId: value || null,
-                            facultyId: null,
-                            programId: null,
-                          })
                         }}
                       >
                         <SelectTrigger className="h-9 text-sm bg-background border-border">
@@ -531,10 +528,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         onValueChange={(value) => {
                           setFacultyId(value)
                           setProgramId('')
-                          void handleUpdateLead({
-                            facultyId: value || null,
-                            programId: null,
-                          })
                         }}
                         disabled={!universityId}
                       >
@@ -578,9 +571,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         value={programId || undefined}
                         onValueChange={(value) => {
                           setProgramId(value)
-                          void handleUpdateLead({
-                            programId: value || null,
-                          })
                         }}
                         disabled={!universityId || !programDegree}
                       >
@@ -617,14 +607,13 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     <CustomFieldValueInput
                       field={field}
                       value={customFieldValues[field.id]}
-                      disabled={savingCustomFieldId === field.id}
+                      disabled={isSaving}
                       onChange={(value) =>
                         setCustomFieldValues((prev) => ({
                           ...prev,
                           [field.id]: value,
                         }))
                       }
-                      onCommit={(value) => handleSaveCustomField(field.id, value)}
                     />
                   </div>
                 ))}
@@ -632,22 +621,24 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
           )}
 
-          <div className="bg-primary p-6 rounded-xl text-primary-foreground shadow-lg space-y-4">
+          <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
             <div className="flex items-center gap-2">
-              <Zap size={20} className="text-primary-foreground/70" />
-              <h3 className="font-bold uppercase tracking-wide">Bitimga aylantirish</h3>
+              <Zap size={18} className="text-primary" />
+              <h3 className="text-sm font-bold uppercase tracking-wide">Bitimga o'tkazish</h3>
             </div>
-            <p className="text-sm text-primary-foreground/90">Lidni saralangan deb hisoblasangiz, uni bitimga aylantiring. Bu avtomatik ravishda kontakt yaratadi va tanlangan voronkaga bitim qo'shadi.</p>
+            <p className="text-sm text-muted-foreground">
+              Zarur bo'lsa lidni bitimga o'tkazing. Tizim kontakt yaratadi va tanlangan voronka bosqichiga bitim qo'shadi.
+            </p>
             
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-primary-foreground/70 uppercase">Voronka</label>
+                <label className="text-[10px] font-bold text-muted-foreground uppercase">Voronka</label>
                 <Select value={selectedPipelineId} onValueChange={(val) => {
                   setSelectedPipelineId(val)
                   const pipe = pipelines.find(p => p.id === val)
                   if (pipe?.stages && pipe.stages.length > 0) setSelectedStageId(pipe.stages[0].id)
                 }}>
-                  <SelectTrigger className="bg-primary-foreground/10 border-primary-foreground/20 text-primary-foreground h-9 text-xs focus:ring-0">
+                  <SelectTrigger className="h-9 text-sm bg-background border-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -656,9 +647,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </Select>
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-primary-foreground/70 uppercase">Bosqich</label>
+                <label className="text-[10px] font-bold text-muted-foreground uppercase">Bosqich</label>
                 <Select value={selectedStageId} onValueChange={setSelectedStageId}>
-                  <SelectTrigger className="bg-primary-foreground/10 border-primary-foreground/20 text-primary-foreground h-9 text-xs focus:ring-0">
+                  <SelectTrigger className="h-9 text-sm bg-background border-border">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -669,15 +660,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </Select>
               </div>
             </div>
-
-            <Button 
-              className="w-full bg-background text-foreground hover:bg-muted font-bold uppercase tracking-widest border-none"
-              onClick={handleConvert}
-              disabled={isConverting || lead?.status === 'QUALIFIED'}
-            >
-              {isConverting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <CheckCircle2 size={18} className="mr-2" />}
-              Aylantirish (Convert)
-            </Button>
           </div>
 
           <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -708,6 +690,33 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="shrink-0 border-t border-border bg-background/95 px-6 py-4 backdrop-blur">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-xs text-muted-foreground">
+              O'zgarishlarni saqlang yoki shu lidni bitimga o'tkazing.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleSaveLead()}
+                disabled={isSaving || isConverting}
+                className="min-w-28"
+              >
+                {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Saqlash
+              </Button>
+              <Button
+                onClick={handleConvert}
+                disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED'}
+                className="min-w-40"
+              >
+                {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
+                Bitimga o'tkazish
+              </Button>
             </div>
           </div>
         </div>

@@ -19,7 +19,7 @@ import {
   resolveServiceTypeContext,
 } from "@/lib/server/entity-preferences"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
-import { isValidLeadStage } from "@/lib/server/lead-stages"
+import { isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { serializeEntitiesWithCustomFields, serializeEntityWithCustomFields } from "@/lib/server/serialization"
 
 export const dynamic = "force-dynamic"
@@ -65,7 +65,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       status,
       customFields = [],
     } = parsedBody.data
-    const normalizedStatus = typeof status === "string" ? status.trim() : undefined
+    const normalizedStatus = typeof status === "string"
+      ? normalizeLeadStageId(status) ?? status.trim()
+      : undefined
     if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
       return badRequest("Lead bosqichi topilmadi")
     }
@@ -182,11 +184,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, page, limit, status, leadSourceId, ownerId } = validation.data
-  if (status) {
-    const parsedStatus = leadStatusSchema.safeParse(status)
-    if (!parsedStatus.success) {
-      return badRequest("Invalid status")
-    }
+    if (status) {
+      const normalizedStatus = normalizeLeadStageId(status) ?? status
+      const parsedStatus = leadStatusSchema.safeParse(normalizedStatus)
+      if (!parsedStatus.success) {
+        return badRequest("Invalid status")
+      }
     if (!(await isValidLeadStage(auth.workspace.id, parsedStatus.data))) {
       return badRequest("Lead bosqichi topilmadi")
     }

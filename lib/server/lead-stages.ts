@@ -15,14 +15,38 @@ export interface LeadStageItem {
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
   { id: "NEW", name: "Yangi", color: "#3b82f6", order: 1 },
   { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b", order: 2 },
-  { id: "QUALIFIED", name: "Saralandi", color: "#10b981", order: 3 },
-  { id: "UNQUALIFIED", name: "Saralanmagan", color: "#f97316", order: 4 },
-  { id: "CONVERTED", name: "Bitimga o'tgan", color: "#8b5cf6", order: 5 },
-  { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 6 },
+  { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6", order: 3 },
+  { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 4 },
 ]
+
+const LEGACY_LEAD_STAGE_ALIASES: Readonly<Record<string, string>> = {
+  QUALIFIED: "CONVERTED",
+  UNQUALIFIED: "JUNK",
+}
 
 export function getDefaultLeadStages(): LeadStageItem[] {
   return DEFAULT_LEAD_STAGES.map((stage) => ({ ...stage, isCustom: false }))
+}
+
+export function normalizeLeadStageId(stageId?: string | null): string | null {
+  if (!stageId) return null
+  const normalized = stageId.trim()
+  if (!normalized) return null
+  return LEGACY_LEAD_STAGE_ALIASES[normalized] ?? normalized
+}
+
+export function getLeadStageFilterIds(stageId?: string | null): string[] {
+  const normalized = normalizeLeadStageId(stageId)
+  if (!normalized) return []
+
+  const filterIds = new Set<string>([normalized])
+  for (const [legacyId, mappedId] of Object.entries(LEGACY_LEAD_STAGE_ALIASES)) {
+    if (mappedId === normalized) {
+      filterIds.add(legacyId)
+    }
+  }
+
+  return Array.from(filterIds)
 }
 
 async function ensureLeadStagePipeline(workspaceId: string) {
@@ -87,7 +111,7 @@ export async function listLeadStages(workspaceId: string): Promise<LeadStageItem
 }
 
 export async function isValidLeadStage(workspaceId: string, stageId: string): Promise<boolean> {
-  const normalized = stageId.trim()
+  const normalized = normalizeLeadStageId(stageId)
   if (!normalized) return false
 
   if (DEFAULT_LEAD_STAGES.some((stage) => stage.id === normalized)) {
