@@ -57,6 +57,19 @@ interface LeadNote {
 
 interface LeadSource {
   name: string
+  slug?: string | null
+}
+
+type ChannelProvider = 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'tiktok'
+
+interface LeadIdentity {
+  provider: ChannelProvider
+  username: string | null
+  externalId: string
+}
+
+interface LeadContact {
+  identities: LeadIdentity[]
 }
 
 interface PipelineStage {
@@ -95,8 +108,45 @@ interface Lead {
   program?: { id: string; name: string; degree?: string } | null
   owner?: { id: string; name: string | null; email: string | null } | null
   leadSource?: LeadSource
+  contact?: LeadContact | null
   notes?: LeadNote[]
   customFields?: FrontendCustomFieldEntry[]
+}
+
+const CHANNEL_PROVIDER_LABELS: Record<ChannelProvider, string> = {
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  tiktok: 'TikTok',
+}
+
+function resolveSourceProvider(slug: string | null | undefined): ChannelProvider | null {
+  switch (slug?.toLowerCase()) {
+    case 'telegram':
+      return 'telegram'
+    case 'whatsapp':
+      return 'whatsapp'
+    case 'instagram':
+      return 'instagram'
+    case 'facebook':
+      return 'facebook'
+    case 'tiktok':
+      return 'tiktok'
+    default:
+      return null
+  }
+}
+
+function formatIdentityValue(provider: ChannelProvider, value: string): string {
+  const trimmedValue = value.trim()
+  if (!trimmedValue) return ''
+
+  if (provider === 'telegram' || provider === 'instagram' || provider === 'tiktok') {
+    return trimmedValue.startsWith('@') ? trimmedValue : `@${trimmedValue}`
+  }
+
+  return trimmedValue
 }
 
 export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalProps) => {
@@ -137,6 +187,21 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     lead?.title ||
     'Nomsiz lid'
   const ownerLabel = lead?.owner?.name || lead?.owner?.email || null
+  const sourceProvider = resolveSourceProvider(lead?.leadSource?.slug)
+  const leadIdentities = lead?.contact?.identities ?? []
+  const sourceIdentity =
+    (sourceProvider
+      ? leadIdentities.find(
+          (identity) => identity.provider === sourceProvider && Boolean(identity.username?.trim() || identity.externalId.trim())
+        )
+      : undefined) ??
+    leadIdentities.find((identity) => Boolean(identity.username?.trim() || identity.externalId.trim())) ??
+    null
+  const usernameProvider = sourceIdentity?.provider ?? sourceProvider
+  const usernameLabel = usernameProvider ? `${CHANNEL_PROVIDER_LABELS[usernameProvider]} username` : 'Username'
+  const usernameValue = sourceIdentity
+    ? formatIdentityValue(sourceIdentity.provider, sourceIdentity.username?.trim() || sourceIdentity.externalId)
+    : ''
 
   useEffect(() => {
     fetchLead()
@@ -460,21 +525,25 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     />
                   </div>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Telefon</label>
-                  <Input 
-                    value={lead?.phone || ''} 
-                    onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
-                    className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Email</label>
-                  <Input 
-                    value={lead?.email || ''} 
-                    onChange={(e) => lead && setLead({...lead, email: e.target.value})}
-                    className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Telefon</label>
+                    <Input 
+                      value={lead?.phone || ''} 
+                      onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
+                      className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">{usernameLabel}</label>
+                    <Input
+                      value={usernameValue}
+                      disabled
+                      readOnly
+                      placeholder="Username mavjud emas"
+                      className="h-9 text-sm bg-background border-border disabled:cursor-not-allowed disabled:opacity-100 disabled:text-muted-foreground"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -482,54 +551,59 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">Holat va Manba</h3>
               <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Holati</label>
-                  <Select 
-                    value={lead?.status} 
-                    onValueChange={(val) => lead && setLead({ ...lead, status: val })}
-                  >
-                    <SelectTrigger className="h-9 text-sm bg-background border-border">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {leadStages.map((stage) => (
-                        <SelectItem key={stage.id} value={stage.id}>
-                          {stage.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Manba</label>
-                  <div className="text-sm font-medium text-foreground bg-muted p-2 rounded border border-border italic">
-                    {lead?.leadSource?.name || 'Nomaʼlum'}
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Holati</label>
+                    <Select 
+                      value={lead?.status} 
+                      onValueChange={(val) => lead && setLead({ ...lead, status: val })}
+                    >
+                      <SelectTrigger className="h-9 text-sm bg-background border-border">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {leadStages.map((stage) => (
+                          <SelectItem key={stage.id} value={stage.id}>
+                            {stage.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
-                  <Select
-                    value={serviceTypeId || undefined}
-                    onValueChange={(value) => {
-                      setServiceTypeId(value)
-                      setCustomFieldValues({})
-                      setUniversityId('')
-                      setFacultyId('')
-                      setProgramDegree('')
-                      setProgramId('')
-                    }}
-                  >
-                    <SelectTrigger className="h-9 text-sm bg-background border-border">
-                      <SelectValue placeholder="Yo'nalishni tanlang" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {serviceTypes.map((serviceType) => (
-                        <SelectItem key={serviceType.id} value={serviceType.id}>
-                          {serviceType.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="min-w-0 space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+                    <Select
+                      value={serviceTypeId || undefined}
+                      onValueChange={(value) => {
+                        setServiceTypeId(value)
+                        setCustomFieldValues({})
+                        setUniversityId('')
+                        setFacultyId('')
+                        setProgramDegree('')
+                        setProgramId('')
+                      }}
+                    >
+                      <SelectTrigger className="h-9 text-sm bg-background border-border">
+                        <SelectValue placeholder="Yo'nalishni tanlang" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {serviceTypes.map((serviceType) => (
+                          <SelectItem key={serviceType.id} value={serviceType.id}>
+                            {serviceType.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Manba</label>
+                    <Input
+                      value={lead?.leadSource?.name || 'Nomaʼlum'}
+                      disabled
+                      readOnly
+                      className="h-9 text-sm bg-background border-border disabled:cursor-not-allowed disabled:opacity-100 disabled:text-muted-foreground"
+                    />
+                  </div>
                 </div>
 
                 {isUniversityServiceType ? (

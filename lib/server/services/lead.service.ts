@@ -146,6 +146,17 @@ export class LeadService {
         university: { select: { id: true, name: true } },
         faculty: { select: { id: true, name: true } },
         program: { select: { id: true, name: true, degree: true } },
+        contact: {
+          select: {
+            identities: {
+              select: {
+                provider: true,
+                username: true,
+                externalId: true,
+              },
+            },
+          },
+        },
       },
     })
 
@@ -200,6 +211,17 @@ export class LeadService {
         university: { select: { id: true, name: true } },
         faculty: { select: { id: true, name: true } },
         program: { select: { id: true, name: true, degree: true } },
+        contact: {
+          select: {
+            identities: {
+              select: {
+                provider: true,
+                username: true,
+                externalId: true,
+              },
+            },
+          },
+        },
       },
     })
 
