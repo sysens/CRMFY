@@ -40,7 +40,7 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
-    "postinstall": "bun run prisma:ensure",
+    "postinstall": "node -e \"const fs=require('node:fs'); const path=require('node:path'); const {execFileSync}=require('node:child_process'); const projectRoot=process.cwd(); const generatedClientIndexPath=path.resolve(projectRoot,'node_modules','.prisma','client','index.js'); const prismaBinPath=path.resolve(projectRoot,'node_modules','.bin',process.platform==='win32'?'prisma.cmd':'prisma'); const needsRegenerate=()=>!fs.existsSync(generatedClientIndexPath)||/\\\"copyEngine\\\":\\s*false/.test(fs.readFileSync(generatedClientIndexPath,'utf8')); const env={...process.env}; delete env.PRISMA_GENERATE_NO_ENGINE; delete env.npm_config_prisma_generate_no_engine; delete env.npm_config_no_engine; delete env.npm_config_noEngine; if(!needsRegenerate()){console.log('[prisma:ensure] Generated client is ready'); process.exit(0);} if(!fs.existsSync(prismaBinPath)){console.error('[prisma:ensure] Prisma CLI not found at '+prismaBinPath); process.exit(1);} console.warn('[prisma:ensure] Prisma client is stale (copyEngine=false). Regenerating...'); execFileSync(prismaBinPath,['generate','--schema=prisma/schema'],{cwd:projectRoot,stdio:'inherit',env}); if(needsRegenerate()){console.error('[prisma:ensure] Prisma client is still stale after regenerate'); process.exit(1);} console.log('[prisma:ensure] Prisma client regenerated successfully');\"",
     "prisma:ensure": "bun run scripts/ensure-prisma-client.ts",
     "prisma:generate": "prisma generate --schema=prisma/schema",
     "prisma:migrate": "prisma migrate dev --schema=prisma/schema",
