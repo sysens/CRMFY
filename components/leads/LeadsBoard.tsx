@@ -46,6 +46,11 @@ interface Lead {
   status: string
   createdAt: string
   overdueTaskCount: number
+  owner?: {
+    id: string
+    name: string | null
+    email: string | null
+  } | null
 }
 
 interface LeadStatus {

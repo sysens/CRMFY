@@ -10,6 +10,7 @@ interface RealtimeMessageInput {
   text?: string
   mediaType?: string | null
   mediaUrl?: string | null
+  mediaGroupId?: string | null
   createdAt?: string
   callType?: Message['callType']
   callDurationSeconds?: Message['callDurationSeconds']
@@ -171,6 +172,14 @@ export function useInboxMessages() {
     [syncMessages]
   )
 
+  const addMessages = useCallback(
+    (incomingMessages: Message[]) => {
+      if (incomingMessages.length === 0) return
+      syncMessages((prevMessages) => [...prevMessages, ...incomingMessages])
+    },
+    [syncMessages]
+  )
+
   const updateMessage = useCallback(
     (id: string, update: Partial<Message>) => {
       syncMessages((prevMessages) =>
@@ -206,6 +215,15 @@ export function useInboxMessages() {
     [syncMessages]
   )
 
+  const removeMessages = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return
+      const idsSet = new Set(ids)
+      syncMessages((prevMessages) => prevMessages.filter((item) => !idsSet.has(item.id)))
+    },
+    [syncMessages]
+  )
+
   const appendRealtimeMessage = useCallback(
     (conversationId: string, incoming: RealtimeMessageInput) => {
       if (!activeConvId || activeConvId !== conversationId) return false
@@ -216,7 +234,7 @@ export function useInboxMessages() {
         text: incoming.text ?? '',
         mediaUrl: incoming.mediaUrl ?? null,
         mediaType: incoming.mediaType ?? null,
-        mediaGroupId: null,
+        mediaGroupId: incoming.mediaGroupId ?? null,
         status: 'sent',
         createdAt: incoming.createdAt ?? new Date().toISOString(),
         externalMessageId: null,
@@ -271,8 +289,10 @@ export function useInboxMessages() {
     messagesLoading,
     fetchMessages,
     addMessage,
+    addMessages,
     updateMessage,
     replaceMessage,
+    removeMessages,
     appendRealtimeMessage,
     clearMessages,
   }

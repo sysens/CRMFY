@@ -1,19 +1,39 @@
-/**
- * Report Service Types
- * 
- * Bu modul report uchun barcha type'larni o'z ichiga oladi
- */
+import { Prisma, ReportType } from "@prisma/client"
 
-import { ReportType, Prisma } from "@prisma/client"
+export type ReportEntity = "applications" | "deals" | "contacts"
+export type ReportLegacyOperator = "equals" | "contains" | "gt" | "lt" | "gte" | "lte"
+export type ReportFilterScalar = string | number | boolean | null
 
-export interface ReportFilter {
+export interface LegacyReportFilter {
+  kind: "legacy"
   field: string
-  operator: "equals" | "contains" | "gt" | "lt" | "gte" | "lte"
-  value: unknown
+  operator: ReportLegacyOperator
+  value: ReportFilterScalar
 }
 
+export interface ServiceTypeReportFilter {
+  kind: "serviceType"
+  serviceTypeId: string
+}
+
+export interface UniversityReportFilter {
+  kind: "university"
+  universityId: string
+}
+
+export interface StageReportFilter {
+  kind: "stage"
+  stageId: string
+}
+
+export type ReportFilter =
+  | LegacyReportFilter
+  | ServiceTypeReportFilter
+  | UniversityReportFilter
+  | StageReportFilter
+
 export interface ReportConfig {
-  entity: "applications" | "deals" | "contacts"
+  entity: ReportEntity
   columns?: string[]
   filters?: ReportFilter[]
   groupBy?: string[]
@@ -48,12 +68,89 @@ export interface ReportUpdateInput {
   isPublic?: boolean
 }
 
+export type ReportCellValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | null
+  | ReportDataRow
+  | ReportCellValue[]
+
+export interface ReportDataRow {
+  [key: string]: ReportCellValue
+}
+
 export interface ReportRunResult {
-  data: unknown[]
+  data: ReportDataRow[]
   report: {
     id: string
     name: string
     type: ReportType
     config: Prisma.JsonValue
   }
+}
+
+export type StoredReportFilter =
+  | ReportFilter
+  | {
+      field: string
+      operator: string
+      value: Prisma.JsonValue
+    }
+
+function isJsonScalar(value: Prisma.JsonValue): value is ReportFilterScalar {
+  return (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    value === null
+  )
+}
+
+function isLegacyOperator(value: string): value is ReportLegacyOperator {
+  return ["equals", "contains", "gt", "lt", "gte", "lte"].includes(value)
+}
+
+export function normalizeReportFilters(filters: StoredReportFilter[] | undefined): ReportFilter[] {
+  if (!filters || filters.length === 0) {
+    return []
+  }
+
+  const normalized: ReportFilter[] = []
+
+  for (const filter of filters) {
+    if ("kind" in filter) {
+      normalized.push(filter)
+      continue
+    }
+
+    if (!isLegacyOperator(filter.operator) || !isJsonScalar(filter.value)) {
+      continue
+    }
+
+    if (filter.field === "serviceTypeId" && typeof filter.value === "string" && filter.value) {
+      normalized.push({ kind: "serviceType", serviceTypeId: filter.value })
+      continue
+    }
+
+    if (filter.field === "universityId" && typeof filter.value === "string" && filter.value) {
+      normalized.push({ kind: "university", universityId: filter.value })
+      continue
+    }
+
+    if (filter.field === "stageId" && typeof filter.value === "string" && filter.value) {
+      normalized.push({ kind: "stage", stageId: filter.value })
+      continue
+    }
+
+    normalized.push({
+      kind: "legacy",
+      field: filter.field,
+      operator: filter.operator,
+      value: filter.value,
+    })
+  }
+
+  return normalized
 }

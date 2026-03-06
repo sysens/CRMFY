@@ -27,6 +27,26 @@ export type OutboundMessageJob = {
   [key: string]: string
 }
 
+function buildMetaAttachmentPayload(media: { url: string; mediaType: string }) {
+  const attachmentType = media.mediaType.startsWith("image/")
+    ? "image"
+    : media.mediaType.startsWith("video/")
+      ? "video"
+      : media.mediaType.startsWith("audio/")
+        ? "audio"
+        : "file"
+
+  return {
+    attachment: {
+      type: attachmentType,
+      payload: {
+        url: media.url,
+        is_reusable: true,
+      },
+    },
+  }
+}
+
 const outboundQueue = createQueue<OutboundMessageJob>(OUTBOUND_MESSAGE_QUEUE)
 
 export async function enqueueOutboundMessage(job: OutboundMessageJob) {
@@ -71,7 +91,8 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       const result = await sendTelegramMessage(
         conversation.channelAccount.id,
         conversation.externalChatId,
-        textToSend
+        textToSend,
+        message.mediaUrl ? { url: message.mediaUrl } : undefined
       )
 
       if (!result || !result.id) {
@@ -147,7 +168,13 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         const result = await sendWhatsAppMessageViaService(
           conversation.channelAccount.id,
           conversation.externalChatId,
-          message.text
+          message.text,
+          message.mediaUrl && message.mediaType
+            ? {
+                url: message.mediaUrl,
+                mediaType: message.mediaType,
+              }
+            : undefined
         )
         externalMessageId = result.messageId
       } else {
@@ -165,7 +192,13 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
         const result = await sendWhatsAppMessage(
           conversation.channelAccount.id,
           conversation.externalChatId,
-          message.text
+          message.text,
+          message.mediaUrl && message.mediaType
+            ? {
+                url: message.mediaUrl,
+                mediaType: message.mediaType,
+              }
+            : undefined
         )
         externalMessageId = result?.key?.id || undefined
       }
@@ -278,7 +311,13 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
           },
           body: JSON.stringify({
             recipient: { id: recipientId },
-            message: { text: message.text },
+            message:
+              message.mediaUrl && message.mediaType
+                ? buildMetaAttachmentPayload({
+                    url: message.mediaUrl,
+                    mediaType: message.mediaType,
+                  })
+                : { text: message.text },
           }),
         }
       )
@@ -354,6 +393,10 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     }
   } else if (provider === Provider.tiktok) {
     try {
+      if (message.mediaUrl) {
+        throw new Error("TikTok media outbound is not supported yet")
+      }
+
       if (!conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("TikTok access token missing")
       }

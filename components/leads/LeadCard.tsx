@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Calendar, Phone, Mail, User, Clock } from 'lucide-react'
+import { Calendar, Phone, Mail, User, Clock, BadgeCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface LeadCardProps {
@@ -14,10 +14,17 @@ interface LeadCardProps {
     status: string
     createdAt: string
     overdueTaskCount: number
+    owner?: {
+      id: string
+      name: string | null
+      email: string | null
+    } | null
   }
 }
 
 export const LeadCard = ({ lead }: LeadCardProps) => {
+  const ownerLabel = lead.owner?.name || lead.owner?.email || null
+
   return (
     <div className="bg-card text-card-foreground rounded-lg border border-border shadow-sm p-3 hover:shadow-md hover:border-primary/50 transition-all cursor-pointer group relative overflow-hidden">
       {lead.overdueTaskCount > 0 && (
@@ -52,6 +59,13 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
                 <span className="truncate">{lead.email}</span>
               </div>
             )}
+          </div>
+        )}
+
+        {ownerLabel && (
+          <div className="flex items-center text-[10px] text-muted-foreground gap-1.5 mt-1">
+            <BadgeCheck size={11} className="text-primary/80" />
+            <span className="truncate">Mas'ul: {ownerLabel}</span>
           </div>
         )}
 

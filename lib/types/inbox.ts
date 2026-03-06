@@ -74,9 +74,22 @@ export interface Message {
   callDurationSeconds?: number | null;
 }
 
+export interface OutboundAttachment {
+  url: string;
+  mediaType: string;
+  fileName?: string | null;
+  previewUrl?: string;
+}
+
 export interface MessagesResponse {
   messages: Message[];
   nextCursor: string | null;
+}
+
+export interface OutgoingAttachmentPayload {
+  url: string;
+  mediaType: string;
+  fileName?: string | null;
 }
 
 export interface LinkConversationInput {

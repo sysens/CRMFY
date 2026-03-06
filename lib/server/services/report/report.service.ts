@@ -15,10 +15,30 @@ import {
   ReportUpdateInput,
   ReportConfig,
   ReportFilter,
+  LegacyReportFilter,
+  ReportDataRow,
+  ReportEntity,
   ReportRunResult,
+  StoredReportFilter,
+  normalizeReportFilters,
 } from "./report.types"
 
+type LegacyFilterPredicate =
+  | string
+  | number
+  | boolean
+  | null
+  | { contains: string; mode: Prisma.QueryMode }
+  | { gt: string | number | boolean | null }
+  | { lt: string | number | boolean | null }
+  | { gte: string | number | boolean | null }
+  | { lte: string | number | boolean | null }
+
 export class ReportService {
+  private toInputJsonValue(config: ReportConfig): Prisma.InputJsonValue {
+    return JSON.parse(JSON.stringify(config)) as Prisma.InputJsonValue
+  }
+
   /**
    * Find all reports for a workspace
    * Returns both user's own reports and public reports
@@ -58,7 +78,7 @@ export class ReportService {
         name: input.name,
         description: input.description,
         type: input.type,
-        config: input.config as unknown as Prisma.InputJsonValue,
+        config: this.toInputJsonValue(input.config),
         schedule: input.schedule,
         isPublic: input.isPublic ?? false,
       },
@@ -92,7 +112,7 @@ export class ReportService {
       data: {
         name: input.name,
         description: input.description,
-        config: input.config as unknown as Prisma.InputJsonValue | undefined,
+        config: input.config ? this.toInputJsonValue(input.config) : undefined,
         schedule: input.schedule,
         isPublic: input.isPublic,
       },
@@ -143,8 +163,8 @@ export class ReportService {
       return null
     }
 
-    const config = report.config as unknown as ReportConfig
-    const where = this.buildWhereClause(workspaceId, config.filters)
+    const config = this.normalizeReportConfig(report.config)
+    const where = this.buildWhereClause(config.entity, workspaceId, config.filters)
     const data = await this.executeQuery(config.entity, where)
 
     await prisma.savedReport.update({
@@ -175,37 +195,91 @@ export class ReportService {
    * Build Prisma where clause from report filters
    */
   private buildWhereClause(
+    entity: ReportEntity,
     workspaceId: string,
     filters?: ReportFilter[]
-  ): Record<string, unknown> {
-    const where: Record<string, unknown> = { workspaceId }
-
-    if (!filters) return where
-
-    for (const filter of filters) {
-      switch (filter.operator) {
-        case "equals":
-          where[filter.field] = filter.value
-          break
-        case "contains":
-          where[filter.field] = { contains: filter.value, mode: "insensitive" }
-          break
-        case "gt":
-          where[filter.field] = { gt: filter.value }
-          break
-        case "lt":
-          where[filter.field] = { lt: filter.value }
-          break
-        case "gte":
-          where[filter.field] = { gte: filter.value }
-          break
-        case "lte":
-          where[filter.field] = { lte: filter.value }
-          break
-      }
+  ): Prisma.ApplicationWhereInput | Prisma.ContactWhereInput | Prisma.DealWhereInput {
+    if (entity === "deals") {
+      return this.buildDealWhereClause(workspaceId, filters)
     }
 
-    return where
+    if (entity === "contacts") {
+      return this.buildContactWhereClause(workspaceId, filters)
+    }
+
+    return this.buildApplicationWhereClause(workspaceId, filters)
+  }
+
+  private buildDealWhereClause(workspaceId: string, filters?: ReportFilter[]): Prisma.DealWhereInput {
+    const clauses: Prisma.DealWhereInput[] = []
+
+    for (const filter of filters ?? []) {
+      if (filter.kind === "serviceType") {
+        clauses.push({ serviceTypeId: filter.serviceTypeId })
+        continue
+      }
+
+      if (filter.kind === "university") {
+        clauses.push({ universityId: filter.universityId })
+        continue
+      }
+
+      if (filter.kind === "stage") {
+        clauses.push({ stageId: filter.stageId })
+        continue
+      }
+
+      clauses.push(this.buildLegacyDealClause(filter))
+    }
+
+    return clauses.length > 0
+      ? {
+          workspaceId,
+          deletedAt: null,
+          AND: clauses,
+        }
+      : {
+          workspaceId,
+          deletedAt: null,
+        }
+  }
+
+  private buildContactWhereClause(
+    workspaceId: string,
+    filters?: ReportFilter[]
+  ): Prisma.ContactWhereInput {
+    const clauses = (filters ?? [])
+      .filter((filter): filter is LegacyReportFilter => filter.kind === "legacy")
+      .map((filter) => this.buildLegacyContactClause(filter))
+
+    return clauses.length > 0
+      ? {
+          workspaceId,
+          deletedAt: null,
+          AND: clauses,
+        }
+      : {
+          workspaceId,
+          deletedAt: null,
+        }
+  }
+
+  private buildApplicationWhereClause(
+    workspaceId: string,
+    filters?: ReportFilter[]
+  ): Prisma.ApplicationWhereInput {
+    const clauses = (filters ?? [])
+      .filter((filter): filter is LegacyReportFilter => filter.kind === "legacy")
+      .map((filter) => this.buildLegacyApplicationClause(filter))
+
+    return clauses.length > 0
+      ? {
+          workspaceId,
+          AND: clauses,
+        }
+      : {
+          workspaceId,
+        }
   }
 
   /**
@@ -213,8 +287,8 @@ export class ReportService {
    */
   private async executeQuery(
     entity: ReportConfig["entity"],
-    where: Record<string, unknown>
-  ): Promise<unknown[]> {
+    where: Prisma.ApplicationWhereInput | Prisma.ContactWhereInput | Prisma.DealWhereInput
+  ): Promise<ReportDataRow[]> {
     const QUERY_LIMIT = 1000
 
     switch (entity) {
@@ -248,6 +322,168 @@ export class ReportService {
 
       default:
         return []
+    }
+  }
+
+  private normalizeReportConfig(config: Prisma.JsonValue): ReportConfig {
+    const configObject =
+      config && typeof config === "object" && !Array.isArray(config)
+        ? (config as Prisma.JsonObject)
+        : null
+
+    const entityValue = configObject?.entity
+    const entity: ReportEntity =
+      entityValue === "applications" || entityValue === "contacts" || entityValue === "deals"
+        ? entityValue
+        : "deals"
+
+    const rawColumns = configObject?.columns
+    const columns =
+      Array.isArray(rawColumns)
+        ? rawColumns.filter((item): item is string => typeof item === "string")
+        : undefined
+
+    const rawFilters = configObject?.filters
+    const filters = Array.isArray(rawFilters)
+      ? normalizeReportFilters(this.collectStoredReportFilters(rawFilters))
+      : []
+
+    const rawGroupBy = configObject?.groupBy
+    const groupBy =
+      Array.isArray(rawGroupBy)
+        ? rawGroupBy.filter((item): item is string => typeof item === "string")
+        : undefined
+
+    const orderByObject =
+      configObject?.orderBy && typeof configObject.orderBy === "object" && !Array.isArray(configObject.orderBy)
+        ? (configObject.orderBy as Prisma.JsonObject)
+        : null
+    const dateRangeObject =
+      configObject?.dateRange && typeof configObject.dateRange === "object" && !Array.isArray(configObject.dateRange)
+        ? (configObject.dateRange as Prisma.JsonObject)
+        : null
+
+    return {
+      entity,
+      columns,
+      filters,
+      groupBy,
+      orderBy:
+        orderByObject &&
+        typeof orderByObject.field === "string" &&
+        (orderByObject.direction === "asc" || orderByObject.direction === "desc")
+          ? {
+              field: orderByObject.field,
+              direction: orderByObject.direction,
+            }
+          : undefined,
+      chartType: typeof configObject?.chartType === "string" ? configObject.chartType : undefined,
+      dateRange: dateRangeObject
+        ? {
+            start: typeof dateRangeObject.start === "string" ? dateRangeObject.start : undefined,
+            end: typeof dateRangeObject.end === "string" ? dateRangeObject.end : undefined,
+            preset: typeof dateRangeObject.preset === "string" ? dateRangeObject.preset : undefined,
+          }
+        : undefined,
+    }
+  }
+
+  private collectStoredReportFilters(values: Prisma.JsonValue[]): StoredReportFilter[] {
+    const filters: StoredReportFilter[] = []
+
+    for (const value of values) {
+      const filter = this.parseStoredReportFilter(value)
+      if (filter) {
+        filters.push(filter)
+      }
+    }
+
+    return filters
+  }
+
+  private parseStoredReportFilter(value: Prisma.JsonValue): StoredReportFilter | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return null
+    }
+
+    const record = value as Prisma.JsonObject
+    const kind = record.kind
+
+    if (kind === "serviceType") {
+      return typeof record.serviceTypeId === "string"
+        ? { kind: "serviceType", serviceTypeId: record.serviceTypeId }
+        : null
+    }
+
+    if (kind === "university") {
+      return typeof record.universityId === "string"
+        ? { kind: "university", universityId: record.universityId }
+        : null
+    }
+
+    if (kind === "stage") {
+      return typeof record.stageId === "string"
+        ? { kind: "stage", stageId: record.stageId }
+        : null
+    }
+
+    if (kind === "legacy") {
+      return (
+        typeof record.field === "string" &&
+        typeof record.operator === "string" &&
+        "value" in record
+      )
+        ? {
+            field: record.field,
+            operator: record.operator,
+            value: record.value ?? null,
+          }
+        : null
+    }
+
+    if (
+      typeof record.field === "string" &&
+      typeof record.operator === "string" &&
+      "value" in record
+    ) {
+      return {
+        field: record.field,
+        operator: record.operator,
+        value: record.value ?? null,
+      }
+    }
+
+    return null
+  }
+
+  private buildLegacyDealClause(filter: LegacyReportFilter): Prisma.DealWhereInput {
+    return { [filter.field]: this.buildLegacyPredicate(filter) } as Prisma.DealWhereInput
+  }
+
+  private buildLegacyContactClause(filter: LegacyReportFilter): Prisma.ContactWhereInput {
+    return { [filter.field]: this.buildLegacyPredicate(filter) } as Prisma.ContactWhereInput
+  }
+
+  private buildLegacyApplicationClause(filter: LegacyReportFilter): Prisma.ApplicationWhereInput {
+    return { [filter.field]: this.buildLegacyPredicate(filter) } as Prisma.ApplicationWhereInput
+  }
+
+  private buildLegacyPredicate(filter: LegacyReportFilter): LegacyFilterPredicate {
+    switch (filter.operator) {
+      case "equals":
+        return filter.value
+      case "contains":
+        return typeof filter.value === "string"
+          ? { contains: filter.value, mode: Prisma.QueryMode.insensitive }
+          : filter.value
+      case "gt":
+        return { gt: filter.value }
+      case "lt":
+        return { lt: filter.value }
+      case "gte":
+        return { gte: filter.value }
+      case "lte":
+        return { lte: filter.value }
     }
   }
 }

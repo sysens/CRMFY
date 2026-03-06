@@ -11,6 +11,7 @@ interface RealtimeEventPayload {
     text?: string
     mediaType?: string | null
     mediaUrl?: string | null
+    mediaGroupId?: string | null
     hasMedia?: boolean
     direction?: 'in' | 'out'
     createdAt?: string

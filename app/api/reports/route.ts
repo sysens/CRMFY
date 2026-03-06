@@ -12,19 +12,38 @@ import { z } from "zod"
 import { ReportType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { reportService } from "@/lib/server/services"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { MAX_CONFIG_SIZE_BYTES, validateJsonSize } from "@/lib/validations/json-limits"
 
+const reportFilterValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
+const reportFilterSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("legacy"),
+    field: z.string().min(1),
+    operator: z.enum(["equals", "contains", "gt", "lt", "gte", "lte"]),
+    value: reportFilterValueSchema,
+  }),
+  z.object({
+    kind: z.literal("serviceType"),
+    serviceTypeId: z.string().trim().min(1),
+  }),
+  z.object({
+    kind: z.literal("university"),
+    universityId: z.string().trim().min(1),
+  }),
+  z.object({
+    kind: z.literal("stage"),
+    stageId: z.string().trim().min(1),
+  }),
+])
+
 const reportConfigSchema = z.object({
-  entity: z.string(),
+  entity: z.enum(["applications", "deals", "contacts"]),
   columns: z.array(z.string()).optional(),
-  filters: z.array(z.object({
-    field: z.string(),
-    operator: z.string(),
-    value: z.unknown(),
-  })).max(20).optional(),
+  filters: z.array(reportFilterSchema).max(20).optional(),
   groupBy: z.array(z.string()).max(5).optional(),
   orderBy: z.object({
     field: z.string(),
@@ -65,6 +84,41 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
+  const action = url.searchParams.get("action")
+
+  if (action === "metadata") {
+    const [serviceTypes, universities, pipelines] = await Promise.all([
+      prisma.serviceType.findMany({
+        where: { workspaceId: auth.workspace.id },
+        select: { id: true, key: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.university.findMany({
+        where: { workspaceId: auth.workspace.id, isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.pipeline.findMany({
+        where: {
+          workspaceId: auth.workspace.id,
+          deletedAt: null,
+          name: { not: "__crmfy_lead_pipeline__" },
+        },
+        select: {
+          id: true,
+          name: true,
+          stages: {
+            where: { deletedAt: null },
+            select: { id: true, name: true, order: true, stageType: true },
+            orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+    ])
+
+    return jsonSuccess({ serviceTypes, universities, pipelines })
+  }
 
   if (id) {
     const report = await reportService.findById(id, auth.workspace.id, auth.user.id)
@@ -100,7 +154,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = reportCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   const report = await reportService.create({
@@ -129,7 +183,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = reportUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
   const report = await reportService.update(id, auth.workspace.id, auth.user.id, {

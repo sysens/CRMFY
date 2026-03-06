@@ -35,7 +35,8 @@ import type { SendMessageResult } from '../types'
 export async function sendTelegramMessage(
   channelAccountId: string,
   chatId: string,
-  text: string
+  text: string,
+  media?: { url: string }
 ): Promise<SendMessageResult> {
   return withMetrics('send_message', async () => {
     // Validate inputs
@@ -47,8 +48,11 @@ export async function sendTelegramMessage(
       throw new TelegramValidationError('chatId', 'Invalid or missing')
     }
 
-    if (!text || typeof text !== 'string') {
+    if (typeof text !== 'string') {
       throw new TelegramValidationError('text', 'Invalid or missing')
+    }
+    if (!media && text.trim().length === 0) {
+      throw new TelegramValidationError('text', 'Message text is required')
     }
 
     // Validate chat ID before sending
@@ -91,6 +95,7 @@ export async function sendTelegramMessage(
           chatId: String(chatId), // Normalize to string
           text,
           messageId,
+          media,
         })
       )
     } catch (error) {

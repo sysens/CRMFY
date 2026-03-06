@@ -1,19 +1,23 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Send,
   Zap,
-  Link2,
   X,
   FileText,
   Loader2,
   Hash,
+  Paperclip,
+  Image as ImageIcon,
+  Video,
+  Music4,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Conversation, Template } from '@/lib/types/inbox';
 import { PlatformIcon } from './shared';
 import { cn } from '@/lib/utils';
+import type { MessageAttachmentDraft } from './ChatArea';
 
 interface MessageInputProps {
   conversation: Conversation;
@@ -25,6 +29,9 @@ interface MessageInputProps {
   filteredTemplates: Template[];
   /** CRM'dan "o'qildi" deb belgilash tugmasi */
   onMarkAsRead?: () => void;
+  attachments: MessageAttachmentDraft[];
+  onAddAttachments: (files: FileList | null) => void;
+  onRemoveAttachment: (attachmentId: string) => void;
 }
 
 export function MessageInput({
@@ -36,8 +43,12 @@ export function MessageInput({
   templates,
   filteredTemplates,
   onMarkAsRead,
+  attachments,
+  onAddAttachments,
+  onRemoveAttachment,
 }: MessageInputProps) {
   const [showTemplates, setShowTemplates] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -49,6 +60,25 @@ export function MessageInput({
   const handleTemplateSelect = (body: string) => {
     onReplyChange(replyText ? `${replyText}\n${body}` : body);
     setShowTemplates(false);
+  };
+
+  const hasComposerContent = replyText.trim().length > 0 || attachments.length > 0;
+
+  const handleOpenFilePicker = () => {
+    fileInputRef.current?.click();
+  };
+
+  const formatFileSize = (size: number) => {
+    if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    if (size >= 1024) return `${Math.round(size / 1024)} KB`;
+    return `${size} B`;
+  };
+
+  const getAttachmentIcon = (file: File) => {
+    if (file.type.startsWith('image/')) return <ImageIcon size={14} />;
+    if (file.type.startsWith('video/')) return <Video size={14} />;
+    if (file.type.startsWith('audio/')) return <Music4 size={14} />;
+    return <FileText size={14} />;
   };
 
   return (
@@ -67,7 +97,7 @@ export function MessageInput({
           )}
         </div>
 
-        {conversation.channel?.provider === 'telegram' && onMarkAsRead && (
+        {onMarkAsRead && (
           <Button
             type="button"
             variant="outline"
@@ -79,6 +109,50 @@ export function MessageInput({
           </Button>
         )}
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        accept="image/*,video/mp4,video/quicktime,video/webm,audio/ogg,audio/mpeg,audio/mp4,audio/wav,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+        onChange={(event) => {
+          onAddAttachments(event.target.files);
+          event.currentTarget.value = '';
+        }}
+      />
+
+      {attachments.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {attachments.map((attachment) => (
+            <div
+              key={attachment.id}
+              className="flex items-center gap-2 rounded-2xl border border-border bg-muted/40 px-3 py-2 text-xs"
+            >
+              <span className="text-muted-foreground">
+                {getAttachmentIcon(attachment.file)}
+              </span>
+              <div className="min-w-0">
+                <div className="max-w-[180px] truncate font-medium text-foreground">
+                  {attachment.file.name}
+                </div>
+                <div className="text-[10px] text-muted-foreground">
+                  {formatFileSize(attachment.file.size)}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-full"
+                onClick={() => onRemoveAttachment(attachment.id)}
+              >
+                <X size={14} />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="relative flex items-end gap-3 bg-muted/40 rounded-2xl border border-transparent focus-within:border-primary/20 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/5 transition-all shadow-sm">
         <div className="flex flex-col">
@@ -155,12 +229,18 @@ export function MessageInput({
         )}
 
         <div className="flex items-center gap-1.5 pr-1">
-          <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80">
-            <Link2 size={20} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80"
+            onClick={handleOpenFilePicker}
+          >
+            <Paperclip size={20} />
           </Button>
           <Button 
             onClick={onSend} 
-            disabled={!replyText.trim() || sending}
+            disabled={!hasComposerContent || sending}
             className="h-10 w-10 rounded-xl p-0 shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
           >
             {sending ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}

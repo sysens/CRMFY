@@ -10,16 +10,18 @@ import { prisma } from '../../db'
 import { logger } from '../../logger'
 import { broadcastRealtime } from '../../realtime'
 import type { ReadReceiptUpdate } from '../types'
+import { buildTelegramChatIdVariants } from '../chat-id'
 
 export async function handleReadReceipt(data: ReadReceiptUpdate): Promise<void> {
   const { channelAccountId, workspaceId, chatId, maxId } = data
 
   try {
+    const chatIdVariants = buildTelegramChatIdVariants(chatId)
     const conversation = await prisma.conversation.findFirst({
       where: {
         workspaceId,
         channelAccountId,
-        externalChatId: chatId,
+        externalChatId: { in: chatIdVariants },
       },
       select: { id: true },
     })

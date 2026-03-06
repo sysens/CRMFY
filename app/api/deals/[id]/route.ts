@@ -195,6 +195,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const leadSourceUpdate = await handleLeadSource()
     const contactUpdate = await handleContact()
     const ownerUpdate = await handleOwner()
+    const autoOwnerUpdate =
+      deal.ownerId == null
+        ? { owner: { connect: { id: auth.user.id } } }
+        : {}
 
     await assertRequiredCustomFields({
       workspaceId,
@@ -227,7 +231,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       stageChanged = true
     }
 
-    Object.assign(data, leadSourceUpdate, contactUpdate, ownerUpdate)
+    Object.assign(data, leadSourceUpdate, contactUpdate, autoOwnerUpdate, ownerUpdate)
     if (body.serviceTypeId !== undefined) {
       data.serviceType = { connect: { id: serviceType.id } }
     }

@@ -182,6 +182,11 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       })
     }
 
+    const autoOwnerId =
+      existingLead.ownerId == null
+        ? auth.user.id
+        : undefined
+
     const updateInput = canEditAll
       ? {
           ...parsed.data,
@@ -192,6 +197,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           name: derivedName ?? sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
+          ownerId: parsed.data.ownerId ?? autoOwnerId,
           serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,
           universityId: hasEducationInput ? educationPreference.universityId : undefined,
           facultyId: hasEducationInput ? educationPreference.facultyId : undefined,
@@ -207,11 +213,11 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           name: derivedName ?? sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
+          ownerId: autoOwnerId,
           serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,
           universityId: hasEducationInput ? educationPreference.universityId : undefined,
           facultyId: hasEducationInput ? educationPreference.facultyId : undefined,
           programId: hasEducationInput ? educationPreference.programId : undefined,
-          ownerId: undefined,
           customFields: undefined,
         }
 

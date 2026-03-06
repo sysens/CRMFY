@@ -149,7 +149,7 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
 
       await tx.lead.update({
         where: { id: lead.id, workspaceId },
-        data: { status: "CONVERTED", contactId },
+        data: { status: "CONVERTED", contactId, ownerId: finalOwnerId },
       })
 
       return deal

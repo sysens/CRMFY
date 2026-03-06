@@ -42,12 +42,18 @@ export async function connectWhatsApp(channelAccountId: string, workspaceId: str
 export async function sendWhatsAppMessageViaService(
   channelAccountId: string,
   chatId: string,
-  text: string
+  text: string,
+  media?: {
+    url: string
+    mediaType: string
+    fileName?: string
+  }
 ) {
   return callWhatsAppService<{ success: boolean; messageId?: string }>("/api/whatsapp/send", "POST", {
     channelAccountId,
     chatId,
     text,
+    media,
   })
 }
 

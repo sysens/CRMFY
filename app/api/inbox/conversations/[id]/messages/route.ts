@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto"
 import { Prisma, Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
@@ -9,13 +10,10 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import {
-  OUTBOUND_MESSAGE_QUEUE,
   enqueueOutboundMessage,
   processOutboundMessage,
-  type OutboundMessageJob,
 } from "@/lib/server/outbound"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { processQueueOnce } from "@/lib/server/queue"
 import { broadcastRealtime } from "@/lib/server/realtime"
 
 type RouteParams = { params: Promise<{ id: string }> }
@@ -26,6 +24,22 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.instagram,
   Provider.tiktok,
 ])
+
+const messageSelect = {
+  id: true,
+  direction: true,
+  text: true,
+  mediaUrl: true,
+  mediaType: true,
+  mediaGroupId: true,
+  status: true,
+  createdAt: true,
+  externalMessageId: true,
+  callType: true,
+  callDurationSeconds: true,
+} satisfies Prisma.MessageSelect
+
+type SelectedMessage = Prisma.MessageGetPayload<{ select: typeof messageSelect }>
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
@@ -93,7 +107,20 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 }
 
 const sendSchema = z.object({
-  text: z.string().min(1).max(4096),
+  text: z.string().trim().max(4096).optional().default(""),
+  attachments: z
+    .array(
+      z.object({
+        url: z.string().url(),
+        mediaType: z.string().trim().min(1).max(255),
+        fileName: z.string().trim().min(1).max(255).optional().nullable(),
+      })
+    )
+    .max(10)
+    .optional()
+    .default([]),
+}).refine((value) => value.text.length > 0 || value.attachments.length > 0, {
+  message: "Message text or attachment is required",
 })
 
 export async function POST(req: NextRequest, { params }: RouteParams) {
@@ -138,9 +165,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     }
   }
 
-  const trimmedText = body.text.trim()
-  if (!trimmedText) {
-    return NextResponse.json({ error: "Message text is empty" }, { status: 400 })
+  const trimmedText = body.text?.trim() ?? ""
+  const attachments = body.attachments ?? []
+  if (!trimmedText && attachments.length === 0) {
+    return NextResponse.json({ error: "Message content is empty" }, { status: 400 })
   }
   if (!OUTBOUND_SUPPORTED_PROVIDERS.has(conversation.channelAccount.provider)) {
     return NextResponse.json(
@@ -151,37 +179,60 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     )
   }
 
-  const message = await prisma.message.create({
-    data: {
-      workspaceId,
-      conversationId: id,
-      direction: "out",
-      text: trimmedText,
-      status: "pending",
-    },
-    select: {
-      id: true,
-      direction: true,
-      text: true,
-      mediaUrl: true,
-      mediaType: true,
-      mediaGroupId: true,
-      status: true,
-      createdAt: true,
-      externalMessageId: true,
-      callType: true,
-      callDurationSeconds: true,
-    },
+  if (attachments.length > 0 && conversation.channelAccount.provider === Provider.tiktok) {
+    return NextResponse.json(
+      { error: "TikTok uchun media yuborish hozircha qo'llab-quvvatlanmaydi" },
+      { status: 400 }
+    )
+  }
+
+  const mediaGroupId = attachments.length > 1 ? `group-${randomUUID()}` : null
+  const createdMessages = await prisma.$transaction(async (tx) => {
+    const selectedMessages: SelectedMessage[] = []
+
+    if (attachments.length > 0) {
+      for (const [index, attachment] of attachments.entries()) {
+        const createdMessage = await tx.message.create({
+          data: {
+            workspaceId,
+            conversationId: id,
+            direction: "out",
+            text: index === 0 ? trimmedText : "",
+            mediaUrl: attachment.url,
+            mediaType: attachment.mediaType,
+            mediaGroupId,
+            status: "pending",
+          },
+          select: messageSelect,
+        })
+        selectedMessages.push(createdMessage)
+      }
+
+      return selectedMessages
+    }
+
+    const createdMessage = await tx.message.create({
+      data: {
+        workspaceId,
+        conversationId: id,
+        direction: "out",
+        text: trimmedText,
+        status: "pending",
+      },
+      select: messageSelect,
+    })
+    return [createdMessage]
   })
+  const latestCreatedMessage = createdMessages[createdMessages.length - 1]!
 
   const updateData: Prisma.ConversationUpdateInput = {
-    lastMessageAt: message.createdAt,
+    lastMessageAt: latestCreatedMessage.createdAt,
     unreadCount: 0,
     slaStatus: "ok",
     slaBreachAt: null,
   }
   if (!conversation.firstResponseAt) {
-    updateData.firstResponseAt = message.createdAt
+    updateData.firstResponseAt = latestCreatedMessage.createdAt
   }
 
   await prisma.conversation.update({
@@ -195,8 +246,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     type: "message.created",
     payload: {
       conversationId: id,
-      messageId: message.id,
-      message,
+      messageId: latestCreatedMessage.id,
+      message: latestCreatedMessage,
     },
   })
 
@@ -208,24 +259,27 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     },
   })
 
-  const outboundJob: OutboundMessageJob = {
-    workspaceId,
-    conversationId: conversation.id,
-    messageId: message.id,
+  for (const createdMessage of createdMessages) {
+    await enqueueOutboundMessage({
+      workspaceId,
+      conversationId: conversation.id,
+      messageId: createdMessage.id,
+    })
   }
-  await enqueueOutboundMessage(outboundJob)
 
   try {
-    await processQueueOnce(
-      OUTBOUND_MESSAGE_QUEUE,
-      (data) => processOutboundMessage(data as OutboundMessageJob),
-      1
-    )
+    for (const createdMessage of createdMessages) {
+      await processOutboundMessage({
+        workspaceId,
+        conversationId: conversation.id,
+        messageId: createdMessage.id,
+      })
+    }
   } catch (err) {
     logger.warn(
       {
         err: err instanceof Error ? err.message : String(err),
-        messageId: message.id,
+        messageIds: createdMessages.map((item) => item.id),
       },
       "[inbox/messages] immediate queue processing failed; background worker/cron will continue"
     )
@@ -246,35 +300,37 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       .then((res) => {
         if (!res.ok) {
           logger.warn(
-            { status: res.status, statusText: res.statusText, messageId: message.id },
+            {
+              status: res.status,
+              statusText: res.statusText,
+              messageIds: createdMessages.map((item) => item.id),
+            },
             "[inbox/messages] process-queues returned non-OK; queue worker will continue retries"
           )
         }
       })
       .catch((err) => {
         logger.warn(
-          { err: err instanceof Error ? err.message : String(err), messageId: message.id },
+          {
+            err: err instanceof Error ? err.message : String(err),
+            messageIds: createdMessages.map((item) => item.id),
+          },
           "[inbox/messages] process-queues trigger failed; queue worker will continue retries"
         )
       })
   }
 
-  const latestMessage = await prisma.message.findUnique({
-    where: { id: message.id },
-    select: {
-      id: true,
-      direction: true,
-      text: true,
-      mediaUrl: true,
-      mediaType: true,
-      mediaGroupId: true,
-      status: true,
-      createdAt: true,
-      externalMessageId: true,
-      callType: true,
-      callDurationSeconds: true,
-    },
+  const latestMessages = await prisma.message.findMany({
+    where: { id: { in: createdMessages.map((item) => item.id) } },
+    select: messageSelect,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   })
 
-  return NextResponse.json({ message: latestMessage ?? message })
+  return NextResponse.json({
+    messages: latestMessages.length > 0 ? latestMessages : createdMessages,
+    message:
+      latestMessages.length > 0
+        ? latestMessages[latestMessages.length - 1]
+        : latestCreatedMessage,
+  })
 }

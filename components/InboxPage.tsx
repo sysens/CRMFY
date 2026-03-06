@@ -4,11 +4,13 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
+import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
-import type { Message, Conversation } from '@/lib/types/inbox'
+import type { Message, Conversation, OutgoingAttachmentPayload } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
 import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox'
+import type { MessageAttachmentDraft } from '@/components/inbox/ChatArea'
 import {
   useInboxConversations,
   useInboxMessages,
@@ -33,12 +35,18 @@ interface RealtimeMessageEvent {
     text?: string
     mediaType?: string | null
     mediaUrl?: string | null
+    mediaGroupId?: string | null
     hasMedia?: boolean
     direction?: 'in' | 'out'
     createdAt?: string
     callType?: Message['callType']
     callDurationSeconds?: Message['callDurationSeconds']
   }
+}
+
+interface SendMessagesResponse {
+  messages?: Message[]
+  message?: Message | null
 }
 
 async function meFetcher(url: string): Promise<MeResponse> {
@@ -76,6 +84,7 @@ export function InboxPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [replyText, setReplyText] = useState('')
   const [sending, setSending] = useState(false)
+  const [attachments, setAttachments] = useState<MessageAttachmentDraft[]>([])
   const [showLinkModal, setShowLinkModal] = useState(false)
   const [showCreateLeadModal, setShowCreateLeadModal] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
@@ -228,6 +237,7 @@ export function InboxPage() {
               text: event.message?.text,
               mediaType: event.message?.mediaType ?? null,
               mediaUrl: event.message?.mediaUrl ?? null,
+              mediaGroupId: event.message?.mediaGroupId ?? null,
               createdAt: event.message?.createdAt,
               callType: event.message?.callType ?? null,
               callDurationSeconds: event.message?.callDurationSeconds ?? null,
@@ -329,7 +339,7 @@ export function InboxPage() {
 
   const handleMarkAsRead = useCallback(async () => {
     const conv = activeConversation
-    if (!conv || conv.channel?.provider !== 'telegram') return
+    if (!conv) return
 
     try {
       const res = await fetchWithCsrf(`/api/inbox/conversations/${conv.id}/read`, {
@@ -354,6 +364,21 @@ export function InboxPage() {
       toast.error("O'qilgan sifatida belgilashda xatolik")
     }
   }, [activeConversation, updateConversation])
+
+  const handleAddAttachments = useCallback((files: FileList | null) => {
+    if (!files || files.length === 0) return
+
+    const nextAttachments = Array.from(files).map((file, index) => ({
+      id: `${Date.now()}-${index}-${file.name}`,
+      file,
+    }))
+
+    setAttachments((prev) => [...prev, ...nextAttachments])
+  }, [])
+
+  const handleRemoveAttachment = useCallback((attachmentId: string) => {
+    setAttachments((prev) => prev.filter((attachment) => attachment.id !== attachmentId))
+  }, [])
 
   useRealtimeEvents({
     onMessageReceived: handleMessageReceived,
@@ -401,50 +426,103 @@ export function InboxPage() {
   }, [selectedId])
 
   const handleSendMessage = async () => {
-    if (!selectedId || !replyText.trim() || sending) return
+    if (!selectedId || sending) return
 
     const textToSend = replyText.trim()
-    const tempId = `temp-${Date.now()}`
+    const currentAttachments = [...attachments]
+    if (!textToSend && currentAttachments.length === 0) return
 
-    const optimisticMessage: Message = {
-      id: tempId,
-      direction: 'out',
-      text: textToSend,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-      mediaUrl: null,
-      mediaType: null,
-      mediaGroupId: null,
-      externalMessageId: null,
-    }
+    const optimisticCreatedAt = new Date().toISOString()
+    const optimisticMediaGroupId =
+      currentAttachments.length > 1 ? `outgoing-group-${Date.now()}` : null
+    const optimisticMessages: Message[] =
+      currentAttachments.length > 0
+        ? currentAttachments.map((attachment, index) => ({
+            id: `temp-${Date.now()}-${index}`,
+            direction: 'out',
+            text: index === 0 ? textToSend : '',
+            status: 'pending',
+            createdAt: optimisticCreatedAt,
+            mediaUrl: `pending:${attachment.file.name}`,
+            mediaType: attachment.file.type || 'application/octet-stream',
+            mediaGroupId: optimisticMediaGroupId,
+            externalMessageId: null,
+          }))
+        : [{
+            id: `temp-${Date.now()}`,
+            direction: 'out',
+            text: textToSend,
+            status: 'pending',
+            createdAt: optimisticCreatedAt,
+            mediaUrl: null,
+            mediaType: null,
+            mediaGroupId: null,
+            externalMessageId: null,
+          }]
 
-    addMessage(optimisticMessage)
+    optimisticMessages.forEach((message) => addMessage(message))
     setReplyText('')
+    setAttachments([])
     setSending(true)
 
     try {
+      const uploadedAttachments: OutgoingAttachmentPayload[] = []
+      for (const attachment of currentAttachments) {
+        const uploaded = await api.upload.file(attachment.file)
+        uploadedAttachments.push({
+          url: uploaded.url,
+          mediaType: attachment.file.type || 'application/octet-stream',
+          fileName: attachment.file.name,
+        })
+      }
+
       const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: textToSend }),
+        body: JSON.stringify({
+          text: textToSend || undefined,
+          attachments: uploadedAttachments,
+        }),
       })
 
       if (res.ok) {
-        const data = await res.json()
-        replaceMessage(tempId, data.message)
+        const data = (await res.json()) as SendMessagesResponse
+        const createdMessages = Array.isArray(data.messages)
+          ? data.messages
+          : data.message
+            ? [data.message]
+            : []
+
+        optimisticMessages.forEach((optimisticMessage, index) => {
+          const createdMessage = createdMessages[index]
+          if (createdMessage) {
+            replaceMessage(optimisticMessage.id, createdMessage)
+            return
+          }
+          updateMessage(optimisticMessage.id, { status: 'failed' })
+        })
+
+        const lastConversationMessage =
+          createdMessages[createdMessages.length - 1] ?? createdMessages[0] ?? null
         updateConversation(selectedId, {
           unreadCount: 0,
-          lastMessage: data.message,
-          lastMessageAt: data.message.createdAt,
+          lastMessage: lastConversationMessage ?? undefined,
+          lastMessageAt: lastConversationMessage?.createdAt ?? optimisticCreatedAt,
         })
         void globalMutate(INBOX_UNREAD_KEY)
       } else {
-        updateMessage(tempId, { status: 'failed' })
+        setAttachments(currentAttachments)
+        optimisticMessages.forEach((optimisticMessage) => {
+          updateMessage(optimisticMessage.id, { status: 'failed' })
+        })
         const data = await res.json().catch(() => ({}))
         toast.error(data.error || 'Xabar yuborishda xatolik')
       }
     } catch {
-      updateMessage(tempId, { status: 'failed' })
+      setAttachments(currentAttachments)
+      optimisticMessages.forEach((optimisticMessage) => {
+        updateMessage(optimisticMessage.id, { status: 'failed' })
+      })
       toast.error('Xabar yuborishda xatolik')
     } finally {
       setSending(false)
@@ -527,6 +605,7 @@ export function InboxPage() {
             showInfo={showInfo}
             templates={templates}
             filteredTemplates={filteredTemplates}
+            attachments={attachments}
             onReplyChange={setReplyText}
             onSend={handleSendMessage}
             onToggleInfo={() => setShowInfo(!showInfo)}
@@ -537,6 +616,8 @@ export function InboxPage() {
             onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
             contactStatusOverride={selectedConversationStatus}
             onMarkAsRead={handleMarkAsRead}
+            onAddAttachments={handleAddAttachments}
+            onRemoveAttachment={handleRemoveAttachment}
           />
         </div>
 

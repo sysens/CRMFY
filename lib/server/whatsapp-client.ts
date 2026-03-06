@@ -5,8 +5,8 @@ import {
   fetchLatestWaWebVersion,
   proto,
   downloadMediaMessage,
-  WAMessage,
 } from "@whiskeysockets/baileys"
+import type { WAMessage, ChatUpdate, MessageUserReceiptUpdate } from "@whiskeysockets/baileys"
 import makeWASocket from "@whiskeysockets/baileys"
 import { Boom } from "@hapi/boom"
 import { prisma } from "./db"
@@ -18,6 +18,7 @@ import { usePrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
 import { uploadMediaBufferToR2 } from "./media-storage"
+import { markOutboundMessagesRead, resetConversationUnreadCount } from "./inbox/read-state"
 
 interface WhatsAppSendResult {
   key: {
@@ -347,6 +348,48 @@ function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessa
 
 function setupMessageHandler(sock: WASocket, channelAccountId: string, workspaceId: string): void {
   const myJid = sock.user?.id
+
+  sock.ev.on("chats.update", async (updates: ChatUpdate[]) => {
+    for (const update of updates) {
+      try {
+        if (typeof update.id !== "string") continue
+        if (typeof update.unreadCount !== "number" || update.unreadCount > 0) continue
+
+        await resetConversationUnreadCount({
+          workspaceId,
+          channelAccountId,
+          externalChatIds: [update.id],
+          source: "whatsapp_chat_update",
+        })
+      } catch (error) {
+        logger.error({ err: error, update, channelAccountId, workspaceId }, "[whatsapp] failed to apply chat read sync")
+      }
+    }
+  })
+
+  sock.ev.on("message-receipt.update", async (updates: MessageUserReceiptUpdate[]) => {
+    for (const update of updates) {
+      try {
+        const messageId = update.key.id
+        const remoteJid = update.key.remoteJid
+        const hasReadTimestamp = update.receipt.readTimestamp != null || update.receipt.playedTimestamp != null
+
+        if (!messageId || !remoteJid || !hasReadTimestamp) {
+          continue
+        }
+
+        await markOutboundMessagesRead({
+          workspaceId,
+          channelAccountId,
+          externalChatIds: [remoteJid],
+          externalMessageIds: [messageId],
+          source: "whatsapp_message_receipt",
+        })
+      } catch (error) {
+        logger.error({ err: error, update, channelAccountId, workspaceId }, "[whatsapp] failed to apply message receipt sync")
+      }
+    }
+  })
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return
@@ -687,14 +730,35 @@ export async function waitForWhatsAppClientConnected(
 export async function sendWhatsAppMessage(
   channelAccountId: string,
   chatId: string,
-  text: string
+  text: string,
+  media?: {
+    url: string
+    mediaType: string
+    fileName?: string
+  }
 ): Promise<WhatsAppSendResult | null> {
   const client = await getConnectedClient(channelAccountId)
   if (!client) {
     throw new Error("WhatsApp client not connected")
   }
 
-  const result = await client.sendMessage(chatId, { text })
+  const result = media
+    ? await client.sendMessage(
+        chatId,
+        media.mediaType.startsWith("image/")
+          ? { image: { url: media.url }, caption: text || undefined }
+          : media.mediaType.startsWith("video/")
+            ? { video: { url: media.url }, caption: text || undefined }
+            : media.mediaType.startsWith("audio/")
+              ? { audio: { url: media.url }, mimetype: media.mediaType }
+              : {
+                  document: { url: media.url },
+                  fileName: media.fileName || "attachment",
+                  mimetype: media.mediaType,
+                  caption: text || undefined,
+                }
+      )
+    : await client.sendMessage(chatId, { text })
   if (!result?.key?.id) return null
   return { key: { id: result.key.id } }
 }

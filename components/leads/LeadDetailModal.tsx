@@ -93,6 +93,7 @@ interface Lead {
   university?: { id: string; name: string } | null
   faculty?: { id: string; name: string } | null
   program?: { id: string; name: string; degree?: string } | null
+  owner?: { id: string; name: string | null; email: string | null } | null
   leadSource?: LeadSource
   notes?: LeadNote[]
   customFields?: FrontendCustomFieldEntry[]
@@ -135,6 +136,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     lead?.name ||
     lead?.title ||
     'Nomsiz lid'
+  const ownerLabel = lead?.owner?.name || lead?.owner?.email || null
 
   useEffect(() => {
     fetchLead()
@@ -410,7 +412,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               <h2 className="font-bold text-foreground uppercase tracking-tight line-clamp-1">
                 {lead?.title || leadDisplayName}
               </h2>
-              <p className="text-[11px] text-muted-foreground font-medium">Lid ID: {lead?.id}</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground font-medium">
+                <span>Lid ID: {lead?.id}</span>
+                {ownerLabel ? <span>Mas'ul: {ownerLabel}</span> : null}
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2">

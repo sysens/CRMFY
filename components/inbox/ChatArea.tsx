@@ -5,6 +5,11 @@ import { MessageCircle } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
 import type { Message, Conversation, Template } from '@/lib/types/inbox'
 
+export interface MessageAttachmentDraft {
+  id: string
+  file: File
+}
+
 export interface ChatAreaProps {
   conversation: Conversation | undefined
   messages: Message[]
@@ -14,6 +19,7 @@ export interface ChatAreaProps {
   showInfo: boolean
   templates: Template[]
   filteredTemplates: Template[]
+  attachments: MessageAttachmentDraft[]
   onReplyChange: (text: string) => void
   onSend: () => void
   onToggleInfo: () => void
@@ -26,6 +32,8 @@ export interface ChatAreaProps {
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
   /** CRM dan "o'qildi" deb belgilash tugmasi uchun handler */
   onMarkAsRead?: () => void
+  onAddAttachments: (files: FileList | null) => void
+  onRemoveAttachment: (attachmentId: string) => void
 }
 
 export function ChatArea({
@@ -37,6 +45,7 @@ export function ChatArea({
   showInfo,
   templates,
   filteredTemplates,
+  attachments,
   onReplyChange,
   onSend,
   onToggleInfo,
@@ -47,6 +56,8 @@ export function ChatArea({
   onBlock,
   contactStatusOverride,
   onMarkAsRead,
+  onAddAttachments,
+  onRemoveAttachment,
 }: ChatAreaProps) {
   if (!conversation) {
     return <EmptyChatArea />
@@ -76,6 +87,9 @@ export function ChatArea({
             templates={templates}
             filteredTemplates={filteredTemplates}
             onMarkAsRead={onMarkAsRead}
+            attachments={attachments}
+            onAddAttachments={onAddAttachments}
+            onRemoveAttachment={onRemoveAttachment}
           />
         </div>
 
