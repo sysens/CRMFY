@@ -101,7 +101,7 @@ export default function UniversityStudentsPage() {
   if (!universityId) {
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.push('/settings/universities')}>
+        <Button variant="ghost" size="sm" onClick={() => router.push('/university')}>
           <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
@@ -113,7 +113,7 @@ export default function UniversityStudentsPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.push('/settings/universities')}>
+        <Button variant="ghost" size="sm" onClick={() => router.push('/university')}>
           <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
@@ -141,7 +141,7 @@ export default function UniversityStudentsPage() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => router.push('/settings/universities')}
+          onClick={() => router.push('/university')}
           className="shrink-0"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />

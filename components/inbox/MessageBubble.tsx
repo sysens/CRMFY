@@ -83,11 +83,13 @@ function ImageWithExpiredFallback({
   src,
   alt,
   className,
+  buttonClassName,
   onClick,
 }: {
   src?: string | null;
   alt: string;
   className?: string;
+  buttonClassName?: string;
   onClick?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
@@ -99,7 +101,8 @@ function ImageWithExpiredFallback({
         className={cn(
           'block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg',
           'min-h-[80px] w-full max-w-[240px] flex items-center justify-center p-3',
-          'bg-muted/50 border border-dashed border-muted-foreground/30 rounded-lg'
+          'bg-muted/50 border border-dashed border-muted-foreground/30 rounded-lg',
+          buttonClassName
         )}
       >
         <span className="text-xs text-muted-foreground text-center">Media mavjud emas (havola eskirgan)</span>
@@ -110,7 +113,10 @@ function ImageWithExpiredFallback({
     <button
       type="button"
       onClick={onClick}
-      className="block w-full mb-0.5 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg"
+      className={cn(
+        "block w-full mb-0.5 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg",
+        buttonClassName
+      )}
     >
       <Image
         src={src}
@@ -403,6 +409,31 @@ function inferMediaKind(msg: Message): {
   return { isImage, isAudio, isVideo, isVideoNote, isSticker, isFile };
 }
 
+function isGroupedImageCandidate(msg: Message): boolean {
+  const { isImage, isSticker } = inferMediaKind(msg);
+  return isImage || isSticker;
+}
+
+function getGroupedImageGridClass(count: number): string {
+  if (count <= 1) {
+    return 'grid grid-cols-1 max-w-[320px]';
+  }
+
+  return 'grid grid-cols-2 gap-1 max-w-[360px]';
+}
+
+function getGroupedImageTileClass(count: number, index: number): string {
+  if (count === 1) {
+    return 'aspect-[4/5]';
+  }
+
+  if (count === 3 && index === 2) {
+    return 'col-span-2 aspect-[16/7]';
+  }
+
+  return 'aspect-[4/5]';
+}
+
 /** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish (server UTC yoki ISO yuboradi). */
 function getLocalTimeString(createdAt: string): string {
   const raw = createdAt.trim();
@@ -424,11 +455,24 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const hasItems = message.items && message.items.length > 0;
-  const imageMessages: Message[] = hasItems
-    ? (message.items!.filter((m) => inferMediaKind(m).isImage && m.mediaUrl) as Message[])
-    : inferMediaKind(message).isImage && message.mediaUrl
+  const imageMessages = hasItems
+    ? message.items!.filter((item) => isGroupedImageCandidate(item) && Boolean(item.mediaUrl))
+    : isGroupedImageCandidate(message) && message.mediaUrl
       ? [message]
       : [];
+  const groupedImageItems = hasItems
+    ? message.items!.filter((item) => isGroupedImageCandidate(item))
+    : [];
+  const showsImageGroupLayout =
+    groupedImageItems.length > 0 && groupedImageItems.length === message.items?.length;
+  const visibleGroupedImageItems =
+    showsImageGroupLayout && groupedImageItems.length > 4
+      ? groupedImageItems.slice(0, 4)
+      : groupedImageItems;
+  const hiddenGroupedImageCount =
+    showsImageGroupLayout && groupedImageItems.length > 4
+      ? groupedImageItems.length - visibleGroupedImageItems.length
+      : 0;
   const imageSlides = imageMessages
     .map((m) => getMediaUrl(m.mediaUrl!))
     .filter((url): url is string => typeof url === 'string' && url.length > 0)
@@ -439,7 +483,13 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     setLightboxOpen(true);
   };
 
-  const renderMedia = (msg: Message) => {
+  const renderMedia = (
+    msg: Message,
+    options?: {
+      imageButtonClassName?: string;
+      imageClassName?: string;
+    }
+  ) => {
     const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
 
     if (!msg.mediaUrl && (msg.mediaType || msg.text === '')) {
@@ -463,8 +513,10 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           alt="Media"
           className={cn(
             'max-w-full rounded-2xl max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
+            options?.imageClassName,
             isSticker && 'max-h-40'
           )}
+          buttonClassName={options?.imageButtonClassName}
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
         />
       );
@@ -557,28 +609,49 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             isOutgoing={isOutgoing}
           />
         ) : hasItems ? (
-          <div
-            className={cn(
-              "grid gap-1",
-              message.items!.length === 1
-                ? "grid-cols-1"
-                : message.items!.length >= 2
-                  ? "grid-cols-2"
-                  : "",
-              message.items!.length === 3 && "max-w-[400px]"
-            )}
-          >
-            {message.items!.map((item, idx) => (
-              <div
-                key={item.id}
-                className={cn(
-                  message.items!.length === 3 && idx === 0 ? "col-span-2" : ""
-                )}
-              >
-                {renderMedia(item)}
-              </div>
-            ))}
-          </div>
+          showsImageGroupLayout ? (
+            <div className={getGroupedImageGridClass(visibleGroupedImageItems.length)}>
+              {visibleGroupedImageItems.map((item, idx) => {
+                const imageIndex = imageMessages.findIndex((imageMessage) => imageMessage.id === item.id);
+                const overlayCount =
+                  hiddenGroupedImageCount > 0 && idx === visibleGroupedImageItems.length - 1
+                    ? hiddenGroupedImageCount
+                    : 0;
+
+                return (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      "relative overflow-hidden rounded-2xl bg-black/5",
+                      getGroupedImageTileClass(visibleGroupedImageItems.length, idx)
+                    )}
+                  >
+                    {renderMedia(item, {
+                      imageButtonClassName: 'h-full w-full mb-0 focus:ring-0 focus:ring-offset-0',
+                      imageClassName: 'h-full w-full rounded-none max-h-none',
+                    })}
+                    {overlayCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => openLightboxAt(imageIndex >= 0 ? imageIndex : idx)}
+                        className="absolute inset-0 flex items-center justify-center bg-black/55 text-2xl font-bold text-white"
+                      >
+                        +{overlayCount}
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={cn("grid gap-1", message.items!.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+              {message.items!.map((item) => (
+                <div key={item.id}>
+                  {renderMedia(item)}
+                </div>
+              ))}
+            </div>
+          )
         ) : (
           renderMedia(message)
         )}

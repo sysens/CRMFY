@@ -617,7 +617,7 @@ export function EditUniversityDialog({
                         </div>
                         <div className="space-y-2">
                           <Label>To'lov / valyuta</Label>
-                          <div className="flex">
+                          <div className="flex min-w-0">
                             <Input
                               type="number"
                               min={0}
@@ -632,7 +632,7 @@ export function EditUniversityDialog({
                                 }))
                               }
                               disabled={!canEdit}
-                              className="rounded-r-none border-r-0"
+                              className="min-w-0 flex-1 rounded-r-none border-r-0"
                             />
                             <Select
                               value={draft.currency}
@@ -644,7 +644,7 @@ export function EditUniversityDialog({
                               }
                               disabled={!canEdit}
                             >
-                              <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                              <SelectTrigger className="w-24 shrink-0 rounded-l-none">
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -657,7 +657,7 @@ export function EditUniversityDialog({
                             </Select>
                           </div>
                         </div>
-                        <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                        <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
                           <div className="space-y-1">
                             <p className="text-sm font-medium text-foreground">Faol dastur</p>
                             <p className="text-xs text-muted-foreground">
@@ -824,7 +824,7 @@ export function EditUniversityDialog({
                   </div>
                   <div className="space-y-2">
                     <Label>To'lov / valyuta</Label>
-                    <div className="flex">
+                    <div className="flex min-w-0">
                       <Input
                         type="number"
                         min={0}
@@ -835,7 +835,7 @@ export function EditUniversityDialog({
                             tuitionFee: event.target.value ? Number(event.target.value) : null,
                           }))
                         }
-                        className="rounded-r-none border-r-0"
+                        className="min-w-0 flex-1 rounded-r-none border-r-0"
                       />
                       <Select
                         value={newProgram.currency}
@@ -843,7 +843,7 @@ export function EditUniversityDialog({
                           setNewProgram((current) => ({ ...current, currency: value }))
                         }
                       >
-                        <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                        <SelectTrigger className="w-24 shrink-0 rounded-l-none">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -856,7 +856,7 @@ export function EditUniversityDialog({
                       </Select>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                  <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
                     <div className="space-y-1">
                       <p className="text-sm font-medium text-foreground">Faol dastur</p>
                       <p className="text-xs text-muted-foreground">

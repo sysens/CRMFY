@@ -488,7 +488,7 @@ export function CreateUniversityDialog({
                     </div>
                     <div className="space-y-2">
                       <Label>To'lov / valyuta</Label>
-                      <div className="flex">
+                      <div className="flex min-w-0">
                         <Input
                           inputMode="numeric"
                           value={program.tuitionFeeInput}
@@ -499,14 +499,14 @@ export function CreateUniversityDialog({
                               sanitizeNumericInput(event.target.value, 12)
                             )
                           }
-                          className="rounded-r-none border-r-0"
+                          className="min-w-0 flex-1 rounded-r-none border-r-0"
                           placeholder="0"
                         />
                         <Select
                           value={program.currency}
                           onValueChange={(value) => setProgramAt(index, 'currency', value)}
                         >
-                          <SelectTrigger className="w-28 shrink-0 rounded-l-none bg-background">
+                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>

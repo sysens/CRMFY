@@ -64,7 +64,7 @@ export default function UniversitiesPage() {
         toast.error("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
         return
       }
-      router.push(`/settings/universities/${universityId}/students`)
+      router.push(`/university/${universityId}/students`)
     },
     [permissions.canViewApplications, router]
   )

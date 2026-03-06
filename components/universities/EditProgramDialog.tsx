@@ -97,7 +97,7 @@ export function EditProgramDialog({
           </div>
           <div className="space-y-2">
             <Label>Stipendiya / to&apos;lov</Label>
-            <div className="flex">
+            <div className="flex min-w-0">
               <Input
                 id="edit-program-tuition"
                 name="tuitionFee"
@@ -105,10 +105,10 @@ export function EditProgramDialog({
                 min={0}
                 defaultValue={program.tuitionFee ?? ''}
                 placeholder="0"
-                className="rounded-r-none border-r-0"
+                className="min-w-0 flex-1 rounded-r-none border-r-0"
               />
               <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                <SelectTrigger className="w-24 shrink-0 rounded-l-none">
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>

@@ -75,17 +75,17 @@ export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProg
           </div>
           <div className="space-y-2">
             <Label>Stipendiya / to&apos;lov (ixtiyoriy)</Label>
-            <div className="flex">
+            <div className="flex min-w-0">
               <Input
                 id="program-tuition"
                 name="tuitionFee"
                 type="number"
                 min={0}
                 placeholder="0"
-                className="rounded-r-none border-r-0"
+                className="min-w-0 flex-1 rounded-r-none border-r-0"
               />
               <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                <SelectTrigger className="w-24 shrink-0 rounded-l-none">
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>
