@@ -438,7 +438,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         </div>
 
         <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
-          <div className="grid grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 gap-6">
             <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">Asosiy maʼlumotlar</h3>
               <div className="space-y-3">
@@ -533,7 +533,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </div>
 
                 {isUniversityServiceType ? (
-                  <div className="space-y-2 rounded-lg border border-border p-2">
+                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-muted-foreground uppercase">Universitet</label>
                       <Select
@@ -633,7 +633,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">
                 Qo'shimcha maydonlar
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {customFieldDefinitions.map((field) => (
                   <div key={field.id} className="space-y-1">
                     <label className="text-[10px] font-bold text-muted-foreground uppercase">
