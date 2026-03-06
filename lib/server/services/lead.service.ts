@@ -46,6 +46,8 @@ export interface LeadFilters {
 export interface LeadCreateInput {
   workspaceId: string
   title?: string | null
+  firstName?: string | null
+  lastName?: string | null
   name?: string | null
   phone?: string | null
   email?: string | null
@@ -60,6 +62,8 @@ export interface LeadCreateInput {
 
 export interface LeadUpdateInput {
   title?: string | null
+  firstName?: string | null
+  lastName?: string | null
   name?: string | null
   phone?: string | null
   email?: string | null

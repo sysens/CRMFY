@@ -30,6 +30,8 @@ interface RouteParams {
 const updateLeadSchema = z.object({
   status: z.string().trim().min(1).max(128).optional(),
   title: z.string().trim().max(255).optional(),
+  firstName: z.string().trim().max(255).optional().nullable(),
+  lastName: z.string().trim().max(255).optional().nullable(),
   name: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   email: z.string().trim().email().max(255).optional().nullable(),
@@ -96,7 +98,17 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     }
 
     const sanitizedTitle = parsed.data.title !== undefined ? sanitizeText(parsed.data.title) : undefined
+    const sanitizedFirstName = parsed.data.firstName !== undefined
+      ? (parsed.data.firstName ? sanitizeText(parsed.data.firstName) : null)
+      : undefined
+    const sanitizedLastName = parsed.data.lastName !== undefined
+      ? (parsed.data.lastName ? sanitizeText(parsed.data.lastName) : null)
+      : undefined
     const sanitizedName = parsed.data.name !== undefined ? sanitizeText(parsed.data.name) : undefined
+    const derivedName =
+      parsed.data.firstName !== undefined || parsed.data.lastName !== undefined
+        ? ([sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || null)
+        : undefined
     const sanitizedPhone = parsed.data.phone !== undefined ? sanitizePhoneNumber(parsed.data.phone) : undefined
     const sanitizedEmail = parsed.data.email !== undefined && parsed.data.email !== null
       ? sanitizeEmail(parsed.data.email)
@@ -175,7 +187,9 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           ...parsed.data,
           status: normalizedStatus,
           title: sanitizedTitle,
-          name: sanitizedName,
+          firstName: sanitizedFirstName,
+          lastName: sanitizedLastName,
+          name: derivedName ?? sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
           serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,
@@ -188,7 +202,9 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           ...parsed.data,
           status: normalizedStatus,
           title: sanitizedTitle,
-          name: sanitizedName,
+          firstName: sanitizedFirstName,
+          lastName: sanitizedLastName,
+          name: derivedName ?? sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
           serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,

@@ -45,7 +45,8 @@ interface LeadStage {
 export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) => {
   const [formData, setFormData] = useState({
     title: '',
-    name: '',
+    firstName: '',
+    lastName: '',
     phone: '',
     email: '',
     leadSourceId: '',
@@ -80,6 +81,40 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
     return matchesDegree && matchesFaculty
   })
+  const defaultServiceTypeId = useMemo(() => {
+    const general = serviceTypes.find((serviceType) => serviceType.key === 'general')
+    return general?.id || serviceTypes[0]?.id || ''
+  }, [serviceTypes])
+  const defaultStageId = leadStages[0]?.id || 'NEW'
+  const hasUnsavedChanges =
+    Boolean(formData.title.trim()) ||
+    Boolean(formData.firstName.trim()) ||
+    Boolean(formData.lastName.trim()) ||
+    Boolean(formData.phone.trim()) ||
+    Boolean(formData.email.trim()) ||
+    Boolean(formData.leadSourceId) ||
+    Boolean(newStageName.trim()) ||
+    Boolean(universityId || facultyId || programDegree || programId) ||
+    (serviceTypeId ? serviceTypeId !== defaultServiceTypeId : false) ||
+    (formData.status ? formData.status !== defaultStageId : false) ||
+    Object.values(customFieldValues).some((value) => {
+      if (value === null || value === undefined) return false
+      if (typeof value === 'string') return value.trim().length > 0
+      if (typeof value === 'number' || typeof value === 'boolean') return true
+      if (Array.isArray(value)) return value.length > 0
+      return Object.keys(value).length > 0
+    })
+
+  const attemptClose = () => {
+    if (!hasUnsavedChanges) {
+      onClose()
+      return
+    }
+
+    if (window.confirm("Kiritilgan ma'lumotlar saqlanmagan. Modalni yopishni xohlaysizmi?")) {
+      onClose()
+    }
+  }
 
   useEffect(() => {
     fetch('/api/lead-sources', { credentials: 'include' })
@@ -171,6 +206,18 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     void loadLeadStages()
   }, [])
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        attemptClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [hasUnsavedChanges, formData, customFieldValues, serviceTypeId, universityId, facultyId, programDegree, programId, newStageName, leadStages, serviceTypes])
+
   const handleCreateStage = async () => {
     const stageName = newStageName.trim()
     if (!stageName) {
@@ -204,8 +251,8 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.title && !formData.name) {
-      toast.error('Sarlavha yoki ismni kiriting')
+    if (!formData.title.trim() && !formData.firstName.trim() && !formData.lastName.trim()) {
+      toast.error('Sarlavha yoki ism-familyani kiriting')
       return
     }
 
@@ -219,7 +266,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     try {
       const payload = {
         title: formData.title || null,
-        name: formData.name || null,
+        firstName: formData.firstName || null,
+        lastName: formData.lastName || null,
+        name: [formData.firstName.trim(), formData.lastName.trim()].filter(Boolean).join(' ') || null,
         phone: formData.phone || null,
         email: formData.email || null,
         serviceTypeId: serviceTypeId || null,
@@ -248,14 +297,15 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-card w-full max-w-md rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 border border-border">
+      <div className="absolute inset-0" onClick={attemptClose} />
+      <div className="relative bg-card w-full max-w-2xl max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 border border-border flex flex-col">
         <div className="p-6 border-b border-border flex items-center justify-between bg-muted/50">
           <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
-          <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full hover:bg-muted">
+          <Button variant="ghost" size="icon" onClick={attemptClose} className="rounded-full hover:bg-muted">
             <X size={20} />
           </Button>
         </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
           <div className="space-y-1">
             <label className="text-xs font-bold text-muted-foreground uppercase">Sarlavha (Zarur)</label>
             <Input 
@@ -266,14 +316,25 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               className="bg-background border-border"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Mijoz ismi</label>
-            <Input 
-              placeholder="F.I.O" 
-              value={formData.name} 
-              onChange={e => setFormData({...formData, name: e.target.value})}
-              className="bg-background border-border"
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Ism</label>
+              <Input 
+                placeholder="Ism" 
+                value={formData.firstName} 
+                onChange={e => setFormData({...formData, firstName: e.target.value})}
+                className="bg-background border-border"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Familya</label>
+              <Input 
+                placeholder="Familya" 
+                value={formData.lastName} 
+                onChange={e => setFormData({...formData, lastName: e.target.value})}
+                className="bg-background border-border"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
@@ -458,7 +519,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           )}
 
           <div className="pt-4 flex gap-3">
-            <Button variant="outline" type="button" className="flex-1 border-border hover:bg-muted" onClick={onClose}>Bekor qilish</Button>
+            <Button variant="outline" type="button" className="flex-1 border-border hover:bg-muted" onClick={attemptClose}>Bekor qilish</Button>
             <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Saqlash

@@ -79,6 +79,8 @@ interface LeadStageOption {
 interface Lead {
   id: string
   title?: string
+  firstName?: string | null
+  lastName?: string | null
   name?: string
   phone?: string
   email?: string
@@ -128,6 +130,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
     return matchesDegree && matchesFaculty
   })
+  const leadDisplayName =
+    [lead?.firstName, lead?.lastName].filter(Boolean).join(' ').trim() ||
+    lead?.name ||
+    lead?.title ||
+    'Nomsiz lid'
 
   useEffect(() => {
     fetchLead()
@@ -151,6 +158,18 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   }, [leadId])
 
   const applyLeadSnapshot = (leadData: Lead) => {
+    const trimmedFirstName = leadData.firstName?.trim() || ''
+    const trimmedLastName = leadData.lastName?.trim() || ''
+
+    if (!trimmedFirstName && !trimmedLastName && leadData.name?.trim()) {
+      const [derivedFirstName, ...rest] = leadData.name.trim().split(/\s+/)
+      leadData = {
+        ...leadData,
+        firstName: derivedFirstName || '',
+        lastName: rest.join(' ') || '',
+      }
+    }
+
     setLead(leadData)
     setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
     setServiceTypeId(leadData.serviceTypeId || '')
@@ -279,7 +298,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         method: 'PATCH',
         body: JSON.stringify({
           title: lead.title || '',
-          name: lead.name || '',
+          firstName: lead.firstName || null,
+          lastName: lead.lastName || null,
+          name: [lead.firstName?.trim(), lead.lastName?.trim()].filter(Boolean).join(' ') || lead.name || '',
           phone: lead.phone || '',
           email: lead.email || null,
           status: lead.status,
@@ -387,7 +408,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
             <div>
               <h2 className="font-bold text-foreground uppercase tracking-tight line-clamp-1">
-                {lead?.title || lead?.name || 'Nomsiz lid'}
+                {lead?.title || leadDisplayName}
               </h2>
               <p className="text-[11px] text-muted-foreground font-medium">Lid ID: {lead?.id}</p>
             </div>
@@ -416,13 +437,23 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">Asosiy maʼlumotlar</h3>
               <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">F.I.O</label>
-                  <Input 
-                    value={lead?.name || ''} 
-                    onChange={(e) => lead && setLead({...lead, name: e.target.value})}
-                    className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Ism</label>
+                    <Input 
+                      value={lead?.firstName || ''} 
+                      onChange={(e) => lead && setLead({...lead, firstName: e.target.value})}
+                      className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Familya</label>
+                    <Input 
+                      value={lead?.lastName || ''} 
+                      onChange={(e) => lead && setLead({...lead, lastName: e.target.value})}
+                      className="h-9 text-sm focus-visible:ring-primary bg-background border-border"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-muted-foreground uppercase">Telefon</label>

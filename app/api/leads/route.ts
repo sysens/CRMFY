@@ -26,6 +26,8 @@ export const dynamic = "force-dynamic"
 
 const leadCreateSchema = z.object({
   title: z.string().trim().max(255).optional().nullable(),
+  firstName: z.string().trim().max(255).optional().nullable(),
+  lastName: z.string().trim().max(255).optional().nullable(),
   name: z.string().trim().max(255).optional().nullable(),
   phone: z.string().trim().max(50).optional().nullable(),
   email: z.string().trim().email().max(255).optional().nullable(),
@@ -53,6 +55,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     const {
       title,
+      firstName,
+      lastName,
       name,
       phone,
       email,
@@ -65,6 +69,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       status,
       customFields = [],
     } = parsedBody.data
+    const sanitizedFirstName = firstName ? sanitizeText(firstName) : null
+    const sanitizedLastName = lastName ? sanitizeText(lastName) : null
+    const sanitizedLegacyName = name ? sanitizeText(name) : null
+    const fullName = [sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || sanitizedLegacyName
     const normalizedStatus = typeof status === "string"
       ? normalizeLeadStageId(status) ?? status.trim()
       : undefined
@@ -128,7 +136,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const lead = await leadService.create({
       workspaceId: auth.workspace.id,
       title: title ? sanitizeText(title) : null,
-      name: name ? sanitizeText(name) : null,
+      firstName: sanitizedFirstName,
+      lastName: sanitizedLastName,
+      name: fullName || null,
       phone: phone ? sanitizePhoneNumber(phone) : null,
       email: email ? sanitizeEmail(email) : null,
       serviceTypeId: serviceType.id,
