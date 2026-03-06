@@ -208,6 +208,10 @@ export function InboxPage() {
       const currentSelected = selectedIdRef.current ?? selectedId
       const direction = event.message?.direction === 'out' ? 'out' : 'in'
       const isIncoming = direction === 'in'
+      const previousConversation = conversationsRef.current.find(
+        (item) => item.id === event.conversationId
+      )
+      const hadUnreadBefore = (previousConversation?.unreadCount ?? 0) > 0
 
       const existsInList = applyRealtimeMessage({
         conversationId: event.conversationId,
@@ -258,6 +262,12 @@ export function InboxPage() {
       }
 
       if (isIncoming) {
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
+        return
+      }
+
+      if (hadUnreadBefore && existsInList) {
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
         void globalMutate(INBOX_UNREAD_KEY)
       }

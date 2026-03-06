@@ -153,7 +153,9 @@ export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptio
 
           const shouldIncrementUnread = isIncoming && selectedConversationId !== conversationId
           const nextUnreadCount =
-            selectedConversationId === conversationId
+            direction === 'out'
+              ? 0
+              : selectedConversationId === conversationId
               ? 0
               : shouldIncrementUnread
                 ? current.unreadCount + 1

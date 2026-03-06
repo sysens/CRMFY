@@ -13,6 +13,7 @@ import { broadcastRealtime } from '../../realtime'
 import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
 import { telegramMediaQueue } from '../../queue'
+import { resetConversationUnreadCountByConversationId } from '../../inbox/read-state'
 import { getPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
@@ -265,6 +266,11 @@ export async function handleIncomingTelegramMessage(
         await prisma.conversation.update({
           where: { id: existing.id },
           data: { lastMessageAt: messageAt },
+        })
+        await resetConversationUnreadCountByConversationId({
+          workspaceId,
+          conversationId: existing.id,
+          source: 'telegram_outgoing_activity',
         })
         void invalidateConversationsCache(workspaceId)
         void broadcastRealtime(workspaceId, {

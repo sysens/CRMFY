@@ -20,8 +20,52 @@ interface MarkOutboundMessagesReadInput {
   source: string
 }
 
+interface ResetConversationUnreadByIdInput {
+  workspaceId: string
+  conversationId: string
+  source: string
+}
+
 function normalizeIdList(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter((value) => value.length > 0))]
+}
+
+async function applyUnreadReset(params: {
+  workspaceId: string
+  conversationId: string
+  unreadCount: number | null
+  source: string
+  channelAccountId?: string
+  externalChatIds?: string[]
+}): Promise<string> {
+  if ((params.unreadCount ?? 0) === 0) {
+    return params.conversationId
+  }
+
+  await prisma.conversation.update({
+    where: { id: params.conversationId },
+    data: { unreadCount: 0 },
+  })
+
+  await Promise.all([
+    broadcastConversationUpdated(params.workspaceId, params.conversationId, {
+      unreadCount: 0,
+    }),
+    invalidateConversationsCache(params.workspaceId),
+  ])
+
+  logger.info(
+    {
+      workspaceId: params.workspaceId,
+      channelAccountId: params.channelAccountId,
+      externalChatIds: params.externalChatIds,
+      conversationId: params.conversationId,
+      source: params.source,
+    },
+    "Conversation unread count reset"
+  )
+
+  return params.conversationId
 }
 
 export async function resetConversationUnreadCount(
@@ -57,33 +101,48 @@ export async function resetConversationUnreadCount(
     return null
   }
 
-  if ((conversation.unreadCount ?? 0) === 0) {
-    return conversation.id
-  }
+  return applyUnreadReset({
+    workspaceId: input.workspaceId,
+    channelAccountId: input.channelAccountId,
+    externalChatIds,
+    conversationId: conversation.id,
+    unreadCount: conversation.unreadCount,
+    source: input.source,
+  })
+}
 
-  await prisma.conversation.update({
-    where: { id: conversation.id },
-    data: { unreadCount: 0 },
+export async function resetConversationUnreadCountByConversationId(
+  input: ResetConversationUnreadByIdInput
+): Promise<string | null> {
+  const conversation = await prisma.conversation.findFirst({
+    where: {
+      id: input.conversationId,
+      workspaceId: input.workspaceId,
+    },
+    select: {
+      id: true,
+      unreadCount: true,
+    },
   })
 
-  await Promise.all([
-    broadcastConversationUpdated(input.workspaceId, conversation.id, {
-      unreadCount: 0,
-    }),
-    invalidateConversationsCache(input.workspaceId),
-  ])
+  if (!conversation) {
+    logger.debug(
+      {
+        workspaceId: input.workspaceId,
+        conversationId: input.conversationId,
+        source: input.source,
+      },
+      "Conversation not found for direct unread reset"
+    )
+    return null
+  }
 
-  logger.info(
-    {
-      workspaceId: input.workspaceId,
-      channelAccountId: input.channelAccountId,
-      conversationId: conversation.id,
-      source: input.source,
-    },
-    "Conversation unread count reset"
-  )
-
-  return conversation.id
+  return applyUnreadReset({
+    workspaceId: input.workspaceId,
+    conversationId: conversation.id,
+    unreadCount: conversation.unreadCount,
+    source: input.source,
+  })
 }
 
 export async function markOutboundMessagesRead(

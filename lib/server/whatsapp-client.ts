@@ -18,7 +18,11 @@ import { usePrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
 import { uploadMediaBufferToR2 } from "./media-storage"
-import { markOutboundMessagesRead, resetConversationUnreadCount } from "./inbox/read-state"
+import {
+  markOutboundMessagesRead,
+  resetConversationUnreadCount,
+  resetConversationUnreadCountByConversationId,
+} from "./inbox/read-state"
 
 interface WhatsAppSendResult {
   key: {
@@ -648,6 +652,14 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
             callDurationSeconds: callDurationSeconds ?? undefined,
           },
         })
+
+        if (isOutgoingMessage) {
+          await resetConversationUnreadCountByConversationId({
+            workspaceId,
+            conversationId: conversation.id,
+            source: "whatsapp_outgoing_activity",
+          })
+        }
 
         if (!isOutgoingMessage) {
           await recordTimelineEvent({
