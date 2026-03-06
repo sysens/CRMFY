@@ -38,6 +38,8 @@ declare global {
   var __prismaWarmupDone: boolean | undefined
   var __readReplica: PrismaClient | undefined
   var __circuitBreaker: CircuitBreaker | undefined
+  var __prismaCleanupRegistered: boolean | undefined
+  var __prismaWarmupIntervalStarted: boolean | undefined
   /** Log "Database connected" faqat bir marta (Next.js dev da route almashtirganda qayta log chiqmasin) */
   var __prismaConnectionLogged: boolean | undefined
   var __prismaWarmupLogged: boolean | undefined
@@ -276,6 +278,44 @@ async function warmupConnection(client: PrismaClient): Promise<void> {
   }
 }
 
+function attachSlowQueryLogger(client: PrismaClient): void {
+  if (IS_PRODUCTION) return
+
+  const prismaExtended = client as PrismaClient & {
+    $on?: (event: string, callback: (e: PrismaQueryEvent) => void) => void
+  }
+
+  prismaExtended.$on?.("query", (e: PrismaQueryEvent) => {
+    if (e.duration > 500) {
+      logger.warn(
+        {
+          query: e.query?.substring(0, 200),
+          duration: e.duration,
+          params: e.params?.substring(0, 100),
+        },
+        "Slow query detected"
+      )
+    }
+  })
+}
+
+function ensureProductionWarmupInterval(client: PrismaClient): void {
+  if (!IS_NEON || !IS_PRODUCTION || global.__prismaWarmupIntervalStarted) return
+
+  const WARMUP_INTERVAL = 4 * 60 * 1000
+  setInterval(async () => {
+    try {
+      await client.$queryRaw`SELECT 1`
+      logger.debug("Database warmup query executed")
+    } catch (error) {
+      logger.warn({ err: error }, "Database warmup query failed")
+    }
+  }, WARMUP_INTERVAL)
+
+  global.__prismaWarmupIntervalStarted = true
+  logger.info(`Database warmup interval started (${WARMUP_INTERVAL / 1000}s)`)
+}
+
 const createPrismaClient = (isReadReplica = false): PrismaClient => {
   const connectionUrl = buildConnectionUrl(isReadReplica)
 
@@ -319,6 +359,11 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
     client = baseClient.$extends(withOptimize({ apiKey: optimizeApiKey })) as PrismaClient
   }
 
+  attachSlowQueryLogger(baseClient)
+  if (!isReadReplica) {
+    ensureProductionWarmupInterval(baseClient)
+  }
+
   baseClient
     .$connect()
     .then(() => {
@@ -336,19 +381,51 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
   return client
 }
 
-export const prisma: PrismaClient = global.__prisma ?? createPrismaClient()
+let prismaClient: PrismaClient | undefined = global.__prisma
+let readReplicaClient: PrismaClient | undefined = global.__readReplica
 
-export const readReplica: PrismaClient =
-  process.env.DATABASE_READ_REPLICA_URL
-    ? global.__readReplica ?? createPrismaClient(true)
-    : prisma
-
-if (!IS_PRODUCTION) {
-  global.__prisma = prisma
-  if (process.env.DATABASE_READ_REPLICA_URL) {
-    global.__readReplica = readReplica
+function getPrismaClient(): PrismaClient {
+  if (prismaClient) {
+    return prismaClient
   }
+
+  prismaClient = createPrismaClient()
+  if (!IS_PRODUCTION) {
+    global.__prisma = prismaClient
+  }
+
+  return prismaClient
 }
+
+function getReadReplicaClient(): PrismaClient {
+  if (!process.env.DATABASE_READ_REPLICA_URL) {
+    return getPrismaClient()
+  }
+
+  if (readReplicaClient) {
+    return readReplicaClient
+  }
+
+  readReplicaClient = createPrismaClient(true)
+  if (!IS_PRODUCTION) {
+    global.__readReplica = readReplicaClient
+  }
+
+  return readReplicaClient
+}
+
+function createLazyPrismaClient(getClient: () => PrismaClient): PrismaClient {
+  return new Proxy({} as PrismaClient, {
+    get(_target, prop) {
+      const client = getClient()
+      const value = client[prop as keyof PrismaClient]
+      return typeof value === "function" ? value.bind(client) : value
+    },
+  })
+}
+
+export const prisma: PrismaClient = createLazyPrismaClient(getPrismaClient)
+export const readReplica: PrismaClient = createLazyPrismaClient(getReadReplicaClient)
 
 interface PrismaQueryEvent {
   query: string
@@ -380,15 +457,15 @@ export function getPoolConfig(): PoolConfig & { isServerless: boolean } {
 }
 
 export function getReadReplica(): PrismaClient {
-  return readReplica
+  return getReadReplicaClient()
 }
 
 export function getReadClient(): PrismaClient {
-  return readReplica
+  return getReadReplicaClient()
 }
 
 export async function readQuery<T>(queryFn: (client: PrismaClient) => Promise<T>): Promise<T> {
-  return withRetry(() => queryFn(readReplica), "readQuery")
+  return withRetry(() => queryFn(getReadReplicaClient()), "readQuery")
 }
 
 export function getCircuitBreakerStatus(): { state: string; failures: number; canRetry: boolean } {
@@ -400,36 +477,26 @@ export function getCircuitBreakerStatus(): { state: string; failures: number; ca
   }
 }
 
-if (IS_NEON && IS_PRODUCTION) {
-  const WARMUP_INTERVAL = 4 * 60 * 1000
-  setInterval(async () => {
-    try {
-      await prisma.$queryRaw`SELECT 1`
-      logger.debug("Database warmup query executed")
-    } catch (error) {
-      logger.warn({ err: error }, "Database warmup query failed")
-    }
-  }, WARMUP_INTERVAL)
-  logger.info(`Database warmup interval started (${WARMUP_INTERVAL / 1000}s)`)
-}
-
 if (typeof process !== "undefined") {
-  const cleanup = async () => {
-    logger.info("Disconnecting from database...")
-    await Promise.all([
-      prisma.$disconnect(),
-      readReplica !== prisma ? readReplica.$disconnect() : Promise.resolve(),
-    ])
+  if (!global.__prismaCleanupRegistered) {
+    global.__prismaCleanupRegistered = true
+
+    const cleanup = async () => {
+      if (!prismaClient && !readReplicaClient) return
+
+      logger.info("Disconnecting from database...")
+      const clients = Array.from(new Set([prismaClient, readReplicaClient].filter(Boolean)))
+      await Promise.all(clients.map((client) => client!.$disconnect()))
+    }
+
+    process.on("beforeExit", cleanup)
+    process.on("SIGINT", async () => {
+      await cleanup()
+      process.exit(0)
+    })
+    process.on("SIGTERM", async () => {
+      await cleanup()
+      process.exit(0)
+    })
   }
-
-  process.on("beforeExit", cleanup)
-  process.on("SIGINT", async () => {
-    await cleanup()
-    process.exit(0)
-  })
-  process.on("SIGTERM", async () => {
-    await cleanup()
-    process.exit(0)
-  })
 }
-

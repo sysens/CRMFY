@@ -26,6 +26,12 @@ const imageHost =
     ? new URL(process.env.NEXT_PUBLIC_API_URL).hostname
     : null;
 
+const shouldUploadSentrySourceMaps =
+  process.env.SENTRY_UPLOAD_SOURCEMAPS === "true" &&
+  Boolean(process.env.SENTRY_AUTH_TOKEN) &&
+  Boolean(process.env.SENTRY_ORG) &&
+  Boolean(process.env.SENTRY_PROJECT);
+
 const nextConfig: NextConfig = {
   compress: true,
   images: {
@@ -87,15 +93,16 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  org: "CRMFY",
+  org: process.env.SENTRY_ORG || "CRMFY",
 
-  project: "crmfy",
+  project: process.env.SENTRY_PROJECT || "crmfy",
 
   silent: !process.env.CI,
 
   widenClientFileUpload: true,
 
   sourcemaps: {
+    disable: !shouldUploadSentrySourceMaps,
     ignore: [
       '**/page_client-reference-manifest.js',
       '**/route_client-reference-manifest.js',
