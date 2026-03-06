@@ -89,6 +89,9 @@ model University {
   faculties     Faculty[]
   programs      Program[]
   applications  Application[]
+  preferredByContacts Contact[] @relation("ContactUniversityPreference")
+  preferredByDeals    Deal[]    @relation("DealUniversityPreference")
+  preferredByLeads    Lead[]    @relation("LeadUniversityPreference")
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -104,6 +107,9 @@ model Faculty {
 
   university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
   programs   Program[]
+  preferredByContacts Contact[] @relation("ContactFacultyPreference")
+  preferredByDeals    Deal[]    @relation("DealFacultyPreference")
+  preferredByLeads    Lead[]    @relation("LeadFacultyPreference")
 
   @@unique([universityId, name])
   @@index([universityId])
@@ -128,6 +134,9 @@ model Program {
   university    University    @relation(fields: [universityId], references: [id], onDelete: Cascade)
   faculty       Faculty?      @relation(fields: [facultyId], references: [id], onDelete: SetNull)
   applications  Application[]
+  preferredByContacts Contact[] @relation("ContactProgramPreference")
+  preferredByDeals    Deal[]    @relation("DealProgramPreference")
+  preferredByLeads    Lead[]    @relation("LeadProgramPreference")
 
   @@unique([universityId, name, degree])
   @@index([universityId])

@@ -13,10 +13,14 @@ import {
 } from "@/lib/server/custom-fields"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { sanitizeText, sanitizeEmail, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import { isValidLeadStage } from "@/lib/server/lead-stages"
 import { serializeEntitiesWithCustomFields, serializeEntityWithCustomFields } from "@/lib/server/serialization"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 export const dynamic = "force-dynamic"
 
@@ -25,6 +29,10 @@ const leadCreateSchema = z.object({
   name: z.string().trim().max(255).optional().nullable(),
   phone: z.string().trim().max(50).optional().nullable(),
   email: z.string().trim().email().max(255).optional().nullable(),
+  serviceTypeId: z.string().trim().min(1).optional().nullable(),
+  universityId: z.string().trim().min(1).optional().nullable(),
+  facultyId: z.string().trim().min(1).optional().nullable(),
+  programId: z.string().trim().min(1).optional().nullable(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional().nullable(),
   status: z.string().trim().min(1).max(128).optional(),
@@ -43,7 +51,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Invalid body", parsedBody.error.flatten())
     }
 
-    const { title, name, phone, email, leadSourceId, ownerId, status, customFields = [] } = parsedBody.data
+    const {
+      title,
+      name,
+      phone,
+      email,
+      serviceTypeId,
+      universityId,
+      facultyId,
+      programId,
+      leadSourceId,
+      ownerId,
+      status,
+      customFields = [],
+    } = parsedBody.data
     const normalizedStatus = typeof status === "string" ? status.trim() : undefined
     if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
       return badRequest("Lead bosqichi topilmadi")
@@ -84,11 +105,22 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       scopedLeadSourceId = leadSource.id
     }
 
+    const serviceType = await resolveServiceTypeContext({
+      workspaceId: auth.workspace.id,
+      serviceTypeId,
+    })
+    const educationPreference = await resolveEducationPreference({
+      workspaceId: auth.workspace.id,
+      universityId,
+      facultyId,
+      programId,
+    })
+
     await assertRequiredCustomFields({
       workspaceId: auth.workspace.id,
       entityType: CustomFieldEntityType.lead,
       values: customFields,
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
 
     const lead = await leadService.create({
@@ -97,6 +129,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       name: name ? sanitizeText(name) : null,
       phone: phone ? sanitizePhoneNumber(phone) : null,
       email: email ? sanitizeEmail(email) : null,
+      serviceTypeId: serviceType.id,
+      universityId: educationPreference.universityId,
+      facultyId: educationPreference.facultyId,
+      programId: educationPreference.programId,
       leadSourceId: scopedLeadSourceId,
       ownerId: finalOwnerId,
       status: normalizedStatus,
@@ -108,7 +144,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         entityType: CustomFieldEntityType.lead,
         entityId: lead.id,
         values: customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey: serviceType.key,
       })
     }
 
@@ -120,6 +156,12 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     return jsonSuccess(serializedLead ?? lead)
   } catch (err) {
+    if (err instanceof Error) {
+      const preferenceError = getEntityPreferenceErrorMessage(err)
+      if (preferenceError !== "Invalid entity preference input") {
+        return badRequest(preferenceError)
+      }
+    }
     if (err instanceof Error && err.name === "CustomFieldValidationError") {
       return badRequest(getCustomFieldValidationMessage(err))
     }

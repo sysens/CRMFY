@@ -15,8 +15,15 @@ vi.mock('@/lib/server/auth', () => ({
   hashToken: vi.fn(),
 }))
 
+vi.mock('@/lib/server/logger', () => ({
+  logger: {
+    error: vi.fn(),
+  },
+}))
+
 import { prisma } from '@/lib/server/db'
 import { hashToken } from '@/lib/server/auth'
+import { logger } from '@/lib/server/logger'
 
 const mockPrisma = {
   user: {
@@ -26,6 +33,7 @@ const mockPrisma = {
 }
 
 const mockHashToken = hashToken as Mock
+const mockLoggerError = logger.error as Mock
 
 describe('Verify Email API', () => {
   beforeEach(() => {
@@ -113,7 +121,7 @@ describe('Verify Email API', () => {
       mockHashToken.mockReturnValue('hashed-token-456')
     })
 
-    it('should successfully verify email and redirect to dashboard', async () => {
+    it('should successfully verify email and redirect to settings', async () => {
       const mockRequest = createMockRequest('https://example.com/api/auth/verify-email?token=valid-token')
       const mockUser = {
         id: 'user-123',
@@ -133,7 +141,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://example.com/dashboard/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://example.com/settings?success=Email%20tasdiqlandi')
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-123' },
@@ -166,7 +174,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://example.com/dashboard/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://example.com/settings?success=Email%20tasdiqlandi')
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-456' },
@@ -196,16 +204,12 @@ describe('Verify Email API', () => {
       const dbError = new Error('Database connection failed')
       mockPrisma.user.update.mockRejectedValue(dbError)
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
       expect(result.headers.get('location')).toBe('https://example.com/login?error=Verification%20failed')
 
-      expect(consoleSpy).toHaveBeenCalledWith('Email verification error:', dbError)
-
-      consoleSpy.mockRestore()
+      expect(mockLoggerError).toHaveBeenCalledWith({ err: dbError }, 'Email verification error')
     })
 
     it('should handle Prisma-specific errors', async () => {
@@ -219,16 +223,12 @@ describe('Verify Email API', () => {
       const prismaError = { code: 'P1001', message: 'Database connection failed' }
       mockPrisma.user.update.mockRejectedValue(prismaError)
 
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
       expect(result.headers.get('location')).toBe('https://example.com/login?error=Verification%20failed')
 
-      expect(consoleSpy).toHaveBeenCalledWith('Email verification error:', prismaError)
-
-      consoleSpy.mockRestore()
+      expect(mockLoggerError).toHaveBeenCalledWith({ err: prismaError }, 'Email verification error')
     })
   })
 
@@ -309,7 +309,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://test.example.com/dashboard/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://test.example.com/settings?success=Email%20tasdiqlandi')
     })
   })
 })

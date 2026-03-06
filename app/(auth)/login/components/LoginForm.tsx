@@ -46,6 +46,7 @@ export function LoginForm() {
   const searchParams = useSearchParams()
   const returnUrl = searchParams?.get('returnUrl')?.trim() || DEFAULT_RETURN_URL
   const submitAttempted = useRef<boolean>(false)
+  const resetToastShown = useRef(false)
 
   // CSRF Token
   const { csrfToken, csrfError, csrfLoading, fetchCsrfToken } = useCsrfToken()
@@ -124,6 +125,14 @@ export function LoginForm() {
     window.addEventListener('storage-quota-exceeded', handleQuotaExceeded)
     return () => window.removeEventListener('storage-quota-exceeded', handleQuotaExceeded)
   }, [])
+
+  useEffect(() => {
+    if (resetToastShown.current) return
+    if (searchParams?.get('reset') !== 'success') return
+
+    resetToastShown.current = true
+    toast.success("Parol yangilandi. Endi yangi parol bilan kiring.")
+  }, [searchParams])
 
   // Clear errors on input change
   useEffect(() => {

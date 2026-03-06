@@ -7,6 +7,32 @@ const DEAL_INCLUDE = {
   contact: true,
   owner: true,
   leadSourceRef: true,
+  serviceType: {
+    select: {
+      id: true,
+      key: true,
+      name: true,
+    },
+  },
+  university: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  faculty: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  program: {
+    select: {
+      id: true,
+      name: true,
+      degree: true,
+    },
+  },
 }
 
 export async function serializeDeal(workspaceId: string, dealId: string) {

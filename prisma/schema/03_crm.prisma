@@ -8,6 +8,10 @@ model Contact {
   workspaceId   String
   branchId      String?
   ownerId       String?
+  serviceTypeId String?
+  universityId  String?
+  facultyId     String?
+  programId     String?
   name          String?
   phone         String?
   email         String?
@@ -35,6 +39,10 @@ model Contact {
 
   leadSource    LeadSource?       @relation("ContactLeadSource", fields: [leadSourceId], references: [id])
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
+  serviceType   ServiceType?      @relation("ServiceTypeContacts", fields: [serviceTypeId], references: [id], onDelete: SetNull)
+  university    University?       @relation("ContactUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
+  faculty       Faculty?          @relation("ContactFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
+  program       Program?          @relation("ContactProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
   workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   branch        Branch?           @relation(fields: [branchId], references: [id])
   identities    ContactIdentity[]
@@ -55,6 +63,10 @@ model Contact {
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([workspaceId, deletedAt, archivedAt])
   @@index([workspaceId, leadSourceId])
+  @@index([workspaceId, serviceTypeId])
+  @@index([workspaceId, universityId])
+  @@index([workspaceId, facultyId])
+  @@index([workspaceId, programId])
   @@index([branchId])
   @@index([ownerId])
 }
@@ -126,6 +138,10 @@ model Deal {
   stageId       String
   contactId     String?
   ownerId       String?
+  serviceTypeId String?
+  universityId  String?
+  facultyId     String?
+  programId     String?
   leadId        String?
   title         String
   valueCents    Int            @default(0)
@@ -148,6 +164,10 @@ model Deal {
 
   conversations Conversation[]
   contact       Contact?       @relation(fields: [contactId], references: [id])
+  serviceType   ServiceType?   @relation("ServiceTypeDeals", fields: [serviceTypeId], references: [id], onDelete: SetNull)
+  university    University?    @relation("DealUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
+  faculty       Faculty?       @relation("DealFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
+  program       Program?       @relation("DealProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
   lead          Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
   leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [leadSourceId], references: [id], onDelete: SetNull)
   owner         User?          @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
@@ -176,6 +196,10 @@ model Deal {
   @@index([leadId])
   @@index([workspaceId, contactId])
   @@index([workspaceId, leadId])
+  @@index([workspaceId, serviceTypeId])
+  @@index([workspaceId, universityId])
+  @@index([workspaceId, facultyId])
+  @@index([workspaceId, programId])
 }
 
 model Lead {
@@ -183,6 +207,10 @@ model Lead {
   workspaceId   String
   ownerId       String?
   contactId     String?
+  serviceTypeId String?
+  universityId  String?
+  facultyId     String?
+  programId     String?
   title         String?
   name          String?
   phone         String?
@@ -200,6 +228,10 @@ model Lead {
 
   leadSource    LeadSource? @relation("LeadSourceLeads", fields: [leadSourceId], references: [id], onDelete: SetNull)
   owner         User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  serviceType   ServiceType? @relation("ServiceTypeLeads", fields: [serviceTypeId], references: [id], onDelete: SetNull)
+  university    University?  @relation("LeadUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
+  faculty       Faculty?     @relation("LeadFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
+  program       Program?     @relation("LeadProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
   workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contact       Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
   notes         Note[]
@@ -213,6 +245,10 @@ model Lead {
   @@index([leadSourceId])
   @@index([status])
   @@index([workspaceId, status, deletedAt])
+  @@index([workspaceId, serviceTypeId])
+  @@index([workspaceId, universityId])
+  @@index([workspaceId, facultyId])
+  @@index([workspaceId, programId])
 }
 
 model Task {

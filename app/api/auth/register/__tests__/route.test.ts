@@ -49,13 +49,18 @@ vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(),
 }))
 
+vi.mock('@/lib/server/custom-roles', () => ({
+  ensureWorkspaceAdminRole: vi.fn(),
+}))
+
 import { prisma } from '@/lib/server/db'
-import { hashPassword, setSessionCookie, createSession } from '@/lib/server/auth'
+import { hashPassword, createSession } from '@/lib/server/auth'
 import { isAllowedEmailDomain } from '@/lib/email-validation'
 import { validatePassword } from '@/lib/server/password-policy'
 import { rateLimit, getIP } from '@/lib/server/rate-limit'
 import { createAuditLog } from '@/lib/server/audit-logger'
 import { validateCsrfToken } from '@/lib/server/csrf'
+import { ensureWorkspaceAdminRole } from '@/lib/server/custom-roles'
 
 const mockPrisma = {
   user: {
@@ -72,7 +77,6 @@ const mockPrisma = {
 }
 
 const mockHashPassword = hashPassword as Mock
-const mockSetSessionCookie = setSessionCookie as Mock
 const mockCreateSession = createSession as Mock
 const mockIsAllowedEmailDomain = isAllowedEmailDomain as Mock
 const mockValidatePassword = validatePassword as Mock
@@ -80,6 +84,7 @@ const mockRateLimit = rateLimit as Mock
 const mockGetIP = getIP as Mock
 const mockCreateAuditLog = createAuditLog as Mock
 const mockValidateCsrfToken = validateCsrfToken as Mock
+const mockEnsureWorkspaceAdminRole = ensureWorkspaceAdminRole as Mock
 
 function createMockRequest(body: Record<string, unknown>): NextRequest {
   const req = new NextRequest('http://localhost/api/auth/register', {
@@ -94,6 +99,7 @@ describe('Register API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockValidateCsrfToken.mockResolvedValue({ valid: true })
+    mockEnsureWorkspaceAdminRole.mockResolvedValue({ id: 'role-admin' })
   })
 
   describe('Rate Limiting', () => {

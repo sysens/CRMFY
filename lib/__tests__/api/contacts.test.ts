@@ -40,8 +40,71 @@ vi.mock('@/lib/server/auth', () => ({
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
+  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
   isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+}))
+
+vi.mock('@/lib/server/rate-limit', () => ({
+  checkRateLimit: vi.fn(() => Promise.resolve({ allowed: true })),
+  getIP: vi.fn(() => '127.0.0.1'),
+}))
+
+vi.mock('@/lib/server/permissions', () => ({
+  hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
+  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
+  checkPermission: vi.fn(async (req: NextRequest) => {
+    const { getAuth } = await import('@/lib/server/auth')
+    const auth = await getAuth(req)
+    if (!auth) return { error: 'Unauthorized', status: 401 as const }
+    return { auth }
+  }),
+}))
+
+vi.mock('@/lib/server/services/contact/contact.service', () => ({
+  contactService: {
+    findMany: vi.fn(() => Promise.resolve({
+      data: [{ id: 'c1', name: 'John', email: 'john@test.com', phone: '+998901234567' }],
+      pagination: { total: 1, page: 1, limit: 50, totalPages: 1, nextCursor: null, hasMore: false },
+    })),
+  },
+}))
+
+vi.mock('@/lib/server/contacts', () => ({
+  IdentityConflictError: class IdentityConflictError extends Error {},
+  assertNoIdentifierConflicts: vi.fn(() => Promise.resolve()),
+  findContactByIdentifiers: vi.fn(() => Promise.resolve(null)),
+  normalizeEmail: vi.fn((value: string | null | undefined) => value ?? null),
+  normalizePhone: vi.fn((value: string | null | undefined) => value ?? null),
+  formatName: vi.fn((value: string | null | undefined) => value ?? null),
+  upsertIdentitiesForContact: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/custom-fields', () => ({
+  assertRequiredCustomFields: vi.fn(() => Promise.resolve()),
+  getCustomFieldValidationMessage: vi.fn(() => 'Custom field validation failed'),
+  upsertCustomFieldValues: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/db/cache', () => ({
+  invalidateEntityCache: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/lead-sources', () => ({
+  ensureLeadSource: vi.fn(() => Promise.resolve({ id: 'source-1', slug: 'manual', name: 'Manual' })),
+  getLeadSourceByIdOrSlug: vi.fn(() => Promise.resolve(null)),
+  slugifyLeadSource: vi.fn((value: string) => value.toLowerCase().trim()),
+}))
+
+vi.mock('@/lib/server/events', () => ({
+  recordTimelineEvent: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/audit-logger', () => ({
+  createAuditLog: vi.fn(() => Promise.resolve()),
+  AuditAction: {
+    CREATE: 'CREATE',
+    UPDATE: 'UPDATE',
+  },
 }))
 
 describe('Contacts API', () => {

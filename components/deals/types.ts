@@ -79,6 +79,10 @@ export interface Deal {
   title: string
   pipelineId: string
   stageId: string
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   valueCents: number
   currency: string
   createdAt: Date | string
@@ -94,6 +98,10 @@ export interface Deal {
   stage?: Stage
   contact?: ContactRef | null
   owner?: OwnerRef | null
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string } | null
   leadSource?: string | null
   leadSourceId?: string | null
   customFields: CustomFieldValue[]

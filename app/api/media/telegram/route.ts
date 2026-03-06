@@ -324,10 +324,8 @@ async function handleMTProtoMedia(
         { status: isExpired ? 410 : 500, headers: rateLimitHeaders }
       )
     }
-    console.log("resulturlmedia", result.url)
     // ✅ Return R2 URL - redirect to it va cache'ga yozish (keyingi so'rovlar tez)
     if (result.url) {
-      logger.info({ resultUrl: result.url }, "Debug media R2 url")
       await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err) => {
         logger.warn({ err, cacheKey }, "Failed to cache media R2 URL")
       })
@@ -378,13 +376,10 @@ async function handleMTProtoMedia(
 
       logger.debug({ requestId, url: result.url }, "Media download successful, redirecting to R2")
       return NextResponse.redirect(result.url, { headers: rateLimitHeaders })
-    }else{
+    } else {
       logger.error({ requestId }, "No media URL returned from service")
       return NextResponse.json({ error: "No media URL returned from service" }, { status: 500, headers: rateLimitHeaders })
     }
-
-    logger.error({ requestId }, "No media URL returned from service")
-    return NextResponse.json({ error: "No media URL returned" }, { status: 500, headers: rateLimitHeaders })
   } catch (error) {
     logger.error({ err: error, requestId }, "Media download exception")
     return NextResponse.json({ 
@@ -392,4 +387,3 @@ async function handleMTProtoMedia(
     }, { status: 504, headers: rateLimitHeaders })
   }
 }
-

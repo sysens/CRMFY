@@ -116,6 +116,9 @@ model ServiceType {
   updatedAt              DateTime                @updatedAt
   workspace              Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   customFieldDefinitions CustomFieldDefinition[]
+  contacts               Contact[]               @relation("ServiceTypeContacts")
+  deals                  Deal[]                  @relation("ServiceTypeDeals")
+  leads                  Lead[]                  @relation("ServiceTypeLeads")
 
   @@unique([workspaceId, key])
   @@unique([workspaceId, name])

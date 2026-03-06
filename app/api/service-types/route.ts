@@ -11,8 +11,21 @@ const createSchema = z.object({
 })
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
-    return forbidden("Missing permission: settings:view")
+  const canViewSettings = await hasResourceActionForAuth(auth, "settings", "view")
+  const canWorkWithEntities =
+    (await hasResourceActionForAuth(auth, "contacts", "view")) ||
+    (await hasResourceActionForAuth(auth, "contacts", "create")) ||
+    (await hasResourceActionForAuth(auth, "contacts", "edit")) ||
+    (await hasResourceActionForAuth(auth, "deals", "view")) ||
+    (await hasResourceActionForAuth(auth, "deals", "create")) ||
+    (await hasResourceActionForAuth(auth, "deals", "edit")) ||
+    (await hasResourceActionForAuth(auth, "leads", "view")) ||
+    (await hasResourceActionForAuth(auth, "leads", "create")) ||
+    (await hasResourceActionForAuth(auth, "leads", "edit")) ||
+    (await hasResourceActionForAuth(auth, "universities", "view"))
+
+  if (!(canViewSettings || canWorkWithEntities)) {
+    return forbidden("Missing permission to view service types")
   }
 
   const serviceTypes = await listServiceTypes(auth.workspace.id)

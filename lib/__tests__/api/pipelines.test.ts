@@ -63,8 +63,12 @@ vi.mock('@/lib/server/db', () => ({
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
+  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
   isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+}))
+
+vi.mock('@/lib/server/permissions', () => ({
+  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/lib/server/cache', () => ({
@@ -96,6 +100,54 @@ vi.mock('@/lib/server/logger', () => ({
 
 vi.mock('@/lib/server/tenant', () => ({
   requireRole: vi.fn(),
+}))
+
+vi.mock('@/lib/server/services', () => ({
+  pipelineService: {
+    listWithDefault: vi.fn(() => Promise.resolve([mockPipeline])),
+    create: vi.fn(() => Promise.resolve({
+      id: 'new-pipeline',
+      name: 'New Pipeline',
+      workspaceId: 'ws-1',
+      deletedAt: null,
+      createdAt: new Date(),
+    })),
+  },
+  stageService: {
+    getById: vi.fn((id: string) => Promise.resolve({
+      id,
+      name: 'Original Stage',
+      workspaceId: 'ws-1',
+      color: '#000000',
+      order: 1,
+      stageType: 'normal',
+      pipelineId: 'p1',
+      deletedAt: null,
+      createdAt: new Date(),
+      creatorId: null,
+      workspaceName: null,
+      pipelineName: null,
+      creatorName: null,
+      maxInactiveDays: 30,
+    })),
+    update: vi.fn((id: string, _workspaceId: string, data: { name?: string; color?: string; order?: number; stageType?: string }) => Promise.resolve({
+      id,
+      name: data.name ?? 'Original Stage',
+      workspaceId: 'ws-1',
+      color: data.color ?? '#000000',
+      order: data.order ?? 1,
+      stageType: data.stageType ?? 'normal',
+      pipelineId: 'p1',
+      deletedAt: null,
+      createdAt: new Date(),
+      creatorId: null,
+      workspaceName: null,
+      pipelineName: null,
+      creatorName: null,
+      maxInactiveDays: 30,
+    })),
+    delete: vi.fn(() => Promise.resolve()),
+  },
 }))
 
 // Full mock auth context

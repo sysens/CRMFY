@@ -60,7 +60,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
+  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
   isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
 }))
 
@@ -71,7 +71,8 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
-  hasPermission: vi.fn(() => true),
+  hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
+  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/lib/server/logger', () => ({
@@ -84,12 +85,14 @@ vi.mock('@/lib/server/logger', () => ({
 }))
 
 vi.mock('@/lib/server/services/dashboard', () => ({
-  fetchPipelineStats: vi.fn(() => Promise.resolve({ pipelines: [], allPipelines: [] })),
-  fetchTaskStats: vi.fn(() => Promise.resolve({ overdue: 0, dueToday: 0, upcoming: 0, completed: 0 })),
-  fetchManagerStats: vi.fn(() => Promise.resolve([])),
-  fetchLeadSourceStats: vi.fn(() => Promise.resolve([])),
-  fetchBranchStats: vi.fn(() => Promise.resolve({ branches: [], allBranches: [] })),
-  fetchTrendStats: vi.fn(() => Promise.resolve({
+  fetchDashboardStatsOptimized: vi.fn(() => Promise.resolve({
+    pipelines: [],
+    allPipelines: [],
+    tasks: { overdue: 0, dueToday: 0, upcoming: 0, completed: 0 },
+    managers: [],
+    leadSources: [],
+    branches: [],
+    allBranches: [],
     forecast: [],
     priorityStats: [],
     errorStats: [],

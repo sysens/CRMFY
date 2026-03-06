@@ -75,6 +75,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         archivedAt: true,
         createdAt: true,
         ownerId: true,
+        serviceTypeId: true,
+        universityId: true,
+        facultyId: true,
+        programId: true,
         leadSourceId: true,
         workspaceId: true,
         identities: {
@@ -99,6 +103,32 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
             id: true,
             name: true,
             slug: true,
+          },
+        },
+        serviceType: {
+          select: {
+            id: true,
+            key: true,
+            name: true,
+          },
+        },
+        university: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        faculty: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        program: {
+          select: {
+            id: true,
+            name: true,
+            degree: true,
           },
         },
       },

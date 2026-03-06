@@ -52,6 +52,10 @@ export interface Contact {
   id: string
   workspaceId: string
   ownerId: string | null
+  serviceTypeId: string | null
+  universityId: string | null
+  facultyId: string | null
+  programId: string | null
   name: string | null
   phone: string | null
   email: string | null
@@ -61,6 +65,10 @@ export interface Contact {
   identities: ContactIdentity[]
   owner: ContactOwner | null
   leadSource: { id: string; name: string; slug: string } | null
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string } | null
   customFields: CustomFieldValue[]
 }
 
@@ -74,6 +82,10 @@ export interface CreateContactPayload {
   name?: string
   phone?: string
   email?: string
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   ownerId?: string
   leadSourceId?: string
   customFields?: { fieldId: string; value: string | number | boolean | string[] | { url: string; text?: string } | null }[]
@@ -83,6 +95,10 @@ export interface UpdateContactPayload {
   name?: string
   phone?: string
   email?: string
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   ownerId?: string | null
   leadSourceId?: string | null
   archived?: boolean

@@ -9,6 +9,11 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
@@ -19,7 +24,6 @@ import { dealCreateSchema, dealSearchSchema } from "@/lib/validations/schemas"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { sanitizeSearchQuery } from "@/lib/server/sanitize"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 async function serializeDeal(workspaceId: string, dealId: string) {
@@ -95,6 +99,23 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
   }
 
+  let serviceType: Awaited<ReturnType<typeof resolveServiceTypeContext>>
+  let educationPreference: Awaited<ReturnType<typeof resolveEducationPreference>>
+  try {
+    serviceType = await resolveServiceTypeContext({
+      workspaceId,
+      serviceTypeId: body.serviceTypeId,
+    })
+    educationPreference = await resolveEducationPreference({
+      workspaceId,
+      universityId: body.universityId,
+      facultyId: body.facultyId,
+      programId: body.programId,
+    })
+  } catch (error) {
+    return badRequest(getEntityPreferenceErrorMessage(error))
+  }
+
   const stage = await prisma.stage.findFirst({
     where: { id: body.stageId, workspaceId },
   })
@@ -112,6 +133,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       data: {
         workspaceId,
         name: body.contactName.trim(),
+        serviceTypeId: serviceType.id,
+        universityId: educationPreference.universityId,
+        facultyId: educationPreference.facultyId,
+        programId: educationPreference.programId,
       },
     })
     contactId = contact.id
@@ -154,7 +179,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       workspaceId,
       entityType: CustomFieldEntityType.deal,
       values: body.customFields ?? [],
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
   } catch (error) {
     return badRequest(getCustomFieldValidationMessage(error))
@@ -167,6 +192,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       stageId: stage.id,
       contactId: contactId ?? undefined,
       ownerId,
+      serviceTypeId: serviceType.id,
+      universityId: educationPreference.universityId,
+      facultyId: educationPreference.facultyId,
+      programId: educationPreference.programId,
       title: body.title.charAt(0).toUpperCase() + body.title.slice(1),
       valueCents: body.valueCents ?? 0,
       currency: normalizeCurrencyForStorage(body.currency),
@@ -193,7 +222,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         entityType: CustomFieldEntityType.deal,
         entityId: deal.id,
         values: body.customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey: serviceType.key,
       })
     } catch (error) {
       return badRequest(getCustomFieldValidationMessage(error))

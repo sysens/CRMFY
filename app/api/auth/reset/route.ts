@@ -4,10 +4,12 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { clearSessionCookie, hashPassword, hashToken, invalidateAllUserSessions } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { validatePassword } from "@/lib/server/password-policy"
+import { checkRateLimit, getIP, getRateLimitHeaders } from "@/lib/server/rate-limit"
 
 const schema = z.object({
-  token: z.string().min(1),
-  password: z.string().min(8),
+  token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Invalid token"),
+  password: z.string().min(8).max(128),
 })
 
 export async function POST(req: NextRequest) {
@@ -15,13 +17,46 @@ export async function POST(req: NextRequest) {
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
+
+  const ip = getIP(req)
+  const ipLimiter = await checkRateLimit(`reset:ip:${ip}`, {
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 10,
+    keyPrefix: "ratelimit:auth:reset:ip",
+  })
+  const headers = getRateLimitHeaders(ipLimiter)
+
+  if (!ipLimiter.allowed) {
+    return NextResponse.json(
+      { error: `Too many requests. Please try again in ${ipLimiter.retryAfter || 60} seconds.` },
+      { status: 429, headers }
+    )
+  }
+
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400, headers })
   }
 
   const { token, password } = parsed.data
+  const passwordValidation = validatePassword(password)
+  if (!passwordValidation.valid) {
+    return NextResponse.json({ error: passwordValidation.error }, { status: 400, headers })
+  }
+
   const tokenHash = hashToken(token)
+  const tokenLimiter = await checkRateLimit(`reset:token:${tokenHash}`, {
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 5,
+    keyPrefix: "ratelimit:auth:reset:token",
+  })
+
+  if (!tokenLimiter.allowed) {
+    return NextResponse.json(
+      { error: `Too many attempts. Please try again in ${tokenLimiter.retryAfter || 60} seconds.` },
+      { status: 429, headers }
+    )
+  }
 
   const reset = await prisma.passwordResetToken.findFirst({
     where: {
@@ -32,7 +67,7 @@ export async function POST(req: NextRequest) {
   })
 
   if (!reset) {
-    return NextResponse.json({ error: "Invalid or expired token" }, { status: 400 })
+    return NextResponse.json({ error: "Invalid or expired token" }, { status: 400, headers })
   }
 
   const passwordHash = await hashPassword(password)
@@ -40,11 +75,24 @@ export async function POST(req: NextRequest) {
   await prisma.$transaction(async (tx) => {
     await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } })
     await tx.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } })
+    await tx.passwordResetToken.deleteMany({
+      where: {
+        userId: reset.userId,
+        id: { not: reset.id },
+      },
+    })
   })
 
   await invalidateAllUserSessions(reset.userId)
 
-  const res = NextResponse.json({ ok: true })
+  const res = NextResponse.json(
+    {
+      ok: true,
+      message: "Parol muvaffaqiyatli yangilandi.",
+      redirectTo: "/login?reset=success",
+    },
+    { headers }
+  )
   clearSessionCookie(res, req)
   return res
 }

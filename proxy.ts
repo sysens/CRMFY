@@ -96,6 +96,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/integrations/tiktok/callback') ||
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/forgot-password') ||
+    pathname.startsWith('/reset-password') ||
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth') ||
     pathname === '/api/health' ||

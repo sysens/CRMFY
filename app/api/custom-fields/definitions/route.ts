@@ -16,7 +16,7 @@ import { isServiceTypeAllowedForEntity } from "@/lib/server/custom-field-service
 
 const createSchema = z.object({
   entityType: z.nativeEnum(CustomFieldEntityType),
-  serviceTypeId: z.string().cuid(),
+  serviceTypeId: z.string().trim().min(1).max(191),
   key: z.string().regex(/^[a-zA-Z0-9_-]+$/).min(1),
   label: z.string().trim().min(1),
   type: z.nativeEnum(CustomFieldType),

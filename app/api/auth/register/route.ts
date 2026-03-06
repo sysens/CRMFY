@@ -10,6 +10,7 @@ import { validatePassword } from "@/lib/server/password-policy"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { logger } from "@/lib/server/logger"
 
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
     user = result.user
     workspace = result.workspace
     membership = result.membership
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 
@@ -92,16 +93,21 @@ export async function POST(req: NextRequest) {
   })
 
   const userAgent = req.headers.get("user-agent")
-  await createAuditLog({
-    action: AuditAction.CREATE,
-    entityType: "user",
-    entityId: user.id,
-    userId: user.id,
-    workspaceId: workspace.id,
-    ipAddress: ip,
-    userAgent,
-    payload: { email: user.email, name: user.name }
-  })
+  try {
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "user",
+      entityId: user.id,
+      userId: user.id,
+      workspaceId: workspace.id,
+      ipAddress: ip,
+      userAgent,
+      payload: { email: user.email, name: user.name }
+    })
+  } catch (auditError) {
+    // Fail-open: registration must succeed even if audit logging is unavailable.
+    logger.warn({ err: auditError, userId: user.id, workspaceId: workspace.id }, "Registration audit log failed")
+  }
 
   const res = NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },

@@ -39,6 +39,10 @@ export interface LeadCreateInput {
   name?: string | null
   phone?: string | null
   email?: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   leadSourceId?: string
   ownerId: string
   status?: string
@@ -49,6 +53,10 @@ export interface LeadUpdateInput {
   name?: string | null
   phone?: string | null
   email?: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   leadSourceId?: string | null
   ownerId?: string
   status?: string
@@ -82,6 +90,10 @@ export class LeadService {
         include: {
           owner: { select: { id: true, name: true, email: true } },
           leadSource: { select: { id: true, name: true, slug: true } },
+          serviceType: { select: { id: true, key: true, name: true } },
+          university: { select: { id: true, name: true } },
+          faculty: { select: { id: true, name: true } },
+          program: { select: { id: true, name: true, degree: true } },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
@@ -113,6 +125,10 @@ export class LeadService {
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leadSource: { select: { id: true, name: true, slug: true } },
+        serviceType: { select: { id: true, key: true, name: true } },
+        university: { select: { id: true, name: true } },
+        faculty: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
       },
     })
   }
@@ -129,6 +145,10 @@ export class LeadService {
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leadSource: { select: { id: true, name: true, slug: true } },
+        serviceType: { select: { id: true, key: true, name: true } },
+        university: { select: { id: true, name: true } },
+        faculty: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
       },
     })
 
@@ -149,6 +169,10 @@ export class LeadService {
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leadSource: { select: { id: true, name: true, slug: true } },
+        serviceType: { select: { id: true, key: true, name: true } },
+        university: { select: { id: true, name: true } },
+        faculty: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
       },
     })
 
@@ -209,6 +233,10 @@ export class LeadService {
         owner: true,
         leadSource: true,
         contact: true,
+        serviceType: { select: { id: true, key: true, name: true } },
+        university: { select: { id: true, name: true } },
+        faculty: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
         tasks: {
           where: { isDone: false, dueAt: { lt: new Date() }, deletedAt: null },
           select: { id: true }

@@ -11,12 +11,16 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -27,12 +31,14 @@ const createLeadSchema = z.object({
   contactAge: z.number().int().min(1).max(120).optional(),
   dealTitle: z.string().min(1).optional(),
   entityType: z.enum(['lead', 'deal']).default('deal'),
+  serviceTypeId: z.string().trim().min(1).optional().nullable(),
   leadStatus: leadStatusSchema.optional(),
   pipelineId: z.string().optional(),
   stageId: z.string().optional(),
   valueCents: z.number().int().min(0).default(0),
-  universityId: z.string().cuid().optional(),
-  programId: z.string().cuid().optional(),
+  universityId: z.string().trim().min(1).optional().nullable(),
+  facultyId: z.string().trim().min(1).optional().nullable(),
+  programId: z.string().trim().min(1).optional().nullable(),
   customFields: z.array(customFieldValueSchema).optional().default([]),
 })
 
@@ -57,11 +63,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     contactAge,
     dealTitle,
     entityType,
+    serviceTypeId,
     leadStatus,
     pipelineId,
     stageId,
     valueCents,
     universityId,
+    facultyId,
     programId,
     customFields,
   } = parsed.data
@@ -81,19 +89,35 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "dealTitle, pipelineId, and stageId are required for deal creation" }, { status: 400 })
   }
 
+  let serviceType: Awaited<ReturnType<typeof resolveServiceTypeContext>>
+  let educationPreference: Awaited<ReturnType<typeof resolveEducationPreference>>
   try {
+    serviceType = await resolveServiceTypeContext({
+      workspaceId,
+      serviceTypeId,
+    })
+    educationPreference = await resolveEducationPreference({
+      workspaceId,
+      universityId,
+      facultyId,
+      programId,
+    })
     await assertRequiredCustomFields({
       workspaceId,
       entityType: entityType === "lead" ? CustomFieldEntityType.lead : CustomFieldEntityType.deal,
       values: customFields,
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
   } catch (error) {
+    const preferenceError = getEntityPreferenceErrorMessage(error)
+    if (preferenceError !== "Invalid entity preference input") {
+      return NextResponse.json({ error: preferenceError }, { status: 400 })
+    }
     return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
   }
 
-  // Validate university and program if provided (both required together)
-  if (universityId != null || programId != null) {
+  // Validate application creation constraints only when full pair selected
+  if (educationPreference.universityId && educationPreference.programId) {
     if (!(await hasResourceActionForAuth(auth, "applications", "create"))) {
       return NextResponse.json({ error: "Missing permission: applications:create" }, { status: 403 })
     }
@@ -101,11 +125,8 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Missing permission: universities:view" }, { status: 403 })
     }
 
-    if (!universityId || !programId) {
-      return NextResponse.json({ error: "universityId and programId must be provided together" }, { status: 400 })
-    }
     const university = await prisma.university.findFirst({
-      where: { id: universityId, workspaceId },
+      where: { id: educationPreference.universityId, workspaceId },
       select: { id: true, isActive: true },
     })
     if (!university) {
@@ -115,7 +136,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Selected university is inactive" }, { status: 400 })
     }
     const program = await prisma.program.findFirst({
-      where: { id: programId, universityId },
+      where: { id: educationPreference.programId, universityId: university.id },
       select: { id: true, isActive: true },
     })
     if (!program) {
@@ -192,6 +213,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           name: contactName ?? `${providerName} ${conversation.externalChatId}`,
           ownerId: auth.user.id,
           leadSourceId: leadSource.id,
+          serviceTypeId: serviceType.id,
+          universityId: educationPreference.universityId,
+          facultyId: educationPreference.facultyId,
+          programId: educationPreference.programId,
         },
       })
     } else if (!contact.leadSourceId) {
@@ -200,6 +225,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         data: {
           name: contact.name || contactName,
           leadSourceId: leadSource.id,
+          serviceTypeId: contact.serviceTypeId ?? serviceType.id,
+          ...(contact.universityId ? {} : { universityId: educationPreference.universityId }),
+          ...(contact.facultyId ? {} : { facultyId: educationPreference.facultyId }),
+          ...(contact.programId ? {} : { programId: educationPreference.programId }),
         },
       })
     }
@@ -250,6 +279,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           ownerId: auth.user.id,
           title: dealTitle || `${providerName}: ${contact.name}`,
           name: contact.name,
+          serviceTypeId: serviceType.id,
+          universityId: educationPreference.universityId,
+          facultyId: educationPreference.facultyId,
+          programId: educationPreference.programId,
           leadSourceId: leadSource.id,
           utmSource: conversation.channelAccount.provider.toLowerCase(),
           status: leadStatus ?? 'NEW',
@@ -263,7 +296,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           entityType: CustomFieldEntityType.lead,
           entityId: lead.id,
           values: customFields,
-          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+          serviceTypeKey: serviceType.key,
         })
       }
 
@@ -272,13 +305,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         data: { contactId: contact.id },
       })
 
-      if (universityId && programId) {
+      if (educationPreference.universityId && educationPreference.programId) {
         await tx.application.create({
           data: {
             workspaceId,
             contactId: contact.id,
-            universityId,
-            programId,
+            universityId: educationPreference.universityId,
+            programId: educationPreference.programId,
             status: 'PREPARING',
           },
         })
@@ -295,6 +328,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           stageId: stageId!,
           contactId: contact.id,
           ownerId: auth.user.id,
+          serviceTypeId: serviceType.id,
+          universityId: educationPreference.universityId,
+          facultyId: educationPreference.facultyId,
+          programId: educationPreference.programId,
           title: dealTitle!,
           valueCents,
           leadSource: leadSource.slug,
@@ -311,7 +348,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           entityType: CustomFieldEntityType.deal,
           entityId: deal.id,
           values: customFields,
-          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+          serviceTypeKey: serviceType.key,
         })
       }
 
@@ -330,13 +367,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         },
       })
 
-      if (universityId && programId) {
+      if (educationPreference.universityId && educationPreference.programId) {
         await tx.application.create({
           data: {
             workspaceId,
             contactId: contact.id,
-            universityId,
-            programId,
+            universityId: educationPreference.universityId,
+            programId: educationPreference.programId,
             dealId: deal.id,
             status: 'PREPARING',
           },

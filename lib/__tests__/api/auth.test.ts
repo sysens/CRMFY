@@ -129,6 +129,10 @@ vi.mock('@/lib/server/password-policy', () => ({
   validatePassword: vi.fn(() => ({ valid: true })),
 }))
 
+vi.mock('@/lib/server/custom-roles', () => ({
+  ensureWorkspaceAdminRole: vi.fn(() => Promise.resolve({ id: 'admin-role-id', name: 'admin' })),
+}))
+
 vi.mock('@/lib/server/audit-logger', () => ({
   createAuditLog: vi.fn(),
   AuditAction: {

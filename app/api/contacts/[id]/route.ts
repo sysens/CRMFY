@@ -20,10 +20,14 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 const identitySchema = z.object({
   provider: z.nativeEnum(Provider),
@@ -53,6 +57,10 @@ const updateSchema = z.object({
   phone: z.string().trim().min(1).optional(),
   email: z.string().email().optional(),
   ownerId: z.string().nullable().optional(),
+  serviceTypeId: z.string().trim().min(1).nullable().optional(),
+  universityId: z.string().trim().min(1).nullable().optional(),
+  facultyId: z.string().trim().min(1).nullable().optional(),
+  programId: z.string().trim().min(1).nullable().optional(),
   archived: z.boolean().optional(),
   leadSource: z.string().trim().min(1).optional(),
   leadSourceId: z.string().trim().min(1).optional(),
@@ -72,7 +80,37 @@ const updateSchema = z.object({
 async function serializeContact(workspaceId: string, contactId: string) {
   const contact = await prisma.contact.findFirst({
     where: { id: contactId, workspaceId, deletedAt: null },
-    include: { identities: true, owner: true, leadSource: true },
+    include: {
+      identities: true,
+      owner: true,
+      leadSource: true,
+      serviceType: {
+        select: {
+          id: true,
+          key: true,
+          name: true,
+        },
+      },
+      university: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      faculty: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      program: {
+        select: {
+          id: true,
+          name: true,
+          degree: true,
+        },
+      },
+    },
   })
   if (!contact) return null
 
@@ -174,6 +212,27 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
 
+    const serviceType = await resolveServiceTypeContext({
+      workspaceId,
+      serviceTypeId: body.serviceTypeId,
+      fallbackServiceTypeId: body.serviceTypeId === undefined ? contact.serviceTypeId : null,
+    })
+
+    const hasEducationInput =
+      body.universityId !== undefined || body.facultyId !== undefined || body.programId !== undefined
+    const educationPreference = hasEducationInput
+      ? await resolveEducationPreference({
+          workspaceId,
+          universityId: body.universityId,
+          facultyId: body.facultyId,
+          programId: body.programId,
+        })
+      : {
+          universityId: contact.universityId ?? null,
+          facultyId: contact.facultyId ?? null,
+          programId: contact.programId ?? null,
+        }
+
     // Randevu maydonlari Prisma sxemasida bor; Prisma generatsiya qilingach ContactUpdateInput ularni o'z ichiga oladi
     type ContactUpdateWithRandevu = Prisma.ContactUpdateInput & {
       randevuRegistrationNumber?: string
@@ -191,6 +250,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
     if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
     if (body.ownerId !== undefined) data.owner = body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true }
+    if (body.serviceTypeId !== undefined) {
+      data.serviceType = { connect: { id: serviceType.id } }
+    }
+    if (hasEducationInput) {
+      data.university = educationPreference.universityId
+        ? { connect: { id: educationPreference.universityId } }
+        : { disconnect: true }
+      data.faculty = educationPreference.facultyId
+        ? { connect: { id: educationPreference.facultyId } }
+        : { disconnect: true }
+      data.program = educationPreference.programId
+        ? { connect: { id: educationPreference.programId } }
+        : { disconnect: true }
+    }
     if (body.archived === true) data.archivedAt = new Date()
     if (body.archived === false) data.archivedAt = null
     if (body.leadSource !== undefined || body.leadSourceId !== undefined) {
@@ -222,7 +295,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       entityType: CustomFieldEntityType.contact,
       entityId: contact.id,
       values: parsed.data.customFields ?? [],
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
 
     if (Object.keys(data).length) {
@@ -247,7 +320,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         entityType: CustomFieldEntityType.contact,
         entityId: contact.id,
         values: body.customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey: serviceType.key,
       })
     }
 
@@ -260,6 +333,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     if (error instanceof Error && error.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
+    }
+    if (error instanceof Error) {
+      const preferenceError = getEntityPreferenceErrorMessage(error)
+      if (preferenceError !== "Invalid entity preference input") {
+        return NextResponse.json({ error: preferenceError }, { status: 400 })
+      }
     }
     return handleError(error)
   }

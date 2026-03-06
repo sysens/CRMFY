@@ -22,6 +22,11 @@ import {
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactService } from "@/lib/server/services/contact/contact.service"
 import { serializeEntityWithCustomFields, serializeEntitiesWithCustomFields } from "@/lib/server/serialization"
@@ -50,6 +55,32 @@ async function serializeContact(workspaceId: string, contactId: string) {
         identities: true,
         owner: true,
         leadSource: true,
+        serviceType: {
+          select: {
+            id: true,
+            key: true,
+            name: true,
+          },
+        },
+        university: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        faculty: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        program: {
+          select: {
+            id: true,
+            name: true,
+            degree: true,
+          },
+        },
       },
     })
   )
@@ -119,6 +150,10 @@ interface ContactRequestBody {
   email?: string | null
   phone?: string | null
   name?: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   identities?: Array<{ provider: string; externalId: string; username?: string | null; phone?: string | null }>
   leadSourceId?: string
   leadSource?: string
@@ -185,6 +220,10 @@ async function createOrUpdateContact(
     phone?: string | null
     name?: string | null
     ownerId?: string
+    serviceTypeId?: string | null
+    universityId?: string | null
+    facultyId?: string | null
+    programId?: string | null
     utmSource?: string
     utmMedium?: string
     utmCampaign?: string
@@ -200,6 +239,25 @@ async function createOrUpdateContact(
     phone,
     email,
     owner: body.ownerId ? { connect: { id: body.ownerId } } : undefined,
+    serviceType: body.serviceTypeId ? { connect: { id: body.serviceTypeId } } : undefined,
+    university:
+      body.universityId === null
+        ? { disconnect: true }
+        : body.universityId
+          ? { connect: { id: body.universityId } }
+          : undefined,
+    faculty:
+      body.facultyId === null
+        ? { disconnect: true }
+        : body.facultyId
+          ? { connect: { id: body.facultyId } }
+          : undefined,
+    program:
+      body.programId === null
+        ? { disconnect: true }
+        : body.programId
+          ? { connect: { id: body.programId } }
+          : undefined,
     archivedAt: null,
     leadSource: leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : undefined,
     utmSource: body.utmSource,
@@ -234,6 +292,10 @@ async function createOrUpdateContact(
         name,
         phone,
         email,
+        serviceTypeId: body.serviceTypeId ?? undefined,
+        universityId: body.universityId ?? undefined,
+        facultyId: body.facultyId ?? undefined,
+        programId: body.programId ?? undefined,
         ownerId: body.ownerId,
         leadSourceId: leadSourceIdValue ?? undefined,
       },
@@ -272,6 +334,7 @@ async function handleContactRelations(
   workspaceId: string,
   contactId: string,
   identities: ContactIdentityInput[],
+  serviceTypeKey: string,
   customFields?: Array<{ 
     fieldId: string
     value: string | number | boolean | Date | string[] | number[] | Record<string, string | number | boolean | null> | null
@@ -289,7 +352,7 @@ async function handleContactRelations(
         entityType: CustomFieldEntityType.contact,
         entityId: contactId,
         values: customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey,
       })
       : Promise.resolve()
 
@@ -342,15 +405,54 @@ export async function POST(req: NextRequest) {
 
   try {
     const validated = await validateContactRequest(body, workspaceId)
+    const hasServiceTypeInput = body.serviceTypeId !== undefined
+    const serviceType = await resolveServiceTypeContext({
+      workspaceId,
+      serviceTypeId: hasServiceTypeInput ? body.serviceTypeId : undefined,
+      fallbackServiceTypeId: hasServiceTypeInput ? null : validated.dedupedContact?.serviceTypeId ?? null,
+    })
+
+    const hasEducationInput =
+      body.universityId !== undefined || body.facultyId !== undefined || body.programId !== undefined
+    const educationPreference = hasEducationInput
+      ? await resolveEducationPreference({
+          workspaceId,
+          universityId: body.universityId,
+          facultyId: body.facultyId,
+          programId: body.programId,
+        })
+      : {
+          universityId: validated.dedupedContact?.universityId ?? null,
+          facultyId: validated.dedupedContact?.facultyId ?? null,
+          programId: validated.dedupedContact?.programId ?? null,
+        }
+
     await assertRequiredCustomFields({
       workspaceId,
       entityType: CustomFieldEntityType.contact,
       entityId: validated.dedupedContact?.id,
       values: body.customFields ?? [],
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
-    const { contactId, isDeduped } = await createOrUpdateContact(workspaceId, auth.user.id, body, validated)
-    await handleContactRelations(workspaceId, contactId, validated.identities, body.customFields)
+    const { contactId, isDeduped } = await createOrUpdateContact(
+      workspaceId,
+      auth.user.id,
+      {
+        ...body,
+        serviceTypeId: serviceType.id,
+        universityId: educationPreference.universityId,
+        facultyId: educationPreference.facultyId,
+        programId: educationPreference.programId,
+      },
+      validated
+    )
+    await handleContactRelations(
+      workspaceId,
+      contactId,
+      validated.identities,
+      serviceType.key,
+      body.customFields
+    )
     await invalidateEntityCache("contacts", workspaceId)
 
     const result = await serializeContact(workspaceId, contactId)
@@ -364,6 +466,12 @@ export async function POST(req: NextRequest) {
     }
     if (err instanceof Error && err.message === "Lead source not found") {
       return NextResponse.json({ error: err.message }, { status: 404 })
+    }
+    if (err instanceof Error) {
+      const preferenceError = getEntityPreferenceErrorMessage(err)
+      if (preferenceError !== "Invalid entity preference input") {
+        return NextResponse.json({ error: preferenceError }, { status: 400 })
+      }
     }
     throw err
   }

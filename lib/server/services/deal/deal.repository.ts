@@ -10,6 +10,10 @@ const DEAL_INCLUDE = {
   stage: { select: { id: true, name: true, color: true } },
   pipeline: { select: { id: true, name: true } },
   leadSourceRef: { select: { id: true, name: true } },
+  serviceType: { select: { id: true, key: true, name: true } },
+  university: { select: { id: true, name: true } },
+  faculty: { select: { id: true, name: true } },
+  program: { select: { id: true, name: true, degree: true } },
 }
 
 export async function findDeals(filters: DealFilters) {
@@ -112,6 +116,10 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
       title: true,
       valueCents: true,
       currency: true,
+      serviceTypeId: true,
+      universityId: true,
+      facultyId: true,
+      programId: true,
       stageId: true,
       closedAt: true,
       createdAt: true,
@@ -120,6 +128,10 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
       contact: { select: { id: true, name: true, email: true, phone: true } },
       owner: { select: { id: true, name: true, email: true } },
       stage: { select: { id: true, name: true, color: true, pipelineId: true } },
+      serviceType: { select: { id: true, key: true, name: true } },
+      university: { select: { id: true, name: true } },
+      faculty: { select: { id: true, name: true } },
+      program: { select: { id: true, name: true, degree: true } },
       _count: { select: { tasks: { where: { isDone: false } } } },
     },
     orderBy: [{ stageChangedAt: "desc" }, { id: "desc" }],
@@ -150,6 +162,10 @@ export async function createDeal(data: Prisma.DealUncheckedCreateInput) {
       owner: { select: { id: true, name: true, email: true } },
       stage: { select: { id: true, name: true, color: true } },
       pipeline: { select: { id: true, name: true } },
+      serviceType: { select: { id: true, key: true, name: true } },
+      university: { select: { id: true, name: true } },
+      faculty: { select: { id: true, name: true } },
+      program: { select: { id: true, name: true, degree: true } },
     },
   })
 }
@@ -167,6 +183,10 @@ export async function updateDeal(id: string, workspaceId: string, data: Prisma.D
       owner: { select: { id: true, name: true, email: true } },
       stage: { select: { id: true, name: true, color: true } },
       pipeline: { select: { id: true, name: true } },
+      serviceType: { select: { id: true, key: true, name: true } },
+      university: { select: { id: true, name: true } },
+      faculty: { select: { id: true, name: true } },
+      program: { select: { id: true, name: true, degree: true } },
     },
   })
 }
@@ -215,6 +235,10 @@ export async function findDealsForExport(workspaceId: string, filters: {
       stage: { select: { id: true, name: true } },
       pipeline: { select: { id: true, name: true } },
       leadSourceRef: { select: { id: true, name: true } },
+      serviceType: { select: { id: true, key: true, name: true } },
+      university: { select: { id: true, name: true } },
+      faculty: { select: { id: true, name: true } },
+      program: { select: { id: true, name: true, degree: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 10000,

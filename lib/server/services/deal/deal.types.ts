@@ -33,6 +33,10 @@ export interface DealCreateInput {
   stageId: string
   contactId?: string
   ownerId?: string
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
   valueCents?: number
   currency?: string
   leadSourceId?: string

@@ -25,7 +25,7 @@ const updateSchema = z.object({
   required: z.boolean().optional(),
   order: z.number().int().optional(),
   options: z.array(z.string()).optional(),
-  serviceTypeId: z.string().cuid().optional(),
+  serviceTypeId: z.string().trim().min(1).max(191).optional(),
 })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: { id: string }) => {

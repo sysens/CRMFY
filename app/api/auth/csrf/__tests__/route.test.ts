@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server'
 
 vi.mock('@/lib/server/csrf', () => ({
   generateCsrfToken: vi.fn(),
-  setCsrfCookie: vi.fn(),
+  setCsrfCookieOnResponse: vi.fn(),
 }))
 
 vi.mock('@/lib/server/rate-limit', () => ({
@@ -13,11 +13,11 @@ vi.mock('@/lib/server/rate-limit', () => ({
   getRateLimitHeaders: vi.fn(),
 }))
 
-import { generateCsrfToken, setCsrfCookie } from '@/lib/server/csrf'
+import { generateCsrfToken, setCsrfCookieOnResponse } from '@/lib/server/csrf'
 import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
 
 const mockGenerateCsrfToken = vi.mocked(generateCsrfToken)
-const mockSetCsrfCookie = vi.mocked(setCsrfCookie)
+const mockSetCsrfCookieOnResponse = vi.mocked(setCsrfCookieOnResponse)
 const mockCheckRateLimit = vi.mocked(checkRateLimit)
 const mockGetIP = vi.mocked(getIP)
 const mockGetRateLimitHeaders = vi.mocked(getRateLimitHeaders)
@@ -64,7 +64,7 @@ describe('CSRF API', () => {
       })
 
       mockGenerateCsrfToken.mockReturnValue('csrf-token-123')
-      mockSetCsrfCookie.mockResolvedValue(undefined)
+      mockSetCsrfCookieOnResponse.mockImplementation(() => {})
 
       const result = await GET(mockRequest)
 
@@ -75,7 +75,11 @@ describe('CSRF API', () => {
         keyPrefix: 'ratelimit:csrf'
       })
       expect(mockGenerateCsrfToken).toHaveBeenCalled()
-      expect(mockSetCsrfCookie).toHaveBeenCalledWith('csrf-token-123')
+      expect(mockSetCsrfCookieOnResponse).toHaveBeenCalledWith(
+        expect.any(Object),
+        'csrf-token-123',
+        mockRequest
+      )
 
       const data = await result.json()
       expect(data.csrfToken).toBe('csrf-token-123')
@@ -95,7 +99,7 @@ describe('CSRF API', () => {
     it('should generate and return CSRF token', async () => {
       const mockToken = 'generated-csrf-token-456'
       mockGenerateCsrfToken.mockReturnValue(mockToken)
-      mockSetCsrfCookie.mockResolvedValue(undefined)
+      mockSetCsrfCookieOnResponse.mockImplementation(() => {})
 
       const result = await GET(mockRequest)
 
@@ -103,18 +107,26 @@ describe('CSRF API', () => {
       const data = await result.json()
       expect(data.csrfToken).toBe(mockToken)
       expect(mockGenerateCsrfToken).toHaveBeenCalled()
-      expect(mockSetCsrfCookie).toHaveBeenCalledWith(mockToken)
+      expect(mockSetCsrfCookieOnResponse).toHaveBeenCalledWith(
+        expect.any(Object),
+        mockToken,
+        mockRequest
+      )
     })
 
     it('should set CSRF cookie for the generated token', async () => {
       const mockToken = 'csrf-token-789'
       mockGenerateCsrfToken.mockReturnValue(mockToken)
-      mockSetCsrfCookie.mockResolvedValue(undefined)
+      mockSetCsrfCookieOnResponse.mockImplementation(() => {})
 
       await GET(mockRequest)
 
-      expect(mockSetCsrfCookie).toHaveBeenCalledWith(mockToken)
-      expect(mockSetCsrfCookie).toHaveBeenCalledTimes(1)
+      expect(mockSetCsrfCookieOnResponse).toHaveBeenCalledWith(
+        expect.any(Object),
+        mockToken,
+        mockRequest
+      )
+      expect(mockSetCsrfCookieOnResponse).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -127,7 +139,7 @@ describe('CSRF API', () => {
         resetAt: new Date(Date.now() + 60000),
       })
       mockGenerateCsrfToken.mockReturnValue('test-token')
-      mockSetCsrfCookie.mockResolvedValue(undefined)
+      mockSetCsrfCookieOnResponse.mockImplementation(() => {})
     })
 
     it('should return JSON response with csrfToken field', async () => {

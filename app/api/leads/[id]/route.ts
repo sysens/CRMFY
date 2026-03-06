@@ -15,7 +15,11 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 
 export const dynamic = "force-dynamic"
 
@@ -29,6 +33,10 @@ const updateLeadSchema = z.object({
   name: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   email: z.string().trim().email().max(255).optional().nullable(),
+  serviceTypeId: z.string().trim().min(1).optional().nullable(),
+  universityId: z.string().trim().min(1).optional().nullable(),
+  facultyId: z.string().trim().min(1).optional().nullable(),
+  programId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   customFields: z.array(customFieldValueSchema).optional(),
@@ -127,13 +135,36 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       }
     }
 
+    const serviceType = await resolveServiceTypeContext({
+      workspaceId: auth.workspace.id,
+      serviceTypeId: parsed.data.serviceTypeId,
+      fallbackServiceTypeId:
+        parsed.data.serviceTypeId === undefined ? existingLead.serviceTypeId : null,
+    })
+    const hasEducationInput =
+      parsed.data.universityId !== undefined ||
+      parsed.data.facultyId !== undefined ||
+      parsed.data.programId !== undefined
+    const educationPreference = hasEducationInput
+      ? await resolveEducationPreference({
+          workspaceId: auth.workspace.id,
+          universityId: parsed.data.universityId,
+          facultyId: parsed.data.facultyId,
+          programId: parsed.data.programId,
+        })
+      : {
+          universityId: existingLead.universityId ?? null,
+          facultyId: existingLead.facultyId ?? null,
+          programId: existingLead.programId ?? null,
+        }
+
     if (parsed.data.customFields) {
       await assertRequiredCustomFields({
         workspaceId: auth.workspace.id,
         entityType: CustomFieldEntityType.lead,
         entityId: id,
         values: parsed.data.customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey: serviceType.key,
       })
     }
 
@@ -145,6 +176,10 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           name: sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
+          serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,
+          universityId: hasEducationInput ? educationPreference.universityId : undefined,
+          facultyId: hasEducationInput ? educationPreference.facultyId : undefined,
+          programId: hasEducationInput ? educationPreference.programId : undefined,
           customFields: undefined,
         }
       : {
@@ -154,6 +189,10 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
           name: sanitizedName,
           phone: sanitizedPhone,
           email: sanitizedEmail,
+          serviceTypeId: parsed.data.serviceTypeId !== undefined ? serviceType.id : undefined,
+          universityId: hasEducationInput ? educationPreference.universityId : undefined,
+          facultyId: hasEducationInput ? educationPreference.facultyId : undefined,
+          programId: hasEducationInput ? educationPreference.programId : undefined,
           ownerId: undefined,
           customFields: undefined,
         }
@@ -165,7 +204,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
         entityType: CustomFieldEntityType.lead,
         entityId: id,
         values: parsed.data.customFields,
-        serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+        serviceTypeKey: serviceType.key,
       })
     }
 
@@ -177,6 +216,12 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
 
     return jsonSuccess(serializedLead ?? lead)
   } catch (error) {
+    if (error instanceof Error) {
+      const preferenceError = getEntityPreferenceErrorMessage(error)
+      if (preferenceError !== "Invalid entity preference input") {
+        return NextResponse.json({ error: preferenceError }, { status: 400 })
+      }
+    }
     if (error instanceof Error && error.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
     }

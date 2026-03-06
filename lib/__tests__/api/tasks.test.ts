@@ -14,7 +14,7 @@ interface MockAuthContext {
 
 interface MockTask {
   id: string
-  type: 'call' | 'meeting' | 'task' | 'deadline' | 'email' | 'follow_up'
+  type: 'call' | 'meet' | 'message' | 'email'
   title: string
   dueAt: Date
   isDone: boolean
@@ -50,8 +50,13 @@ vi.mock('@/lib/server/auth', () => ({
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
+  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
   isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+}))
+
+vi.mock('@/lib/server/permissions', () => ({
+  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
+  hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
 vi.mock('@/lib/server/api-handler', () => ({
@@ -184,7 +189,7 @@ describe('Tasks API', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
         body: JSON.stringify({
-          type: 'task',
+          type: 'call',
           title: 'New Task',
           dueAt: new Date().toISOString(),
         }),

@@ -12,11 +12,15 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
+import {
+  getEntityPreferenceErrorMessage,
+  resolveEducationPreference,
+  resolveServiceTypeContext,
+} from "@/lib/server/entity-preferences"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { DealStatus, getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 const jsonValueSchema = z.union([
@@ -41,6 +45,10 @@ const updateSchema = z.object({
   stageId: z.string().optional(),
   contactId: z.string().nullable().optional(),
   ownerId: z.string().nullable().optional(),
+  serviceTypeId: z.string().trim().min(1).nullable().optional(),
+  universityId: z.string().trim().min(1).nullable().optional(),
+  facultyId: z.string().trim().min(1).nullable().optional(),
+  programId: z.string().trim().min(1).nullable().optional(),
   valueCents: z.number().int().optional(),
   currency: z.string().trim().min(1).max(10).optional(),
   status: z.string().trim().min(1).optional(),
@@ -113,6 +121,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const data: Prisma.DealUpdateInput = {
     version: { increment: 1 }
   }
+  const hasEducationInput =
+    body.universityId !== undefined || body.facultyId !== undefined || body.programId !== undefined
   
   // Helper for stage changes
   const handleStageChange = async () => {
@@ -163,6 +173,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   try {
+    const serviceType = await resolveServiceTypeContext({
+      workspaceId,
+      serviceTypeId: body.serviceTypeId,
+      fallbackServiceTypeId: body.serviceTypeId === undefined ? deal.serviceTypeId : null,
+    })
+    const educationPreference = hasEducationInput
+      ? await resolveEducationPreference({
+          workspaceId,
+          universityId: body.universityId,
+          facultyId: body.facultyId,
+          programId: body.programId,
+        })
+      : {
+          universityId: deal.universityId ?? null,
+          facultyId: deal.facultyId ?? null,
+          programId: deal.programId ?? null,
+        }
+
     const { targetStageId, targetPipelineId, targetStatus } = await handleStageChange()
     const leadSourceUpdate = await handleLeadSource()
     const contactUpdate = await handleContact()
@@ -173,7 +201,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       entityType: CustomFieldEntityType.deal,
       entityId: deal.id,
       values: body.customFields ?? [],
-      serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+      serviceTypeKey: serviceType.key,
     })
 
     let stageChanged = false
@@ -200,6 +228,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     Object.assign(data, leadSourceUpdate, contactUpdate, ownerUpdate)
+    if (body.serviceTypeId !== undefined) {
+      data.serviceType = { connect: { id: serviceType.id } }
+    }
+    if (hasEducationInput) {
+      data.university = educationPreference.universityId
+        ? { connect: { id: educationPreference.universityId } }
+        : { disconnect: true }
+      data.faculty = educationPreference.facultyId
+        ? { connect: { id: educationPreference.facultyId } }
+        : { disconnect: true }
+      data.program = educationPreference.programId
+        ? { connect: { id: educationPreference.programId } }
+        : { disconnect: true }
+    }
     if (body.title) data.title = body.title
     if (body.valueCents !== undefined) data.valueCents = body.valueCents
     if (body.currency) data.currency = normalizeCurrencyForStorage(body.currency)
@@ -223,7 +265,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           entityType: CustomFieldEntityType.deal,
           entityId: deal.id,
           values: body.customFields,
-          serviceTypeKey: GENERAL_SERVICE_TYPE_KEY,
+          serviceTypeKey: serviceType.key,
         })
       } catch (err) {
         return NextResponse.json(
@@ -254,6 +296,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   } catch (error) {
       return NextResponse.json({
         error:
+          error instanceof Error && getEntityPreferenceErrorMessage(error) !== "Invalid entity preference input"
+            ? getEntityPreferenceErrorMessage(error)
+            : 
           error instanceof Error && error.name === "CustomFieldValidationError"
             ? getCustomFieldValidationMessage(error)
             : error instanceof Error

@@ -42,9 +42,12 @@ vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(async () => ({ valid: true })),
 }))
 
+import { validateCsrfToken } from '@/lib/server/csrf'
+
 describe('POST /api/auth/login', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(validateCsrfToken).mockResolvedValue({ valid: true })
   })
 
   it('should reject request without valid CSRF token', async () => {
