@@ -38,6 +38,11 @@ import type {
   UniversityProgramDraft,
 } from './types'
 
+interface ProgramFormDraft extends UniversityProgramDraft {
+  durationYearsInput: string
+  tuitionFeeInput: string
+}
+
 interface CreateUniversityDialogProps {
   open: boolean
   canCreate: boolean
@@ -46,7 +51,7 @@ interface CreateUniversityDialogProps {
   onSubmit: (payload: CreateUniversityPayload) => Promise<boolean>
 }
 
-function createEmptyProgram(): UniversityProgramDraft {
+function createEmptyProgram(): ProgramFormDraft {
   return {
     name: '',
     facultyId: null,
@@ -54,12 +59,41 @@ function createEmptyProgram(): UniversityProgramDraft {
     degree: 'BACHELOR',
     language: 'Turkish',
     durationYears: 4,
+    durationYearsInput: '4',
     tuitionFee: null,
+    tuitionFeeInput: '',
     currency: 'USD',
     description: null,
     requirements: null,
     isActive: true,
   }
+}
+
+function sanitizeNumericInput(value: string, maxLength: number): string {
+  return value.replace(/\D/g, '').slice(0, maxLength)
+}
+
+function parseDurationYears(value: string): number {
+  const parsed = Number.parseInt(value, 10)
+  if (!Number.isFinite(parsed)) {
+    return 4
+  }
+
+  return Math.min(10, Math.max(1, parsed))
+}
+
+function parseTuitionFee(value: string): number | null {
+  const parsedValue = value.trim()
+  if (!parsedValue) {
+    return null
+  }
+
+  const parsed = Number.parseInt(parsedValue, 10)
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null
+  }
+
+  return parsed
 }
 
 export function CreateUniversityDialog({
@@ -77,7 +111,7 @@ export function CreateUniversityDialog({
   const [description, setDescription] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [faculties, setFaculties] = useState<string[]>([''])
-  const [programs, setPrograms] = useState<UniversityProgramDraft[]>([createEmptyProgram()])
+  const [programs, setPrograms] = useState<ProgramFormDraft[]>([createEmptyProgram()])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
     {}
   )
@@ -129,10 +163,10 @@ export function CreateUniversityDialog({
     })
   }
 
-  const setProgramAt = <K extends keyof UniversityProgramDraft>(
+  const setProgramAt = <K extends keyof ProgramFormDraft>(
     index: number,
     key: K,
-    value: UniversityProgramDraft[K]
+    value: ProgramFormDraft[K]
   ) => {
     setPrograms((current) =>
       current.map((program, currentIndex) => (
@@ -184,16 +218,22 @@ export function CreateUniversityDialog({
       faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
       programs: programs
         .filter((program) => program.name.trim())
-        .map((program) => ({
-          ...program,
-          name: program.name.trim(),
-          facultyId: null,
-          facultyName: program.facultyName?.trim() || null,
-          language: program.language.trim() || 'Turkish',
-          currency: normalizeCurrencyForStorage(program.currency),
-          description: program.description?.trim() || null,
-          requirements: program.requirements?.trim() || null,
-        })),
+        .map((program) => {
+          const { durationYearsInput, tuitionFeeInput, ...programData } = program
+
+          return {
+            ...programData,
+            name: program.name.trim(),
+            durationYears: parseDurationYears(durationYearsInput),
+            tuitionFee: parseTuitionFee(tuitionFeeInput),
+            facultyId: null,
+            facultyName: program.facultyName?.trim() || null,
+            language: program.language.trim() || 'Turkish',
+            currency: normalizeCurrencyForStorage(program.currency),
+            description: program.description?.trim() || null,
+            requirements: program.requirements?.trim() || null,
+          }
+        }),
       customFields: buildCustomFieldPayload(customFieldValues),
     }
 
@@ -434,50 +474,52 @@ export function CreateUniversityDialog({
                     <div className="space-y-2">
                       <Label>Davomiyligi (yil)</Label>
                       <Input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={program.durationYears}
-                        onChange={(event) =>
-                          setProgramAt(index, 'durationYears', Number(event.target.value) || 4)
-                        }
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Valyuta</Label>
-                      <Select
-                        value={program.currency}
-                        onValueChange={(value) => setProgramAt(index, 'currency', value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CURRENCY_OPTIONS.map((currencyOption) => (
-                            <SelectItem key={currencyOption} value={currencyOption}>
-                              {currencyOption}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>To'lov</Label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={program.tuitionFee ?? ''}
+                        inputMode="numeric"
+                        value={program.durationYearsInput}
                         onChange={(event) =>
                           setProgramAt(
                             index,
-                            'tuitionFee',
-                            event.target.value ? Number(event.target.value) : null
+                            'durationYearsInput',
+                            sanitizeNumericInput(event.target.value, 2)
                           )
                         }
-                        placeholder="0"
+                        placeholder="4"
                       />
                     </div>
-                    <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
+                    <div className="space-y-2">
+                      <Label>To'lov / valyuta</Label>
+                      <div className="flex">
+                        <Select
+                          value={program.currency}
+                          onValueChange={(value) => setProgramAt(index, 'currency', value)}
+                        >
+                          <SelectTrigger className="w-28 rounded-r-none border-r-0 bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CURRENCY_OPTIONS.map((currencyOption) => (
+                              <SelectItem key={currencyOption} value={currencyOption}>
+                                {currencyOption}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          inputMode="numeric"
+                          value={program.tuitionFeeInput}
+                          onChange={(event) =>
+                            setProgramAt(
+                              index,
+                              'tuitionFeeInput',
+                              sanitizeNumericInput(event.target.value, 12)
+                            )
+                          }
+                          className="rounded-l-none"
+                          placeholder="0"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
                       <div className="space-y-1">
                         <p className="text-sm font-medium text-foreground">Faol dastur</p>
                         <p className="text-xs text-muted-foreground">
