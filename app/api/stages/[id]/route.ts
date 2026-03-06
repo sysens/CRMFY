@@ -7,6 +7,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { stageService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { StageDeletionBlockedError } from "@/lib/server/services/stage/stage.service"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -80,16 +81,39 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const stage = await stageService.getById(id, auth.workspace.id)
   if (!stage) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  await stageService.delete(id, auth.workspace.id)
+  try {
+    const deletion = await stageService.delete(id, auth.workspace.id)
 
-  await createAuditLog({
-    action: AuditAction.DELETE,
-    entityType: "stage",
-    entityId: stage.id,
-    userId: auth.user.id,
-    workspaceId: auth.workspace.id,
-    payload: { name: stage.name }
-  })
+    await createAuditLog({
+      action: AuditAction.DELETE,
+      entityType: "stage",
+      entityId: stage.id,
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      payload: {
+        name: stage.name,
+        pipelineId: deletion.pipelineId,
+        fallbackStageId: deletion.fallbackStageId,
+        movedDealsCount: deletion.movedDealsCount,
+      }
+    })
 
-  return NextResponse.json({ ok: true })
+    return NextResponse.json({
+      ok: true,
+      movedDealsCount: deletion.movedDealsCount,
+      fallbackStageId: deletion.fallbackStageId,
+    })
+  } catch (error) {
+    if (error instanceof StageDeletionBlockedError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code,
+        },
+        { status: 409 }
+      )
+    }
+
+    throw error
+  }
 }

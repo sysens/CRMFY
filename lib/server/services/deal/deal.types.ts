@@ -51,6 +51,7 @@ export interface CachedDeal {
   title: string
   valueCents: number
   currency: string
+  status?: string
   pipelineId: string
   stageId: string
   contactId: string | null

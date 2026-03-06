@@ -1,8 +1,33 @@
 import { Prisma, StageType } from "@prisma/client"
 import * as repo from "./stage.repository"
 import { StageFilters, StageCreateInput, StageUpdateInput } from "./stage.types"
-import { invalidateCache } from "@/lib/server/cache"
+import { cache, invalidateCache, invalidateDealCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
+import { getEffectiveDealStatus } from "../deal/stage-status"
+import { DealStatus, isClosingStatus } from "../deal/deal.enums"
+import { pickStageMigrationTarget } from "./stage-migration"
+
+export class StageDeletionBlockedError extends Error {
+  readonly code = "STAGE_DELETION_BLOCKED"
+
+  constructor(message: string) {
+    super(message)
+    this.name = "StageDeletionBlockedError"
+  }
+}
+
+export interface StageDeleteResult {
+  deletedStageId: string
+  pipelineId: string
+  fallbackStageId: string | null
+  movedDealsCount: number
+}
+
+export interface StageRepairResult {
+  movedDealIds: string[]
+  affectedPipelineIds: string[]
+}
 
 export class StageService {
   private getCacheKey(workspaceId: string) {
@@ -56,16 +81,60 @@ export class StageService {
   }
 
   async delete(id: string, workspaceId: string) {
-    await repo.softDeleteStage(id, workspaceId)
-    
+    const stage = await repo.findStageById(id, workspaceId)
+
+    if (!stage) {
+      throw new Error("Stage not found")
+    }
+
+    const pipelineStages = await repo.findStagesByPipeline(workspaceId, stage.pipelineId, true)
+    const fallbackStage = pickStageMigrationTarget(stage.id, pipelineStages)
+    const affectedDealsCount = await repo.countActiveDealsByStage(id, workspaceId)
+
+    if (affectedDealsCount > 0 && fallbackStage === null) {
+      throw new StageDeletionBlockedError(
+        "Bosqichdagi bitimlarni ko'chirish uchun shu voronkada kamida bitta faol bosqich qolishi kerak."
+      )
+    }
+
+    const deletedAt = new Date()
+
+    const movedDealIds = await repo.executeStageDeletion({
+      stageId: id,
+      workspaceId,
+      deletedAt,
+      fallbackStageId: fallbackStage?.id ?? null,
+      fallbackStatus:
+        fallbackStage === null
+          ? null
+          : getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name),
+      closeMovedDeals:
+        fallbackStage === null
+          ? false
+          : isClosingStatus(getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name)),
+    }).then((result) => result.movedDealIds)
+
     await invalidateCache(this.getCacheKey(workspaceId))
+    await invalidateEntityCache("deals", workspaceId)
+    await cache.del(`kanban:${workspaceId}:${stage.pipelineId}`)
+    await Promise.all(movedDealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)))
 
     logger.info({
       type: "business_event",
       event: "stage_deleted",
       stageId: id,
       workspaceId,
+      pipelineId: stage.pipelineId,
+      fallbackStageId: fallbackStage?.id ?? null,
+      movedDealsCount: movedDealIds.length,
     })
+
+    return {
+      deletedStageId: id,
+      pipelineId: stage.pipelineId,
+      fallbackStageId: fallbackStage?.id ?? null,
+      movedDealsCount: movedDealIds.length,
+    } satisfies StageDeleteResult
   }
 
   async reorder(workspaceId: string, pipelineId: string, stageOrders: { id: string; order: number }[]) {
@@ -85,6 +154,76 @@ export class StageService {
   async getNextOrder(pipelineId: string, workspaceId: string) {
     const maxOrder = await repo.getMaxOrder(pipelineId, workspaceId)
     return maxOrder + 1
+  }
+
+  async repairDeletedStageReferences(workspaceId: string, pipelineId?: string): Promise<StageRepairResult> {
+    const deletedStages = await repo.findDeletedStagesWithActiveDeals(workspaceId, pipelineId)
+
+    const pipelineIds =
+      pipelineId !== undefined
+        ? [pipelineId]
+        : [...new Set(deletedStages.map((stage) => stage.pipelineId))]
+
+    if (pipelineIds.length === 0) {
+      return { movedDealIds: [], affectedPipelineIds: [] }
+    }
+
+    const pipelineStages = await Promise.all(
+      pipelineIds.map(async (currentPipelineId) => ({
+        pipelineId: currentPipelineId,
+        stages: await repo.findStagesByPipeline(workspaceId, currentPipelineId, true),
+      }))
+    )
+
+    const plans = pipelineStages.flatMap(({ pipelineId: currentPipelineId, stages }) => {
+      return deletedStages
+        .filter((stage) => stage.pipelineId === currentPipelineId)
+        .map((stage) => {
+          const fallbackStage = pickStageMigrationTarget(stage.id, stages)
+          if (fallbackStage === null) {
+            return null
+          }
+
+          const fallbackStatus = getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name)
+          return {
+            pipelineId: currentPipelineId,
+            deletedStageId: stage.id,
+            fallbackStageId: fallbackStage.id,
+            fallbackStatus,
+            closeMovedDeals: isClosingStatus(fallbackStatus),
+          }
+        })
+        .filter((plan): plan is {
+          pipelineId: string
+          deletedStageId: string
+          fallbackStageId: string
+          fallbackStatus: DealStatus
+          closeMovedDeals: boolean
+        } => plan !== null)
+    })
+
+    const result = await repo.repairDeletedStageDealReferences(workspaceId, plans)
+
+    if (result.movedDealIds.length === 0) {
+      return result
+    }
+
+    await invalidateEntityCache("deals", workspaceId)
+    await Promise.all([
+      ...result.affectedPipelineIds.map((currentPipelineId) => cache.del(`kanban:${workspaceId}:${currentPipelineId}`)),
+      ...result.movedDealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)),
+    ])
+
+    logger.info({
+      type: "business_event",
+      event: "deleted_stage_deals_repaired",
+      workspaceId,
+      pipelineId: pipelineId ?? null,
+      movedDealsCount: result.movedDealIds.length,
+      affectedPipelineIds: result.affectedPipelineIds,
+    })
+
+    return result
   }
 }
 

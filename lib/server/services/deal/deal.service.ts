@@ -153,7 +153,10 @@ export class DealService {
       (stage as { stageType?: string }).stageType ?? null,
       (stage as { name?: string }).name ?? null
     )
-    const currentStatus = (deal as any).status as DealStatus | undefined
+    const currentStatus =
+      typeof deal.status === "string"
+        ? (deal.status as DealStatus)
+        : undefined
     const statusChanged = !currentStatus || currentStatus !== targetStatus
 
     const updateData: Prisma.DealUncheckedUpdateInput = {

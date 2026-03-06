@@ -66,13 +66,13 @@ export async function findDealById(id: string, workspaceId: string) {
 
 export async function findStage(id: string, pipelineId: string) {
   return prisma.stage.findFirst({
-    where: { id, pipelineId },
+    where: { id, pipelineId, deletedAt: null },
   })
 }
 
 export async function findStages(pipelineId: string) {
   return prisma.stage.findMany({
-    where: { pipelineId },
+    where: { pipelineId, deletedAt: null },
     orderBy: { order: "asc" },
   })
 }
@@ -94,6 +94,9 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
   const where: Prisma.DealWhereInput = {
     workspaceId,
     deletedAt: null,
+    stage: {
+      deletedAt: null,
+    },
     ...openDealsFilter,
     ...(pipelineId && { pipelineId }),
     ...(stageId && { stageId }),
@@ -145,7 +148,10 @@ export async function findKanbanAggregations(workspaceId: string, pipelineId?: s
     where: {
       workspaceId,
       deletedAt: null,
-      ...(pipelineId ? { stage: { pipelineId } } : {}),
+      stage: {
+        deletedAt: null,
+        ...(pipelineId ? { pipelineId } : {}),
+      },
     },
     _count: { id: true },
     _sum: { valueCents: true },

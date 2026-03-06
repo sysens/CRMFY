@@ -13,6 +13,7 @@ interface RealtimeConversationMessage {
   text?: string
   direction?: 'in' | 'out'
   createdAt?: string
+  mediaGroupId?: string | null
 }
 
 interface ApplyRealtimeMessageInput {

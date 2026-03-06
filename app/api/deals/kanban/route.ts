@@ -3,6 +3,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden } from "@/lib/server/responses"
 import { dealService } from "@/lib/server/services/deal/deal.service"
+import { stageService } from "@/lib/server/services/stage/stage.service"
 
 export const dynamic = "force-dynamic"
 
@@ -31,6 +32,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const showClosedParam = searchParams.get("showClosed")
   const showClosed =
     showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
+
+  await stageService.repairDeletedStageReferences(auth.workspace.id, pipelineId)
 
   const { columns, hasMore, nextCursor } = await dealService.getKanbanBoard({
     workspaceId: auth.workspace.id,

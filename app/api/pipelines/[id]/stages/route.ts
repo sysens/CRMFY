@@ -38,13 +38,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Missing permission: deal_stages:view" }, { status: 403 })
   }
 
-  const pipeline = await prisma.pipeline.findUnique({
-    where: { id: id, workspaceId: auth.workspace.id },
+  const pipeline = await prisma.pipeline.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
   })
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const stages = await prisma.stage.findMany({
-    where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id },
+    where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id, deletedAt: null },
     orderBy: { order: "asc" },
   })
 
@@ -69,15 +69,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const pipeline = await prisma.pipeline.findUnique({
-    where: { id: id, workspaceId: auth.workspace.id },
+  const pipeline = await prisma.pipeline.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
   })
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const nextOrder =
     parsed.data.order ??
     ((await prisma.stage.aggregate({
-      where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id },
+      where: { pipelineId: pipeline.id, workspaceId: auth.workspace.id, deletedAt: null },
       _max: { order: true },
     }))._max.order ?? -1) + 1
 
