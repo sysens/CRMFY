@@ -139,20 +139,45 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
-            <Select value={form.serviceTypeId || undefined} onValueChange={form.setServiceTypeId}>
-              <SelectTrigger className="h-10">
-                <SelectValue placeholder="Yo'nalishni tanlang" />
-              </SelectTrigger>
-              <SelectContent>
-                {form.serviceTypes.map((serviceType) => (
-                  <SelectItem key={serviceType.id} value={serviceType.id}>
-                    {serviceType.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+              <Select value={form.serviceTypeId || undefined} onValueChange={form.setServiceTypeId}>
+                <SelectTrigger className="h-10">
+                  <SelectValue placeholder="Yo'nalishni tanlang" />
+                </SelectTrigger>
+                <SelectContent>
+                  {form.serviceTypes.map((serviceType) => (
+                    <SelectItem key={serviceType.id} value={serviceType.id}>
+                      {serviceType.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_VALUE} / {LABEL_CURRENCY.toLowerCase()}</label>
+              <div className="flex">
+                <Input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={form.value}
+                  onChange={(e) => form.setValue(e.target.value)}
+                  className="rounded-r-none border-r-0"
+                />
+                <Select value={form.currency} onValueChange={form.setCurrency}>
+                  <SelectTrigger className="h-10 w-28 shrink-0 rounded-l-none">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCY_SELECT_OPTIONS.map(c => (
+                      <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
           </div>
 
           {form.isUniversityServiceType ? (
@@ -220,7 +245,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                   <Select
                     value={form.programId || undefined}
                     onValueChange={form.setProgramId}
-                    disabled={!form.universityId || !form.programDegree}
+                    disabled={!form.universityId || form.programsByDegree.length === 0}
                   >
                     <SelectTrigger className="h-10">
                       <SelectValue placeholder="Dastur" />
@@ -238,32 +263,6 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
             </div>
           ) : null}
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2 col-span-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_VALUE}</label>
-              <Input
-                type="number"
-                step="0.01"
-                placeholder="0.00"
-                value={form.value}
-                onChange={(e) => form.setValue(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_CURRENCY}</label>
-              <Select value={form.currency} onValueChange={form.setCurrency}>
-                <SelectTrigger className="h-10">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCY_SELECT_OPTIONS.map(c => (
-                    <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          
           <div className="space-y-2">
             <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_STAGE}</label>
             <Select value={form.stageId} onValueChange={form.setStageId}>

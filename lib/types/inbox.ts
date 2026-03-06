@@ -42,6 +42,7 @@ export interface Conversation {
   externalChatId: string;
   unreadCount: number;
   lastMessageAt: string | null;
+  archivedAt?: string | null;
   contact: ConversationContact | null;
   deal: ConversationDeal | null;
   channel: ConversationChannel | null;

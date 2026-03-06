@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType, Provider } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { findContactByIdentifiers, upsertIdentitiesForContact } from "@/lib/server/contacts"
 import { leadService } from "@/lib/server/services/lead.service"
 import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { prisma } from "@/lib/server/db"
@@ -29,6 +30,7 @@ const leadCreateSchema = z.object({
   firstName: z.string().trim().max(255).optional().nullable(),
   lastName: z.string().trim().max(255).optional().nullable(),
   name: z.string().trim().max(255).optional().nullable(),
+  username: z.string().trim().max(255).optional().nullable(),
   phone: z.string().trim().max(50).optional().nullable(),
   email: z.string().trim().email().max(255).optional().nullable(),
   serviceTypeId: z.string().trim().min(1).optional().nullable(),
@@ -41,6 +43,25 @@ const leadCreateSchema = z.object({
   customFields: z.array(customFieldValueSchema).optional(),
 })
 const leadStatusSchema = z.string().trim().min(1).max(128)
+
+function resolveProviderFromLeadSourceSlug(slug: string | null | undefined): Provider | null {
+  switch (slug?.trim().toLowerCase()) {
+    case "telegram":
+      return Provider.telegram
+    case "whatsapp":
+      return Provider.whatsapp
+    case "instagram":
+      return Provider.instagram
+    case "facebook":
+      return Provider.facebook
+    case "tiktok":
+      return Provider.tiktok
+    case "email":
+      return Provider.email
+    default:
+      return null
+  }
+}
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
@@ -58,6 +79,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       firstName,
       lastName,
       name,
+      username,
       phone,
       email,
       serviceTypeId,
@@ -72,6 +94,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const sanitizedFirstName = firstName ? sanitizeText(firstName) : null
     const sanitizedLastName = lastName ? sanitizeText(lastName) : null
     const sanitizedLegacyName = name ? sanitizeText(name) : null
+    const sanitizedUsername = username?.trim() || null
+    const sanitizedPhone = phone ? sanitizePhoneNumber(phone) : null
+    const sanitizedEmail = email ? sanitizeEmail(email) : null
     const fullName = [sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || sanitizedLegacyName
     const normalizedStatus = typeof status === "string"
       ? normalizeLeadStageId(status) ?? status.trim()
@@ -101,18 +126,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     let scopedLeadSourceId: string | undefined
+    let scopedLeadSourceSlug: string | null = null
     if (leadSourceId) {
       const leadSource = await prisma.leadSource.findFirst({
         where: {
           id: leadSourceId,
           workspaceId: auth.workspace.id,
         },
-        select: { id: true },
+        select: { id: true, slug: true },
       })
       if (!leadSource) {
         return badRequest("Lead source not found")
       }
       scopedLeadSourceId = leadSource.id
+      scopedLeadSourceSlug = leadSource.slug
     }
 
     const serviceType = await resolveServiceTypeContext({
@@ -133,14 +160,76 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       serviceTypeKey: serviceType.key,
     })
 
+    const identityProvider = resolveProviderFromLeadSourceSlug(scopedLeadSourceSlug)
+    const identities =
+      identityProvider && sanitizedUsername
+        ? [
+            {
+              provider: identityProvider,
+              externalId: `username:${sanitizedUsername.toLowerCase()}`,
+              username: sanitizedUsername,
+            },
+          ]
+        : []
+
+    let contactId: string | null = null
+    if (sanitizedPhone || sanitizedEmail || identities.length > 0) {
+      const matchedContact = await findContactByIdentifiers({
+        workspaceId: auth.workspace.id,
+        phone: sanitizedPhone,
+        email: sanitizedEmail,
+        identities,
+      })
+
+      if (matchedContact) {
+        contactId = matchedContact.id
+
+        await prisma.contact.update({
+          where: { id: matchedContact.id },
+          data: {
+            ...(matchedContact.name ? {} : { name: fullName || title || null }),
+            ...(matchedContact.phone ? {} : { phone: sanitizedPhone }),
+            ...(matchedContact.email ? {} : { email: sanitizedEmail }),
+            ...(matchedContact.leadSourceId ? {} : { leadSourceId: scopedLeadSourceId }),
+            ...(matchedContact.serviceTypeId ? {} : { serviceTypeId: serviceType.id }),
+            ...(matchedContact.universityId ? {} : { universityId: educationPreference.universityId }),
+            ...(matchedContact.facultyId ? {} : { facultyId: educationPreference.facultyId }),
+            ...(matchedContact.programId ? {} : { programId: educationPreference.programId }),
+          },
+        })
+      } else {
+        const createdContact = await prisma.contact.create({
+          data: {
+            workspaceId: auth.workspace.id,
+            ownerId: finalOwnerId,
+            name: fullName || title || null,
+            phone: sanitizedPhone,
+            email: sanitizedEmail,
+            leadSourceId: scopedLeadSourceId,
+            serviceTypeId: serviceType.id,
+            universityId: educationPreference.universityId,
+            facultyId: educationPreference.facultyId,
+            programId: educationPreference.programId,
+          },
+          select: { id: true },
+        })
+        contactId = createdContact.id
+      }
+
+      if (contactId && identities.length > 0) {
+        await upsertIdentitiesForContact(auth.workspace.id, contactId, identities)
+      }
+    }
+
     const lead = await leadService.create({
       workspaceId: auth.workspace.id,
+      contactId,
       title: title ? sanitizeText(title) : null,
       firstName: sanitizedFirstName,
       lastName: sanitizedLastName,
       name: fullName || null,
-      phone: phone ? sanitizePhoneNumber(phone) : null,
-      email: email ? sanitizeEmail(email) : null,
+      phone: sanitizedPhone,
+      email: sanitizedEmail,
       serviceTypeId: serviceType.id,
       universityId: educationPreference.universityId,
       facultyId: educationPreference.facultyId,
@@ -190,7 +279,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const validation = leadSearchSchema.safeParse(Object.fromEntries(url.searchParams))
 
   if (!validation.success) {
-    return badRequest("Invalid search parameters", validation.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid search parameters", validation.error.flatten())
   }
 
   const { q, page, limit, status, leadSourceId, ownerId } = validation.data

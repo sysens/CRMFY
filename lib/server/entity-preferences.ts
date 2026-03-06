@@ -78,7 +78,7 @@ export async function resolveEducationPreference(params: {
     normalizedUniversityId
       ? db.university.findFirst({
           where: { id: normalizedUniversityId, workspaceId },
-          select: { id: true },
+          select: { id: true, isActive: true },
         })
       : Promise.resolve(null),
     normalizedFacultyId
@@ -103,6 +103,7 @@ export async function resolveEducationPreference(params: {
             id: true,
             universityId: true,
             facultyId: true,
+            isActive: true,
           },
         })
       : Promise.resolve(null),
@@ -116,6 +117,12 @@ export async function resolveEducationPreference(params: {
   }
   if (normalizedProgramId && !program) {
     throw new Error("program_not_found")
+  }
+  if (university && !university.isActive) {
+    throw new Error("university_inactive")
+  }
+  if (program && !program.isActive) {
+    throw new Error("program_inactive")
   }
 
   const resolvedUniversityId =
@@ -146,12 +153,22 @@ export async function resolveEducationPreference(params: {
   }
 }
 
-export function getEntityPreferenceErrorMessage(error: unknown): string {
-  if (!(error instanceof Error)) {
+type EntityPreferenceErrorLike =
+  | Error
+  | {
+      message?: string
+    }
+  | null
+  | undefined
+
+export function getEntityPreferenceErrorMessage(error: EntityPreferenceErrorLike): string {
+  const message = error instanceof Error ? error.message : error?.message
+
+  if (!message) {
     return "Invalid entity preference input"
   }
 
-  switch (error.message) {
+  switch (message) {
     case "service_type_not_found":
       return "Service type not found"
     case "university_not_found":
@@ -160,6 +177,10 @@ export function getEntityPreferenceErrorMessage(error: unknown): string {
       return "Faculty not found"
     case "program_not_found":
       return "Program not found"
+    case "university_inactive":
+      return "Selected university is inactive"
+    case "program_inactive":
+      return "Selected program is inactive"
     case "faculty_university_mismatch":
       return "Selected faculty does not belong to the selected university"
     case "program_university_mismatch":

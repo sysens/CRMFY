@@ -21,7 +21,13 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { DEGREE_OPTIONS } from '@/components/universities/constants';
-import type { Pipeline, Stage, CustomFieldDefinition, CustomFieldValue } from '@/lib/types/inbox';
+import type {
+  Conversation,
+  Pipeline,
+  Stage,
+  CustomFieldDefinition,
+  CustomFieldValue,
+} from '@/lib/types/inbox';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { api } from '@/lib/client/api';
 import {
@@ -48,6 +54,7 @@ interface CreateLeadModalProps {
   open: boolean;
   onClose: () => void;
   conversationId: string;
+  conversation: Conversation | null;
   onCreated: () => void;
 }
 
@@ -67,9 +74,60 @@ interface UniversityDetails extends UniversityOption {
   }>;
 }
 
-export function CreateLeadModal({ open, onClose, conversationId, onCreated }: CreateLeadModalProps) {
+type ConversationIdentity = NonNullable<NonNullable<Conversation['contact']>['identities']>[number];
+
+function splitContactName(name: string | null | undefined): { firstName: string; lastName: string } {
+  const trimmedName = name?.trim() ?? '';
+  if (!trimmedName) {
+    return { firstName: '', lastName: '' };
+  }
+
+  const [firstName, ...rest] = trimmedName.split(/\s+/);
+  return {
+    firstName: firstName ?? '',
+    lastName: rest.join(' '),
+  };
+}
+
+function getConversationIdentity(conversation: Conversation | null): ConversationIdentity | null {
+  if (!conversation?.contact?.identities || conversation.contact.identities.length === 0) {
+    return null;
+  }
+
+  const provider = conversation.channel?.provider?.toLowerCase();
+  return (
+    conversation.contact.identities.find((identity) => identity.provider.toLowerCase() === provider) ??
+    conversation.contact.identities[0] ??
+    null
+  );
+}
+
+function buildPrefillFromConversation(conversation: Conversation | null): {
+  firstName: string;
+  lastName: string;
+  username: string;
+} {
+  const identity = getConversationIdentity(conversation);
+  const fallbackName = splitContactName(conversation?.contact?.name);
+
+  return {
+    firstName: identity?.firstName?.trim() || fallbackName.firstName,
+    lastName: identity?.lastName?.trim() || fallbackName.lastName,
+    username: identity?.username?.trim() || '',
+  };
+}
+
+export function CreateLeadModal({
+  open,
+  onClose,
+  conversationId,
+  conversation,
+  onCreated,
+}: CreateLeadModalProps) {
   const [entityType, setEntityType] = useState<'lead' | 'deal'>('deal');
-  const [contactName, setContactName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [username, setUsername] = useState('');
   const [contactAge, setContactAge] = useState('');
   const [dealTitle, setDealTitle] = useState('');
   const [pipelineId, setPipelineId] = useState('');
@@ -96,6 +154,11 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
 
   useEffect(() => {
     if (open) {
+      const prefill = buildPrefillFromConversation(conversation);
+      setFirstName(prefill.firstName);
+      setLastName(prefill.lastName);
+      setUsername(prefill.username);
+
       void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines')
         .then((data) => setPipelines(data.pipelines || []))
         .catch(() => setPipelines([]));
@@ -121,7 +184,9 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
     } else {
       setSelectedUniversityDetails(null);
       setEntityType('deal');
-      setContactName('');
+      setFirstName('');
+      setLastName('');
+      setUsername('');
       setContactAge('');
       setDealTitle('');
       setPipelineId('');
@@ -138,7 +203,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
       setProgramDegree('');
       setProgramId('');
     }
-  }, [open]);
+  }, [conversation, open]);
 
   useEffect(() => {
     if (!open) {
@@ -247,7 +312,9 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           entityType,
-          contactName: contactName || undefined,
+          firstName: firstName.trim() || undefined,
+          lastName: lastName.trim() || undefined,
+          username: username.trim() || undefined,
           contactAge: contactAge ? parseInt(contactAge, 10) : undefined,
           dealTitle,
           leadStatus: entityType === 'lead' ? leadStatus : undefined,
@@ -390,7 +457,7 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
               </a>
               <button 
                 type="button"
-                onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null as unknown as CustomFieldValue }))}
+                onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null }))}
                 className="text-muted-foreground hover:text-red-500 transition-colors"
               >
                 <X size={14} />
@@ -510,10 +577,31 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Mijozning ismi</Label>
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Ism</Label>
               <Input
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                placeholder="Ixtiyoriy"
+                className="rounded-xl"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Familya</Label>
+              <Input
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="Ixtiyoriy"
+                className="rounded-xl"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-bold uppercase text-muted-foreground">Username</Label>
+              <Input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 placeholder="Ixtiyoriy"
                 className="rounded-xl"
               />
@@ -683,7 +771,11 @@ export function CreateLeadModal({ open, onClose, conversationId, onCreated }: Cr
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
                   <Label className="text-xs font-bold uppercase text-muted-foreground">Dastur nomi</Label>
-                  <Select value={programId} onValueChange={setProgramId} disabled={!universityId || !programDegree}>
+                  <Select
+                    value={programId}
+                    onValueChange={setProgramId}
+                    disabled={!universityId || programsByDegree.length === 0}
+                  >
                     <SelectTrigger className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>

@@ -28,6 +28,9 @@ const leadStatusSchema = z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'JUNK'])
 
 const createLeadSchema = z.object({
   contactName: z.string().min(1).optional(),
+  firstName: z.string().trim().min(1).optional(),
+  lastName: z.string().trim().min(1).optional(),
+  username: z.string().trim().min(1).optional(),
   contactAge: z.number().int().min(1).max(120).optional(),
   dealTitle: z.string().min(1).optional(),
   entityType: z.enum(['lead', 'deal']).default('deal'),
@@ -60,6 +63,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   const {
     contactName,
+    firstName,
+    lastName,
+    username,
     contactAge,
     dealTitle,
     entityType,
@@ -109,7 +115,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       serviceTypeKey: serviceType.key,
     })
   } catch (error) {
-    const preferenceError = getEntityPreferenceErrorMessage(error)
+    const preferenceError = getEntityPreferenceErrorMessage(error instanceof Error ? error : null)
     if (preferenceError !== "Invalid entity preference input") {
       return NextResponse.json({ error: preferenceError }, { status: 400 })
     }
@@ -153,6 +159,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       id: true,
       externalChatId: true,
       contactId: true,
+      leadId: true,
       dealId: true,
       assignedUserId: true,
       channelAccount: { select: { provider: true, userId: true } },
@@ -185,10 +192,18 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
 
   const providerName = conversation.channelAccount.provider.charAt(0).toUpperCase() + conversation.channelAccount.provider.slice(1).toLowerCase()
+  const normalizedFirstName = firstName?.trim() || ""
+  const normalizedLastName = lastName?.trim() || ""
+  const normalizedUsername = username?.trim() || ""
+  const fullName =
+    [normalizedFirstName, normalizedLastName].filter((value) => value.length > 0).join(" ").trim() ||
+    contactName?.trim() ||
+    ""
   const leadSource = await ensureLeadSource(workspaceId, conversation.channelAccount.provider.toLowerCase(), providerName)
   const identity: ContactIdentityInput = {
     provider: conversation.channelAccount.provider,
     externalId: conversation.externalChatId,
+    ...(normalizedUsername ? { username: normalizedUsername } : {}),
   }
 
   const preResolvedContact = conversation.contactId
@@ -210,7 +225,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       contact = await tx.contact.create({
         data: {
           workspaceId,
-          name: contactName ?? `${providerName} ${conversation.externalChatId}`,
+          name: fullName || normalizedUsername || `${providerName} ${conversation.externalChatId}`,
           ownerId: auth.user.id,
           leadSourceId: leadSource.id,
           serviceTypeId: serviceType.id,
@@ -223,7 +238,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       await tx.contact.update({
         where: { id: contact.id },
         data: {
-          name: contact.name || contactName,
+          name: contact.name || fullName || normalizedUsername || contactName,
           leadSourceId: leadSource.id,
           serviceTypeId: contact.serviceTypeId ?? serviceType.id,
           ...(contact.universityId ? {} : { universityId: educationPreference.universityId }),
@@ -261,12 +276,21 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           contactId: contact.id,
           provider: identity.provider,
           externalId: identity.externalId,
+          ...(normalizedUsername ? { username: normalizedUsername } : {}),
         },
       })
     } else if (existingIdentity.contactId !== contact.id) {
       await tx.contactIdentity.update({
         where: { id: existingIdentity.id },
-        data: { contactId: contact.id },
+        data: {
+          contactId: contact.id,
+          ...(normalizedUsername ? { username: normalizedUsername } : {}),
+        },
+      })
+    } else if (normalizedUsername && existingIdentity.username !== normalizedUsername) {
+      await tx.contactIdentity.update({
+        where: { id: existingIdentity.id },
+        data: { username: normalizedUsername },
       })
     }
 
@@ -277,8 +301,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           workspaceId,
           contactId: contact.id,
           ownerId: auth.user.id,
-          title: dealTitle || `${providerName}: ${contact.name}`,
-          name: contact.name,
+          title: dealTitle || `${providerName}: ${contact.name || fullName || normalizedUsername || conversation.externalChatId}`,
+          firstName: normalizedFirstName || null,
+          lastName: normalizedLastName || null,
+          name: fullName || contact.name,
           serviceTypeId: serviceType.id,
           universityId: educationPreference.universityId,
           facultyId: educationPreference.facultyId,
@@ -302,7 +328,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
       await tx.conversation.update({
         where: { id },
-        data: { contactId: contact.id },
+        data: { contactId: contact.id, leadId: lead.id },
       })
 
       if (educationPreference.universityId && educationPreference.programId) {
@@ -319,6 +345,27 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
       return { contact, lead, deal: null }
     } else {
+      const linkedLead =
+        conversation.leadId
+          ? await tx.lead.findFirst({
+              where: {
+                id: conversation.leadId,
+                workspaceId,
+                deletedAt: null,
+              },
+              select: { id: true },
+            })
+          : await tx.lead.findFirst({
+              where: {
+                workspaceId,
+                contactId: contact.id,
+                deletedAt: null,
+                status: { notIn: ["CONVERTED", "JUNK"] },
+              },
+              orderBy: [{ createdAt: "desc" }],
+              select: { id: true },
+            })
+
       // Create deal: status va closedAt stage type bo'yicha (dashboardda won/lost ko'rinishi uchun)
       const initialStatus = getStatusFromStageType(stage!.stageType)
       const deal = await tx.deal.create({
@@ -327,6 +374,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           pipelineId: pipelineId!,
           stageId: stageId!,
           contactId: contact.id,
+          leadId: linkedLead?.id ?? null,
           ownerId: auth.user.id,
           serviceTypeId: serviceType.id,
           universityId: educationPreference.universityId,
@@ -352,9 +400,34 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         })
       }
 
+      if (linkedLead?.id) {
+        await tx.task.updateMany({
+          where: { leadId: linkedLead.id, workspaceId },
+          data: { dealId: deal.id, contactId: contact.id },
+        })
+
+        await tx.note.updateMany({
+          where: { leadId: linkedLead.id, workspaceId },
+          data: { dealId: deal.id, contactId: contact.id },
+        })
+
+        await tx.lead.update({
+          where: { id: linkedLead.id },
+          data: {
+            status: "CONVERTED",
+            contactId: contact.id,
+            ownerId: auth.user.id,
+          },
+        })
+      }
+
       await tx.conversation.update({
         where: { id },
-        data: { contactId: contact.id, dealId: deal.id },
+        data: {
+          contactId: contact.id,
+          dealId: deal.id,
+          leadId: linkedLead?.id ?? null,
+        },
       })
 
       await tx.timelineEvent.create({

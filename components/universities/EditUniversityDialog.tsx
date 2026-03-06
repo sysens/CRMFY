@@ -616,46 +616,46 @@ export function EditUniversityDialog({
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label>Valyuta</Label>
-                          <Select
-                            value={draft.currency}
-                            onValueChange={(value) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, currency: value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          >
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {CURRENCY_OPTIONS.map((currencyOption) => (
-                                <SelectItem key={currencyOption} value={currencyOption}>
-                                  {currencyOption}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>To'lov</Label>
-                          <Input
-                            type="number"
-                            min={0}
-                            value={draft.tuitionFee ?? ''}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: {
-                                  ...draft,
-                                  tuitionFee: event.target.value ? Number(event.target.value) : null,
-                                },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          />
+                          <Label>To'lov / valyuta</Label>
+                          <div className="flex">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={draft.tuitionFee ?? ''}
+                              onChange={(event) =>
+                                setProgramEdits((current) => ({
+                                  ...current,
+                                  [program.id]: {
+                                    ...draft,
+                                    tuitionFee: event.target.value ? Number(event.target.value) : null,
+                                  },
+                                }))
+                              }
+                              disabled={!canEdit}
+                              className="rounded-r-none border-r-0"
+                            />
+                            <Select
+                              value={draft.currency}
+                              onValueChange={(value) =>
+                                setProgramEdits((current) => ({
+                                  ...current,
+                                  [program.id]: { ...draft, currency: value },
+                                }))
+                              }
+                              disabled={!canEdit}
+                            >
+                              <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {CURRENCY_OPTIONS.map((currencyOption) => (
+                                  <SelectItem key={currencyOption} value={currencyOption}>
+                                    {currencyOption}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
                           <div className="space-y-1">
@@ -823,38 +823,38 @@ export function EditUniversityDialog({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Valyuta</Label>
-                    <Select
-                      value={newProgram.currency}
-                      onValueChange={(value) =>
-                        setNewProgram((current) => ({ ...current, currency: value }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {CURRENCY_OPTIONS.map((currencyOption) => (
-                          <SelectItem key={currencyOption} value={currencyOption}>
-                            {currencyOption}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>To'lov</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      value={newProgram.tuitionFee ?? ''}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({
-                          ...current,
-                          tuitionFee: event.target.value ? Number(event.target.value) : null,
-                        }))
-                      }
-                    />
+                    <Label>To'lov / valyuta</Label>
+                    <div className="flex">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={newProgram.tuitionFee ?? ''}
+                        onChange={(event) =>
+                          setNewProgram((current) => ({
+                            ...current,
+                            tuitionFee: event.target.value ? Number(event.target.value) : null,
+                          }))
+                        }
+                        className="rounded-r-none border-r-0"
+                      />
+                      <Select
+                        value={newProgram.currency}
+                        onValueChange={(value) =>
+                          setNewProgram((current) => ({ ...current, currency: value }))
+                        }
+                      >
+                        <SelectTrigger className="w-28 shrink-0 rounded-l-none">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCY_OPTIONS.map((currencyOption) => (
+                            <SelectItem key={currencyOption} value={currencyOption}>
+                              {currencyOption}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
                     <div className="space-y-1">

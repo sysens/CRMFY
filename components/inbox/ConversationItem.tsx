@@ -15,7 +15,7 @@ interface ConversationItemProps {
   conversation: Conversation;
   isActive: boolean;
   onClick: () => void;
-  onAction: (conversationId: string, action: 'archive' | 'delete' | 'block') => void;
+  onAction: (conversationId: string, action: 'archive' | 'unarchive' | 'delete' | 'block') => void;
   /** Real-time status override (Pusher) */
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
 }
@@ -60,7 +60,10 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showActions]);
 
-  const handleActionClick = (e: React.MouseEvent, action: 'archive' | 'delete' | 'block') => {
+  const handleActionClick = (
+    e: React.MouseEvent,
+    action: 'archive' | 'unarchive' | 'delete' | 'block'
+  ) => {
     e.stopPropagation();
     setShowActions(false);
     onAction(conversation.id, action);
@@ -71,7 +74,8 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
       onClick={onClick}
       className={cn(
         "group relative flex items-center gap-3 rounded-xl p-3 text-left transition-all hover:bg-accent cursor-pointer mx-2 mb-1 border border-transparent",
-        isActive ? "bg-accent border-border" : "bg-transparent"
+        isActive ? "bg-accent border-border" : "bg-transparent",
+        conversation.archivedAt && "opacity-75"
       )}
     >
       <div className="relative shrink-0">
@@ -166,11 +170,11 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
               
               <div className="p-1">
                 <button 
-                  onClick={(e) => handleActionClick(e, 'archive')}
+                  onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')}
                   className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-accent rounded-xl transition-colors"
                 >
                   <Archive size={16} className="text-muted-foreground" />
-                  Arxivga qo'shish
+                  {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
                 </button>
                 <Separator className="my-1 mx-2" />
                 <button 

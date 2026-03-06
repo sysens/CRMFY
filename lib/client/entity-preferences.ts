@@ -35,15 +35,15 @@ export async function fetchServiceTypes(): Promise<ServiceTypeOption[]> {
 }
 
 export async function fetchUniversitiesForPreference(): Promise<UniversityOption[]> {
-  const data = await api.request<{ universities?: UniversityOption[] }>(
-    "/api/universities?includeInactive=true"
-  )
+  const data = await api.request<{ universities?: UniversityOption[] }>("/api/universities")
   return Array.isArray(data.universities) ? data.universities : []
 }
 
 export async function fetchUniversityDetails(universityId: string): Promise<UniversityDetails | null> {
   if (!universityId) return null
 
-  const data = await api.request<{ university?: UniversityDetails }>(`/api/universities/${universityId}`)
+  const data = await api.request<{ university?: UniversityDetails }>(
+    `/api/universities/${universityId}?preferenceMode=true`
+  )
   return data.university ?? null
 }

@@ -73,15 +73,19 @@ export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProg
               <Input id="program-duration" name="durationYears" type="number" min={1} max={10} defaultValue={4} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="program-tuition">Stipendiya / to&apos;lov (ixtiyoriy)</Label>
-              <Input id="program-tuition" name="tuitionFee" type="number" min={0} placeholder="0" />
-            </div>
-            <div className="space-y-2">
-              <Label>Valyuta</Label>
+          <div className="space-y-2">
+            <Label>Stipendiya / to&apos;lov (ixtiyoriy)</Label>
+            <div className="flex">
+              <Input
+                id="program-tuition"
+                name="tuitionFee"
+                type="number"
+                min={0}
+                placeholder="0"
+                className="rounded-r-none border-r-0"
+              />
               <Select value={currency} onValueChange={setCurrency}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="w-28 shrink-0 rounded-l-none">
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>

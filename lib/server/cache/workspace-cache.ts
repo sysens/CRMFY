@@ -225,6 +225,7 @@ interface ConversationCacheFilters {
   contactId?: string
   dealId?: string
   unreadOnly?: boolean
+  includeArchived?: boolean
   userId?: string
   restrictToCurrentUser?: boolean
 }
@@ -256,8 +257,8 @@ async function fetchConversations(
   const where: Record<string, unknown> = {
     workspaceId,
     deletedAt: null,
-    archivedAt: null,
     blockedAt: null,
+    ...(!filters.includeArchived && { archivedAt: null }),
     ...(filters.contactId && { contactId: filters.contactId }),
     ...(filters.dealId && { dealId: filters.dealId }),
     ...(filters.unreadOnly && { unreadCount: { gt: 0 } }),

@@ -47,6 +47,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     title: '',
     firstName: '',
     lastName: '',
+    username: '',
     phone: '',
     email: '',
     leadSourceId: '',
@@ -90,6 +91,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     Boolean(formData.title.trim()) ||
     Boolean(formData.firstName.trim()) ||
     Boolean(formData.lastName.trim()) ||
+    Boolean(formData.username.trim()) ||
     Boolean(formData.phone.trim()) ||
     Boolean(formData.email.trim()) ||
     Boolean(formData.leadSourceId) ||
@@ -269,6 +271,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
         firstName: formData.firstName || null,
         lastName: formData.lastName || null,
         name: [formData.firstName.trim(), formData.lastName.trim()].filter(Boolean).join(' ') || null,
+        username: formData.username.trim() || null,
         phone: formData.phone || null,
         email: formData.email || null,
         serviceTypeId: serviceTypeId || null,
@@ -356,40 +359,71 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Manba</label>
-            <Select
-              value={formData.leadSourceId || undefined}
-              onValueChange={val => setFormData({ ...formData, leadSourceId: val })}
-            >
-              <SelectTrigger className="bg-background border-border w-full">
-                <SelectValue placeholder="Manbani tanlang" />
-              </SelectTrigger>
-              <SelectContent className="z-[70]">
-                {leadSources.map(s => (
-                  <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Username</label>
+              <Input
+                placeholder="@username"
+                value={formData.username}
+                onChange={e => setFormData({ ...formData, username: e.target.value })}
+                className="bg-background border-border"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Manba</label>
+              <Select
+                value={formData.leadSourceId || undefined}
+                onValueChange={val => setFormData({ ...formData, leadSourceId: val })}
+              >
+                <SelectTrigger className="bg-background border-border w-full">
+                  <SelectValue placeholder="Manbani tanlang" />
+                </SelectTrigger>
+                <SelectContent className="z-[70]">
+                  {leadSources.map(s => (
+                    <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
-            <Select
-              value={serviceTypeId || undefined}
-              onValueChange={setServiceTypeId}
-            >
-              <SelectTrigger className="bg-background border-border w-full">
-                <SelectValue placeholder="Yo'nalishni tanlang" />
-              </SelectTrigger>
-              <SelectContent className="z-[70]">
-                {serviceTypes.map((serviceType) => (
-                  <SelectItem key={serviceType.id} value={serviceType.id}>
-                    {serviceType.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+              <Select
+                value={serviceTypeId || undefined}
+                onValueChange={setServiceTypeId}
+              >
+                <SelectTrigger className="bg-background border-border w-full">
+                  <SelectValue placeholder="Yo'nalishni tanlang" />
+                </SelectTrigger>
+                <SelectContent className="z-[70]">
+                  {serviceTypes.map((serviceType) => (
+                    <SelectItem key={serviceType.id} value={serviceType.id}>
+                      {serviceType.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Bosqich</label>
+              <Select
+                value={formData.status}
+                onValueChange={val => setFormData({ ...formData, status: val })}
+              >
+                <SelectTrigger className="bg-background border-border w-full">
+                  <SelectValue placeholder="Bosqichni tanlang" />
+                </SelectTrigger>
+                <SelectContent className="z-[70]">
+                  {leadStages.map((stage) => (
+                    <SelectItem key={stage.id} value={stage.id}>
+                      {stage.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {isUniversityServiceType ? (
@@ -442,7 +476,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                   <Select
                     value={programId || undefined}
                     onValueChange={setProgramId}
-                    disabled={!universityId || !programDegree}
+                    disabled={!universityId || programsByDegree.length === 0}
                   >
                     <SelectTrigger className="bg-background border-border w-full">
                       <SelectValue placeholder="Dastur" />
@@ -457,25 +491,6 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </div>
             </div>
           ) : null}
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Bosqich</label>
-            <Select
-              value={formData.status}
-              onValueChange={val => setFormData({ ...formData, status: val })}
-            >
-              <SelectTrigger className="bg-background border-border w-full">
-                <SelectValue placeholder="Bosqichni tanlang" />
-              </SelectTrigger>
-              <SelectContent className="z-[70]">
-                {leadStages.map((stage) => (
-                  <SelectItem key={stage.id} value={stage.id}>
-                    {stage.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
           <div className="rounded-md border border-border p-3 space-y-2 bg-muted/20">
             <label className="text-xs font-bold text-muted-foreground uppercase">Yangi bosqich qo'shish</label>
             <div className="flex gap-2">

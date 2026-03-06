@@ -489,21 +489,6 @@ export function CreateUniversityDialog({
                     <div className="space-y-2">
                       <Label>To'lov / valyuta</Label>
                       <div className="flex">
-                        <Select
-                          value={program.currency}
-                          onValueChange={(value) => setProgramAt(index, 'currency', value)}
-                        >
-                          <SelectTrigger className="w-28 rounded-r-none border-r-0 bg-background">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {CURRENCY_OPTIONS.map((currencyOption) => (
-                              <SelectItem key={currencyOption} value={currencyOption}>
-                                {currencyOption}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
                         <Input
                           inputMode="numeric"
                           value={program.tuitionFeeInput}
@@ -514,9 +499,24 @@ export function CreateUniversityDialog({
                               sanitizeNumericInput(event.target.value, 12)
                             )
                           }
-                          className="rounded-l-none"
+                          className="rounded-r-none border-r-0"
                           placeholder="0"
                         />
+                        <Select
+                          value={program.currency}
+                          onValueChange={(value) => setProgramAt(index, 'currency', value)}
+                        >
+                          <SelectTrigger className="w-28 shrink-0 rounded-l-none bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CURRENCY_OPTIONS.map((currencyOption) => (
+                              <SelectItem key={currencyOption} value={currencyOption}>
+                                {currencyOption}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
                     </div>
                     <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">

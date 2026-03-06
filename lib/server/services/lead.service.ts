@@ -43,8 +43,11 @@ export interface LeadFilters {
   cursor?: string | null
 }
 
+const HIDDEN_LEAD_STATUSES = ["CONVERTED", "QUALIFIED"] as const
+
 export interface LeadCreateInput {
   workspaceId: string
+  contactId?: string | null
   title?: string | null
   firstName?: string | null
   lastName?: string | null
@@ -61,6 +64,7 @@ export interface LeadCreateInput {
 }
 
 export interface LeadUpdateInput {
+  contactId?: string | null
   title?: string | null
   firstName?: string | null
   lastName?: string | null
@@ -84,9 +88,13 @@ export class LeadService {
     const where: Prisma.LeadWhereInput = {
       workspaceId,
       deletedAt: null,
-      ...(statusFilterIds.length > 0 && {
-        status: { in: statusFilterIds },
-      }),
+      ...(statusFilterIds.length > 0
+        ? {
+            status: { in: statusFilterIds },
+          }
+        : {
+            status: { notIn: [...HIDDEN_LEAD_STATUSES] },
+          }),
       ...(leadSourceId && { leadSourceId }),
       ...(ownerId && { ownerId }),
       ...(q && {
@@ -277,6 +285,7 @@ export class LeadService {
       where: {
         workspaceId,
         deletedAt: null,
+        status: { notIn: [...HIDDEN_LEAD_STATUSES] },
         ...(ownerId ? { ownerId } : {}),
       },
       include: {
@@ -315,7 +324,12 @@ export class LeadService {
    */
   async getKanbanBoard(workspaceId: string, ownerId?: string) {
     const leads = await prisma.lead.findMany({
-      where: { workspaceId, deletedAt: null, ...(ownerId ? { ownerId } : {}) },
+      where: {
+        workspaceId,
+        deletedAt: null,
+        status: { notIn: [...HIDDEN_LEAD_STATUSES] },
+        ...(ownerId ? { ownerId } : {}),
+      },
       include: {
         owner: { select: { id: true, name: true, avatarUrl: true } },
         leadSource: { select: { id: true, name: true } },

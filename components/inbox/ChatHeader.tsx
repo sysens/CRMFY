@@ -41,9 +41,16 @@ function formatLastSeen(lastSeenAt: string): string {
 interface ConversationHeaderProps {
   onRefresh: () => void;
   loading: boolean;
+  showArchived: boolean;
+  onShowArchived: () => void;
 }
 
-export function ConversationListHeader({ onRefresh, loading }: ConversationHeaderProps) {
+export function ConversationListHeader({
+  onRefresh,
+  loading,
+  showArchived,
+  onShowArchived,
+}: ConversationHeaderProps) {
   return (
     <div className="h-[64px] flex items-center justify-between px-6 border-b shrink-0">
       <h1 className="text-xl font-black tracking-tight">Kiruvchi</h1>
@@ -51,7 +58,12 @@ export function ConversationListHeader({ onRefresh, loading }: ConversationHeade
         <Button variant="ghost" size="icon" onClick={onRefresh} className="h-9 w-9 rounded-full">
           <RefreshCw size={18} className={cn(loading && "animate-spin")} />
         </Button>
-        <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full">
+        <Button
+          variant={showArchived ? "secondary" : "ghost"}
+          size="icon"
+          className={cn("h-9 w-9 rounded-full", showArchived && "bg-primary/10 text-primary")}
+          onClick={onShowArchived}
+        >
           <Archive size={18} />
         </Button>
       </div>
@@ -83,27 +95,44 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
 
 interface FilterTabsProps {
   unreadOnly: boolean;
-  onToggle: (value: boolean) => void;
+  showArchived: boolean;
+  onShowAll: () => void;
+  onShowUnread: () => void;
+  onShowArchived: () => void;
 }
 
-export function ConversationFilterTabs({ unreadOnly, onToggle }: FilterTabsProps) {
+export function ConversationFilterTabs({
+  unreadOnly,
+  showArchived,
+  onShowAll,
+  onShowUnread,
+  onShowArchived,
+}: FilterTabsProps) {
   return (
-    <div className="px-6 mb-4 flex gap-1 shrink-0">
+    <div className="px-6 mb-4 grid grid-cols-3 gap-1 shrink-0">
       <Button 
-        variant={unreadOnly ? "ghost" : "secondary"} 
+        variant={!unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
-        className={cn("flex-1 text-xs font-bold rounded-lg h-9 transition-all", !unreadOnly && "bg-primary/5 text-primary")}
-        onClick={() => onToggle(false)}
+        className={cn("text-xs font-bold rounded-lg h-9 transition-all", !unreadOnly && !showArchived && "bg-primary/5 text-primary")}
+        onClick={onShowAll}
       >
         Barcha chatlar
       </Button>
       <Button 
-        variant={unreadOnly ? "secondary" : "ghost"} 
+        variant={unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
-        className={cn("flex-1 text-xs font-bold rounded-lg h-9 transition-all", unreadOnly && "bg-primary/5 text-primary")}
-        onClick={() => onToggle(true)}
+        className={cn("text-xs font-bold rounded-lg h-9 transition-all", unreadOnly && !showArchived && "bg-primary/5 text-primary")}
+        onClick={onShowUnread}
       >
         O'qilmagan
+      </Button>
+      <Button
+        variant={showArchived ? "secondary" : "ghost"}
+        size="sm"
+        className={cn("text-xs font-bold rounded-lg h-9 transition-all", showArchived && "bg-primary/5 text-primary")}
+        onClick={onShowArchived}
+      >
+        Arxiv
       </Button>
     </div>
   );

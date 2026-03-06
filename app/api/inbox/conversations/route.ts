@@ -46,6 +46,7 @@ export async function GET(req: NextRequest) {
   const contactId = url.searchParams.get("contactId") ?? undefined
   const dealId = url.searchParams.get("dealId") ?? undefined
   const unreadOnly = url.searchParams.get("unreadOnly") === "true"
+  const includeArchived = url.searchParams.get("includeArchived") === "true"
   const includeStatus = url.searchParams.get("includeStatus") !== "false"
   const workspaceId = auth.workspace.id
 
@@ -58,6 +59,7 @@ export async function GET(req: NextRequest) {
       contactId,
       dealId,
       unreadOnly,
+      includeArchived,
       userId: restrictToCurrentUser ? auth.user.id : undefined,
       restrictToCurrentUser: restrictToCurrentUser || undefined,
     },
@@ -84,6 +86,7 @@ export async function GET(req: NextRequest) {
         externalChatId: c.externalChatId,
         unreadCount: c.unreadCount,
         lastMessageAt: c.lastMessageAt,
+        archivedAt: c.archivedAt?.toISOString() ?? null,
         contact: c.contact,
         deal: c.deal,
         channel: c.channelAccount,

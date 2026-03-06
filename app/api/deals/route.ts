@@ -52,7 +52,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const validation = dealSearchSchema.safeParse(Object.fromEntries(url.searchParams))
 
   if (!validation.success) {
-    return badRequest("Invalid search parameters", validation.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid search parameters", validation.error.flatten())
   }
 
   const { q, page, limit, pipelineId, stageId, contactId, ownerId, status, leadSource, leadSourceId } = validation.data
@@ -90,7 +90,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = dealCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten())
   }
 
   const body = parsed.data
@@ -113,7 +113,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       programId: body.programId,
     })
   } catch (error) {
-    return badRequest(getEntityPreferenceErrorMessage(error))
+    return badRequest(getEntityPreferenceErrorMessage(error instanceof Error ? error : null))
   }
 
   const stage = await prisma.stage.findFirst({

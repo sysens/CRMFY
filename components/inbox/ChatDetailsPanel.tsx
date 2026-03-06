@@ -112,9 +112,9 @@ export function ChatDetailsPanel({
               <Trash size={16} className="mr-3 text-destructive" />
               Chatni o'chirish
             </Button>
-            <Button variant="ghost" className="justify-start h-11 rounded-xl font-bold text-xs hover:bg-muted/80 transition-all px-4" onClick={onArchive}>
+              <Button variant="ghost" className="justify-start h-11 rounded-xl font-bold text-xs hover:bg-muted/80 transition-all px-4" onClick={onArchive}>
               <Archive size={16} className="mr-3 text-muted-foreground" />
-              Chatni arxivlash
+              {conversation.archivedAt ? "Chatni arxivdan chiqarish" : "Chatni arxivlash"}
             </Button>
             <Button variant="ghost" className="justify-start h-11 rounded-xl font-bold text-xs hover:bg-destructive/10 text-destructive transition-all px-4" onClick={onBlock}>
               <X size={16} className="mr-3" />

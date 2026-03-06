@@ -35,12 +35,16 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     return forbidden("Missing permission: universities:view")
   }
 
+  const url = new URL(_req.url)
+  const preferenceMode = url.searchParams.get("preferenceMode") === "true"
+
   const university = await serializeUniversityWithMetrics(auth.workspace.id, () =>
     prisma.university.findFirst({
       where: { id: params?.id, workspaceId: auth.workspace.id },
       include: {
         faculties: { orderBy: { name: "asc" } },
         programs: {
+          ...(preferenceMode ? { where: { isActive: true } } : {}),
           include: { faculty: true },
           orderBy: [{ name: "asc" }],
         },

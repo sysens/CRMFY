@@ -6,6 +6,7 @@ import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 
 interface UseInboxConversationsOptions {
   unreadOnly: boolean
+  includeArchived: boolean
 }
 
 interface RealtimeConversationMessage {
@@ -23,9 +24,14 @@ interface ApplyRealtimeMessageInput {
   selectedConversationId: string | null
 }
 
-function buildConversationsKey(unreadOnly: boolean, includeStatus: boolean): string {
+function buildConversationsKey(
+  unreadOnly: boolean,
+  includeArchived: boolean,
+  includeStatus: boolean
+): string {
   const params = new URLSearchParams()
   if (unreadOnly) params.set('unreadOnly', 'true')
+  if (includeArchived) params.set('includeArchived', 'true')
   if (!includeStatus) params.set('includeStatus', 'false')
   return `/api/inbox/conversations?${params.toString()}`
 }
@@ -48,8 +54,11 @@ function reorderWithConversationOnTop(
   return next
 }
 
-export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptions) {
-  const key = useMemo(() => buildConversationsKey(unreadOnly, false), [unreadOnly])
+export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxConversationsOptions) {
+  const key = useMemo(
+    () => buildConversationsKey(unreadOnly, includeArchived, false),
+    [includeArchived, unreadOnly]
+  )
 
   const { data, error, isLoading, mutate } = useSWR<ConversationsResponse>(key, conversationsFetcher, {
     revalidateOnFocus: false,
@@ -75,7 +84,7 @@ export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptio
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
       try {
         const nextData = await conversationsFetcher(
-          buildConversationsKey(unreadOnly, opts?.includeStatus !== false)
+          buildConversationsKey(unreadOnly, includeArchived, opts?.includeStatus !== false)
         )
         await mutate(nextData, false)
         return { success: true }
@@ -85,7 +94,7 @@ export function useInboxConversations({ unreadOnly }: UseInboxConversationsOptio
         return { success: false }
       }
     },
-    [mutate, unreadOnly]
+    [includeArchived, mutate, unreadOnly]
   )
 
   useEffect(() => {

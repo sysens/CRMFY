@@ -17,11 +17,14 @@ export interface ConversationsSidebarProps {
   loading: boolean
   searchQuery: string
   unreadOnly: boolean
+  showArchived: boolean
   onSelectConversation: (id: string) => void
   onSearchChange: (query: string) => void
-  onToggleUnread: (value: boolean) => void
+  onShowAll: () => void
+  onShowUnread: () => void
+  onShowArchived: () => void
   onRefresh: () => void
-  onAction: (id: string, action: 'archive' | 'delete' | 'block') => void
+  onAction: (id: string, action: 'archive' | 'unarchive' | 'delete' | 'block') => void
   /** Real-time status by externalChatId (Telegram user id) */
   contactStatusByExternalId?: Record<string, ContactStatusMap>
 }
@@ -32,18 +35,32 @@ export function ConversationsSidebar({
   loading,
   searchQuery,
   unreadOnly,
+  showArchived,
   onSelectConversation,
   onSearchChange,
-  onToggleUnread,
+  onShowAll,
+  onShowUnread,
+  onShowArchived,
   onRefresh,
   onAction,
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
     <div className="w-76 flex flex-col border-r border-border bg-background shrink-0">
-      <ConversationListHeader onRefresh={onRefresh} loading={loading} />
+      <ConversationListHeader
+        onRefresh={onRefresh}
+        loading={loading}
+        showArchived={showArchived}
+        onShowArchived={onShowArchived}
+      />
       <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
-      <ConversationFilterTabs unreadOnly={unreadOnly} onToggle={onToggleUnread} />
+      <ConversationFilterTabs
+        unreadOnly={unreadOnly}
+        showArchived={showArchived}
+        onShowAll={onShowAll}
+        onShowUnread={onShowUnread}
+        onShowArchived={onShowArchived}
+      />
 
       <div className="flex-1 overflow-y-auto min-0 custom-scrollbar pb-6">
         {loading && conversations.length === 0 ? (

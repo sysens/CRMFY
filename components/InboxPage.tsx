@@ -88,6 +88,7 @@ export function InboxPage() {
   const [showLinkModal, setShowLinkModal] = useState(false)
   const [showCreateLeadModal, setShowCreateLeadModal] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showInfo, setShowInfo] = useState(false)
   const [manualRefreshing, setManualRefreshing] = useState(false)
@@ -112,7 +113,7 @@ export function InboxPage() {
     updateConversation,
     applyRealtimeMessage,
     removeConversation,
-  } = useInboxConversations({ unreadOnly })
+  } = useInboxConversations({ unreadOnly, includeArchived: showArchived })
 
   const {
     messages,
@@ -175,6 +176,15 @@ export function InboxPage() {
   useEffect(() => {
     conversationsRef.current = conversations
   }, [conversations])
+
+  useEffect(() => {
+    if (!selectedId) return
+    if (conversations.some((conversation) => conversation.id === selectedId)) return
+
+    selectedIdRef.current = null
+    setSelectedId(null)
+    clearMessages()
+  }, [clearMessages, conversations, selectedId])
 
   useEffect(() => {
     fetchMessagesRef.current = fetchMessages
@@ -284,7 +294,7 @@ export function InboxPage() {
 
   const handleConversationUpdated = useCallback(
     (event: ConversationUpdatedEvent) => {
-      if (event.deletedAt || event.archivedAt || event.blockedAt) {
+      if (event.deletedAt || event.blockedAt) {
         removeConversation(event.conversationId)
         if (selectedIdRef.current === event.conversationId) {
           selectedIdRef.current = null
@@ -294,6 +304,23 @@ export function InboxPage() {
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
         void globalMutate(INBOX_UNREAD_KEY)
         return
+      }
+
+      if (event.archivedAt !== undefined) {
+        const shouldRemove =
+          (!showArchived && Boolean(event.archivedAt)) ||
+          (showArchived && event.archivedAt === null)
+
+        if (shouldRemove) {
+          removeConversation(event.conversationId)
+          if (selectedIdRef.current === event.conversationId) {
+            selectedIdRef.current = null
+            setSelectedId(null)
+            clearMessages()
+          }
+        } else {
+          updateConversation(event.conversationId, { archivedAt: event.archivedAt })
+        }
       }
 
       const patch: Partial<Conversation> = {}
@@ -306,7 +333,7 @@ export function InboxPage() {
         updateConversation(event.conversationId, patch)
       }
     },
-    [clearMessages, removeConversation, updateConversation]
+    [clearMessages, removeConversation, showArchived, updateConversation]
   )
 
   const handleMessageSent = useCallback(
@@ -541,7 +568,7 @@ export function InboxPage() {
 
   const handleConversationAction = async (
     conversationId: string,
-    action: 'archive' | 'delete' | 'block'
+    action: 'archive' | 'unarchive' | 'delete' | 'block'
   ) => {
     if (action === 'delete') {
       const confirmed = window.confirm("Ushbu chatni o'chirishni xohlaysizmi?")
@@ -572,12 +599,28 @@ export function InboxPage() {
       })
 
       if (res.ok) {
-        toast.success(action === 'archive' ? 'Chat arxivlandi' : 'Kontakt bloklandi')
-        removeConversation(conversationId)
-        if (selectedId === conversationId) {
-          selectedIdRef.current = null
-          setSelectedId(null)
-          clearMessages()
+        if (action === 'block') {
+          toast.success('Kontakt bloklandi')
+        } else if (action === 'archive') {
+          toast.success('Chat arxivlandi')
+        } else {
+          toast.success('Chat arxivdan chiqarildi')
+        }
+
+        const shouldRemoveFromCurrentList =
+          action === 'block' ||
+          (action === 'archive' && !showArchived) ||
+          (action === 'unarchive' && showArchived)
+
+        if (shouldRemoveFromCurrentList) {
+          removeConversation(conversationId)
+          if (selectedId === conversationId) {
+            selectedIdRef.current = null
+            setSelectedId(null)
+            clearMessages()
+          }
+        } else {
+          await fetchConversations({ silent: true })
         }
       } else {
         const data = await res.json().catch(() => ({}))
@@ -587,6 +630,21 @@ export function InboxPage() {
       toast.error('Amalni bajarishda xatolik')
     }
   }
+
+  const handleShowAllConversations = useCallback(() => {
+    setShowArchived(false)
+    setUnreadOnly(false)
+  }, [])
+
+  const handleShowUnreadConversations = useCallback(() => {
+    setShowArchived(false)
+    setUnreadOnly(true)
+  }, [])
+
+  const handleShowArchivedConversations = useCallback(() => {
+    setShowArchived(true)
+    setUnreadOnly(false)
+  }, [])
 
   return (
     <div className="fixed top-16! inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-40">
@@ -598,9 +656,12 @@ export function InboxPage() {
             loading={manualRefreshing || conversationsLoading}
             searchQuery={searchQuery}
             unreadOnly={unreadOnly}
+            showArchived={showArchived}
             onSelectConversation={handleSelectConversation}
             onSearchChange={setSearchQuery}
-            onToggleUnread={setUnreadOnly}
+            onShowAll={handleShowAllConversations}
+            onShowUnread={handleShowUnreadConversations}
+            onShowArchived={handleShowArchivedConversations}
             onRefresh={handleManualRefresh}
             onAction={handleConversationAction}
             contactStatusByExternalId={userStatusMap}
@@ -622,7 +683,13 @@ export function InboxPage() {
             onLinkClick={() => setShowLinkModal(true)}
             onCreateLead={() => setShowCreateLeadModal(true)}
             onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
-            onArchive={() => selectedId && handleConversationAction(selectedId, 'archive')}
+            onArchive={() =>
+              selectedId &&
+              handleConversationAction(
+                selectedId,
+                activeConversation?.archivedAt ? 'unarchive' : 'archive'
+              )
+            }
             onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
             contactStatusOverride={selectedConversationStatus}
             onMarkAsRead={handleMarkAsRead}
@@ -646,6 +713,7 @@ export function InboxPage() {
               open={showCreateLeadModal}
               onClose={() => setShowCreateLeadModal(false)}
               conversationId={selectedId}
+              conversation={activeConversation ?? null}
               onCreated={() => {
                 void fetchConversations()
                 void fetchMessages(selectedId)

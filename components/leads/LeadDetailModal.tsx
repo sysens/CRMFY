@@ -682,7 +682,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         onValueChange={(value) => {
                           setProgramId(value)
                         }}
-                        disabled={!universityId || !programDegree}
+                        disabled={!universityId || programsByDegree.length === 0}
                       >
                         <SelectTrigger className="h-9 text-sm bg-background border-border">
                           <SelectValue placeholder="Dastur" />
