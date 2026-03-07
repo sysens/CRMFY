@@ -23,7 +23,7 @@ import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields'
-import { DEGREE_OPTIONS } from '@/components/universities/constants'
+import { deriveProgramDegreeOptions } from '@/lib/program-degrees'
 
 interface CreateLeadModalProps {
   onClose: () => void
@@ -77,6 +77,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
   const programs = selectedUniversityDetails?.programs ?? []
+  const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
@@ -465,7 +466,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
-                      {DEGREE_OPTIONS.map((option) => (
+                      {programDegreeOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                       ))}
                     </SelectContent>

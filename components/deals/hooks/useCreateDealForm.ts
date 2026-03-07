@@ -13,6 +13,7 @@ import {
   type UniversityOption,
   type UniversityDetails,
 } from '@/lib/client/entity-preferences'
+import { deriveProgramDegreeOptions } from '@/lib/program-degrees'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 
@@ -46,6 +47,7 @@ export function useCreateDealForm() {
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
   const programs = selectedUniversityDetails?.programs ?? []
+  const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
@@ -216,6 +218,7 @@ export function useCreateDealForm() {
     faculties,
     facultyId,
     setFacultyId,
+    programDegreeOptions,
     programDegree,
     setProgramDegree,
     programsByDegree,

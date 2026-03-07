@@ -40,7 +40,7 @@ import {
   type UniversityOption,
   type UniversityDetails,
 } from '@/lib/client/entity-preferences'
-import { DEGREE_OPTIONS } from '@/components/universities/constants'
+import { deriveProgramDegreeOptions } from '@/lib/program-degrees'
 
 interface LeadDetailModalProps {
   leadId: string
@@ -176,6 +176,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
   const programs = selectedUniversityDetails?.programs ?? []
+  const programDegreeOptions = React.useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
@@ -667,7 +668,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                           <SelectValue placeholder="Daraja" />
                         </SelectTrigger>
                         <SelectContent>
-                          {DEGREE_OPTIONS.map((option) => (
+                          {programDegreeOptions.map((option) => (
                             <SelectItem key={option.value} value={option.value}>
                               {option.label}
                             </SelectItem>

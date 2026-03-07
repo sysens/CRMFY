@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 
 import {
@@ -34,6 +34,7 @@ import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
 import { normalizeCurrencyForStorage } from '@/lib/currency'
 import type {
   CreateUniversityPayload,
+  ProgramDegreeOption,
   UniversityCustomFieldDefinition,
   UniversityProgramDraft,
 } from './types'
@@ -46,6 +47,7 @@ interface ProgramFormDraft extends UniversityProgramDraft {
 interface CreateUniversityDialogProps {
   open: boolean
   canCreate: boolean
+  degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
   onOpenChange: (open: boolean) => void
   onSubmit: (payload: CreateUniversityPayload) => Promise<boolean>
@@ -56,7 +58,7 @@ function createEmptyProgram(): ProgramFormDraft {
     name: '',
     facultyId: null,
     facultyName: null,
-    degree: 'BACHELOR',
+    degree: 'Bakalavr',
     language: 'Turkish',
     durationYears: 4,
     durationYearsInput: '4',
@@ -99,10 +101,12 @@ function parseTuitionFee(value: string): number | null {
 export function CreateUniversityDialog({
   open,
   canCreate,
+  degreeOptions,
   customFieldDefinitions,
   onOpenChange,
   onSubmit,
 }: CreateUniversityDialogProps) {
+  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
   const [name, setName] = useState('')
   const [country, setCountry] = useState('Turkey')
   const [city, setCity] = useState('Istanbul')
@@ -111,7 +115,9 @@ export function CreateUniversityDialog({
   const [description, setDescription] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [faculties, setFaculties] = useState<string[]>([''])
-  const [programs, setPrograms] = useState<ProgramFormDraft[]>([createEmptyProgram()])
+  const [programs, setPrograms] = useState<ProgramFormDraft[]>([
+    { ...createEmptyProgram(), degree: fallbackDegreeName },
+  ])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
     {}
   )
@@ -129,6 +135,22 @@ export function CreateUniversityDialog({
       ),
     [faculties]
   )
+  const resolvedDegreeOptions = degreeOptions.length > 0
+    ? degreeOptions
+    : DEGREE_OPTIONS.map((option) => ({
+        id: option.value,
+        name: option.label,
+        order: 0,
+      }))
+
+  useEffect(() => {
+    setPrograms((current) =>
+      current.map((program) => ({
+        ...program,
+        degree: program.degree || fallbackDegreeName,
+      }))
+    )
+  }, [fallbackDegreeName])
 
   const resetForm = () => {
     setName('')
@@ -139,7 +161,7 @@ export function CreateUniversityDialog({
     setDescription('')
     setIsActive(true)
     setFaculties([''])
-    setPrograms([createEmptyProgram()])
+    setPrograms([{ ...createEmptyProgram(), degree: fallbackDegreeName }])
     setCustomFieldValues({})
     setFormError(null)
   }
@@ -176,13 +198,19 @@ export function CreateUniversityDialog({
   }
 
   const addProgram = () => {
-    setPrograms((current) => [...current, createEmptyProgram()])
+    setPrograms((current) => [
+      ...current,
+      {
+        ...createEmptyProgram(),
+        degree: fallbackDegreeName,
+      },
+    ])
   }
 
   const removeProgram = (index: number) => {
     setPrograms((current) => {
       if (current.length === 1) {
-        return [createEmptyProgram()]
+        return [{ ...createEmptyProgram(), degree: fallbackDegreeName }]
       }
       return current.filter((_, currentIndex) => currentIndex !== index)
     })
@@ -455,9 +483,9 @@ export function CreateUniversityDialog({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {DEGREE_OPTIONS.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
+                          {resolvedDegreeOptions.map((option) => (
+                            <SelectItem key={option.id} value={option.name}>
+                              {option.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -574,7 +602,7 @@ export function CreateUniversityDialog({
                     </Label>
                     <CustomFieldValueInput
                       field={field}
-                      value={customFieldValues[field.id] as never}
+                      value={customFieldValues[field.id]}
                       disabled={submitting}
                       onChange={(value) =>
                         setCustomFieldValues((current) => ({

@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { createLeadStage, listLeadStages } from "@/lib/server/lead-stages"
+import { createLeadStage, getLeadStageErrorMessage, listLeadStages } from "@/lib/server/lead-stages"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 
@@ -45,6 +45,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     })
     return jsonSuccess({ stage }, 201)
   } catch (error) {
+    if (error instanceof Error) {
+      return badRequest(getLeadStageErrorMessage(error))
+    }
     return handleApiError(error, "leads.stages.create")
   }
 })

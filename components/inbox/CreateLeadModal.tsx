@@ -20,7 +20,6 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { DEGREE_OPTIONS } from '@/components/universities/constants';
 import type {
   Conversation,
   Pipeline,
@@ -40,6 +39,7 @@ import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields';
+import { deriveProgramDegreeOptions } from '@/lib/program-degrees';
 
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
 
@@ -271,6 +271,7 @@ export function CreateLeadModal({
 
   const faculties = selectedUniversityDetails?.faculties ?? [];
   const programs = selectedUniversityDetails?.programs ?? [];
+  const programDegreeOptions = deriveProgramDegreeOptions(programs);
 
   useEffect(() => {
     setProgramId('');
@@ -763,7 +764,7 @@ export function CreateLeadModal({
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
-                      {DEGREE_OPTIONS.map((opt) => (
+                      {programDegreeOptions.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                       ))}
                     </SelectContent>

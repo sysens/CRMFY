@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ProgramDegree, Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -8,11 +8,12 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
 
 const programUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
   facultyId: z.string().cuid().optional().nullable(),
-  degree: z.nativeEnum(ProgramDegree).optional(),
+  degree: z.string().trim().min(1).max(120).optional(),
   language: z.string().trim().min(1).max(120).optional(),
   durationYears: z.number().int().min(1).max(10).optional(),
   tuitionFee: z.number().int().optional().nullable(),
@@ -59,7 +60,17 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   const nextName = parsed.data.name ?? program.name
-  const nextDegree = parsed.data.degree ?? program.degree
+  let nextDegree = program.degree
+  if (parsed.data.degree) {
+    try {
+      nextDegree = await assertProgramDegreeExists(auth.workspace.id, parsed.data.degree)
+    } catch (error) {
+      if (error instanceof Error) {
+        return badRequest(getProgramDegreeErrorMessage(error))
+      }
+      throw error
+    }
+  }
   const duplicateProgram = await prisma.program.findFirst({
     where: {
       universityId: params!.id,
@@ -80,6 +91,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   try {
     const updateData = {
       ...parsed.data,
+      degree: nextDegree,
       ...(parsed.data.currency ? { currency: normalizeCurrencyForStorage(parsed.data.currency) } : {}),
     }
 

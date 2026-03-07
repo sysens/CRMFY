@@ -23,7 +23,7 @@ interface AddProgramDialogProps {
 }
 
 export function AddProgramDialog({ university, onOpenChange, onSubmit }: AddProgramDialogProps) {
-  const [degree, setDegree] = useState('BACHELOR')
+  const [degree, setDegree] = useState(DEGREE_OPTIONS[0]?.label ?? 'Bakalavr')
   const [currency, setCurrency] = useState(currencyToSelectValue('USD'))
 
   if (!university) return null

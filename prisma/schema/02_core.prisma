@@ -47,6 +47,7 @@ model Workspace {
   notifications          Notification[]
   salesTargets           SalesTarget[]
   universities           University[]
+  programDegrees         ProgramDegreeOption[]
   applications           Application[]
   permissions            Permission[]
   customRoles            CustomRole[]

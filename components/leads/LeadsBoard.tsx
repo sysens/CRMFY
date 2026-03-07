@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Search, Download, Loader2 } from 'lucide-react'
+import { Plus, Search, Download, Loader2, MoreVertical } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -28,6 +28,15 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -57,6 +66,7 @@ interface LeadStatus {
   id: string
   name: string
   color: string
+  isCustom?: boolean
 }
 
 interface KanbanResponse {
@@ -68,6 +78,7 @@ interface LeadColumn {
   id: string
   title: string
   color: string
+  isCustom: boolean
   leads: Lead[]
 }
 
@@ -108,6 +119,11 @@ const LeadsBoardInner = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isCreatingStage, setIsCreatingStage] = useState(false)
+  const [editingStage, setEditingStage] = useState<LeadStatus | null>(null)
+  const [editingStageName, setEditingStageName] = useState('')
+  const [editingStageColor, setEditingStageColor] = useState('#0ea5e9')
+  const [savingStageId, setSavingStageId] = useState<string | null>(null)
+  const [deletingStageId, setDeletingStageId] = useState<string | null>(null)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const [dndKey, setDndKey] = useState(0)
 
@@ -146,6 +162,7 @@ const LeadsBoardInner = () => {
           id: status.id,
           title: status.name,
           color: status.color,
+          isCustom: Boolean(status.isCustom),
           leads: data.leads.filter((l: Lead) => l.status === status.id)
         }))
       
@@ -180,6 +197,60 @@ const LeadsBoardInner = () => {
       toast.error(err instanceof Error ? err.message : "Bosqich yaratishda xatolik")
     } finally {
       setIsCreatingStage(false)
+    }
+  }, [fetchBoard])
+
+  const openEditStage = useCallback((stage: LeadStatus) => {
+    if (!stage.isCustom) return
+    setEditingStage(stage)
+    setEditingStageName(stage.name)
+    setEditingStageColor(stage.color || '#0ea5e9')
+  }, [])
+
+  const handleSaveStage = useCallback(async () => {
+    if (!editingStage) return
+
+    setSavingStageId(editingStage.id)
+    try {
+      await api.request(`/api/leads/stages/${editingStage.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editingStageName.trim(),
+          color: editingStageColor,
+        }),
+      })
+      toast.success("Bosqich yangilandi")
+      setEditingStage(null)
+      await fetchBoard()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bosqichni yangilab bo'lmadi")
+    } finally {
+      setSavingStageId(null)
+    }
+  }, [editingStage, editingStageColor, editingStageName, fetchBoard])
+
+  const handleDeleteStage = useCallback(async (stage: LeadStatus) => {
+    if (!stage.isCustom) return
+    if (!window.confirm(`"${stage.name}" bosqichini o'chirmoqchimisiz?`)) {
+      return
+    }
+
+    setDeletingStageId(stage.id)
+    try {
+      const response = await api.request<{ movedLeadsCount?: number }>(`/api/leads/stages/${stage.id}`, {
+        method: 'DELETE',
+      })
+      const movedCount = response.movedLeadsCount ?? 0
+      toast.success(
+        movedCount > 0
+          ? `Bosqich o'chirildi, ${movedCount} ta lid "Yangi" bosqichiga ko'chirildi`
+          : "Bosqich o'chirildi"
+      )
+      await fetchBoard()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Bosqichni o'chirib bo'lmadi")
+    } finally {
+      setDeletingStageId(null)
     }
   }, [fetchBoard])
 
@@ -341,8 +412,34 @@ const LeadsBoardInner = () => {
               {filteredColumns.map((col) => (
                 <div key={col.id} className="w-[340px] flex flex-col h-full rounded-lg overflow-hidden bg-muted/50">
                   <div className="p-3 flex flex-col items-center justify-between border-b border-border bg-background/50 backdrop-blur-sm sticky top-0 z-10 border-t-4" style={{ borderTopColor: col.color }}>
-                    <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">{col.title}</h3>
-                    <div className="text-[11px] text-muted-foreground font-medium">{col.leads.length} lid</div>
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">{col.title}</h3>
+                        <div className="text-[11px] text-muted-foreground font-medium">{col.leads.length} lid</div>
+                      </div>
+                      {col.isCustom ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-7 w-7">
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => openEditStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}>
+                              Tahrirlash
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-destructive"
+                              disabled={deletingStageId === col.id}
+                              onClick={() => void handleDeleteStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}
+                            >
+                              {deletingStageId === col.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              O'chirish
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
+                    </div>
                   </div>
                   <DroppableColumnBody column={col}>
                     <SortableContext items={col.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
@@ -367,6 +464,49 @@ const LeadsBoardInner = () => {
 
       {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
       {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
+      <Dialog open={Boolean(editingStage)} onOpenChange={(open) => !open && setEditingStage(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Lid bosqichini tahrirlash</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="lead-stage-name">Bosqich nomi</Label>
+              <Input
+                id="lead-stage-name"
+                value={editingStageName}
+                onChange={(event) => setEditingStageName(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="lead-stage-color">Rang</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="lead-stage-color"
+                  type="color"
+                  value={editingStageColor}
+                  onChange={(event) => setEditingStageColor(event.target.value)}
+                  className="h-10 w-14 rounded border border-border bg-background cursor-pointer"
+                />
+                <Input
+                  value={editingStageColor}
+                  onChange={(event) => setEditingStageColor(event.target.value)}
+                  className="font-mono w-28"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingStage(null)}>
+              Bekor
+            </Button>
+            <Button onClick={() => void handleSaveStage()} disabled={savingStageId === editingStage?.id}>
+              {savingStageId === editingStage?.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Saqlash
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

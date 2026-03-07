@@ -314,6 +314,7 @@ export class LeadService {
         id: stage.id,
         name: stage.name,
         color: stage.color,
+        isCustom: stage.isCustom,
       })),
       leads: mappedLeads,
     }

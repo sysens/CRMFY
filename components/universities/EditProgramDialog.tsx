@@ -31,7 +31,7 @@ export function EditProgramDialog({
   onSubmit,
   onDelete,
 }: EditProgramDialogProps) {
-  const [degree, setDegree] = useState(program?.degree ?? 'BACHELOR')
+  const [degree, setDegree] = useState(program?.degree ?? (DEGREE_OPTIONS[0]?.label ?? 'Bakalavr'))
   const [currency, setCurrency] = useState(currencyToSelectValue(program?.currency ?? 'USD'))
 
   useEffect(() => {

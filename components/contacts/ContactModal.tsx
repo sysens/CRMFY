@@ -17,11 +17,11 @@ import {
   type UniversityOption,
   type UniversityDetails,
 } from '@/lib/client/entity-preferences';
-import { DEGREE_OPTIONS } from '@/components/universities/constants';
 import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields';
+import { deriveProgramDegreeOptions } from '@/lib/program-degrees';
 
 interface ContactModalProps {
   contact: Contact | null;
@@ -92,6 +92,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const isUniversityServiceType = selectedServiceTypeKey === 'university';
   const faculties = selectedUniversityDetails?.faculties ?? [];
   const programs = selectedUniversityDetails?.programs ?? [];
+  const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs]);
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true;
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true;
@@ -546,7 +547,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background disabled:opacity-60"
                     >
                       <option value="">Tanlang</option>
-                      {DEGREE_OPTIONS.map((option) => (
+                      {programDegreeOptions.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
                         </option>

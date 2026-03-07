@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ProgramDegree, Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -8,11 +8,12 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
 
 const programCreateSchema = z.object({
   name: z.string().trim().min(2).max(200),
   facultyId: z.string().cuid().optional().nullable(),
-  degree: z.nativeEnum(ProgramDegree),
+  degree: z.string().trim().min(1).max(120),
   language: z.string().trim().min(1).max(120).default("Turkish"),
   durationYears: z.number().int().min(1).max(10).default(4),
   tuitionFee: z.number().int().optional().nullable(),
@@ -56,6 +57,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
   }
 
+  let canonicalDegree: string
+  try {
+    canonicalDegree = await assertProgramDegreeExists(auth.workspace.id, parsed.data.degree)
+  } catch (error) {
+    if (error instanceof Error) {
+      return badRequest(getProgramDegreeErrorMessage(error))
+    }
+    throw error
+  }
+
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
@@ -77,7 +88,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const existingProgram = await prisma.program.findFirst({
     where: {
       universityId: params?.id,
-      degree: parsed.data.degree,
+      degree: canonicalDegree,
       name: {
         equals: parsed.data.name,
         mode: "insensitive",
@@ -96,7 +107,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         universityId: params?.id!,
         facultyId: parsed.data.facultyId ?? null,
         name: parsed.data.name,
-        degree: parsed.data.degree,
+        degree: canonicalDegree,
         language: parsed.data.language,
         durationYears: parsed.data.durationYears,
         tuitionFee: parsed.data.tuitionFee ?? null,

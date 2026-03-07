@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
+  ProgramDegreesManager,
   UniversitiesTable,
   useUniversities,
 } from '@/components/universities'
@@ -24,6 +25,7 @@ export default function UniversitiesPage() {
 
   const {
     universities,
+    programDegrees,
     customFieldDefinitions,
     permissions,
     loading,
@@ -36,6 +38,9 @@ export default function UniversitiesPage() {
     handleAddFaculty,
     handleUpdateFaculty,
     handleDeleteFaculty,
+    handleCreateProgramDegree,
+    handleUpdateProgramDegree,
+    handleDeleteProgramDegree,
     handleAddProgram,
     handleUpdateProgram,
     handleDeleteProgram,
@@ -127,6 +132,7 @@ export default function UniversitiesPage() {
           <CreateUniversityDialog
             open={isCreateOpen}
             canCreate={permissions.canCreate}
+            degreeOptions={programDegrees}
             customFieldDefinitions={customFieldDefinitions}
             onOpenChange={setIsCreateOpen}
             onSubmit={handleCreate}
@@ -149,6 +155,15 @@ export default function UniversitiesPage() {
           className="pl-10"
         />
       </div>
+
+      <ProgramDegreesManager
+        degrees={programDegrees}
+        canEdit={permissions.canEdit}
+        canDelete={permissions.canDelete}
+        onCreate={handleCreateProgramDegree}
+        onUpdate={handleUpdateProgramDegree}
+        onDelete={handleDeleteProgramDegree}
+      />
 
       <UniversitiesTable
         rows={filteredUniversities}
@@ -175,6 +190,7 @@ export default function UniversitiesPage() {
         university={editingUniversity}
         canEdit={permissions.canEdit}
         canDelete={permissions.canDelete}
+        degreeOptions={programDegrees}
         customFieldDefinitions={customFieldDefinitions}
         onOpenChange={(open) => !open && setEditingUniversity(null)}
         onSubmit={handleUpdate}

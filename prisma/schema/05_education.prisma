@@ -3,15 +3,6 @@
 // prisma/schema/05_education.prisma
 // ============================================
 
-enum ProgramDegree {
-  BACHELOR
-  MASTER
-  PHD
-  ASSOCIATE
-  CERTIFICATE
-  LANGUAGE_COURSE
-}
-
 enum ApplicationStatus {
   PREPARING
   DOCUMENTS_COLLECTING
@@ -115,12 +106,26 @@ model Faculty {
   @@index([universityId])
 }
 
+model ProgramDegreeOption {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, order])
+}
+
 model Program {
   id            String        @id @default(cuid())
   universityId  String
   facultyId     String?
   name          String
-  degree        ProgramDegree
+  degree        String
   language      String        @default("Turkish")
   durationYears Int           @default(4)
   tuitionFee    Int?

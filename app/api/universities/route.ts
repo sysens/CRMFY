@@ -1,4 +1,4 @@
-import { ProgramDegree, CustomFieldEntityType, Prisma } from "@prisma/client"
+import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -17,6 +17,8 @@ import { serializeUniversityListWithMetrics, serializeUniversityWithMetrics } fr
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
+import { normalizeProgramDegreeName } from "@/lib/program-degrees"
 
 const facultyInputSchema = z.union([
   z.string().trim().min(2).max(200),
@@ -28,7 +30,7 @@ const facultyInputSchema = z.union([
 const programInputSchema = z.object({
   name: z.string().trim().min(2).max(200),
   facultyName: z.string().trim().min(2).max(200).optional(),
-  degree: z.nativeEnum(ProgramDegree),
+  degree: z.string().trim().min(1).max(120),
   language: z.string().trim().min(1).max(120).default("Turkish"),
   durationYears: z.number().int().min(1).max(10).default(4),
   tuitionFee: z.number().int().min(0).optional().nullable(),
@@ -81,9 +83,9 @@ function findDuplicateProgramInputs(programs: Array<z.infer<typeof programInputS
   const duplicates = new Set<string>()
 
   for (const program of programs) {
-    const key = `${program.degree}:${program.name.trim().toLocaleLowerCase()}`
+    const key = `${normalizeProgramDegreeName(program.degree).toLocaleLowerCase()}:${program.name.trim().toLocaleLowerCase()}`
     if (seen.has(key)) {
-      duplicates.add(`${program.name.trim()} (${program.degree})`)
+      duplicates.add(`${program.name.trim()} (${normalizeProgramDegreeName(program.degree)})`)
       continue
     }
     seen.add(key)
@@ -139,7 +141,22 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest(`Duplicate programs in request: ${duplicateProgramInputs.join(", ")}`)
   }
 
-  for (const program of body.programs) {
+  let normalizedPrograms: Array<z.infer<typeof programInputSchema>> = []
+  try {
+    normalizedPrograms = await Promise.all(
+      body.programs.map(async (program) => ({
+        ...program,
+        degree: await assertProgramDegreeExists(workspaceId, program.degree),
+      }))
+    )
+  } catch (error) {
+    if (error instanceof Error) {
+      return badRequest(getProgramDegreeErrorMessage(error))
+    }
+    throw error
+  }
+
+  for (const program of normalizedPrograms) {
     if (!isSupportedCurrencyInput(program.currency)) {
       return badRequest(
         `Unsupported currency for program "${program.name}". Allowed: USD, UZS, RUB, EUR, TR`
@@ -195,7 +212,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
       universityId = university.id
 
-      const facultyNames = normalizeFacultyNames(body.faculties, body.programs)
+      const facultyNames = normalizeFacultyNames(body.faculties, normalizedPrograms)
       const facultyMap = new Map<string, string>()
 
       for (const facultyName of facultyNames) {
@@ -209,7 +226,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         facultyMap.set(faculty.name, faculty.id)
       }
 
-      for (const program of body.programs) {
+      for (const program of normalizedPrograms) {
         await tx.program.create({
           data: {
             universityId: university.id,

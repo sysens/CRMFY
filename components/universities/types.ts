@@ -1,5 +1,3 @@
-import type { ProgramDegree } from "@prisma/client"
-
 import type { CustomFieldFormValue } from "@/lib/client/custom-fields"
 
 export type UniversityCustomFieldValue =
@@ -45,12 +43,18 @@ export interface Faculty {
   name: string
 }
 
+export interface ProgramDegreeOption {
+  id: string
+  name: string
+  order: number
+}
+
 export interface Program {
   id: string
   facultyId: string | null
   faculty?: Faculty | null
   name: string
-  degree: ProgramDegree | string
+  degree: string
   language: string
   durationYears: number
   tuitionFee: number | null
@@ -94,7 +98,7 @@ export interface UniversityProgramDraft {
   name: string
   facultyId: string | null
   facultyName?: string | null
-  degree: ProgramDegree | string
+  degree: string
   language: string
   durationYears: number
   tuitionFee: number | null
@@ -135,7 +139,7 @@ export interface FacultyPayload {
 export interface ProgramPayload {
   name: string
   facultyId?: string | null
-  degree: ProgramDegree | string
+  degree: string
   language: string
   durationYears: number
   tuitionFee: number | null

@@ -10,6 +10,7 @@ export type {
   University,
   Faculty,
   Program,
+  ProgramDegreeOption,
   UniversityCustomFieldDefinition,
   UniversityPermissions,
   CreateUniversityPayload,
@@ -19,3 +20,4 @@ export type {
 } from './types'
 export type { UniversityTableRow, ApplicationTableRow } from './table-types'
 export { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
+export { ProgramDegreesManager } from './ProgramDegreesManager'

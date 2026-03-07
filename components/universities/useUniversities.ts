@@ -9,6 +9,7 @@ import type {
   CreateUniversityPayload,
   FacultyPayload,
   ProgramPayload,
+  ProgramDegreeOption,
   University,
   UniversityCustomFieldDefinition,
   UniversityPermissions,
@@ -54,6 +55,7 @@ function mapPermissions(
 
 export function useUniversities() {
   const [universities, setUniversities] = useState<University[]>([])
+  const [programDegrees, setProgramDegrees] = useState<ProgramDegreeOption[]>([])
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<
     UniversityCustomFieldDefinition[]
   >([])
@@ -90,6 +92,11 @@ export function useUniversities() {
     return Array.isArray(data.definitions) ? data.definitions : []
   }, [])
 
+  const loadProgramDegrees = useCallback(async () => {
+    const data = await api.request<{ degrees?: ProgramDegreeOption[] }>('/api/program-degrees')
+    return Array.isArray(data.degrees) ? data.degrees : []
+  }, [])
+
   const hydrate = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
       setLoading(true)
@@ -104,28 +111,32 @@ export function useUniversities() {
 
       if (!nextPermissions.canView) {
         setUniversities([])
+        setProgramDegrees([])
         setCustomFieldDefinitions([])
         setError("Bu bo'limga kirish huquqingiz yo'q.")
         return
       }
 
-      const [universityList, definitions] = await Promise.all([
+      const [universityList, definitions, degreeOptions] = await Promise.all([
         loadUniversities(),
         loadCustomFieldDefinitions(),
+        loadProgramDegrees(),
       ])
 
       setUniversities(universityList)
+      setProgramDegrees(degreeOptions)
       setCustomFieldDefinitions(definitions)
     } catch (loadError) {
       const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
       setError(message)
       setUniversities([])
+      setProgramDegrees([])
       setCustomFieldDefinitions([])
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [loadCustomFieldDefinitions, loadPermissions, loadUniversities])
+  }, [loadCustomFieldDefinitions, loadPermissions, loadProgramDegrees, loadUniversities])
 
   useEffect(() => {
     void hydrate()
@@ -135,15 +146,19 @@ export function useUniversities() {
     if (!permissions.canView) return
 
     try {
-      const universityList = await loadUniversities()
+      const [universityList, degreeOptions] = await Promise.all([
+        loadUniversities(),
+        loadProgramDegrees(),
+      ])
       setError(null)
       setUniversities(universityList)
+      setProgramDegrees(degreeOptions)
     } catch (loadError) {
       const message = getErrorMessage(loadError, "Universitetlarni yangilashda xatolik")
       setError(message)
       toast.error(message)
     }
-  }, [loadUniversities, permissions.canView])
+  }, [loadProgramDegrees, loadUniversities, permissions.canView])
 
   const handleCreate = useCallback(async (payload: CreateUniversityPayload) => {
     try {
@@ -342,8 +357,75 @@ export function useUniversities() {
     [refreshUniversities]
   )
 
+  const handleCreateProgramDegree = useCallback(
+    async (name: string) => {
+      try {
+        await api.request('/api/program-degrees', {
+          method: 'POST',
+          body: JSON.stringify({ name }),
+        })
+        setError(null)
+        toast.success("Daraja qo'shildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Darajani qo'shib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
+
+  const handleUpdateProgramDegree = useCallback(
+    async (id: string, name: string) => {
+      try {
+        await api.request(`/api/program-degrees/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name }),
+        })
+        setError(null)
+        toast.success('Daraja yangilandi')
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Darajani yangilab bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
+
+  const handleDeleteProgramDegree = useCallback(
+    async (id: string) => {
+      if (!window.confirm("Darajani o'chirishni xohlaysizmi?")) {
+        return false
+      }
+
+      try {
+        await api.request(`/api/program-degrees/${id}`, {
+          method: 'DELETE',
+        })
+        setError(null)
+        toast.success("Daraja o'chirildi")
+        await refreshUniversities()
+        return true
+      } catch (error) {
+        const message = getErrorMessage(error, "Darajani o'chirib bo'lmadi")
+        setError(message)
+        toast.error(message)
+        return false
+      }
+    },
+    [refreshUniversities]
+  )
+
   return {
     universities,
+    programDegrees,
     customFieldDefinitions,
     permissions,
     loading,
@@ -356,6 +438,9 @@ export function useUniversities() {
     handleAddFaculty,
     handleUpdateFaculty,
     handleDeleteFaculty,
+    handleCreateProgramDegree,
+    handleUpdateProgramDegree,
+    handleDeleteProgramDegree,
     handleAddProgram,
     handleUpdateProgram,
     handleDeleteProgram,

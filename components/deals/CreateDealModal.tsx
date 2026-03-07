@@ -16,7 +16,6 @@ import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields'
-import { DEGREE_OPTIONS } from '@/components/universities/constants'
 import {
   CURRENCY_TO_CENTS_MULTIPLIER,
   TITLE_NEW_DEAL,
@@ -232,7 +231,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>
                     <SelectContent>
-                      {DEGREE_OPTIONS.map((option) => (
+                      {form.programDegreeOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>

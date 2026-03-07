@@ -84,29 +84,29 @@ function ImageWithExpiredFallback({
   alt,
   className,
   buttonClassName,
+  fallbackClassName,
   onClick,
 }: {
   src?: string | null;
   alt: string;
   className?: string;
   buttonClassName?: string;
+  fallbackClassName?: string;
   onClick?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   if (failed || !src) {
     return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={cn(
-          'block mb-1 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg',
-          'min-h-[80px] w-full max-w-[240px] flex items-center justify-center p-3',
-          'bg-muted/50 border border-dashed border-muted-foreground/30 rounded-lg',
-          buttonClassName
-        )}
-      >
-        <span className="text-xs text-muted-foreground text-center">Media mavjud emas (havola eskirgan)</span>
-      </button>
+      <PendingMediaPlaceholder
+        kind="image"
+        variant="unavailable"
+        className={fallbackClassName}
+      />
     );
   }
   return (
@@ -134,19 +134,30 @@ function ImageWithExpiredFallback({
 
 function PendingMediaPlaceholder({
   kind,
+  variant = 'pending',
+  className,
 }: {
   kind: 'image' | 'video' | 'audio' | 'file' | 'unknown';
+  variant?: 'pending' | 'unavailable';
+  className?: string;
 }) {
+  const isPending = variant === 'pending';
+
   if (kind === 'audio') {
     return (
-      <div className="flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-muted/70 mb-1 border border-border/40">
-        <div className="shrink-0 w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center">
-          <Loader2 size={18} className="animate-spin" />
+      <div
+        className={cn(
+          "flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-muted/70 mb-1 border border-border/40",
+          className
+        )}
+      >
+        <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
+          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 animate-pulse rounded-full bg-primary/60" />}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-foreground/80">Audio yuklanmoqda...</p>
-          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
-            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          {isPending ? <p className="text-xs font-semibold text-foreground/80">Audio yuklanmoqda...</p> : null}
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
+            <div className={cn("h-full bg-primary/60 animate-pulse", isPending ? "w-1/3" : "w-2/3")} />
           </div>
         </div>
       </div>
@@ -155,14 +166,19 @@ function PendingMediaPlaceholder({
 
   if (kind === 'file') {
     return (
-      <div className="flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px] border border-border/40">
-        <div className="p-2 bg-primary/20 rounded-lg">
+      <div
+        className={cn(
+          "flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px] border border-border/40",
+          className
+        )}
+      >
+        <div className="rounded-lg bg-primary/20 p-2">
           <FileText size={24} className="text-primary" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-foreground/80">Fayl yuklanmoqda...</p>
-          <div className="mt-1 h-1.5 rounded-full bg-muted-foreground/20 overflow-hidden">
-            <div className="h-full w-1/3 bg-primary/60 animate-pulse" />
+          {isPending ? <p className="text-xs font-semibold text-foreground/80">Fayl yuklanmoqda...</p> : null}
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
+            <div className={cn("h-full bg-primary/60 animate-pulse", isPending ? "w-1/3" : "w-2/3")} />
           </div>
         </div>
       </div>
@@ -170,15 +186,20 @@ function PendingMediaPlaceholder({
   }
 
   return (
-    <div className="relative mb-1 w-full max-w-[240px] h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40">
+    <div
+      className={cn(
+        "relative mb-1 h-[180px] w-full max-w-[240px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+        className
+      )}
+    >
       <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
       <div className="absolute inset-0 animate-pulse bg-white/5" />
-      <div className="absolute left-2 bottom-2 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white">
-        <Loader2 size={12} className="animate-spin" />
-        <span>
-          {kind === 'video' ? 'Video yuklanmoqda...' : 'Media yuklanmoqda...'}
-        </span>
-      </div>
+      {isPending ? (
+        <div className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white">
+          <Loader2 size={12} className="animate-spin" />
+          <span>{kind === 'video' ? 'Video yuklanmoqda...' : 'Media yuklanmoqda...'}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -414,6 +435,28 @@ function isGroupedImageCandidate(msg: Message): boolean {
   return isImage || isSticker;
 }
 
+function getResolvedMediaUrl(mediaUrl: string | null | undefined): string | null {
+  const resolved = getMediaUrl(mediaUrl);
+  return typeof resolved === 'string' && resolved.length > 0 ? resolved : null;
+}
+
+function isPendingMediaUrl(mediaUrl: string | null | undefined): boolean {
+  return typeof mediaUrl === 'string' && mediaUrl.trim().startsWith('pending:');
+}
+
+function shouldShowMediaPlaceholder(msg: Message, resolvedMediaUrl: string | null): boolean {
+  if (resolvedMediaUrl) {
+    return false;
+  }
+
+  const hasMediaDescriptor =
+    Boolean(msg.mediaType) ||
+    Boolean(msg.mediaGroupId) ||
+    (typeof msg.mediaUrl === 'string' && msg.mediaUrl.trim().length > 0);
+
+  return hasMediaDescriptor;
+}
+
 function getGroupedImageGridClass(count: number): string {
   if (count <= 1) {
     return 'grid grid-cols-1 max-w-[320px]';
@@ -456,8 +499,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
   const hasItems = message.items && message.items.length > 0;
   const imageMessages = hasItems
-    ? message.items!.filter((item) => isGroupedImageCandidate(item) && Boolean(item.mediaUrl))
-    : isGroupedImageCandidate(message) && message.mediaUrl
+    ? message.items!.filter((item) => isGroupedImageCandidate(item) && Boolean(getResolvedMediaUrl(item.mediaUrl)))
+    : isGroupedImageCandidate(message) && getResolvedMediaUrl(message.mediaUrl)
       ? [message]
       : [];
   const groupedImageItems = hasItems
@@ -491,25 +534,32 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     }
   ) => {
     const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
+    const resolvedMediaUrl = getResolvedMediaUrl(msg.mediaUrl);
+    const placeholderVariant = isPendingMediaUrl(msg.mediaUrl) ? 'pending' : 'unavailable';
 
-    if (!msg.mediaUrl && (msg.mediaType || msg.text === '')) {
+    if (shouldShowMediaPlaceholder(msg, resolvedMediaUrl)) {
       const pendingKind: 'image' | 'video' | 'audio' | 'file' | 'unknown' =
         isImage || isSticker ? 'image' :
         isVideo || isVideoNote ? 'video' :
         isAudio ? 'audio' :
         isFile ? 'file' :
         'unknown';
+
       return (
-        <PendingMediaPlaceholder kind={pendingKind} />
+        <PendingMediaPlaceholder
+          kind={pendingKind}
+          variant={placeholderVariant}
+          className={options?.imageButtonClassName}
+        />
       );
     }
 
-    if (isImage && msg.mediaUrl) {
+    if (isImage && resolvedMediaUrl) {
       const imageIndex = imageMessages.findIndex((m) => m.id === msg.id);
       return (
         <ImageWithExpiredFallback
           key={msg.id}
-          src={getMediaUrl(msg.mediaUrl) as string}
+          src={resolvedMediaUrl}
           alt="Media"
           className={cn(
             'max-w-full rounded-2xl max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
@@ -517,13 +567,14 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             isSticker && 'max-h-40'
           )}
           buttonClassName={options?.imageButtonClassName}
+          fallbackClassName={options?.imageButtonClassName}
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
         />
       );
     }
 
-    if (isVideo && msg.mediaUrl) {
-      const videoSrc = getMediaUrl(msg.mediaUrl) as string;
+    if (isVideo && resolvedMediaUrl) {
+      const videoSrc = resolvedMediaUrl;
       if (isVideoNote) {
         return (
           <VideoNotePlayer key={msg.id} src={videoSrc} time={time} isOutgoing={isOutgoing} />
@@ -547,15 +598,15 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       );
     }
 
-    if (isAudio && msg.mediaUrl) {
+    if (isAudio && resolvedMediaUrl) {
       return (
         <div key={msg.id} className="mb-1">
-          <AudioMessagePlayer msg={msg} isOutgoing={isOutgoing} />
+          <AudioMessagePlayer msg={{ ...msg, mediaUrl: resolvedMediaUrl }} isOutgoing={isOutgoing} />
         </div>
       );
     }
 
-    if (isFile && msg.mediaUrl) {
+    if (isFile && resolvedMediaUrl) {
       return (
         <div key={msg.id} className="flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px]">
           <div className="p-2 bg-primary/20 rounded-lg">
@@ -564,7 +615,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold truncate">Fayl</p>
             <a 
-              href={getMediaUrl(msg.mediaUrl)} 
+              href={resolvedMediaUrl} 
               target="_blank" 
               rel="noopener noreferrer"
               className="text-[10px] text-primary hover:underline font-bold uppercase"

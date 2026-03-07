@@ -17,6 +17,74 @@ interface RealtimeMessageInput {
 }
 
 const STORAGE_PREFIX = 'inbox:messages:'
+const REALTIME_MESSAGE_MATCH_WINDOW_MS = 2 * 60 * 1000
+
+function parseTimestampMs(value: string): number | null {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : null
+}
+
+function hasMediaPayload(message: Pick<Message, 'mediaType' | 'mediaUrl' | 'mediaGroupId'>): boolean {
+  return Boolean(message.mediaType || message.mediaUrl || message.mediaGroupId)
+}
+
+function isWithinRealtimeMatchWindow(left: string, right: string): boolean {
+  const leftMs = parseTimestampMs(left)
+  const rightMs = parseTimestampMs(right)
+
+  if (leftMs === null || rightMs === null) {
+    return true
+  }
+
+  return Math.abs(leftMs - rightMs) <= REALTIME_MESSAGE_MATCH_WINDOW_MS
+}
+
+function isOptimisticOutgoingMessage(message: Message): boolean {
+  return (
+    message.id.startsWith('temp-') &&
+    message.direction === 'out' &&
+    message.status === 'pending'
+  )
+}
+
+function matchesOptimisticOutgoingMessage(optimisticMessage: Message, incomingMessage: Message): boolean {
+  if (!isOptimisticOutgoingMessage(optimisticMessage)) {
+    return false
+  }
+
+  if (!isWithinRealtimeMatchWindow(optimisticMessage.createdAt, incomingMessage.createdAt)) {
+    return false
+  }
+
+  if (
+    optimisticMessage.mediaGroupId &&
+    incomingMessage.mediaGroupId &&
+    optimisticMessage.mediaGroupId === incomingMessage.mediaGroupId
+  ) {
+    return true
+  }
+
+  const optimisticHasMedia = hasMediaPayload(optimisticMessage)
+  const incomingHasMedia = hasMediaPayload(incomingMessage)
+
+  if (optimisticHasMedia !== incomingHasMedia) {
+    return false
+  }
+
+  if (optimisticMessage.text !== incomingMessage.text) {
+    return false
+  }
+
+  if (!incomingHasMedia) {
+    return optimisticMessage.text.trim().length > 0
+  }
+
+  if (optimisticMessage.mediaType && incomingMessage.mediaType) {
+    return optimisticMessage.mediaType === incomingMessage.mediaType
+  }
+
+  return true
+}
 
 async function messagesFetcher(url: string): Promise<MessagesResponse> {
   const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
@@ -246,21 +314,9 @@ export function useInboxMessages() {
         if (prevMessages.some((item) => item.id === incoming.id)) {
           return prevMessages
         }
-        if (normalized.direction === 'out' && normalized.text) {
-          const normalizedCreatedAtMs = Date.parse(normalized.createdAt)
-          const optimisticIndex = prevMessages.findIndex(
-            (item) =>
-              item.id.startsWith('temp-') &&
-              item.direction === 'out' &&
-              item.status === 'pending' &&
-              item.text === normalized.text &&
-              (() => {
-                const itemCreatedAtMs = Date.parse(item.createdAt)
-                if (!Number.isFinite(itemCreatedAtMs) || !Number.isFinite(normalizedCreatedAtMs)) {
-                  return true
-                }
-                return Math.abs(itemCreatedAtMs - normalizedCreatedAtMs) <= 2 * 60 * 1000
-              })()
+        if (normalized.direction === 'out') {
+          const optimisticIndex = prevMessages.findIndex((item) =>
+            matchesOptimisticOutgoingMessage(item, normalized)
           )
 
           if (optimisticIndex !== -1) {

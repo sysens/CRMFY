@@ -37,6 +37,7 @@ import type {
   Faculty,
   FacultyPayload,
   Program,
+  ProgramDegreeOption,
   ProgramPayload,
   University,
   UniversityCustomFieldDefinition,
@@ -48,6 +49,7 @@ interface EditUniversityDialogProps {
   university: University | null
   canEdit: boolean
   canDelete: boolean
+  degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
   onOpenChange: (open: boolean) => void
   onSubmit: (id: string, payload: UpdateUniversityPayload) => Promise<boolean>
@@ -83,7 +85,7 @@ function createProgramDraft(program?: Program): UniversityProgramDraft {
     name: program?.name ?? '',
     facultyId: program?.facultyId ?? null,
     facultyName: program?.faculty?.name ?? null,
-    degree: program?.degree ?? 'BACHELOR',
+    degree: program?.degree ?? 'Bakalavr',
     language: program?.language ?? 'Turkish',
     durationYears: program?.durationYears ?? 4,
     tuitionFee: program?.tuitionFee ?? null,
@@ -125,6 +127,7 @@ export function EditUniversityDialog({
   university,
   canEdit,
   canDelete,
+  degreeOptions,
   customFieldDefinitions,
   onOpenChange,
   onSubmit,
@@ -151,6 +154,14 @@ export function EditUniversityDialog({
   const [addingFaculty, setAddingFaculty] = useState(false)
   const [addingProgram, setAddingProgram] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
+  const resolvedDegreeOptions = degreeOptions.length > 0
+    ? degreeOptions
+    : DEGREE_OPTIONS.map((option) => ({
+        id: option.value,
+        name: option.label,
+        order: 0,
+      }))
 
   useEffect(() => {
     setFormState(getInitialFormState(university))
@@ -164,9 +175,9 @@ export function EditUniversityDialog({
       )
     )
     setNewFacultyName('')
-    setNewProgram(createProgramDraft())
+    setNewProgram({ ...createProgramDraft(), degree: fallbackDegreeName })
     setFormError(null)
-  }, [university])
+  }, [fallbackDegreeName, university])
 
   const faculties = university?.faculties ?? []
   const facultyOptions = useMemo(
@@ -270,7 +281,7 @@ export function EditUniversityDialog({
     setAddingProgram(false)
 
     if (isSuccessful) {
-      setNewProgram(createProgramDraft())
+      setNewProgram({ ...createProgramDraft(), degree: fallbackDegreeName })
     }
   }
 
@@ -575,9 +586,9 @@ export function EditUniversityDialog({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {DEGREE_OPTIONS.map((option) => (
-                                <SelectItem key={option.value} value={option.value}>
-                                  {option.label}
+                              {resolvedDegreeOptions.map((option) => (
+                                <SelectItem key={option.id} value={option.name}>
+                                  {option.name}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -790,9 +801,9 @@ export function EditUniversityDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {DEGREE_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
+                        {resolvedDegreeOptions.map((option) => (
+                          <SelectItem key={option.id} value={option.name}>
+                            {option.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
