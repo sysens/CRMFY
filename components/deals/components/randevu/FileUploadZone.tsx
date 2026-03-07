@@ -49,7 +49,7 @@ export function FileUploadZone({ file, onFileChange, disabled }: FileUploadZoneP
         ) : (
           <>
             <Upload size={32} className="text-muted-foreground mb-2" />
-            <p className="text-sm font-medium text-foreground">PDF fayl yuklash</p>
+            <p className="text-sm font-medium text-foreground">Randevu faylini yuklash</p>
             <p className="text-xs text-muted-foreground mt-1">
               Faylni tanlash uchun bosing
             </p>

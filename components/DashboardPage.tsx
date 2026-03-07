@@ -23,7 +23,6 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 
 import { Button } from '@/components/ui/button';
-import { IntegrationStatusAlerts } from '@/components/IntegrationStatusAlerts';
 import { DashboardPersonalization } from './DashboardPersonalization';
 import { DashboardFilters } from './dashboard/DashboardFilters';
 import { useDashboardData } from './dashboard/hooks/useDashboardData';
@@ -262,8 +261,6 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <IntegrationStatusAlerts />
-
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <DashboardFilters
             period={period}

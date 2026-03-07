@@ -11,7 +11,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
-  ProgramDegreesManager,
   UniversitiesTable,
   useUniversities,
 } from '@/components/universities'
@@ -41,9 +40,9 @@ export default function UniversitiesPage() {
     handleCreateProgramDegree,
     handleUpdateProgramDegree,
     handleDeleteProgramDegree,
-    handleAddProgram,
-    handleUpdateProgram,
-    handleDeleteProgram,
+    handleCreateProgramGroup,
+    handleUpdateProgramGroup,
+    handleDeleteProgramGroup,
   } = useUniversities()
 
   useEffect(() => {
@@ -134,6 +133,9 @@ export default function UniversitiesPage() {
             canCreate={permissions.canCreate}
             degreeOptions={programDegrees}
             customFieldDefinitions={customFieldDefinitions}
+            onCreateProgramDegree={handleCreateProgramDegree}
+            onUpdateProgramDegree={handleUpdateProgramDegree}
+            onDeleteProgramDegree={handleDeleteProgramDegree}
             onOpenChange={setIsCreateOpen}
             onSubmit={handleCreate}
           />
@@ -155,15 +157,6 @@ export default function UniversitiesPage() {
           className="pl-10"
         />
       </div>
-
-      <ProgramDegreesManager
-        degrees={programDegrees}
-        canEdit={permissions.canEdit}
-        canDelete={permissions.canDelete}
-        onCreate={handleCreateProgramDegree}
-        onUpdate={handleUpdateProgramDegree}
-        onDelete={handleDeleteProgramDegree}
-      />
 
       <UniversitiesTable
         rows={filteredUniversities}
@@ -192,14 +185,17 @@ export default function UniversitiesPage() {
         canDelete={permissions.canDelete}
         degreeOptions={programDegrees}
         customFieldDefinitions={customFieldDefinitions}
+        onCreateProgramDegree={handleCreateProgramDegree}
+        onUpdateProgramDegree={handleUpdateProgramDegree}
+        onDeleteProgramDegree={handleDeleteProgramDegree}
         onOpenChange={(open) => !open && setEditingUniversity(null)}
         onSubmit={handleUpdate}
         onAddFaculty={handleAddFaculty}
         onUpdateFaculty={handleUpdateFaculty}
         onDeleteFaculty={handleDeleteFaculty}
-        onAddProgram={handleAddProgram}
-        onUpdateProgram={handleUpdateProgram}
-        onDeleteProgram={handleDeleteProgram}
+        onCreateProgramGroup={handleCreateProgramGroup}
+        onUpdateProgramGroup={handleUpdateProgramGroup}
+        onDeleteProgramGroup={handleDeleteProgramGroup}
       />
     </div>
   )

@@ -64,6 +64,36 @@ export interface Program {
   isActive: boolean
 }
 
+export interface FacultySelectOption {
+  value: string
+  label: string
+}
+
+export interface ProgramGroupSource {
+  id: string
+  degree: string
+}
+
+export interface ProgramGroupDraft {
+  id?: string
+  name: string
+  facultyValue: string | null
+  facultyLabel: string | null
+  degrees: string[]
+  language: string
+  durationYears: number
+  tuitionFee: number | null
+  currency: string
+  description: string | null
+  requirements: string | null
+  isActive: boolean
+}
+
+export interface UniversityProgramGroup extends ProgramGroupDraft {
+  id: string
+  sourcePrograms: ProgramGroupSource[]
+}
+
 export interface University {
   id: string
   name: string
@@ -147,4 +177,21 @@ export interface ProgramPayload {
   description: string | null
   requirements: string | null
   isActive: boolean
+}
+
+export interface ProgramGroupPayload {
+  name: string
+  facultyId: string | null
+  degrees: string[]
+  language: string
+  durationYears: number
+  tuitionFee: number | null
+  currency: string
+  description: string | null
+  requirements: string | null
+  isActive: boolean
+}
+
+export interface ProgramGroupUpdatePayload extends ProgramGroupPayload {
+  sourceProgramIds: string[]
 }

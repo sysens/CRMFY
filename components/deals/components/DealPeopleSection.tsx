@@ -77,7 +77,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
     const contact = deal.contact as { randevuRegistrationNumber?: string; randevuDocumentNumber?: string; randevuPhone?: string; randevuEmail?: string }
     
     if (!contact.randevuRegistrationNumber || !contact.randevuDocumentNumber) {
-      toast.error('Avval PDF yuklang va ma\'lumotlarni saqlang')
+      toast.error('Avval randevu faylini yuklang va ma\'lumotlarni saqlang')
       return
     }
 

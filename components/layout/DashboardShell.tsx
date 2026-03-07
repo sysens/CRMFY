@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { Sidebar, View } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { useRouter, usePathname } from 'next/navigation'
+import { Toaster as SileoToaster } from 'sileo'
+import { IntegrationStatusAlerts } from '@/components/IntegrationStatusAlerts'
 import { RealtimeProvider } from '@/components/realtime-provider'
 import { Toaster } from 'sonner'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -110,6 +112,12 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
 return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
+          <IntegrationStatusAlerts />
+          <SileoToaster
+            position="top-center"
+            offset={{ top: 20 }}
+            theme="dark"
+          />
           <Toaster position="top-right" richColors />
           <div className="h-screen overflow-hidden bg-background text-foreground font-sans">
             <Sidebar 

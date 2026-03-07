@@ -8,6 +8,7 @@ import {
   getMissingRequiredCustomFields,
   type CustomFieldFormValue,
 } from '@/lib/client/custom-fields'
+import { normalizeCurrencyForStorage } from '@/lib/currency'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,82 +21,35 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
-import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
-import { normalizeCurrencyForStorage } from '@/lib/currency'
+import { DEGREE_OPTIONS } from './constants'
+import { ProgramGroupCard } from './ProgramGroupCard'
+import { ProgramGroupDialog } from './ProgramGroupDialog'
+import {
+  createEmptyProgramGroup,
+  flattenProgramGroupsForCreate,
+  normalizeDegreeSelection,
+} from './program-group-utils'
 import type {
   CreateUniversityPayload,
+  FacultySelectOption,
   ProgramDegreeOption,
+  ProgramGroupDraft,
   UniversityCustomFieldDefinition,
-  UniversityProgramDraft,
 } from './types'
-
-interface ProgramFormDraft extends UniversityProgramDraft {
-  durationYearsInput: string
-  tuitionFeeInput: string
-}
 
 interface CreateUniversityDialogProps {
   open: boolean
   canCreate: boolean
   degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
+  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (payload: CreateUniversityPayload) => Promise<boolean>
-}
-
-function createEmptyProgram(): ProgramFormDraft {
-  return {
-    name: '',
-    facultyId: null,
-    facultyName: null,
-    degree: 'Bakalavr',
-    language: 'Turkish',
-    durationYears: 4,
-    durationYearsInput: '4',
-    tuitionFee: null,
-    tuitionFeeInput: '',
-    currency: 'USD',
-    description: null,
-    requirements: null,
-    isActive: true,
-  }
-}
-
-function sanitizeNumericInput(value: string, maxLength: number): string {
-  return value.replace(/\D/g, '').slice(0, maxLength)
-}
-
-function parseDurationYears(value: string): number {
-  const parsed = Number.parseInt(value, 10)
-  if (!Number.isFinite(parsed)) {
-    return 4
-  }
-
-  return Math.min(10, Math.max(1, parsed))
-}
-
-function parseTuitionFee(value: string): number | null {
-  const parsedValue = value.trim()
-  if (!parsedValue) {
-    return null
-  }
-
-  const parsed = Number.parseInt(parsedValue, 10)
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return null
-  }
-
-  return parsed
 }
 
 export function CreateUniversityDialog({
@@ -103,6 +57,9 @@ export function CreateUniversityDialog({
   canCreate,
   degreeOptions,
   customFieldDefinitions,
+  onCreateProgramDegree,
+  onUpdateProgramDegree,
+  onDeleteProgramDegree,
   onOpenChange,
   onSubmit,
 }: CreateUniversityDialogProps) {
@@ -115,9 +72,9 @@ export function CreateUniversityDialog({
   const [description, setDescription] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [faculties, setFaculties] = useState<string[]>([''])
-  const [programs, setPrograms] = useState<ProgramFormDraft[]>([
-    { ...createEmptyProgram(), degree: fallbackDegreeName },
-  ])
+  const [programs, setPrograms] = useState<ProgramGroupDraft[]>([])
+  const [programDialogOpen, setProgramDialogOpen] = useState(false)
+  const [editingProgramIndex, setEditingProgramIndex] = useState<number | null>(null)
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
     {}
   )
@@ -135,19 +92,18 @@ export function CreateUniversityDialog({
       ),
     [faculties]
   )
-  const resolvedDegreeOptions = degreeOptions.length > 0
-    ? degreeOptions
-    : DEGREE_OPTIONS.map((option) => ({
-        id: option.value,
-        name: option.label,
-        order: 0,
-      }))
+  const facultySelectOptions = useMemo<FacultySelectOption[]>(
+    () => facultyOptions.map((faculty) => ({ value: faculty, label: faculty })),
+    [facultyOptions]
+  )
+  const editingProgram =
+    editingProgramIndex === null ? null : (programs[editingProgramIndex] ?? null)
 
   useEffect(() => {
     setPrograms((current) =>
       current.map((program) => ({
         ...program,
-        degree: program.degree || fallbackDegreeName,
+        degrees: normalizeDegreeSelection(program.degrees, fallbackDegreeName),
       }))
     )
   }, [fallbackDegreeName])
@@ -161,15 +117,17 @@ export function CreateUniversityDialog({
     setDescription('')
     setIsActive(true)
     setFaculties([''])
-    setPrograms([{ ...createEmptyProgram(), degree: fallbackDegreeName }])
+    setPrograms([])
+    setProgramDialogOpen(false)
+    setEditingProgramIndex(null)
     setCustomFieldValues({})
     setFormError(null)
   }
 
   const setFacultyAt = (index: number, value: string) => {
-    setFaculties((current) => current.map((faculty, currentIndex) => (
-      currentIndex === index ? value : faculty
-    )))
+    setFaculties((current) =>
+      current.map((faculty, currentIndex) => (currentIndex === index ? value : faculty))
+    )
   }
 
   const addFaculty = () => {
@@ -181,39 +139,23 @@ export function CreateUniversityDialog({
       if (current.length === 1) {
         return ['']
       }
+
       return current.filter((_, currentIndex) => currentIndex !== index)
     })
   }
 
-  const setProgramAt = <K extends keyof ProgramFormDraft>(
-    index: number,
-    key: K,
-    value: ProgramFormDraft[K]
-  ) => {
-    setPrograms((current) =>
-      current.map((program, currentIndex) => (
-        currentIndex === index ? { ...program, [key]: value } : program
-      ))
-    )
-  }
-
-  const addProgram = () => {
-    setPrograms((current) => [
-      ...current,
-      {
-        ...createEmptyProgram(),
-        degree: fallbackDegreeName,
-      },
-    ])
-  }
-
-  const removeProgram = (index: number) => {
+  const handleProgramSubmit = async (draft: ProgramGroupDraft) => {
     setPrograms((current) => {
-      if (current.length === 1) {
-        return [{ ...createEmptyProgram(), degree: fallbackDegreeName }]
+      if (editingProgramIndex === null) {
+        return [draft, ...current]
       }
-      return current.filter((_, currentIndex) => currentIndex !== index)
+
+      return current.map((program, currentIndex) =>
+        currentIndex === editingProgramIndex ? draft : program
+      )
     })
+    setEditingProgramIndex(null)
+    return true
   }
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -244,24 +186,10 @@ export function CreateUniversityDialog({
       description: description.trim() || null,
       isActive,
       faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
-      programs: programs
-        .filter((program) => program.name.trim())
-        .map((program) => {
-          const { durationYearsInput, tuitionFeeInput, ...programData } = program
-
-          return {
-            ...programData,
-            name: program.name.trim(),
-            durationYears: parseDurationYears(durationYearsInput),
-            tuitionFee: parseTuitionFee(tuitionFeeInput),
-            facultyId: null,
-            facultyName: program.facultyName?.trim() || null,
-            language: program.language.trim() || 'Turkish',
-            currency: normalizeCurrencyForStorage(program.currency),
-            description: program.description?.trim() || null,
-            requirements: program.requirements?.trim() || null,
-          }
-        }),
+      programs: flattenProgramGroupsForCreate(programs).map((program) => ({
+        ...program,
+        currency: normalizeCurrencyForStorage(program.currency),
+      })),
       customFields: buildCustomFieldPayload(customFieldValues),
     }
 
@@ -282,6 +210,7 @@ export function CreateUniversityDialog({
         if (!nextOpen) {
           resetForm()
         }
+
         onOpenChange(nextOpen)
       }}
     >
@@ -414,173 +343,50 @@ export function CreateUniversityDialog({
           </section>
 
           <section className="space-y-4 rounded-lg border border-border p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
                 <p className="text-xs text-muted-foreground">
-                  Har bir dastur uchun daraja, fakultet, to'lov va talablarni kiriting.
+                  Dasturlar grouped ko'rinishda saqlanadi, har biri ichida bir nechta daraja tanlanishi mumkin.
                 </p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={addProgram}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setEditingProgramIndex(null)
+                  setProgramDialogOpen(true)
+                }}
+              >
                 <Plus className="mr-2 h-4 w-4" />
                 Dastur qo'shish
               </Button>
             </div>
 
-            <div className="space-y-4">
-              {programs.map((program, index) => (
-                <div key={`program-${index}`} className="space-y-4 rounded-lg border border-border p-4">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium text-foreground">Dastur #{index + 1}</p>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="text-muted-foreground"
-                      onClick={() => removeProgram(index)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Dastur nomi</Label>
-                      <Input
-                        value={program.name}
-                        onChange={(event) => setProgramAt(index, 'name', event.target.value)}
-                        placeholder="Masalan: Computer Engineering"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Fakultet</Label>
-                      <Select
-                        value={program.facultyName || '__none__'}
-                        onValueChange={(value) =>
-                          setProgramAt(index, 'facultyName', value === '__none__' ? null : value)
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Fakultetni tanlang" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">Bog'lanmagan</SelectItem>
-                          {facultyOptions.map((facultyName) => (
-                            <SelectItem key={facultyName} value={facultyName}>
-                              {facultyName}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Daraja</Label>
-                      <Select
-                        value={String(program.degree)}
-                        onValueChange={(value) => setProgramAt(index, 'degree', value)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {resolvedDegreeOptions.map((option) => (
-                            <SelectItem key={option.id} value={option.name}>
-                              {option.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Til</Label>
-                      <Input
-                        value={program.language}
-                        onChange={(event) => setProgramAt(index, 'language', event.target.value)}
-                        placeholder="Turkish"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Davomiyligi (yil)</Label>
-                      <Input
-                        inputMode="numeric"
-                        value={program.durationYearsInput}
-                        onChange={(event) =>
-                          setProgramAt(
-                            index,
-                            'durationYearsInput',
-                            sanitizeNumericInput(event.target.value, 2)
-                          )
-                        }
-                        placeholder="4"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>To'lov / valyuta</Label>
-                      <div className="flex min-w-0">
-                        <Input
-                          inputMode="numeric"
-                          value={program.tuitionFeeInput}
-                          onChange={(event) =>
-                            setProgramAt(
-                              index,
-                              'tuitionFeeInput',
-                              sanitizeNumericInput(event.target.value, 12)
-                            )
-                          }
-                          className="min-w-0 flex-1 rounded-r-none border-r-0"
-                          placeholder="0"
-                        />
-                        <Select
-                          value={program.currency}
-                          onValueChange={(value) => setProgramAt(index, 'currency', value)}
-                        >
-                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {CURRENCY_OPTIONS.map((currencyOption) => (
-                              <SelectItem key={currencyOption} value={currencyOption}>
-                                {currencyOption}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-                      <div className="space-y-1">
-                        <p className="text-sm font-medium text-foreground">Faol dastur</p>
-                        <p className="text-xs text-muted-foreground">
-                          Faol bo'lmagan dasturlar yangi arizalarda tanlanmaydi.
-                        </p>
-                      </div>
-                      <Switch
-                        checked={program.isActive}
-                        onCheckedChange={(checked) => setProgramAt(index, 'isActive', checked)}
-                      />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <Label>Tavsif</Label>
-                      <Textarea
-                        value={program.description ?? ''}
-                        onChange={(event) => setProgramAt(index, 'description', event.target.value)}
-                        placeholder="Dastur haqida qisqacha ma'lumot"
-                        rows={3}
-                      />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <Label>Talablar</Label>
-                      <Textarea
-                        value={program.requirements ?? ''}
-                        onChange={(event) => setProgramAt(index, 'requirements', event.target.value)}
-                        placeholder="Qabul talablari"
-                        rows={3}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            {programs.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                Hozircha dastur qo'shilmagan. Yuqoridagi tugma orqali dastur qo'shing.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {programs.map((program, index) => (
+                  <ProgramGroupCard
+                    key={`${program.name}-${program.degrees.join('-')}-${index}`}
+                    program={program}
+                    onEdit={() => {
+                      setEditingProgramIndex(index)
+                      setProgramDialogOpen(true)
+                    }}
+                    onDelete={() =>
+                      setPrograms((current) =>
+                        current.filter((_, currentIndex) => currentIndex !== index)
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            )}
           </section>
 
           {customFieldDefinitions.length > 0 ? (
@@ -626,6 +432,30 @@ export function CreateUniversityDialog({
             </Button>
           </div>
         </form>
+
+        <ProgramGroupDialog
+          open={programDialogOpen}
+          title={editingProgram ? 'Dasturni tahrirlash' : 'Yangi dastur'}
+          description={
+            editingProgram
+              ? "Dastur maydonlarini yangilang. Tanlangan darajalar alohida program row'lar sifatida saqlanadi."
+              : "Yangi dastur qo'shing va u qaysi darajalarda mavjudligini bir martada belgilang."
+          }
+          submitLabel={editingProgram ? 'Yangilash' : "Dastur qo'shish"}
+          degreeOptions={degreeOptions}
+          facultyOptions={facultySelectOptions}
+          initialValue={editingProgram ?? createEmptyProgramGroup(fallbackDegreeName)}
+          onCreateProgramDegree={onCreateProgramDegree}
+          onUpdateProgramDegree={onUpdateProgramDegree}
+          onDeleteProgramDegree={onDeleteProgramDegree}
+          onOpenChange={(nextOpen) => {
+            setProgramDialogOpen(nextOpen)
+            if (!nextOpen) {
+              setEditingProgramIndex(null)
+            }
+          }}
+          onSubmit={handleProgramSubmit}
+        />
       </DialogContent>
     </Dialog>
   )

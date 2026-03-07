@@ -51,7 +51,7 @@ export function SuccessResult({ result }: SuccessResultProps) {
       {/* Extracted Data */}
       <div className="p-3 bg-muted rounded-lg border border-border">
         <p className="text-xs font-semibold text-foreground mb-2">
-          PDF&apos;dan olingan ma&apos;lumotlar:
+          Randevu faylidan olingan ma&apos;lumotlar:
         </p>
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Loader2, Plus, X } from 'lucide-react'
+import { Download, Loader2, Plus, Printer, X } from 'lucide-react'
 
 import { Input } from '@/components/ui/input'
 import {
@@ -11,6 +11,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { toast } from 'sonner'
+import { downloadFile, printFile } from '@/lib/client/file-actions'
 import { cn } from '@/lib/utils'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
@@ -194,26 +196,46 @@ export function CustomFieldValueInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="flex items-center justify-between rounded-lg border border-border bg-muted p-2">
-            <a
-              href={fileValue.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="truncate text-sm text-primary hover:underline"
-            >
-              {fileValue.text || fileValue.url.split('/').pop()}
-            </a>
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => {
-                onChange(null)
-                void onCommit?.(null)
-              }}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <div className="rounded-lg border border-border bg-muted p-2">
+            <div className="flex items-start justify-between gap-2">
+              <a
+                href={fileValue.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="truncate text-sm text-primary hover:underline"
+              >
+                {fileValue.text || fileValue.url.split('/').pop()}
+              </a>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  onChange(null)
+                  void onCommit?.(null)
+                }}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                onClick={() => downloadFile(fileValue.url, fileValue.text)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Yuklab olish
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                onClick={() => printFile(fileValue.url, fileValue.text)}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Chop etish
+              </button>
+            </div>
           </div>
         ) : (
           <div className="relative">
@@ -241,9 +263,15 @@ export function CustomFieldValueInput({
                     throw new Error(body.error || 'Upload failed')
                   }
 
-                  const nextValue = { url: body.url as string, text: body.text as string | undefined }
+                  const nextValue = {
+                    url: String(body.url),
+                    text: typeof body.text === 'string' && body.text.trim() ? body.text.trim() : file.name,
+                  }
                   onChange(nextValue)
                   await onCommit?.(nextValue)
+                  toast.success('Fayl yuklandi')
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : 'Faylni yuklashda xatolik')
                 } finally {
                   setUploading(false)
                   event.target.value = ''

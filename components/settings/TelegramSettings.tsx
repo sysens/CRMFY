@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
 import { getAuthToken } from "@/lib/client/api"
-import { toast } from "sonner"
+import { clearSessionNotification, showSessionNotification } from "@/lib/client/session-notifications"
 
 interface TelegramAccount {
   id: string
@@ -101,17 +101,21 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
 
-  const handleSessionTerminated = useCallback(() => {
+  const handleSessionTerminated = useCallback((accountId?: string | null) => {
     setAccount(null)
     setTelegramSession(null)
     setConnectedUser(null)
     setIsOnline(false)
     setStep("idle")
     setChannelAccountId(null)
-    toast.error("Telegram uzildi", {
+    const resolvedAccountId = accountId ?? channelAccountId ?? account?.id ?? "active"
+    showSessionNotification({
+      key: `telegram-session-terminated:${resolvedAccountId}`,
+      type: "error",
+      title: "Telegram uzildi",
       description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
     })
-  }, [])
+  }, [account?.id, channelAccountId])
 
   usePusher({
     workspaceId: workspaceId || null,
@@ -126,7 +130,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       if (!event.detail?.channelAccountId || !currentAccountId) return
       if (event.detail.channelAccountId !== currentAccountId) return
       if (event.detail?.reason === "session_revoked") {
-        handleSessionTerminated()
+        handleSessionTerminated(event.detail.channelAccountId)
       }
     }
 
@@ -319,6 +323,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         )
         setIsOnline(true)
         setConnectionError(null)
+        clearSessionNotification(`telegram-session-terminated:${channelAccountId}`)
         setStep("connected")
         await loadStatus()
       }
@@ -382,6 +387,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         )
         setIsOnline(true)
         setConnectionError(null)
+        clearSessionNotification(`telegram-session-terminated:${channelAccountId}`)
         setStep("connected")
         await loadStatus()
       }

@@ -201,7 +201,6 @@ const LeadsBoardInner = () => {
   }, [fetchBoard])
 
   const openEditStage = useCallback((stage: LeadStatus) => {
-    if (!stage.isCustom) return
     setEditingStage(stage)
     setEditingStageName(stage.name)
     setEditingStageColor(stage.color || '#0ea5e9')
@@ -417,17 +416,17 @@ const LeadsBoardInner = () => {
                         <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">{col.title}</h3>
                         <div className="text-[11px] text-muted-foreground font-medium">{col.leads.length} lid</div>
                       </div>
-                      {col.isCustom ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-7 w-7">
-                              <MoreVertical className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => openEditStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}>
-                              Tahrirlash
-                            </DropdownMenuItem>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-7 w-7">
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => openEditStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}>
+                            Tahrirlash
+                          </DropdownMenuItem>
+                          {col.isCustom ? (
                             <DropdownMenuItem
                               className="text-destructive"
                               disabled={deletingStageId === col.id}
@@ -436,9 +435,9 @@ const LeadsBoardInner = () => {
                               {deletingStageId === col.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                               O'chirish
                             </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : null}
+                          ) : null}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
                   <DroppableColumnBody column={col}>

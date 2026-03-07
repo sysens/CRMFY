@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { X, Plus, Loader2 } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
 import { api } from '@/lib/client/api';
-import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
 import {
@@ -45,10 +44,25 @@ interface LeadSource {
   name: string
 }
 
+function splitFullName(value: string | null | undefined): { firstName: string; lastName: string } {
+  const trimmedValue = (value ?? '').trim()
+  if (!trimmedValue) {
+    return { firstName: '', lastName: '' }
+  }
+
+  const [firstName, ...rest] = trimmedValue.split(/\s+/)
+  return {
+    firstName: firstName || '',
+    lastName: rest.join(' '),
+  }
+}
+
 export function ContactModal({ contact, customFields, onClose, onSaved }: ContactModalProps) {
   const isEditing = !!contact;
+  const initialNameParts = splitFullName(contact?.name)
 
-  const [name, setName] = useState(contact?.name || '');
+  const [firstName, setFirstName] = useState(initialNameParts.firstName);
+  const [lastName, setLastName] = useState(initialNameParts.lastName);
   const [email, setEmail] = useState(contact?.email || '');
   const [phone, setPhone] = useState(contact?.phone || '');
   const [ownerId, setOwnerId] = useState(contact?.ownerId || '');
@@ -80,7 +94,6 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     return values;
   });
 
-  const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -220,6 +233,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
       }
 
       const cfValues = buildCustomFieldPayload(scopedCustomValues);
+      const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ').trim()
       const preferencePayload = {
         serviceTypeId: serviceTypeId || null,
         universityId: isUniversityServiceType ? universityId || null : null,
@@ -342,78 +356,18 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         );
       }
       case 'file': {
-        const fileValue = value as { url: string; text: string } | null;
-        const isUploading = uploadingFieldId === field.id;
         return (
-          <div className="space-y-2">
-            {fileValue?.url ? (
-              <div className="flex items-center justify-between p-2 bg-muted rounded-lg border border-border group">
-                <a
-                  href={fileValue.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-primary hover:underline truncate max-w-[200px]"
-                >
-                  {fileValue.url.split('/').pop()}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setCustomValues((prev) => ({ ...prev, [field.id]: null }))}
-                  className="text-muted-foreground hover:text-destructive transition-colors"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            ) : (
-              <div className="relative">
-                <input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    const formData = new FormData();
-                    formData.append('file', file);
-                    try {
-                      setUploadingFieldId(field.id);
-                      const response = await fetchWithCsrf('/api/upload', {
-                        method: 'POST',
-                        body: formData,
-                      });
-                      if (response.ok) {
-                        const data = await response.json();
-                        setCustomValues((prev) => ({
-                          ...prev,
-                          [field.id]: { url: data.url, text: data.text },
-                        }));
-                      }
-                    } catch (uploadError) {
-                      console.error('Upload failed:', uploadError);
-                    } finally {
-                      setUploadingFieldId(null);
-                    }
-                  }}
-                  className="hidden"
-                  id={`file-${field.id}`}
-                  disabled={isUploading}
-                />
-                <label
-                  htmlFor={`file-${field.id}`}
-                  className={cn(
-                    'flex items-center justify-center w-full px-4 py-2 border-2 border-dashed border-border rounded-lg cursor-pointer hover:border-primary hover:bg-primary/5 transition-all text-sm text-muted-foreground font-medium',
-                    isUploading && 'opacity-50 cursor-not-allowed'
-                  )}
-                >
-                  {isUploading ? (
-                    <Loader2 size={16} className="animate-spin mr-2" />
-                  ) : (
-                    <Plus size={16} className="mr-2" />
-                  )}
-                  {isUploading ? 'Yuklanmoqda...' : 'Fayl yuklash (PDF/Rasm)'}
-                </label>
-              </div>
-            )}
-          </div>
+          <CustomFieldValueInput
+            field={field}
+            value={customValues[field.id]}
+            disabled={saving}
+            onChange={(nextValue) =>
+              setCustomValues((prev) => ({
+                ...prev,
+                [field.id]: nextValue,
+              }))
+            }
+          />
         );
       }
       default:
@@ -443,13 +397,26 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Ism</label>
-              <Input
-                type="text"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="John Doe"
-              />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">Ism</label>
+                  <Input
+                    type="text"
+                    value={firstName}
+                    onChange={(event) => setFirstName(event.target.value)}
+                    placeholder="John"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">Familya</label>
+                  <Input
+                    type="text"
+                    value={lastName}
+                    onChange={(event) => setLastName(event.target.value)}
+                    placeholder="Doe"
+                  />
+                </div>
+              </div>
             </div>
 
             <RandevuPdfUpload

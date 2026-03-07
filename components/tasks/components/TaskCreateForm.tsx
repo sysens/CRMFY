@@ -169,7 +169,13 @@ function PresetDatePicker({
             {value || 'Sanani tanlang'}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
+        <PopoverContent
+          className="z-[80] w-auto p-0"
+          align="start"
+          side="bottom"
+          sideOffset={8}
+          collisionPadding={16}
+        >
           <Card className="w-fit max-w-[300px] gap-0 rounded-xl border border-border bg-card py-0 shadow-sm">
             <CardContent className="p-0">
               <Calendar

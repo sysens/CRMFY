@@ -138,7 +138,7 @@ export function RandevuPdfUpload({ onDataExtracted }: RandevuPdfUploadProps) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <label className="block text-sm font-medium text-foreground">
-          PDF Yuklash (Randevu)
+          Randevu yuklash
         </label>
         {result && (
           <button

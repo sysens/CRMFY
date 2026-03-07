@@ -1,9 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { toast } from "sonner"
 
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { showSessionNotification } from "@/lib/client/session-notifications"
 import { usePusher } from "@/lib/client/use-pusher"
 
 interface Notification {
@@ -44,6 +44,35 @@ function normalizeNotification(input: Notification): Notification {
   }
 }
 
+function getNotificationKey(input: Notification): string {
+  if (input.id) {
+    return input.id
+  }
+
+  return [
+    input.type ?? "info",
+    input.taskId ?? "task",
+    input.ts ?? "time",
+    input.title ?? "title",
+    input.message ?? input.description ?? "message",
+  ].join(":")
+}
+
+function mapNotificationTypeToSileo(type?: string): "success" | "error" | "warning" | "info" {
+  const normalized = type?.trim().toLowerCase()
+  switch (normalized) {
+    case "success":
+      return "success"
+    case "error":
+    case "danger":
+      return "error"
+    case "warning":
+      return "warning"
+    default:
+      return "info"
+  }
+}
+
 export function RealtimeProvider({
   children,
   workspaceId,
@@ -55,19 +84,39 @@ export function RealtimeProvider({
 }) {
   const [notifications, setNotifications] = React.useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = React.useState(0)
+  const notificationKeysRef = React.useRef<Set<string>>(new Set())
 
   const addNotification = React.useCallback((incoming: Notification) => {
     const notif = normalizeNotification(incoming)
-    setNotifications((prev) => [notif, ...prev].slice(0, 50))
+    const notificationKey = getNotificationKey(notif)
+    const isDuplicate = notificationKeysRef.current.has(notificationKey)
+    const notificationLink = notif.link
+
+    if (!isDuplicate) {
+      notificationKeysRef.current.add(notificationKey)
+      setNotifications((prev) => [notif, ...prev].slice(0, 50))
+    }
+
     setUnreadCount((prev) => {
       if (typeof notif.totalUnread === "number") {
         return Math.max(0, notif.totalUnread)
       }
-      return prev + 1
+      return isDuplicate ? prev : prev + 1
     })
 
-    toast(notif.title || "New Notification", {
+    showSessionNotification({
+      key: `realtime:${notificationKey}`,
+      type: mapNotificationTypeToSileo(notif.type),
+      title: notif.title || "New Notification",
       description: notif.message || notif.description,
+      action: notificationLink
+        ? {
+            label: "Ochish",
+            onClick: () => {
+              window.location.href = notificationLink
+            },
+          }
+        : undefined,
     })
   }, [])
 

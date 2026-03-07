@@ -1,0 +1,325 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+
+import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import { ProgramDegreeSelect } from './ProgramDegreeSelect'
+import {
+  createEmptyProgramGroup,
+  normalizeDegreeSelection,
+  parseDurationYears,
+  parseTuitionFee,
+  sanitizeNumericInput,
+} from './program-group-utils'
+import type {
+  FacultySelectOption,
+  ProgramDegreeOption,
+  ProgramGroupDraft,
+} from './types'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+interface ProgramGroupDialogProps {
+  open: boolean
+  title: string
+  description: string
+  submitLabel: string
+  degreeOptions: ProgramDegreeOption[]
+  facultyOptions: FacultySelectOption[]
+  initialValue?: ProgramGroupDraft | null
+  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onOpenChange: (open: boolean) => void
+  onSubmit: (value: ProgramGroupDraft) => Promise<boolean>
+}
+
+interface ProgramGroupFormState extends ProgramGroupDraft {
+  durationYearsInput: string
+  tuitionFeeInput: string
+}
+
+function createFormState(
+  initialValue: ProgramGroupDraft | null | undefined,
+  fallbackDegreeName: string
+): ProgramGroupFormState {
+  const base = initialValue ?? createEmptyProgramGroup(fallbackDegreeName)
+
+  return {
+    ...base,
+    degrees: normalizeDegreeSelection(base.degrees, fallbackDegreeName),
+    durationYearsInput: String(base.durationYears || 4),
+    tuitionFeeInput: base.tuitionFee === null ? '' : String(base.tuitionFee),
+  }
+}
+
+export function ProgramGroupDialog({
+  open,
+  title,
+  description,
+  submitLabel,
+  degreeOptions,
+  facultyOptions,
+  initialValue,
+  onCreateProgramDegree,
+  onUpdateProgramDegree,
+  onDeleteProgramDegree,
+  onOpenChange,
+  onSubmit,
+}: ProgramGroupDialogProps) {
+  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
+  const resolvedDegreeOptions = useMemo(
+    () =>
+      degreeOptions.length > 0
+        ? degreeOptions
+        : DEGREE_OPTIONS.map((option) => ({
+            id: option.value,
+            name: option.label,
+            order: 0,
+          })),
+    [degreeOptions]
+  )
+  const [formState, setFormState] = useState<ProgramGroupFormState>(() =>
+    createFormState(initialValue, fallbackDegreeName)
+  )
+  const [formError, setFormError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+
+    setFormState(createFormState(initialValue, fallbackDegreeName))
+    setFormError(null)
+  }, [fallbackDegreeName, initialValue, open])
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+
+    const trimmedName = formState.name.trim()
+    if (!trimmedName) {
+      setFormError('Dastur nomini kiriting')
+      return
+    }
+
+    const selectedDegrees = normalizeDegreeSelection(formState.degrees, fallbackDegreeName)
+    const facultyLabel =
+      facultyOptions.find((option) => option.value === formState.facultyValue)?.label ?? null
+
+    setSubmitting(true)
+    const isSuccessful = await onSubmit({
+      id: formState.id,
+      name: trimmedName,
+      facultyValue: formState.facultyValue,
+      facultyLabel,
+      degrees: selectedDegrees,
+      language: formState.language.trim() || 'Turkish',
+      durationYears: parseDurationYears(formState.durationYearsInput),
+      tuitionFee: parseTuitionFee(formState.tuitionFeeInput),
+      currency: formState.currency,
+      description: formState.description?.trim() || null,
+      requirements: formState.requirements?.trim() || null,
+      isActive: formState.isActive,
+    })
+    setSubmitting(false)
+
+    if (isSuccessful) {
+      onOpenChange(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[88vh] max-w-3xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {formError ? (
+            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </div>
+          ) : null}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Dastur nomi</Label>
+              <Input
+                value={formState.name}
+                onChange={(event) =>
+                  setFormState((current) => ({ ...current, name: event.target.value }))
+                }
+                placeholder="Masalan: Computer Engineering"
+              />
+            </div>
+            <div className="space-y-2 min-w-0">
+              <Label>Fakultet</Label>
+              <Select
+                value={formState.facultyValue || '__none__'}
+                onValueChange={(value) =>
+                  setFormState((current) => ({
+                    ...current,
+                    facultyValue: value === '__none__' ? null : value,
+                  }))
+                }
+              >
+                <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
+                  <SelectValue placeholder="Bog'lanmagan" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Bog'lanmagan</SelectItem>
+                  {facultyOptions.map((facultyOption) => (
+                    <SelectItem key={facultyOption.value} value={facultyOption.value}>
+                      <span className="block truncate">{facultyOption.label}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Darajalar</Label>
+              <ProgramDegreeSelect
+                multiple
+                options={resolvedDegreeOptions}
+                value={formState.degrees}
+                onChange={(value) =>
+                  setFormState((current) => ({
+                    ...current,
+                    degrees: normalizeDegreeSelection(value, fallbackDegreeName),
+                  }))
+                }
+                onCreateOption={onCreateProgramDegree}
+                onUpdateOption={onUpdateProgramDegree}
+                onDeleteOption={onDeleteProgramDegree}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Til</Label>
+              <Input
+                value={formState.language}
+                onChange={(event) =>
+                  setFormState((current) => ({ ...current, language: event.target.value }))
+                }
+                placeholder="Turkish"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Davomiyligi (yil)</Label>
+              <Input
+                inputMode="numeric"
+                value={formState.durationYearsInput}
+                onChange={(event) =>
+                  setFormState((current) => ({
+                    ...current,
+                    durationYearsInput: sanitizeNumericInput(event.target.value, 2),
+                  }))
+                }
+                placeholder="4"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>To'lov / valyuta</Label>
+              <div className="flex min-w-0">
+                <Input
+                  inputMode="numeric"
+                  value={formState.tuitionFeeInput}
+                  onChange={(event) =>
+                    setFormState((current) => ({
+                      ...current,
+                      tuitionFeeInput: sanitizeNumericInput(event.target.value, 12),
+                    }))
+                  }
+                  className="min-w-0 flex-1 rounded-r-none border-r-0"
+                  placeholder="0"
+                />
+                <Select
+                  value={formState.currency}
+                  onValueChange={(value) =>
+                    setFormState((current) => ({ ...current, currency: value }))
+                  }
+                >
+                  <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCY_OPTIONS.map((currencyOption) => (
+                      <SelectItem key={currencyOption} value={currencyOption}>
+                        {currencyOption}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">Faol dastur</p>
+                <p className="text-xs text-muted-foreground">
+                  Faol bo'lmagan dasturlar yangi arizalarda tanlanmaydi.
+                </p>
+              </div>
+              <Switch
+                checked={formState.isActive}
+                onCheckedChange={(checked) =>
+                  setFormState((current) => ({ ...current, isActive: checked }))
+                }
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Tavsif</Label>
+              <Textarea
+                value={formState.description ?? ''}
+                onChange={(event) =>
+                  setFormState((current) => ({ ...current, description: event.target.value }))
+                }
+                rows={3}
+                placeholder="Dastur haqida qisqacha ma'lumot"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Talablar</Label>
+              <Textarea
+                value={formState.requirements ?? ''}
+                onChange={(event) =>
+                  setFormState((current) => ({ ...current, requirements: event.target.value }))
+                }
+                rows={3}
+                placeholder="Qabul talablari"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Bekor qilish
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitLabel}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

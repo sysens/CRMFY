@@ -1,5 +1,5 @@
 /**
- * Shared Randevu PDF Upload Component
+ * Shared Randevu Upload Component
  * 
  * Deal va Contact modal'lar uchun umumiy komponent
  */
@@ -152,7 +152,7 @@ export function RandevuPdfUpload({
     <div className={containerClass}>
       <div className="flex items-center justify-between">
         <label className={cn('block font-medium text-foreground', textSize)}>
-          {isCompact ? 'PDF Yuklash (Randevu)' : 'PDF Yuklash'}
+          {isCompact ? 'Randevu yuklash' : 'Randevu faylini yuklash'}
         </label>
         {result && (
           <button
@@ -263,7 +263,7 @@ export function RandevuPdfUpload({
                 <>
                   <Upload size={isCompact ? 24 : 32} className="text-muted-foreground mb-1" />
                   <p className={cn('font-medium text-foreground', textSize)}>
-                    {isCompact ? 'PDF yuklash' : 'PDF fayl yuklash'}
+                    {isCompact ? 'Randevu yuklash' : 'Randevu faylini yuklash'}
                   </p>
                   <p className={cn('text-muted-foreground mt-0.5', isCompact ? 'text-[10px]' : 'text-xs')}>
                     {isCompact ? 'Bosing' : 'Faylni tanlash uchun bosing'}
@@ -337,7 +337,7 @@ export function RandevuPdfUpload({
               {/* Extracted Data */}
               <div className={cn('p-2 bg-muted rounded border border-border', isCompact && 'p-2')}>
                 <p className={cn('font-semibold text-foreground mb-1', isCompact ? 'text-[10px]' : textSize)}>
-                  {isCompact ? 'Olingan ma\'lumotlar:' : 'PDF\'dan olingan ma\'lumotlar:'}
+                  {isCompact ? 'Olingan ma\'lumotlar:' : 'Randevu faylidan olingan ma\'lumotlar:'}
                 </p>
                 <div className={cn('space-y-0.5 text-muted-foreground', isCompact ? 'text-[10px]' : textSize)}>
                   <p><span className="font-medium">{isCompact ? 'Ro\'yxat:' : 'Ro\'yxat raqami:'}</span> {result.extractedData.registrationNumber}</p>

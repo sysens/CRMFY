@@ -7,9 +7,10 @@
 'use client'
 
 import { useCallback } from 'react'
-import { X, Plus, Loader2 } from 'lucide-react'
+import { Download, Loader2, Plus, Printer, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { downloadFile, printFile } from '@/lib/client/file-actions'
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 import { useFileUpload } from '../hooks/useFileUpload'
 import {
@@ -199,27 +200,47 @@ export function CustomFieldInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
-            <a
-              href={fileValue.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs text-primary hover:underline truncate max-w-[180px] font-medium"
-            >
-              {getFilenameFromUrl(fileValue.url)}
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                onChange(null)
-                onSave?.()
-              }}
-              className="text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
-              disabled={disabled}
-              aria-label="Faylni o'chirish"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
+          <div className="rounded border border-border bg-muted p-2 group">
+            <div className="flex items-center justify-between gap-2">
+              <a
+                href={fileValue.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-primary hover:underline truncate max-w-[180px] font-medium"
+              >
+                {getFilenameFromUrl(fileValue.url)}
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(null)
+                  onSave?.()
+                }}
+                className="text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                disabled={disabled}
+                aria-label="Faylni o'chirish"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => downloadFile(fileValue.url, fileValue.text)}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
+              >
+                <Download size={12} aria-hidden="true" />
+                Yuklab olish
+              </button>
+              <button
+                type="button"
+                onClick={() => printFile(fileValue.url, fileValue.text)}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
+              >
+                <Printer size={12} aria-hidden="true" />
+                Chop etish
+              </button>
+            </div>
           </div>
         ) : (
           <div className="relative">

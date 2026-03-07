@@ -10,6 +10,7 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 
 // Hooks
 import { useTaskColumns } from './hooks/useTaskColumns'
@@ -150,7 +151,12 @@ const TasksPageInner = () => {
   }, [handleCreate, loadColumns])
 
   return (
-    <Card className="h-full flex flex-col overflow-hidden border-border bg-background">
+    <Card
+      className={cn(
+        'h-full flex flex-col border-border bg-background',
+        showCreate ? 'overflow-visible' : 'overflow-hidden'
+      )}
+    >
       <TaskHeader
         view={view}
         setView={setView}
@@ -244,14 +250,14 @@ export const TasksPage = () => {
 
   if (!isMounted) {
     return (
-      <Card className="h-full flex flex-col overflow-hidden border-border">
+      <Card className="h-full flex flex-col overflow-visible border-border">
         <TaskColumnsSkeletonLoader view="day" />
       </Card>
     )
   }
 
   return (
-    <React.Suspense fallback={<Card className="h-full flex flex-col overflow-hidden border-border"><TaskColumnsSkeletonLoader view="day" /></Card>}>
+    <React.Suspense fallback={<Card className="h-full flex flex-col overflow-visible border-border"><TaskColumnsSkeletonLoader view="day" /></Card>}>
       <TaskErrorBoundary>
         <TasksPageInner />
       </TaskErrorBoundary>

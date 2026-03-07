@@ -146,7 +146,7 @@ export function RandevuPdfUpload({ onSuccess }: RandevuPdfUploadProps) {
     <div className="space-y-4 p-4 bg-muted/30 rounded-lg border border-border">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h4 className="text-sm font-semibold text-foreground">PDF Yuklash</h4>
+        <h4 className="text-sm font-semibold text-foreground">Randevu fayli</h4>
         {result && (
           <Button
             type="button"

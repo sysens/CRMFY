@@ -1,66 +1,63 @@
-'use client';
+'use client'
 
-import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
-import { Button } from './ui/button';
+import { useEffect, useRef } from 'react'
+
+import { clearSessionNotification, showSessionNotification } from '@/lib/client/session-notifications'
 
 interface FailedIntegration {
-  id: string;
-  name: string;
-  provider: string;
-  status: string;
+  id: string
+  name: string
+  provider: string
+  status: string
 }
 
 export function IntegrationStatusAlerts() {
-  const [failedIntegrations, setFailedIntegrations] = useState<FailedIntegration[]>([]);
-  const shownToastsRef = useRef<Set<string>>(new Set());
+  const activeFailureIdsRef = useRef<Set<string>>(new Set())
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch('/api/integrations/all-status');
+      const res = await fetch('/api/integrations/all-status')
       if (!res.ok) return;
       
-      const data = await res.json();
-      const failed = data.failed || [];
-      setFailedIntegrations(failed);
+      const data = (await res.json()) as { failed?: FailedIntegration[] }
+      const failed = Array.isArray(data.failed) ? data.failed : []
+      const currentFailureIds = new Set<string>()
       
       failed.forEach((int: FailedIntegration) => {
-        if (!shownToastsRef.current.has(int.id)) {
-          shownToastsRef.current.add(int.id);
-          toast.error(
-            <div className="flex flex-col gap-1.5">
-              <span className="font-semibold">{int.provider} integratsiyasi uzildi</span>
-              <span className="text-sm opacity-90">
-                {int.name} akkaunti uzilgan. Integratsiyalar bo'limidan qayta ulang.
-              </span>
-              <Button
-                onClick={() => { window.location.href = '/settings'; }}
-                className="mt-0.5 w-fit rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background hover:opacity-90"
-              >
-                Sozlamalarga o'tish
-              </Button>
-            </div>,
-            { duration: 10000 }
-          );
-        }
-      });
+        currentFailureIds.add(int.id)
+        showSessionNotification({
+          key: `integration-failed:${int.id}`,
+          type: "error",
+          title: `${int.provider} integratsiyasi uzildi`,
+          description: `${int.name} akkaunti uzilgan. Integratsiyalar bo'limidan qayta ulang.`,
+          duration: 10000,
+          action: {
+            label: "Sozlamalar",
+            onClick: () => {
+              window.location.href = "/settings"
+            },
+          },
+        })
+      })
       
-      const currentIds = new Set(failed.map((f: FailedIntegration) => f.id));
-      shownToastsRef.current.forEach((id) => {
-        if (!currentIds.has(id)) {
-          shownToastsRef.current.delete(id);
+      activeFailureIdsRef.current.forEach((id) => {
+        if (!currentFailureIds.has(id)) {
+          clearSessionNotification(`integration-failed:${id}`)
         }
-      });
+      })
+      activeFailureIdsRef.current = currentFailureIds
     } catch (error) {
-      console.error('Failed to fetch integration status:', error);
+      console.error('Failed to fetch integration status:', error)
     }
-  };
+  }
 
   useEffect(() => {
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 5 * 60 * 1000);
+    void fetchStatus()
+    const interval = setInterval(() => {
+      void fetchStatus()
+    }, 5 * 60 * 1000)
     return () => clearInterval(interval);
-  }, []);
+  }, [])
 
-  return null;
+  return null
 }

@@ -9,6 +9,7 @@ import {
   parseCustomFieldFormValues,
   type CustomFieldFormValue,
 } from '@/lib/client/custom-fields'
+import { normalizeCurrencyForStorage } from '@/lib/currency'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,27 +22,23 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
-import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
-import { currencyToSelectValue, normalizeCurrencyForStorage } from '@/lib/currency'
+import { DEGREE_OPTIONS } from './constants'
+import { ProgramGroupCard } from './ProgramGroupCard'
+import { ProgramGroupDialog } from './ProgramGroupDialog'
+import { createEmptyProgramGroup, groupUniversityPrograms } from './program-group-utils'
 import type {
   Faculty,
   FacultyPayload,
-  Program,
+  FacultySelectOption,
   ProgramDegreeOption,
-  ProgramPayload,
+  ProgramGroupDraft,
+  ProgramGroupPayload,
+  ProgramGroupUpdatePayload,
   University,
   UniversityCustomFieldDefinition,
-  UniversityProgramDraft,
   UpdateUniversityPayload,
 } from './types'
 
@@ -51,6 +48,9 @@ interface EditUniversityDialogProps {
   canDelete: boolean
   degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
+  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (id: string, payload: UpdateUniversityPayload) => Promise<boolean>
   onAddFaculty: (universityId: string, payload: FacultyPayload) => Promise<boolean>
@@ -60,13 +60,17 @@ interface EditUniversityDialogProps {
     payload: FacultyPayload
   ) => Promise<boolean>
   onDeleteFaculty: (universityId: string, facultyId: string) => Promise<boolean>
-  onAddProgram: (universityId: string, payload: ProgramPayload) => Promise<boolean>
-  onUpdateProgram: (
+  onCreateProgramGroup: (universityId: string, payload: ProgramGroupPayload) => Promise<boolean>
+  onUpdateProgramGroup: (
     universityId: string,
-    programId: string,
-    payload: ProgramPayload
+    representativeProgramId: string,
+    payload: ProgramGroupUpdatePayload
   ) => Promise<boolean>
-  onDeleteProgram: (universityId: string, programId: string) => Promise<boolean>
+  onDeleteProgramGroup: (
+    universityId: string,
+    representativeProgramId: string,
+    sourceProgramIds: string[]
+  ) => Promise<boolean>
 }
 
 type UniversityFormState = {
@@ -77,23 +81,6 @@ type UniversityFormState = {
   logoUrl: string
   description: string
   isActive: boolean
-}
-
-function createProgramDraft(program?: Program): UniversityProgramDraft {
-  return {
-    id: program?.id,
-    name: program?.name ?? '',
-    facultyId: program?.facultyId ?? null,
-    facultyName: program?.faculty?.name ?? null,
-    degree: program?.degree ?? 'Bakalavr',
-    language: program?.language ?? 'Turkish',
-    durationYears: program?.durationYears ?? 4,
-    tuitionFee: program?.tuitionFee ?? null,
-    currency: currencyToSelectValue(program?.currency ?? 'USD'),
-    description: program?.description ?? null,
-    requirements: program?.requirements ?? null,
-    isActive: program?.isActive ?? true,
-  }
 }
 
 function getInitialFormState(university: University | null): UniversityFormState {
@@ -108,18 +95,18 @@ function getInitialFormState(university: University | null): UniversityFormState
   }
 }
 
-function toProgramPayload(program: UniversityProgramDraft): ProgramPayload {
+function toProgramGroupPayload(draft: ProgramGroupDraft): ProgramGroupPayload {
   return {
-    name: program.name.trim(),
-    facultyId: program.facultyId || null,
-    degree: program.degree,
-    language: program.language.trim() || 'Turkish',
-    durationYears: program.durationYears || 4,
-    tuitionFee: program.tuitionFee ?? null,
-    currency: normalizeCurrencyForStorage(program.currency),
-    description: program.description?.trim() || null,
-    requirements: program.requirements?.trim() || null,
-    isActive: program.isActive,
+    name: draft.name.trim(),
+    facultyId: draft.facultyValue,
+    degrees: draft.degrees,
+    language: draft.language.trim() || 'Turkish',
+    durationYears: draft.durationYears,
+    tuitionFee: draft.tuitionFee ?? null,
+    currency: normalizeCurrencyForStorage(draft.currency),
+    description: draft.description?.trim() || null,
+    requirements: draft.requirements?.trim() || null,
+    isActive: draft.isActive,
   }
 }
 
@@ -129,39 +116,34 @@ export function EditUniversityDialog({
   canDelete,
   degreeOptions,
   customFieldDefinitions,
+  onCreateProgramDegree,
+  onUpdateProgramDegree,
+  onDeleteProgramDegree,
   onOpenChange,
   onSubmit,
   onAddFaculty,
   onUpdateFaculty,
   onDeleteFaculty,
-  onAddProgram,
-  onUpdateProgram,
-  onDeleteProgram,
+  onCreateProgramGroup,
+  onUpdateProgramGroup,
+  onDeleteProgramGroup,
 }: EditUniversityDialogProps) {
+  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
   const [formState, setFormState] = useState<UniversityFormState>(getInitialFormState(university))
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
     {}
   )
   const [facultyEdits, setFacultyEdits] = useState<Record<string, string>>({})
-  const [programEdits, setProgramEdits] = useState<Record<string, UniversityProgramDraft>>({})
   const [newFacultyName, setNewFacultyName] = useState('')
-  const [newProgram, setNewProgram] = useState<UniversityProgramDraft>(createProgramDraft())
   const [savingUniversity, setSavingUniversity] = useState(false)
   const [savingFacultyId, setSavingFacultyId] = useState<string | null>(null)
-  const [savingProgramId, setSavingProgramId] = useState<string | null>(null)
   const [deletingFacultyId, setDeletingFacultyId] = useState<string | null>(null)
-  const [deletingProgramId, setDeletingProgramId] = useState<string | null>(null)
   const [addingFaculty, setAddingFaculty] = useState(false)
-  const [addingProgram, setAddingProgram] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
-  const resolvedDegreeOptions = degreeOptions.length > 0
-    ? degreeOptions
-    : DEGREE_OPTIONS.map((option) => ({
-        id: option.value,
-        name: option.label,
-        order: 0,
-      }))
+  const [programDialogOpen, setProgramDialogOpen] = useState(false)
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
+  const [savingProgramGroup, setSavingProgramGroup] = useState(false)
+  const [deletingProgramGroupId, setDeletingProgramGroupId] = useState<string | null>(null)
 
   useEffect(() => {
     setFormState(getInitialFormState(university))
@@ -169,21 +151,25 @@ export function EditUniversityDialog({
     setFacultyEdits(
       Object.fromEntries((university?.faculties ?? []).map((faculty) => [faculty.id, faculty.name]))
     )
-    setProgramEdits(
-      Object.fromEntries(
-        (university?.programs ?? []).map((program) => [program.id, createProgramDraft(program)])
-      )
-    )
     setNewFacultyName('')
-    setNewProgram({ ...createProgramDraft(), degree: fallbackDegreeName })
     setFormError(null)
-  }, [fallbackDegreeName, university])
+    setProgramDialogOpen(false)
+    setEditingProgramId(null)
+  }, [university])
 
   const faculties = university?.faculties ?? []
-  const facultyOptions = useMemo(
-    () => faculties.map((faculty) => ({ id: faculty.id, name: faculty.name })),
+  const facultyOptions = useMemo<FacultySelectOption[]>(
+    () => faculties.map((faculty) => ({ value: faculty.id, label: faculty.name })),
     [faculties]
   )
+  const groupedPrograms = useMemo(
+    () => groupUniversityPrograms(university?.programs ?? []),
+    [university?.programs]
+  )
+  const editingProgram =
+    editingProgramId === null
+      ? null
+      : (groupedPrograms.find((program) => program.id === editingProgramId) ?? null)
 
   if (!university) {
     return null
@@ -254,35 +240,29 @@ export function EditUniversityDialog({
     }
   }
 
-  const handleProgramSave = async (program: Program) => {
-    const draft = programEdits[program.id]
-    if (!draft || !draft.name.trim()) {
-      return
-    }
+  const handleProgramGroupSubmit = async (draft: ProgramGroupDraft) => {
+    setSavingProgramGroup(true)
 
-    setSavingProgramId(program.id)
-    await onUpdateProgram(university.id, program.id, toProgramPayload(draft))
-    setSavingProgramId(null)
-  }
+    const isSuccessful = editingProgram
+      ? await onUpdateProgramGroup(university.id, editingProgram.id, {
+          ...toProgramGroupPayload(draft),
+          sourceProgramIds: editingProgram.sourcePrograms.map((program) => program.id),
+        })
+      : await onCreateProgramGroup(university.id, toProgramGroupPayload(draft))
 
-  const handleProgramDelete = async (programId: string) => {
-    setDeletingProgramId(programId)
-    await onDeleteProgram(university.id, programId)
-    setDeletingProgramId(null)
-  }
-
-  const handleAddProgramClick = async () => {
-    if (!newProgram.name.trim()) {
-      return
-    }
-
-    setAddingProgram(true)
-    const isSuccessful = await onAddProgram(university.id, toProgramPayload(newProgram))
-    setAddingProgram(false)
+    setSavingProgramGroup(false)
 
     if (isSuccessful) {
-      setNewProgram({ ...createProgramDraft(), degree: fallbackDegreeName })
+      setEditingProgramId(null)
     }
+
+    return isSuccessful
+  }
+
+  const handleDeleteProgramGroup = async (programId: string, sourceProgramIds: string[]) => {
+    setDeletingProgramGroupId(programId)
+    await onDeleteProgramGroup(university.id, programId, sourceProgramIds)
+    setDeletingProgramGroupId(null)
   }
 
   return (
@@ -510,409 +490,87 @@ export function EditUniversityDialog({
           </section>
 
           <section className="space-y-4 rounded-lg border border-border p-4">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
-              <p className="text-xs text-muted-foreground">
-                Har bir dastur alohida saqlanadi va fakultetga biriktirilishi mumkin.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              {university.programs.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
-                  Hozircha dastur yo'q.
-                </div>
-              ) : (
-                university.programs.map((program) => {
-                  const draft = programEdits[program.id] ?? createProgramDraft(program)
-
-                  return (
-                    <div key={program.id} className="space-y-4 rounded-lg border border-border p-4">
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <div className="space-y-2">
-                          <Label>Dastur nomi</Label>
-                          <Input
-                            value={draft.name}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, name: event.target.value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Fakultet</Label>
-                          <Select
-                            value={draft.facultyId || '__none__'}
-                            onValueChange={(value) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: {
-                                  ...draft,
-                                  facultyId: value === '__none__' ? null : value,
-                                },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Bog'lanmagan" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">Bog'lanmagan</SelectItem>
-                              {facultyOptions.map((facultyOption) => (
-                                <SelectItem key={facultyOption.id} value={facultyOption.id}>
-                                  {facultyOption.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Daraja</Label>
-                          <Select
-                            value={String(draft.degree)}
-                            onValueChange={(value) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, degree: value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          >
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {resolvedDegreeOptions.map((option) => (
-                                <SelectItem key={option.id} value={option.name}>
-                                  {option.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Til</Label>
-                          <Input
-                            value={draft.language}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, language: event.target.value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Davomiyligi (yil)</Label>
-                          <Input
-                            type="number"
-                            min={1}
-                            max={10}
-                            value={draft.durationYears}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: {
-                                  ...draft,
-                                  durationYears: Number(event.target.value) || 4,
-                                },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>To'lov / valyuta</Label>
-                          <div className="flex min-w-0">
-                            <Input
-                              type="number"
-                              min={0}
-                              value={draft.tuitionFee ?? ''}
-                              onChange={(event) =>
-                                setProgramEdits((current) => ({
-                                  ...current,
-                                  [program.id]: {
-                                    ...draft,
-                                    tuitionFee: event.target.value ? Number(event.target.value) : null,
-                                  },
-                                }))
-                              }
-                              disabled={!canEdit}
-                              className="min-w-0 flex-1 rounded-r-none border-r-0"
-                            />
-                            <Select
-                              value={draft.currency}
-                              onValueChange={(value) =>
-                                setProgramEdits((current) => ({
-                                  ...current,
-                                  [program.id]: { ...draft, currency: value },
-                                }))
-                              }
-                              disabled={!canEdit}
-                            >
-                              <SelectTrigger className="w-24 shrink-0 rounded-l-none">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {CURRENCY_OPTIONS.map((currencyOption) => (
-                                  <SelectItem key={currencyOption} value={currencyOption}>
-                                    {currencyOption}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-                          <div className="space-y-1">
-                            <p className="text-sm font-medium text-foreground">Faol dastur</p>
-                            <p className="text-xs text-muted-foreground">
-                              Faol bo'lmagan dastur yangi arizalarda tanlanmaydi.
-                            </p>
-                          </div>
-                          <Switch
-                            checked={draft.isActive}
-                            onCheckedChange={(checked) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, isActive: checked },
-                              }))
-                            }
-                            disabled={!canEdit}
-                          />
-                        </div>
-                        <div className="space-y-2 md:col-span-2">
-                          <Label>Tavsif</Label>
-                          <Textarea
-                            value={draft.description ?? ''}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, description: event.target.value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                            rows={3}
-                          />
-                        </div>
-                        <div className="space-y-2 md:col-span-2">
-                          <Label>Talablar</Label>
-                          <Textarea
-                            value={draft.requirements ?? ''}
-                            onChange={(event) =>
-                              setProgramEdits((current) => ({
-                                ...current,
-                                [program.id]: { ...draft, requirements: event.target.value },
-                              }))
-                            }
-                            disabled={!canEdit}
-                            rows={3}
-                          />
-                        </div>
-                      </div>
-
-                      {canEdit ? (
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={savingProgramId === program.id}
-                            onClick={() => handleProgramSave(program)}
-                          >
-                            Saqlash
-                          </Button>
-                          {canDelete ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="text-destructive hover:text-destructive"
-                              disabled={deletingProgramId === program.id}
-                              onClick={() => handleProgramDelete(program.id)}
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              O'chirish
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  )
-                })
-              )}
-            </div>
-
-            {canEdit ? (
-              <div className="space-y-4 border-t border-border pt-4">
-                <div>
-                  <h4 className="text-sm font-medium text-foreground">Yangi dastur</h4>
-                  <p className="text-xs text-muted-foreground">
-                    Quyidagi forma orqali yangi dastur qo'shing.
-                  </p>
-                </div>
-
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Dastur nomi</Label>
-                    <Input
-                      value={newProgram.name}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({ ...current, name: event.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Fakultet</Label>
-                    <Select
-                      value={newProgram.facultyId || '__none__'}
-                      onValueChange={(value) =>
-                        setNewProgram((current) => ({
-                          ...current,
-                          facultyId: value === '__none__' ? null : value,
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Bog'lanmagan" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">Bog'lanmagan</SelectItem>
-                        {facultyOptions.map((facultyOption) => (
-                          <SelectItem key={facultyOption.id} value={facultyOption.id}>
-                            {facultyOption.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Daraja</Label>
-                    <Select
-                      value={String(newProgram.degree)}
-                      onValueChange={(value) =>
-                        setNewProgram((current) => ({ ...current, degree: value }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {resolvedDegreeOptions.map((option) => (
-                          <SelectItem key={option.id} value={option.name}>
-                            {option.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Til</Label>
-                    <Input
-                      value={newProgram.language}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({ ...current, language: event.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Davomiyligi (yil)</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={newProgram.durationYears}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({
-                          ...current,
-                          durationYears: Number(event.target.value) || 4,
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>To'lov / valyuta</Label>
-                    <div className="flex min-w-0">
-                      <Input
-                        type="number"
-                        min={0}
-                        value={newProgram.tuitionFee ?? ''}
-                        onChange={(event) =>
-                          setNewProgram((current) => ({
-                            ...current,
-                            tuitionFee: event.target.value ? Number(event.target.value) : null,
-                          }))
-                        }
-                        className="min-w-0 flex-1 rounded-r-none border-r-0"
-                      />
-                      <Select
-                        value={newProgram.currency}
-                        onValueChange={(value) =>
-                          setNewProgram((current) => ({ ...current, currency: value }))
-                        }
-                      >
-                        <SelectTrigger className="w-24 shrink-0 rounded-l-none">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CURRENCY_OPTIONS.map((currencyOption) => (
-                            <SelectItem key={currencyOption} value={currencyOption}>
-                              {currencyOption}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-foreground">Faol dastur</p>
-                      <p className="text-xs text-muted-foreground">
-                        Faol bo'lmagan dastur yangi arizalarda tanlanmaydi.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={newProgram.isActive}
-                      onCheckedChange={(checked) =>
-                        setNewProgram((current) => ({ ...current, isActive: checked }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <Label>Tavsif</Label>
-                    <Textarea
-                      value={newProgram.description ?? ''}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({ ...current, description: event.target.value }))
-                      }
-                      rows={3}
-                    />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <Label>Talablar</Label>
-                    <Textarea
-                      value={newProgram.requirements ?? ''}
-                      onChange={(event) =>
-                        setNewProgram((current) => ({ ...current, requirements: event.target.value }))
-                      }
-                      rows={3}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <Button type="button" disabled={addingProgram} onClick={handleAddProgramClick}>
-                    <Plus className="mr-2 h-4 w-4" />
-                    Dastur qo'shish
-                  </Button>
-                </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
+                <p className="text-xs text-muted-foreground">
+                  Bir xil dastur bir nechta darajaga biriktirilishi mumkin; edit oynada ular grouped ko'rinishda boshqariladi.
+                </p>
               </div>
-            ) : null}
+              {canEdit ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditingProgramId(null)
+                    setProgramDialogOpen(true)
+                  }}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Dastur qo'shish
+                </Button>
+              ) : null}
+            </div>
+
+            {groupedPrograms.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                Hozircha dastur yo'q.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {groupedPrograms.map((program) => (
+                  <ProgramGroupCard
+                    key={program.id}
+                    program={program}
+                    onEdit={
+                      canEdit
+                        ? () => {
+                            setEditingProgramId(program.id)
+                            setProgramDialogOpen(true)
+                          }
+                        : undefined
+                    }
+                    onDelete={
+                      canDelete
+                        ? () =>
+                            void handleDeleteProgramGroup(
+                              program.id,
+                              program.sourcePrograms.map((item) => item.id)
+                            )
+                        : undefined
+                    }
+                    deleteDisabled={deletingProgramGroupId === program.id}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         </div>
+
+        <ProgramGroupDialog
+          open={programDialogOpen}
+          title={editingProgram ? 'Dasturni tahrirlash' : 'Yangi dastur'}
+          description={
+            editingProgram
+              ? "Dastur maydonlarini yangilang. Tanlangan darajalar alohida program row'lar sifatida transaction bilan sync qilinadi."
+              : "Yangi dastur qo'shing va u qaysi darajalarda mavjudligini bir martada belgilang."
+          }
+          submitLabel={editingProgram ? 'Yangilash' : "Dastur qo'shish"}
+          degreeOptions={degreeOptions}
+          facultyOptions={facultyOptions}
+          initialValue={editingProgram ?? createEmptyProgramGroup(fallbackDegreeName)}
+          onCreateProgramDegree={onCreateProgramDegree}
+          onUpdateProgramDegree={onUpdateProgramDegree}
+          onDeleteProgramDegree={onDeleteProgramDegree}
+          onOpenChange={(nextOpen) => {
+            setProgramDialogOpen(nextOpen)
+            if (!nextOpen) {
+              setEditingProgramId(null)
+            }
+          }}
+          onSubmit={handleProgramGroupSubmit}
+        />
       </DialogContent>
     </Dialog>
   )

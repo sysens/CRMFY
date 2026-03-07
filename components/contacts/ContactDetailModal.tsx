@@ -14,11 +14,14 @@ import {
   History,
   FileText,
   ArrowRight,
+  Download,
+  Printer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Contact, CustomFieldDefinition } from '@/lib/types/contact';
 import { Notes } from '@/components/Notes';
 import { Timeline } from '@/components/Timeline';
+import { downloadFile, printFile } from '@/lib/client/file-actions';
 import { cn } from '@/lib/utils';
 
 interface ContactDetailModalProps {
@@ -341,15 +344,45 @@ export function ContactDetailModal({
                           <div className="text-sm text-foreground">
                             {value !== null ? (
                               typeof value === 'object' && value !== null && 'url' in value ? (
-                                <a
-                                  href={(value as { url: string }).url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-primary hover:underline flex items-center gap-2"
-                                >
-                                  <FileText size={14} />
-                                  {(value as { url: string }).url.split('/').pop()}
-                                </a>
+                                <div className="space-y-2">
+                                  <a
+                                    href={(value as { url: string }).url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary hover:underline flex items-center gap-2"
+                                  >
+                                    <FileText size={14} />
+                                    {(value as { url: string; text?: string }).text || (value as { url: string }).url.split('/').pop()}
+                                  </a>
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                                      onClick={() =>
+                                        downloadFile(
+                                          (value as { url: string }).url,
+                                          (value as { url: string; text?: string }).text
+                                        )
+                                      }
+                                    >
+                                      <Download size={12} />
+                                      Yuklab olish
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                                      onClick={() =>
+                                        printFile(
+                                          (value as { url: string }).url,
+                                          (value as { url: string; text?: string }).text
+                                        )
+                                      }
+                                    >
+                                      <Printer size={12} />
+                                      Chop etish
+                                    </button>
+                                  </div>
+                                </div>
                               ) : (
                                 String(value)
                               )
@@ -382,4 +415,3 @@ export function ContactDetailModal({
     </div>
   );
 }
-

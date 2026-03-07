@@ -18,6 +18,7 @@ const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
   { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6", order: 3 },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 4 },
 ]
+const DEFAULT_LEAD_STAGE_IDS = new Set(DEFAULT_LEAD_STAGES.map((stage) => stage.id))
 
 const LEGACY_LEAD_STAGE_ALIASES: Readonly<Record<string, string>> = {
   QUALIFIED: "CONVERTED",
@@ -26,6 +27,10 @@ const LEGACY_LEAD_STAGE_ALIASES: Readonly<Record<string, string>> = {
 
 export function getDefaultLeadStages(): LeadStageItem[] {
   return DEFAULT_LEAD_STAGES.map((stage) => ({ ...stage, isCustom: false }))
+}
+
+function isDefaultLeadStageId(stageId: string): boolean {
+  return DEFAULT_LEAD_STAGE_IDS.has(stageId)
 }
 
 export function normalizeLeadStageId(stageId?: string | null): string | null {
@@ -59,7 +64,10 @@ async function ensureLeadStagePipeline(workspaceId: string) {
     select: { id: true },
   })
 
-  if (existing) return existing.id
+  if (existing) {
+    await ensureDefaultLeadStages(workspaceId, existing.id)
+    return existing.id
+  }
 
   const created = await prisma.pipeline.create({
     data: {
@@ -69,45 +77,64 @@ async function ensureLeadStagePipeline(workspaceId: string) {
     select: { id: true },
   })
 
+  await ensureDefaultLeadStages(workspaceId, created.id)
   return created.id
 }
 
-export async function listLeadStages(workspaceId: string): Promise<LeadStageItem[]> {
-  const pipeline = await prisma.pipeline.findFirst({
+async function ensureDefaultLeadStages(workspaceId: string, pipelineId: string): Promise<void> {
+  const existingStages = await prisma.stage.findMany({
     where: {
       workspaceId,
-      name: LEAD_STAGE_PIPELINE_NAME,
-      deletedAt: null,
+      pipelineId,
+      id: { in: DEFAULT_LEAD_STAGES.map((stage) => stage.id) },
     },
     select: { id: true },
   })
 
-  const customStages = pipeline
-    ? await prisma.stage.findMany({
-        where: {
-          workspaceId,
-          pipelineId: pipeline.id,
-          deletedAt: null,
-        },
-        select: {
-          id: true,
-          name: true,
-          color: true,
-          order: true,
-        },
-        orderBy: { order: "asc" },
-      })
-    : []
+  const existingIds = new Set(existingStages.map((stage) => stage.id))
+  for (const stage of DEFAULT_LEAD_STAGES) {
+    if (existingIds.has(stage.id)) {
+      continue
+    }
 
-  const mappedCustomStages: LeadStageItem[] = customStages.map((stage, index) => ({
+    await prisma.stage.create({
+      data: {
+        id: stage.id,
+        workspaceId,
+        pipelineId,
+        name: stage.name,
+        color: stage.color,
+        order: stage.order,
+        stageType: StageType.normal,
+      },
+    })
+  }
+}
+
+export async function listLeadStages(workspaceId: string): Promise<LeadStageItem[]> {
+  const pipelineId = await ensureLeadStagePipeline(workspaceId)
+  const stages = await prisma.stage.findMany({
+    where: {
+      workspaceId,
+      pipelineId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      order: true,
+    },
+    orderBy: { order: "asc" },
+  })
+
+  return stages.map((stage, index) => ({
     id: stage.id,
     name: stage.name,
     color: stage.color,
     order: stage.order ?? 100 + index,
-    isCustom: true,
+    isCustom: !isDefaultLeadStageId(stage.id),
   }))
-
-  return [...getDefaultLeadStages(), ...mappedCustomStages]
 }
 
 export async function isValidLeadStage(workspaceId: string, stageId: string): Promise<boolean> {
@@ -210,16 +237,14 @@ export async function updateLeadStage(params: {
   if (!name) {
     throw new Error("lead_stage_name_required")
   }
+  const pipelineId = await ensureLeadStagePipeline(params.workspaceId)
 
   const existingStage = await prisma.stage.findFirst({
     where: {
       id: params.stageId,
       workspaceId: params.workspaceId,
       deletedAt: null,
-      pipeline: {
-        name: LEAD_STAGE_PIPELINE_NAME,
-        deletedAt: null,
-      },
+      pipelineId,
     },
     select: {
       id: true,
@@ -229,9 +254,6 @@ export async function updateLeadStage(params: {
   })
 
   if (!existingStage) {
-    if (DEFAULT_LEAD_STAGES.some((stage) => stage.id === params.stageId)) {
-      throw new Error("lead_stage_default_locked")
-    }
     throw new Error("lead_stage_not_found")
   }
 
@@ -240,10 +262,7 @@ export async function updateLeadStage(params: {
       workspaceId: params.workspaceId,
       id: { not: params.stageId },
       deletedAt: null,
-      pipeline: {
-        name: LEAD_STAGE_PIPELINE_NAME,
-        deletedAt: null,
-      },
+      pipelineId,
       name: {
         equals: name,
         mode: "insensitive",
@@ -272,7 +291,7 @@ export async function updateLeadStage(params: {
 
   return {
     ...updated,
-    isCustom: true,
+    isCustom: !isDefaultLeadStageId(updated.id),
   }
 }
 
@@ -280,6 +299,10 @@ export async function deleteLeadStage(params: {
   workspaceId: string
   stageId: string
 }): Promise<{ deletedStageId: string; fallbackStageId: string; movedLeadsCount: number }> {
+  if (isDefaultLeadStageId(params.stageId)) {
+    throw new Error("lead_stage_default_locked")
+  }
+
   const existingStage = await prisma.stage.findFirst({
     where: {
       id: params.stageId,
@@ -294,9 +317,6 @@ export async function deleteLeadStage(params: {
   })
 
   if (!existingStage) {
-    if (DEFAULT_LEAD_STAGES.some((stage) => stage.id === params.stageId)) {
-      throw new Error("lead_stage_default_locked")
-    }
     throw new Error("lead_stage_not_found")
   }
 
@@ -340,7 +360,7 @@ export function getLeadStageErrorMessage(error: Error): string {
     case "lead_stage_duplicate":
       return "Bu nomdagi bosqich allaqachon mavjud"
     case "lead_stage_default_locked":
-      return "Standart bosqichlarni o'chirib yoki tahrirlab bo'lmaydi"
+      return "Standart bosqichlarni o'chirib bo'lmaydi"
     case "lead_stage_not_found":
       return "Bosqich topilmadi"
     default:
