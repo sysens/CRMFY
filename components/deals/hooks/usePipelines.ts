@@ -36,7 +36,7 @@ export function usePipelines(): UsePipelinesReturn {
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
-  const urlPipelineId = searchParams.get('pipelineId')
+  const urlPipelineId = searchParams?.get('pipelineId')
 
   useEffect(() => {
     if (!pipelines.length) return
@@ -50,7 +50,7 @@ export function usePipelines(): UsePipelinesReturn {
   const setActivePipelineId = useCallback(
     (id: string) => {
       setActivePipelineIdState(id)
-      const params = new URLSearchParams(searchParams.toString())
+      const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.set('pipelineId', id)
       router.replace(`${pathname ?? '/deals'}?${params.toString()}`)
     },

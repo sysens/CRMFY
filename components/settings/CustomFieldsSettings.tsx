@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -185,7 +185,7 @@ function compareDefinitions(left: CustomFieldDefinition, right: CustomFieldDefin
 type SortableBindings = Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners' | 'isDragging'>
 
 interface SortableFieldRowProps {
-  children: (bindings: SortableBindings) => React.ReactNode
+  children: (bindings: SortableBindings) => ReactNode
   definitionId: string
 }
 
@@ -209,6 +209,10 @@ function SortableFieldRow({ children, definitionId }: SortableFieldRowProps) {
       {children({ attributes, listeners, isDragging })}
     </TableRow>
   )
+}
+
+function buildGroupTitle(definition: CustomFieldDefinition): string {
+  return `${definition.serviceType.name} / ${ENTITY_LABELS[definition.entityType]}`
 }
 
 const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) => {
@@ -284,6 +288,34 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
     }
 
     return positions
+  }, [filteredDefinitions])
+
+  const groupedDefinitions = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string
+        title: string
+        items: CustomFieldDefinition[]
+      }
+    >()
+
+    for (const definition of filteredDefinitions) {
+      const key = buildDefinitionGroupKey(definition)
+      const existingGroup = groups.get(key)
+      if (existingGroup) {
+        existingGroup.items.push(definition)
+        continue
+      }
+
+      groups.set(key, {
+        key,
+        title: buildGroupTitle(definition),
+        items: [definition],
+      })
+    }
+
+    return Array.from(groups.values())
   }, [filteredDefinitions])
 
   const persistGroupOrder = async (
@@ -838,175 +870,189 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   Maydon tartibini drag-and-drop orqali o'zgartiring. Reorder bir xil xizmat yo'nalishi va tur guruhi ichida saqlanadi.
                 </p>
               ) : null}
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={(event) => {
-                  void handleDragEnd(event)
-                }}
-              >
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      {canEdit ? <TableHead className="w-14">Tartib</TableHead> : null}
-                      <TableHead>Xizmat yo'nalishi</TableHead>
-                      <TableHead>Tur</TableHead>
-                      <TableHead>Kalit</TableHead>
-                      <TableHead>Nomi</TableHead>
-                      <TableHead>Maydon turi</TableHead>
-                      <TableHead>Majburiy</TableHead>
-                      <TableHead>Variantlar</TableHead>
-                      {canEdit ? <TableHead className="text-right">Amallar</TableHead> : null}
-                    </TableRow>
-                  </TableHeader>
-                  <SortableContext
-                    items={filteredDefinitions.map((definition) => definition.id)}
-                    strategy={verticalListSortingStrategy}
-                  >
+              <div className="overflow-hidden rounded-xl border border-border bg-card">
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={(event) => {
+                    void handleDragEnd(event)
+                  }}
+                >
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/30">
+                        {canEdit ? <TableHead className="w-14">Tartib</TableHead> : null}
+                        <TableHead>Xizmat yo'nalishi</TableHead>
+                        <TableHead>Tur</TableHead>
+                        <TableHead>Kalit</TableHead>
+                        <TableHead>Nomi</TableHead>
+                        <TableHead>Maydon turi</TableHead>
+                        <TableHead>Majburiy</TableHead>
+                        <TableHead>Variantlar</TableHead>
+                        {canEdit ? <TableHead className="text-right">Amallar</TableHead> : null}
+                      </TableRow>
+                    </TableHeader>
                     <TableBody>
-                      {filteredDefinitions.map((definition) => {
-                        const draft = edits[definition.id] ?? buildEditState(definition)
-                        const groupKey = buildDefinitionGroupKey(definition)
-                        const isSavingOrder = savingOrderGroupKey === groupKey
+                      {groupedDefinitions.map((group) => (
+                        <Fragment key={group.key}>
+                          <TableRow className="bg-muted/15 hover:bg-muted/15">
+                            <TableCell
+                              colSpan={canEdit ? 9 : 7}
+                              className="border-y px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+                            >
+                              {group.title}
+                            </TableCell>
+                          </TableRow>
 
-                        return (
-                          <SortableFieldRow key={definition.id} definitionId={definition.id}>
-                            {({ attributes, listeners }) => (
-                              <>
-                                {canEdit ? (
-                                  <TableCell>
-                                    <div className="flex items-center gap-2">
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-8 w-8 cursor-grab active:cursor-grabbing"
-                                        disabled={isSavingOrder}
-                                        aria-label="Tartibni o'zgartirish"
-                                        {...attributes}
-                                        {...listeners}
-                                      >
-                                        {isSavingOrder ? (
-                                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <SortableContext
+                            items={group.items.map((definition) => definition.id)}
+                            strategy={verticalListSortingStrategy}
+                          >
+                            {group.items.map((definition) => {
+                              const draft = edits[definition.id] ?? buildEditState(definition)
+                              const isSavingOrder = savingOrderGroupKey === group.key
+
+                              return (
+                                <SortableFieldRow key={definition.id} definitionId={definition.id}>
+                                  {({ attributes, listeners }) => (
+                                    <>
+                                      {canEdit ? (
+                                        <TableCell>
+                                          <div className="flex items-center gap-2">
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-8 w-8 cursor-grab active:cursor-grabbing"
+                                              disabled={isSavingOrder}
+                                              aria-label="Tartibni o'zgartirish"
+                                              {...attributes}
+                                              {...listeners}
+                                            >
+                                              {isSavingOrder ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                              ) : (
+                                                <GripVertical className="h-4 w-4 text-muted-foreground" />
+                                              )}
+                                            </Button>
+                                            <span className="text-xs font-medium text-muted-foreground">
+                                              {visibleOrderMap.get(definition.id) ?? definition.order + 1}
+                                            </span>
+                                          </div>
+                                        </TableCell>
+                                      ) : null}
+                                      <TableCell>
+                                        {canEdit ? (
+                                          <Select
+                                            value={draft.serviceTypeId}
+                                            disabled={definition.entityType === 'university'}
+                                            onValueChange={(value) =>
+                                              updateEditState(definition, { serviceTypeId: value })
+                                            }
+                                          >
+                                            <SelectTrigger className="w-[180px]">
+                                              <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                              {getAllowedServiceTypes(definition.entityType).map((serviceType) => (
+                                                <SelectItem key={serviceType.id} value={serviceType.id}>
+                                                  {serviceType.name}
+                                                </SelectItem>
+                                              ))}
+                                            </SelectContent>
+                                          </Select>
                                         ) : (
-                                          <GripVertical className="h-4 w-4 text-muted-foreground" />
+                                          definition.serviceType.name
                                         )}
-                                      </Button>
-                                      <span className="text-xs font-medium text-muted-foreground">
-                                        {visibleOrderMap.get(definition.id) ?? definition.order + 1}
-                                      </span>
-                                    </div>
-                                  </TableCell>
-                                ) : null}
-                                <TableCell>
-                                  {canEdit ? (
-                                    <Select
-                                      value={draft.serviceTypeId}
-                                      disabled={definition.entityType === 'university'}
-                                      onValueChange={(value) =>
-                                        updateEditState(definition, { serviceTypeId: value })
-                                      }
-                                    >
-                                      <SelectTrigger className="w-[180px]">
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {getAllowedServiceTypes(definition.entityType).map((serviceType) => (
-                                          <SelectItem key={serviceType.id} value={serviceType.id}>
-                                            {serviceType.name}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                  ) : (
-                                    definition.serviceType.name
-                                  )}
-                                </TableCell>
-                                <TableCell>{ENTITY_LABELS[definition.entityType]}</TableCell>
-                                <TableCell className="font-mono text-xs">{definition.key}</TableCell>
-                                <TableCell>
-                                  {canEdit ? (
-                                    <Input
-                                      value={draft.label}
-                                      onChange={(event) =>
-                                        updateEditState(definition, { label: event.target.value })
-                                      }
-                                    />
-                                  ) : (
-                                    definition.label
-                                  )}
-                                </TableCell>
-                                <TableCell>
-                                  {FIELD_TYPES.find((fieldType) => fieldType.value === definition.type)?.label ?? definition.type}
-                                </TableCell>
-                                <TableCell>
-                                  {canEdit ? (
-                                    <Checkbox
-                                      checked={draft.required}
-                                      onCheckedChange={(checked) =>
-                                        updateEditState(definition, { required: Boolean(checked) })
-                                      }
-                                    />
-                                  ) : definition.required ? 'Ha' : "Yo'q"}
-                                </TableCell>
-                                <TableCell className="min-w-[240px]">
-                                  {definition.type === 'single_select' || definition.type === 'multi_select' ? (
-                                    canEdit ? (
-                                      <Input
-                                        value={draft.options}
-                                        onChange={(event) =>
-                                          updateEditState(definition, { options: event.target.value })
-                                        }
-                                      />
-                                    ) : (
-                                      (definition.optionsJson ?? []).join(', ')
-                                    )
-                                  ) : (
-                                    <span className="text-muted-foreground">-</span>
-                                  )}
-                                </TableCell>
-                                {canEdit ? (
-                                  <TableCell className="text-right">
-                                    <div className="flex justify-end gap-2">
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => handleUpdateField(definition)}
-                                        disabled={savingId === definition.id || isSavingOrder}
-                                      >
-                                        {savingId === definition.id ? (
-                                          <Loader2 className="h-4 w-4 animate-spin" />
+                                      </TableCell>
+                                      <TableCell>{ENTITY_LABELS[definition.entityType]}</TableCell>
+                                      <TableCell className="font-mono text-xs">{definition.key}</TableCell>
+                                      <TableCell>
+                                        {canEdit ? (
+                                          <Input
+                                            value={draft.label}
+                                            onChange={(event) =>
+                                              updateEditState(definition, { label: event.target.value })
+                                            }
+                                          />
                                         ) : (
-                                          <Save className="h-4 w-4" />
+                                          definition.label
                                         )}
-                                        <span className="ml-2">Saqlash</span>
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="text-destructive hover:text-destructive"
-                                        onClick={() => handleDeleteField(definition.id)}
-                                        disabled={deletingId === definition.id || isSavingOrder}
-                                      >
-                                        {deletingId === definition.id ? (
-                                          <Loader2 className="h-4 w-4 animate-spin" />
+                                      </TableCell>
+                                      <TableCell>
+                                        {FIELD_TYPES.find((fieldType) => fieldType.value === definition.type)?.label ?? definition.type}
+                                      </TableCell>
+                                      <TableCell>
+                                        {canEdit ? (
+                                          <Checkbox
+                                            checked={draft.required}
+                                            onCheckedChange={(checked) =>
+                                              updateEditState(definition, { required: Boolean(checked) })
+                                            }
+                                          />
+                                        ) : definition.required ? 'Ha' : "Yo'q"}
+                                      </TableCell>
+                                      <TableCell className="min-w-[240px]">
+                                        {definition.type === 'single_select' || definition.type === 'multi_select' ? (
+                                          canEdit ? (
+                                            <Input
+                                              value={draft.options}
+                                              onChange={(event) =>
+                                                updateEditState(definition, { options: event.target.value })
+                                              }
+                                            />
+                                          ) : (
+                                            (definition.optionsJson ?? []).join(', ')
+                                          )
                                         ) : (
-                                          <Trash className="h-4 w-4" />
+                                          <span className="text-muted-foreground">-</span>
                                         )}
-                                        <span className="ml-2">O'chirish</span>
-                                      </Button>
-                                    </div>
-                                  </TableCell>
-                                ) : null}
-                              </>
-                            )}
-                          </SortableFieldRow>
-                        )
-                      })}
+                                      </TableCell>
+                                      {canEdit ? (
+                                        <TableCell className="text-right">
+                                          <div className="flex justify-end gap-2">
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() => handleUpdateField(definition)}
+                                              disabled={savingId === definition.id || isSavingOrder}
+                                            >
+                                              {savingId === definition.id ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                              ) : (
+                                                <Save className="h-4 w-4" />
+                                              )}
+                                              <span className="ml-2">Saqlash</span>
+                                            </Button>
+                                            <Button
+                                              size="sm"
+                                              variant="ghost"
+                                              className="text-destructive hover:text-destructive"
+                                              onClick={() => handleDeleteField(definition.id)}
+                                              disabled={deletingId === definition.id || isSavingOrder}
+                                            >
+                                              {deletingId === definition.id ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                              ) : (
+                                                <Trash className="h-4 w-4" />
+                                              )}
+                                              <span className="ml-2">O'chirish</span>
+                                            </Button>
+                                          </div>
+                                        </TableCell>
+                                      ) : null}
+                                    </>
+                                  )}
+                                </SortableFieldRow>
+                              )
+                            })}
+                          </SortableContext>
+                        </Fragment>
+                      ))}
                     </TableBody>
-                  </SortableContext>
-                </Table>
-              </DndContext>
+                  </Table>
+                </DndContext>
+              </div>
             </div>
           )}
         </div>

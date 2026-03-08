@@ -34,7 +34,7 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
   const [showClosedDeals, setShowClosedDeals] = useState(false)
   
   const searchParams = useSearchParams()
-  const urlShowClosed = searchParams.get('showClosed') === 'true'
+  const urlShowClosed = searchParams?.get('showClosed') === 'true'
 
   useEffect(() => {
     if (urlShowClosed) {

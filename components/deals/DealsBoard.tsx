@@ -53,7 +53,7 @@ function DealsBoardInner() {
 
   const searchParams = useSearchParams()
   const router = useRouter()
-  const urlDealId = searchParams.get('id')
+  const urlDealId = searchParams?.get('id')
 
   useEffect(() => {
     if (urlDealId) {
@@ -64,7 +64,7 @@ function DealsBoardInner() {
   const handleCloseDetail = () => {
     setSelectedDealId(null)
     if (urlDealId) {
-      const params = new URLSearchParams(searchParams.toString())
+      const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.delete('id')
       router.replace(`/deals${params.toString() ? `?${params.toString()}` : ''}`)
     }

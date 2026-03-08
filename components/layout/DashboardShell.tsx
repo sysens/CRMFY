@@ -33,6 +33,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
+  const currentPath = pathname ?? '/'
 
   useEffect(() => {
     setDisplayUser(user)
@@ -69,7 +70,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       { prefix: '/analytics', view: 'analytics' },
     ]
 
-    const match = routePrefixes.find(({ prefix }) => pathname === prefix || pathname.startsWith(prefix + '/'))
+    const match = routePrefixes.find(({ prefix }) => currentPath === prefix || currentPath.startsWith(prefix + '/'))
     return match ? match.view : 'desktop'
   }
 
@@ -116,7 +117,11 @@ return (
           <SileoToaster
             position="top-center"
             offset={{ top: 20 }}
-            theme="dark"
+            theme="system"
+            options={{
+              roundness: 18,
+              fill: 'var(--card)',
+            }}
           />
           <Toaster position="top-right" richColors />
           <div className="h-screen overflow-hidden bg-background text-foreground font-sans">
@@ -127,14 +132,14 @@ return (
               onNavigate={handleNavigate}
             />
             
-            <div className="lg:ml-14 h-full flex flex-col">
+            <div className="h-full flex flex-col lg:ml-20">
               <Header 
                 onMenuClick={() => setSidebarOpen(true)} 
                 title={getPageTitle(currentView)}
                 userName={displayUser.name || displayUser.email}
               />
               
-              <main className="flex-1 min-h-0 p-4 lg:p-6 overflow-auto">
+              <main className="flex-1 min-h-0 overflow-auto px-4 pb-6 pt-4 lg:px-6 lg:pb-8 lg:pt-5">
                 <ErrorBoundary>
                   {children}
                 </ErrorBoundary>

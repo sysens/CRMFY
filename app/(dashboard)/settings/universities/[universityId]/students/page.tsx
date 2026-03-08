@@ -14,7 +14,8 @@ const PAGE_SIZE = 20
 export default function UniversityStudentsPage() {
   const params = useParams()
   const router = useRouter()
-  const universityId = typeof params.universityId === 'string' ? params.universityId : null
+  const universityParam = params?.universityId
+  const universityId = typeof universityParam === 'string' ? universityParam : null
 
   const [university, setUniversity] = useState<University | null>(null)
   const [applications, setApplications] = useState<ApplicationTableRow[]>([])

@@ -74,11 +74,11 @@ export default function DashboardPage() {
   const router = useRouter();
   const pathname = usePathname() ?? '/';
   const searchParams = useSearchParams();
-  const urlPipelineId = searchParams.get('pipelineId') ?? 'all';
-  const urlBranchId = searchParams.get('branchId') ?? 'all';
-  const urlPeriod = searchParams.get('period') ?? 'last7days';
-  const urlStartDate = searchParams.get('startDate') ?? '';
-  const urlEndDate = searchParams.get('endDate') ?? '';
+  const urlPipelineId = searchParams?.get('pipelineId') ?? 'all';
+  const urlBranchId = searchParams?.get('branchId') ?? 'all';
+  const urlPeriod = searchParams?.get('period') ?? 'last7days';
+  const urlStartDate = searchParams?.get('startDate') ?? '';
+  const urlEndDate = searchParams?.get('endDate') ?? '';
 
   // Filter state: URL dan o'qiladi (reload da saqlanadi)
   const [pipelineId, setPipelineIdState] = React.useState<string>('all');
@@ -97,7 +97,7 @@ export default function DashboardPage() {
 
   const updateUrlParams = useCallback(
     (updater: (params: URLSearchParams) => void) => {
-      const params = new URLSearchParams(searchParams.toString());
+      const params = new URLSearchParams(searchParams?.toString() ?? '');
       updater(params);
       const query = params.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });

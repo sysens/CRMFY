@@ -89,12 +89,12 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
   const [columns, setColumns] = useState<DealColumn[]>([])
 
   const searchParams = useSearchParams()
-  const urlBranchId = searchParams.get('branchId')
-  const urlOwnerId = searchParams.get('ownerId')
-  const urlLeadSourceId = searchParams.get('leadSourceId')
-  const urlStageId = searchParams.get('stageId')
-  const urlStartDate = searchParams.get('startDate')
-  const urlEndDate = searchParams.get('endDate')
+  const urlBranchId = searchParams?.get('branchId')
+  const urlOwnerId = searchParams?.get('ownerId')
+  const urlLeadSourceId = searchParams?.get('leadSourceId')
+  const urlStageId = searchParams?.get('stageId')
+  const urlStartDate = searchParams?.get('startDate')
+  const urlEndDate = searchParams?.get('endDate')
 
   const key = (() => {
     if (!pipelineId) return null

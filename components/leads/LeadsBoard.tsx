@@ -129,7 +129,7 @@ const LeadsBoardInner = () => {
 
   const searchParams = useSearchParams()
   const router = useRouter()
-  const urlLeadId = searchParams.get('id')
+  const urlLeadId = searchParams?.get('id')
 
   useEffect(() => {
     if (urlLeadId) {
@@ -140,7 +140,7 @@ const LeadsBoardInner = () => {
   const handleCloseDetail = () => {
     setSelectedLeadId(null)
     if (urlLeadId) {
-      const params = new URLSearchParams(searchParams.toString())
+      const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.delete('id')
       router.replace(`/leads${params.toString() ? `?${params.toString()}` : ''}`)
     }

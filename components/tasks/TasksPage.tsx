@@ -35,7 +35,7 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 
 const TasksPageInner = () => {
   const searchParams = useSearchParams()
-  const highlightId = searchParams.get('id')
+  const highlightId = searchParams?.get('id') ?? null
   const tzOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), [])
   
   // State
