@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { formatCurrencyValue } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import {
   LABEL_SELECT_PIPELINE,
@@ -32,6 +33,10 @@ interface BoardToolbarProps {
   setSearchQuery: (query: string) => void
   showClosedDeals: boolean
   setShowClosedDeals: (show: boolean) => void
+  dealsCount: number
+  overdueCount: number
+  totalValue: number
+  currency?: string
   onCreateDeal: () => void
 }
 
@@ -43,11 +48,23 @@ export function BoardToolbar({
   setSearchQuery,
   showClosedDeals,
   setShowClosedDeals,
+  dealsCount,
+  overdueCount,
+  totalValue,
+  currency = 'USD',
   onCreateDeal,
 }: BoardToolbarProps) {
+  const compactInProgressLabel = 'Jarayonda'
+  const compactOverdueLabel = 'Kechikkan'
+  const compactValueLabel = 'Qiymat'
   const router = useRouter()
 
   const currentPipelineName = pipelines.find(p => p.id === activePipelineId)?.name || TEXT_PIPELINE_DEFAULT
+  const formattedTotalValue = formatCurrencyValue(totalValue / 100, currency, {
+    locale: 'en-US',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })
 
   const handleCreateDeal = () => {
     if (!activePipelineId) {
@@ -67,15 +84,32 @@ export function BoardToolbar({
             </h2>
           </div>
 
-          <div className="relative flex w-full max-w-xl items-center">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-            <Input
-              type="text"
-              placeholder={PLACEHOLDER_SEARCH}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1 xl:min-w-[320px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+              <Input
+                type="text"
+                placeholder={PLACEHOLDER_SEARCH}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
+              />
+            </div>
+
+            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+              <span className="text-muted-foreground">{compactInProgressLabel}</span>
+              <span className="font-semibold text-foreground">{dealsCount}</span>
+            </div>
+
+            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+              <span className="text-muted-foreground">{compactOverdueLabel}</span>
+              <span className="font-semibold text-destructive">{overdueCount}</span>
+            </div>
+
+            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+              <span className="text-muted-foreground">{compactValueLabel}</span>
+              <span className="font-semibold text-foreground">{formattedTotalValue}</span>
+            </div>
           </div>
         </div>
 

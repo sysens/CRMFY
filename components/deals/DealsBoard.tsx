@@ -22,7 +22,6 @@ import { DealCard } from './DealCard'
 import { DealDetailModal } from './DealDetailModal'
 import { CreateDealModal } from './CreateDealModal'
 import { StageAutomationModal } from './StageAutomationModal'
-import { TopStatsBar } from './TopStatsBar'
 import { KanbanColumn, AddStageButton } from './KanbanColumn'
 import { BulkActionsBar } from './BulkActionsBar'
 import { BoardToolbar } from './components/BoardToolbar'
@@ -107,13 +106,10 @@ function DealsBoardInner() {
         setSearchQuery={kanban.setSearchQuery}
         showClosedDeals={kanban.showClosedDeals}
         setShowClosedDeals={kanban.setShowClosedDeals}
+        dealsCount={kanban.totalDealsCount}
+        overdueCount={kanban.overdueCount}
+        totalValue={kanban.totalValue}
         onCreateDeal={handleCreateDeal}
-      />
-
-      <TopStatsBar 
-        dealsCount={kanban.totalDealsCount} 
-        overdueCount={kanban.overdueCount} 
-        totalValue={kanban.totalValue} 
       />
 
       <DndContext
