@@ -17,18 +17,22 @@ interface DealDetailTabsProps {
 }
 
 export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) {
+  const tabBaseClassName =
+    'inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-colors'
+
   return (
-    <div className="flex items-center px-6 border-b border-border" role="tablist">
+    <div className="border-b border-border/60 px-6 py-4" role="tablist">
+      <div className="inline-flex rounded-2xl bg-muted/60 p-1">
       <button
         role="tab"
         aria-selected={activeTab === 'info'}
         aria-controls="tab-panel-info"
         onClick={() => onTabChange('info')}
         className={cn(
-          'px-4 py-3 text-sm font-medium border-b-2 transition-colors',
+          tabBaseClassName,
           activeTab === 'info'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+            ? 'bg-background text-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground'
         )}
       >
         {LABEL_INFO}
@@ -39,10 +43,10 @@ export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) 
         aria-controls="tab-panel-notes"
         onClick={() => onTabChange('notes')}
         className={cn(
-          'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
+          tabBaseClassName,
           activeTab === 'notes'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+            ? 'bg-background text-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground'
         )}
       >
         <FileText size={14} aria-hidden="true" />
@@ -54,10 +58,10 @@ export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) 
         aria-controls="tab-panel-timeline"
         onClick={() => onTabChange('timeline')}
         className={cn(
-          'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
+          tabBaseClassName,
           activeTab === 'timeline'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+            ? 'bg-background text-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground'
         )}
       >
         <History size={14} aria-hidden="true" />
@@ -69,15 +73,16 @@ export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) 
         aria-controls="tab-panel-tasks"
         onClick={() => onTabChange('tasks')}
         className={cn(
-          'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
+          tabBaseClassName,
           activeTab === 'tasks'
-            ? 'border-primary text-primary'
-            : 'border-transparent text-muted-foreground hover:text-foreground'
+            ? 'bg-background text-foreground shadow-sm'
+            : 'text-muted-foreground hover:text-foreground'
         )}
       >
         <ListTodo size={14} aria-hidden="true" />
         {LABEL_TASKS}
       </button>
+      </div>
     </div>
   )
 }

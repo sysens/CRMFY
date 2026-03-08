@@ -292,19 +292,19 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden border-border/80 bg-card p-0 shadow-2xl"
+        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden rounded-[28px] border-border/80 bg-card p-0 shadow-2xl"
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           attemptClose()
         }}
       >
-        <div className="p-6 border-b border-border flex items-center justify-between bg-muted/50">
+        <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
           <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
           <Button variant="ghost" size="icon" onClick={attemptClose} className="rounded-full hover:bg-muted">
             <X size={20} />
           </Button>
         </div>
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] p-6">
           <div className="space-y-1">
             <label className="text-xs font-bold text-muted-foreground uppercase">Sarlavha (Zarur)</label>
             <Input 
@@ -423,7 +423,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           </div>
 
           {isUniversityServiceType ? (
-            <div className="space-y-3 rounded-md border border-border p-3">
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
               <label className="text-xs font-bold text-muted-foreground uppercase">
                 Universitet tanlovi
               </label>
@@ -487,7 +487,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </div>
             </div>
           ) : null}
-          <div className="rounded-md border border-border p-3 space-y-2 bg-muted/20">
+          <div className="space-y-2 rounded-2xl border border-border/60 bg-muted/20 p-4">
             <label className="text-xs font-bold text-muted-foreground uppercase">Yangi bosqich qo'shish</label>
             <div className="flex gap-2">
               <Input
@@ -496,14 +496,14 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                 placeholder="Masalan: Qiziqmoqda"
                 className="bg-background border-border"
               />
-              <Button type="button" variant="outline" onClick={handleCreateStage} disabled={isCreatingStage}>
+              <Button type="button" variant="outline" className="rounded-xl" onClick={handleCreateStage} disabled={isCreatingStage}>
                 {isCreatingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : "Qo'shish"}
               </Button>
             </div>
           </div>
 
           {customFields.length > 0 && (
-            <div className="space-y-3 rounded-md border border-border p-4">
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
               <label className="text-xs font-bold text-muted-foreground uppercase">Qo'shimcha maydonlar</label>
               <div className="space-y-3">
                 {customFields.map((field) => (
@@ -529,9 +529,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
             </div>
           )}
 
-          <div className="pt-4 flex gap-3">
-            <Button variant="outline" type="button" className="flex-1 border-border hover:bg-muted" onClick={attemptClose}>Bekor qilish</Button>
-            <Button className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
+          <div className="flex gap-3 border-t border-border/60 pt-4">
+            <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-muted" onClick={attemptClose}>Bekor qilish</Button>
+            <Button className="flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Saqlash
             </Button>

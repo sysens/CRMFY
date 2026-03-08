@@ -19,21 +19,21 @@ interface DealDetailFooterProps {
 
 export function DealDetailFooter({ onClose, canDelete, deleting, onDelete }: DealDetailFooterProps) {
   return (
-    <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between">
+    <div className="flex items-center justify-between border-t border-border/60 bg-card/95 px-6 py-4">
       <div>
         {canDelete && (
           <Button
             variant="destructive"
             onClick={onDelete}
             disabled={deleting}
-            className="gap-2"
+            className="gap-2 rounded-xl"
           >
             {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
             Bitimni o'chirish
           </Button>
         )}
       </div>
-      <Button variant="outline" onClick={onClose}>
+      <Button variant="outline" onClick={onClose} className="rounded-xl">
         {LABEL_CLOSE}
       </Button>
     </div>

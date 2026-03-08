@@ -13,6 +13,8 @@ import type { Deal } from '../types'
 import { getInitials } from '../utils/formatters'
 import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/RandevuPdfUpload'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Separator } from '@/components/ui/separator'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { 
   LABEL_PEOPLE, 
@@ -151,29 +153,30 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
   const hasRandevuData = contact?.randevuRegistrationNumber && contact?.randevuDocumentNumber
 
   return (
-    <div className="space-y-4">
-      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
-        {LABEL_PEOPLE}
-      </h3>
-      <div className="space-y-3">
+    <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+      <CardHeader className="border-b border-border/60">
+        <CardTitle className="text-base">{LABEL_PEOPLE}</CardTitle>
+        <CardDescription>Kontakt, mas&apos;ul va randevu bilan bog&apos;liq ma&apos;lumotlar.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 pt-6">
         <RandevuPdfUpload 
           variant="full" 
           onDataExtracted={handleDataExtracted}
         />
 
         {hasRandevuData && (
-          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg space-y-2">
+          <div className="space-y-2 rounded-xl border border-blue-500/20 bg-blue-500/10 p-4">
             <div className="flex items-center justify-between">
-              <p className="text-[10px] text-blue-600 dark:text-blue-400 uppercase font-bold">
+              <p className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">
                 Randevu ma'lumotlari
               </p>
               {contact?.randevuStatus && (
-                <span className="text-[10px] px-2 py-0.5 bg-green-500/20 text-green-700 dark:text-green-400 rounded-full">
+                <span className="rounded-full bg-green-500/20 px-2 py-0.5 text-[10px] text-green-700 dark:text-green-400">
                   {contact.randevuStatus}
                 </span>
               )}
             </div>
-            <div className="text-xs text-muted-foreground space-y-1">
+            <div className="space-y-1 text-xs text-muted-foreground">
               <p><span className="font-medium">Ro'yxat:</span> {contact.randevuRegistrationNumber}</p>
               <p><span className="font-medium">Hujjat:</span> {contact.randevuDocumentNumber}</p>
               {contact.randevuPhone && <p><span className="font-medium">Tel:</span> {contact.randevuPhone}</p>}
@@ -186,7 +189,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
               type="button"
               variant="outline"
               size="sm"
-              className="w-full mt-2"
+              className="mt-2 h-9 w-full rounded-xl"
               onClick={handleCheckRandevu}
               disabled={checking}
             >
@@ -206,13 +209,13 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
         )}
         
         {deal.contact && (
-          <div className="p-3 bg-primary/5 border border-primary/10 rounded-lg">
-            <p className="text-[10px] text-primary uppercase font-bold mb-2">
+          <div className="rounded-xl border border-primary/15 bg-primary/5 p-4">
+            <p className="mb-2 text-[10px] font-bold uppercase text-primary">
               {LABEL_CONTACT}
             </p>
             <div className="flex items-center gap-3">
               <div 
-                className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground"
                 aria-hidden="true"
               >
                 {getInitials(deal.contact.name, DEFAULT_CONTACT_INITIAL)}
@@ -228,8 +231,9 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
             </div>
           </div>
         )}
-        <div className="flex items-start gap-3">
-          <User size={18} className="text-muted-foreground mt-0.5" aria-hidden="true" />
+        <Separator />
+        <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-background/70 p-3">
+          <User size={18} className="mt-0.5 text-muted-foreground" aria-hidden="true" />
           <div>
             <p className="text-xs text-muted-foreground">{LABEL_OWNER}</p>
             <p className="text-sm font-medium text-foreground">
@@ -237,7 +241,7 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
             </p>
           </div>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   )
 }

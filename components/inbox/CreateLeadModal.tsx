@@ -520,15 +520,15 @@ export function CreateLeadModal({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md rounded-3xl max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-[28px] border-border/80 p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
           <DialogTitle>Chatdan yaratish</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 py-4 overflow-y-auto">
+        <div className="space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] px-6 py-5">
           {/* Entity Type Selection */}
           <div className="space-y-2">
             <Label className="text-xs font-bold uppercase text-muted-foreground">Yaratish turi *</Label>
-            <div className="flex gap-3 p-3 bg-muted/30 rounded-xl">
+            <div className="flex gap-3 rounded-2xl border border-border/60 bg-muted/20 p-3">
               <label className={cn(
                 "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
                 entityType === 'lead' 
@@ -719,7 +719,7 @@ export function CreateLeadModal({
           </div>
 
           {isUniversityServiceType ? (
-            <div className="space-y-3 pt-2 border-t border-border">
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
               <Label className="text-xs font-bold uppercase text-muted-foreground">Universitet va dastur</Label>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
@@ -792,7 +792,7 @@ export function CreateLeadModal({
           ) : null}
 
           {customFields.length > 0 && (
-            <div className="space-y-3 pt-2 border-t border-border">
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
               <Label className="text-xs font-bold uppercase text-muted-foreground">Qo&apos;shimcha maydonlar</Label>
               <div className="grid grid-cols-2 gap-3">
                 {customFields.map((field) => (
@@ -808,7 +808,7 @@ export function CreateLeadModal({
           <Button 
             onClick={handleSubmit} 
             disabled={loading || !dealTitle || (entityType === 'deal' && (!pipelineId || !stageId))} 
-            className="w-full rounded-xl h-12"
+            className="h-12 w-full rounded-xl"
           >
             {loading ? <Loader2 className="animate-spin mr-2" size={16} /> : null}
             {entityType === 'lead' ? 'Lid yaratish' : 'Bitim yaratish'}

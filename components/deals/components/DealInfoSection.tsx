@@ -8,6 +8,7 @@
 
 import { Calendar, Tag } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import type { Deal, DealEditForm } from '../types'
 import { formatDate, formatCurrency } from '../utils/formatters'
@@ -33,18 +34,19 @@ export function DealInfoSection({
   onEditFormChange,
 }: DealInfoSectionProps) {
   return (
-    <div className="space-y-4">
-      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
-        {LABEL_DEAL_INFO}
-      </h3>
-      <div className="space-y-3">
-        <div className="p-3 bg-muted/30 rounded-lg border border-border">
-          <p className="text-[10px] text-muted-foreground uppercase font-bold mb-1">
+    <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+      <CardHeader className="border-b border-border/60">
+        <CardTitle className="text-base">{LABEL_DEAL_INFO}</CardTitle>
+        <CardDescription>Bitim qiymati, sanasi va joriy holati.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 pt-6">
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-4">
+          <p className="mb-1 text-[10px] font-bold uppercase text-muted-foreground">
             {LABEL_VALUE}
           </p>
           {isEditing ? (
             <div className="relative">
-              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground text-xs">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
                 {currencyToSelectValue(deal.currency)}
               </span>
               <Input
@@ -53,18 +55,18 @@ export function DealInfoSection({
                 min="0"
                 value={editForm.value}
                 onChange={(e) => onEditFormChange({ value: e.target.value })}
-                className="h-8 pl-12 font-bold"
+                className="h-10 rounded-xl border-border/70 bg-background pl-14 text-base font-semibold"
                 aria-label={LABEL_VALUE}
               />
             </div>
           ) : (
-            <p className="text-xl font-black text-foreground">
+            <p className="text-2xl font-semibold tracking-tight text-foreground">
               {formatCurrency(deal.valueCents, deal.currency)}
             </p>
           )}
         </div>
-        <div className="flex items-start gap-3">
-          <Calendar size={18} className="text-muted-foreground mt-0.5" aria-hidden="true" />
+        <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-background/70 p-3">
+          <Calendar size={18} className="mt-0.5 text-muted-foreground" aria-hidden="true" />
           <div>
             <p className="text-xs text-muted-foreground">{LABEL_CREATED_DATE}</p>
             <p className="text-sm font-medium text-foreground">
@@ -72,16 +74,16 @@ export function DealInfoSection({
             </p>
           </div>
         </div>
-        <div className="flex items-start gap-3">
-          <Tag size={18} className="text-muted-foreground mt-0.5" aria-hidden="true" />
+        <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-background/70 p-3">
+          <Tag size={18} className="mt-0.5 text-muted-foreground" aria-hidden="true" />
           <div>
             <p className="text-xs text-muted-foreground">{LABEL_STATUS}</p>
-            <Badge variant="outline" className="capitalize mt-1">
+            <Badge variant="outline" className="mt-1 rounded-full capitalize">
               {typeof deal.status === 'string' ? deal.status : deal.status.label}
             </Badge>
           </div>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   )
 }

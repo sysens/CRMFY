@@ -3,13 +3,30 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { api } from '@/lib/client/api';
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
@@ -49,6 +66,8 @@ interface LeadSource {
   id: string
   name: string
 }
+
+const EMPTY_SELECT_VALUE = '__none__';
 
 function splitFullName(value: string | null | undefined): { firstName: string; lastName: string } {
   const trimmedValue = (value ?? '').trim()
@@ -315,28 +334,39 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         );
       case 'boolean':
         return (
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
+            <Checkbox
               checked={!!value}
-              onChange={(event) => setCustomValues((prev) => ({ ...prev, [field.id]: event.target.checked }))}
-              className="w-4 h-4 rounded border-input"
+              onCheckedChange={(checked) =>
+                setCustomValues((prev) => ({ ...prev, [field.id]: checked === true }))
+              }
             />
             <span className="text-sm text-muted-foreground">{field.label}</span>
           </label>
         );
       case 'single_select':
         return (
-          <select
-            value={(value as string) || ''}
-            onChange={(event) => setCustomValues((prev) => ({ ...prev, [field.id]: event.target.value }))}
-            className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background"
+          <Select
+            value={(value as string) || EMPTY_SELECT_VALUE}
+            onValueChange={(nextValue) =>
+              setCustomValues((prev) => ({
+                ...prev,
+                [field.id]: nextValue === EMPTY_SELECT_VALUE ? '' : nextValue,
+              }))
+            }
           >
-            <option value="">Tanlang: {field.label}</option>
-            {(field.optionsJson || []).map((option) => (
-              <option key={option} value={option}>{option}</option>
-            ))}
-          </select>
+            <SelectTrigger className="h-11 rounded-xl bg-background">
+              <SelectValue placeholder={`Tanlang: ${field.label}`} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang: {field.label}</SelectItem>
+              {(field.optionsJson || []).map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         );
       case 'multi_select': {
         const selectedValues = (value as string[]) || [];
@@ -385,227 +415,293 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[90vh] max-w-2xl overflow-hidden p-0"
+        className="max-h-[92vh] max-w-4xl overflow-hidden rounded-[28px] border-border/70 p-0 shadow-2xl"
       >
-        <DialogHeader className="flex-row items-center justify-between border-b border-border px-6 py-4">
-          <DialogTitle className="text-lg font-semibold text-foreground">
-            {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
-          </DialogTitle>
-          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground">
-            <X size={20} />
-          </button>
+        <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2">
+              <DialogTitle className="text-xl tracking-tight text-foreground">
+                {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
+              </DialogTitle>
+              <DialogDescription className="max-w-2xl">
+                Kontakt ma&apos;lumotlari, xizmat yo&apos;nalishi va maxsus maydonlarni bitta dialogda boshqaring.
+              </DialogDescription>
+            </div>
+            <Button type="button" variant="ghost" size="icon" onClick={onClose} className="rounded-full">
+              <X size={20} />
+            </Button>
+          </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="max-h-[calc(90vh-88px)] overflow-y-auto p-6">
-          {error ? (
-            <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-lg text-sm">
-              {error}
-            </div>
-          ) : null}
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-6 p-6">
+              {error ? (
+                <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                  {error}
+                </div>
+              ) : null}
 
-          <div className="space-y-4">
-            <div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Ism</label>
-                  <Input
-                    type="text"
-                    value={firstName}
-                    onChange={(event) => setFirstName(event.target.value)}
-                    placeholder="John"
+              <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+                <CardHeader className="border-b border-border/60">
+                  <CardTitle className="text-base">Asosiy ma&apos;lumotlar</CardTitle>
+                  <CardDescription>Kontaktning asosiy aloqa ma&apos;lumotlari.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4 pt-6">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Ism</label>
+                      <Input
+                        type="text"
+                        value={firstName}
+                        onChange={(event) => setFirstName(event.target.value)}
+                        placeholder="John"
+                        className="h-11 rounded-xl"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Familya</label>
+                      <Input
+                        type="text"
+                        value={lastName}
+                        onChange={(event) => setLastName(event.target.value)}
+                        placeholder="Doe"
+                        className="h-11 rounded-xl"
+                      />
+                    </div>
+                  </div>
+
+                  <RandevuPdfUpload
+                    variant="compact"
+                    onDataExtracted={handleRandevuDataExtracted}
                   />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Familya</label>
-                  <Input
-                    type="text"
-                    value={lastName}
-                    onChange={(event) => setLastName(event.target.value)}
-                    placeholder="Doe"
-                  />
-                </div>
-              </div>
-            </div>
 
-            <RandevuPdfUpload
-              variant="compact"
-              onDataExtracted={handleRandevuDataExtracted}
-            />
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Elektron pochta</label>
+                      <Input
+                        type="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        placeholder="john@example.com"
+                        className="h-11 rounded-xl"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Telefon</label>
+                      <Input
+                        type="tel"
+                        value={phone}
+                        onChange={(event) => setPhone(event.target.value)}
+                        placeholder="+1234567890"
+                        className="h-11 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Elektron pochta</label>
-              <Input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="john@example.com"
-              />
-            </div>
+              <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+                <CardHeader className="border-b border-border/60">
+                  <CardTitle className="text-base">Bog&apos;lanish konteksti</CardTitle>
+                  <CardDescription>Xizmat yo&apos;nalishi, owner va lead manbasini belgilang.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4 pt-6">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Xizmat yo&apos;nalishi</label>
+                      <Select
+                        value={serviceTypeId || EMPTY_SELECT_VALUE}
+                        onValueChange={(value) => setServiceTypeId(value === EMPTY_SELECT_VALUE ? '' : value)}
+                      >
+                        <SelectTrigger className="h-11 rounded-xl bg-background">
+                          <SelectValue placeholder="Xizmat yo'nalishini tanlang" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem>
+                          {serviceTypes.map((serviceType) => (
+                            <SelectItem key={serviceType.id} value={serviceType.id}>
+                              {serviceType.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Telefon</label>
-              <Input
-                type="tel"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                placeholder="+1234567890"
-              />
-            </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium text-foreground">Mas&apos;ul</label>
+                      <Select
+                        value={ownerId || EMPTY_SELECT_VALUE}
+                        onValueChange={(value) => setOwnerId(value === EMPTY_SELECT_VALUE ? '' : value)}
+                      >
+                        <SelectTrigger className="h-11 rounded-xl bg-background">
+                          <SelectValue placeholder="Biriktirilmagan" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_SELECT_VALUE}>Biriktirilmagan</SelectItem>
+                          {members.map((member) => (
+                            <SelectItem key={member.user.id} value={member.user.id}>
+                              {member.user.name || member.user.email}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Xizmat yo'nalishi</label>
-              <select
-                value={serviceTypeId}
-                onChange={(event) => setServiceTypeId(event.target.value)}
-                className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background"
-              >
-                {serviceTypes.map((serviceType) => (
-                  <option key={serviceType.id} value={serviceType.id}>
-                    {serviceType.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {isUniversityServiceType ? (
-              <div className="space-y-3 rounded-lg border border-border p-3">
-                <p className="text-sm font-medium text-foreground">Universitet tanlovi</p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="block text-sm font-medium text-foreground">Universitet</label>
-                    <select
-                      value={universityId}
-                      onChange={(event) => {
-                        setUniversityId(event.target.value);
-                        setFacultyId('');
-                        setProgramDegree('');
-                        setProgramId('');
-                      }}
-                      className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background"
+                  <div className="space-y-1.5">
+                    <label className="block text-sm font-medium text-foreground">Lead manbasi</label>
+                    <Select
+                      value={leadSourceId || EMPTY_SELECT_VALUE}
+                      onValueChange={(value) => setLeadSourceId(value === EMPTY_SELECT_VALUE ? '' : value)}
                     >
-                      <option value="">Tanlang</option>
-                      {universities.map((university) => (
-                        <option key={university.id} value={university.id}>
-                          {university.name}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger className="h-11 rounded-xl bg-background">
+                        <SelectValue placeholder="Tanlanmagan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem>
+                        {leadSources.map((source) => (
+                          <SelectItem key={source.id} value={source.id}>
+                            {source.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  <div className="space-y-1">
-                    <label className="block text-sm font-medium text-foreground">Fakultet</label>
-                    <select
-                      value={facultyId}
-                      onChange={(event) => {
-                        setFacultyId(event.target.value);
-                        setProgramId('');
-                      }}
-                      disabled={!universityId}
-                      className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background disabled:opacity-60"
-                    >
-                      <option value="">Tanlang</option>
-                      {faculties.map((faculty) => (
-                        <option key={faculty.id} value={faculty.id}>
-                          {faculty.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-sm font-medium text-foreground">Daraja</label>
-                    <select
-                      value={programDegree}
-                      onChange={(event) => {
-                        setProgramDegree(event.target.value);
-                        setProgramId('');
-                      }}
-                      disabled={!universityId}
-                      className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background disabled:opacity-60"
-                    >
-                      <option value="">Tanlang</option>
-                      {programDegreeOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-sm font-medium text-foreground">Dastur</label>
-                    <select
-                      value={programId}
-                      onChange={(event) => setProgramId(event.target.value)}
-                      disabled={!universityId || programsByDegree.length === 0}
-                      className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background disabled:opacity-60"
-                    >
-                      <option value="">Tanlang</option>
-                      {programsByDegree.map((program) => (
-                        <option key={program.id} value={program.id}>
-                          {program.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            ) : null}
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Mas'ul</label>
-              <select
-                value={ownerId}
-                onChange={(event) => setOwnerId(event.target.value)}
-                className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background"
-              >
-                <option value="">Biriktirilmagan</option>
-                {members.map((member) => (
-                  <option key={member.user.id} value={member.user.id}>
-                    {member.user.name || member.user.email}
-                  </option>
-                ))}
-              </select>
+                  {isUniversityServiceType ? (
+                    <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-4">
+                      <p className="text-sm font-medium text-foreground">Universitet tanlovi</p>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label className="block text-sm font-medium text-foreground">Universitet</label>
+                          <Select
+                            value={universityId || EMPTY_SELECT_VALUE}
+                            onValueChange={(value) => {
+                              const nextValue = value === EMPTY_SELECT_VALUE ? '' : value;
+                              setUniversityId(nextValue);
+                              setFacultyId('');
+                              setProgramDegree('');
+                              setProgramId('');
+                            }}
+                          >
+                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                              <SelectValue placeholder="Tanlang" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang</SelectItem>
+                              {universities.map((university) => (
+                                <SelectItem key={university.id} value={university.id}>
+                                  {university.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-sm font-medium text-foreground">Fakultet</label>
+                          <Select
+                            value={facultyId || EMPTY_SELECT_VALUE}
+                            onValueChange={(value) => {
+                              setFacultyId(value === EMPTY_SELECT_VALUE ? '' : value);
+                              setProgramId('');
+                            }}
+                            disabled={!universityId}
+                          >
+                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                              <SelectValue placeholder="Tanlang" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang</SelectItem>
+                              {faculties.map((faculty) => (
+                                <SelectItem key={faculty.id} value={faculty.id}>
+                                  {faculty.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-sm font-medium text-foreground">Daraja</label>
+                          <Select
+                            value={programDegree || EMPTY_SELECT_VALUE}
+                            onValueChange={(value) => {
+                              setProgramDegree(value === EMPTY_SELECT_VALUE ? '' : value);
+                              setProgramId('');
+                            }}
+                            disabled={!universityId}
+                          >
+                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                              <SelectValue placeholder="Tanlang" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang</SelectItem>
+                              {programDegreeOptions.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-sm font-medium text-foreground">Dastur</label>
+                          <Select
+                            value={programId || EMPTY_SELECT_VALUE}
+                            onValueChange={(value) => setProgramId(value === EMPTY_SELECT_VALUE ? '' : value)}
+                            disabled={!universityId || programsByDegree.length === 0}
+                          >
+                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                              <SelectValue placeholder="Tanlang" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang</SelectItem>
+                              {programsByDegree.map((program) => (
+                                <SelectItem key={program.id} value={program.id}>
+                                  {program.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+
+              {customFieldDefinitions.length > 0 ? (
+                <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+                  <CardHeader className="border-b border-border/60">
+                    <CardTitle className="text-base">Maxsus maydonlar</CardTitle>
+                    <CardDescription>Kontaktga tegishli qo&apos;shimcha maydonlarni to&apos;ldiring.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4 pt-6">
+                    {customFieldDefinitions.map((field) => (
+                      <div key={field.id} className="space-y-1.5">
+                        {field.type !== 'boolean' ? (
+                          <label className="block text-sm font-medium text-foreground">
+                            {field.label}
+                            {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                          </label>
+                        ) : null}
+                        {renderCustomField(field)}
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
             </div>
+          </ScrollArea>
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">Lead manbasi</label>
-              <select
-                value={leadSourceId}
-                onChange={(event) => setLeadSourceId(event.target.value)}
-                className="w-full px-3 py-2 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background"
-              >
-                <option value="">Tanlanmagan</option>
-                {leadSources.map((source) => (
-                  <option key={source.id} value={source.id}>
-                    {source.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {customFieldDefinitions.length > 0 ? (
-              <>
-                <div className="pt-4 border-t border-border">
-                  <h3 className="text-sm font-semibold text-foreground mb-3">Maxsus maydonlar</h3>
-                </div>
-                {customFieldDefinitions.map((field) => (
-                  <div key={field.id}>
-                    {field.type !== 'boolean' ? (
-                      <label className="block text-sm font-medium text-foreground mb-1">
-                        {field.label}
-                        {field.required ? <span className="text-destructive ml-1">*</span> : null}
-                      </label>
-                    ) : null}
-                    {renderCustomField(field)}
-                  </div>
-                ))}
-              </>
-            ) : null}
-          </div>
-
-          <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-border">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+          <div className="flex items-center justify-end gap-3 border-t border-border/60 bg-card/95 px-6 py-4">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="rounded-xl">
               Bekor qilish
             </Button>
-            <Button type="submit" disabled={saving} className="bg-primary hover:bg-primary/90 text-primary-foreground">
+            <Button type="submit" disabled={saving} className="rounded-xl">
               {saving ? 'Saqlanmoqda...' : isEditing ? 'Yangilash' : 'Yaratish'}
             </Button>
           </div>

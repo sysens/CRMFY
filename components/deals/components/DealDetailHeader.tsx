@@ -8,7 +8,9 @@
 
 import { X, Edit2, DollarSign, ArrowRight, Loader2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import type { Deal, DealEditForm, Stage } from '../types'
 import { LABEL_CLOSE } from '../constants'
@@ -37,18 +39,23 @@ export function DealDetailHeader({
   onClose,
 }: DealDetailHeaderProps) {
   return (
-    <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/30">
+    <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
       <div className="flex items-center gap-4">
-        <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <DollarSign size={24} aria-hidden="true" />
         </div>
-        <div>
+        <div className="space-y-2">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Bitim tafsilotlari
+            </p>
+          </div>
           <div className="flex items-center gap-2">
             {isEditing ? (
               <Input
                 value={editForm.title}
                 onChange={(e) => onEditFormChange({ title: e.target.value })}
-                className="h-8 py-0 font-bold"
+                className="h-9 min-w-[260px] rounded-xl border-border/70 bg-background py-0 font-semibold"
                 disabled={saving}
                 aria-label="Bitim sarlavhasi"
                 autoFocus
@@ -58,10 +65,13 @@ export function DealDetailHeader({
                 {deal.title}
               </h2>
             )}
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={isEditing ? onSave : onToggleEdit}
               disabled={saving}
-              className="text-muted-foreground hover:text-primary transition-colors p-1 disabled:opacity-50"
+              className="h-9 w-9 rounded-full text-muted-foreground hover:text-primary disabled:opacity-50"
               aria-label={isEditing ? 'Saqlash' : 'Tahrirlash'}
             >
               {isEditing && saving ? (
@@ -69,31 +79,37 @@ export function DealDetailHeader({
               ) : (
                 <Edit2 size={16} aria-hidden="true" />
               )}
-            </button>
+            </Button>
           </div>
-          <div className="flex items-center gap-2 mt-0.5">
-            <Badge variant="outline" className="text-[10px] uppercase font-bold">
+          <div className="mt-0.5 flex items-center gap-2">
+            <Badge variant="outline" className="rounded-full text-[10px] uppercase font-semibold">
               {deal.pipeline?.name}
             </Badge>
             <ArrowRight size={12} className="text-muted-foreground" aria-hidden="true" />
             {isEditing ? (
-              <select
+              <Select
                 value={editForm.stageId}
-                onChange={(e) => onEditFormChange({ stageId: e.target.value })}
-                disabled={saving}
-                className="text-[10px] uppercase font-bold border border-input rounded px-1 py-0.5 bg-background outline-none disabled:opacity-50"
-                aria-label="Bosqich"
+                onValueChange={(value) => onEditFormChange({ stageId: value })}
               >
-                {stages.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-background">
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="h-8 min-w-[140px] rounded-full border-border/70 bg-background text-[10px] font-semibold uppercase shadow-none"
+                  aria-label="Bosqich"
+                  disabled={saving}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {stages.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             ) : (
               <Badge
                 className={cn(
-                  'text-[10px] uppercase font-bold',
+                  'rounded-full text-[10px] uppercase font-semibold',
                   deal.stage?.color || 'bg-muted text-muted-foreground'
                 )}
               >
@@ -104,13 +120,16 @@ export function DealDetailHeader({
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
           onClick={onClose}
-          className="text-muted-foreground hover:text-foreground ml-2 transition-colors"
+          className="ml-2 h-9 w-9 rounded-full text-muted-foreground transition-colors hover:text-foreground"
           aria-label={LABEL_CLOSE}
         >
           <X size={20} aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </div>
   )

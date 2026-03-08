@@ -7,6 +7,7 @@
 'use client'
 
 import { useMemo } from 'react'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CustomFieldDefinition, EditableCustomFieldValue, CustomFieldType } from '../types'
 import { CustomFieldInput } from './CustomFieldInput'
 import { 
@@ -36,8 +37,8 @@ export function CustomFieldsSection({
       const isSaving = savingFields.has(field.id)
 
       return (
-        <div key={field.id} className="p-3 bg-muted/30 rounded-lg border border-border">
-          <p className="text-[10px] text-muted-foreground uppercase font-bold mb-2">
+        <div key={field.id} className="rounded-xl border border-border/60 bg-muted/20 p-4">
+          <p className="mb-2 text-[10px] font-bold uppercase text-muted-foreground">
             {field.label}
           </p>
           <CustomFieldInput
@@ -53,19 +54,22 @@ export function CustomFieldsSection({
   }, [customFields, customFieldValues, savingFields, onValueChange, onSave])
 
   return (
-    <div className="space-y-4 pt-4 border-t border-border">
-      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
-        {LABEL_CUSTOM_FIELDS}
-      </h3>
-      {customFields.length === 0 ? (
-        <p className="text-sm text-muted-foreground italic">
-          {PLACEHOLDER_NO_CUSTOM_FIELDS}
-        </p>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {renderedFields}
-        </div>
-      )}
-    </div>
+    <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+      <CardHeader className="border-b border-border/60">
+        <CardTitle className="text-base">{LABEL_CUSTOM_FIELDS}</CardTitle>
+        <CardDescription>Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
+      </CardHeader>
+      <CardContent className="pt-6">
+        {customFields.length === 0 ? (
+          <p className="text-sm italic text-muted-foreground">
+            {PLACEHOLDER_NO_CUSTOM_FIELDS}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {renderedFields}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }
