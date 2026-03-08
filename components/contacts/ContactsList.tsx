@@ -26,6 +26,8 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -129,106 +131,135 @@ export function ContactsList() {
   const hasContacts = contactsData.contacts.length > 0
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
+  const archivedVisibleCount = contactsData.contacts.filter((contact) => Boolean(contact.archivedAt)).length
+  const activeVisibleCount = contactsData.contacts.length - archivedVisibleCount
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden rounded-xl shadow-sm border border-border">
-      <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-background">
-        <div className="flex items-center gap-4">
-          <h2 className="font-bold text-foreground uppercase tracking-tight text-lg">
-            Kontaktlar
-            <span className="ml-2 text-sm font-normal text-muted-foreground">({contactsData.total})</span>
-          </h2>
+    <Card className="flex h-full flex-col overflow-hidden rounded-[28px] border-border/70 bg-card/90 shadow-sm">
+      <CardHeader className="gap-5 border-b border-border/60 pb-5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-xl">Kontaktlar</CardTitle>
+              <Badge variant="secondary" className="rounded-full px-3 py-1">
+                {contactsData.total} ta kontakt
+              </Badge>
+            </div>
+            <CardDescription className="max-w-2xl">
+              Kontaktlar bazasini qidiring, filtrlab chiqing va mas&apos;ullar bo&apos;yicha boshqaring.
+              Mavjud bulk action, export va modal oqimlari saqlangan.
+            </CardDescription>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                Ko&apos;rinayotgan: {contactsData.contacts.length}
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                Faol: {activeVisibleCount}
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                Arxiv: {archivedVisibleCount}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" className="rounded-2xl gap-2" onClick={actions.handleExport}>
+              <Download size={16} />
+              Eksport qilish
+            </Button>
+            <Button className="rounded-2xl gap-2" onClick={() => setShowCreateModal(true)}>
+              <Plus size={16} />
+              Kontakt qo&apos;shish
+            </Button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="gap-2" onClick={actions.handleExport}>
-            <Download size={16} />
-            Eksport qilish
+
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+          <div className="relative min-w-[220px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
+            <Input
+              type="text"
+              placeholder="Kontaktlarni qidirish..."
+              value={contactsData.search}
+              onChange={(e) => contactsData.setSearch(e.target.value)}
+              className="h-11 rounded-2xl bg-background pl-10"
+            />
+          </div>
+
+          <Button
+            variant={contactsData.includeArchived ? 'default' : 'outline'}
+            className="h-11 rounded-2xl gap-2"
+            onClick={() => contactsData.setIncludeArchived(!contactsData.includeArchived)}
+          >
+            <Filter size={16} />
+            {contactsData.includeArchived ? 'Barcha kontaktlar' : 'Faqat faollar'}
           </Button>
-          <Button className="bg-blue-600 hover:bg-blue-700 text-white gap-2" onClick={() => setShowCreateModal(true)}>
-            <Plus size={16} />
-            Kontakt qo'shish
-          </Button>
+
+          <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
+            <SelectTrigger className="h-11 w-full min-w-[190px] rounded-2xl bg-background">
+              <SelectValue placeholder="Barcha manbalar" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Barcha manbalar</SelectItem>
+              {contactsData.leadSources.map((source) => (
+                <SelectItem key={source.id} value={source.id}>
+                  {source.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-      </div>
+      </CardHeader>
 
-      <div className="p-4 border-b border-border flex flex-wrap gap-3 items-center bg-muted/50">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
-          <Input
-            type="text"
-            placeholder="Kontaktlarni qidirish..."
-            value={contactsData.search}
-            onChange={(e) => contactsData.setSearch(e.target.value)}
-            className="pl-10 bg-background border-border"
-          />
-        </div>
-        
-        <Button
-          variant={contactsData.includeArchived ? "default" : "outline"}
-          size="sm"
-          className="gap-2"
-          onClick={() => contactsData.setIncludeArchived(!contactsData.includeArchived)}
-        >
-          <Filter size={16} />
-          {contactsData.includeArchived ? 'Barcha kontaktlar' : 'Faqat faollar'}
-        </Button>
-
-        <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
-          <SelectTrigger className="w-[180px] bg-background border-border">
-            <SelectValue placeholder="Barcha manbalar" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Barcha manbalar</SelectItem>
-            {contactsData.leadSources.map(source => (
-              <SelectItem key={source.id} value={source.id}>{source.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {actions.selectedIds.length > 0 && (
-        <div className="px-4 py-2 bg-blue-50 dark:bg-blue-950 border-b border-blue-100 dark:border-blue-900 flex items-center justify-between animate-in slide-in-from-top duration-200">
-          <div className="flex items-center gap-4">
-            <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
-              {actions.selectedIds.length} ta kontakt tanlandi
-            </span>
-            <div className="h-4 w-px bg-blue-200 dark:bg-blue-800" />
-            <div className="flex items-center gap-2">
-              <Select onValueChange={(ownerId) => actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))}>
-                <SelectTrigger className="h-8 bg-transparent border-none text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900 focus:ring-0 gap-1">
-                  <UserPlus size={14} />
-                  <SelectValue placeholder="Mas'ulni o'zgartirish" />
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-4 pt-6">
+        {actions.selectedIds.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-medium text-primary">
+                {actions.selectedIds.length} ta kontakt tanlandi
+              </span>
+              <Select
+                onValueChange={(ownerId) =>
+                  actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))
+                }
+              >
+                <SelectTrigger className="h-9 w-auto min-w-[210px] rounded-xl border-primary/20 bg-background">
+                  <div className="flex items-center gap-2">
+                    <UserPlus size={14} />
+                    <SelectValue placeholder="Mas'ulni o'zgartirish" />
+                  </div>
                 </SelectTrigger>
                 <SelectContent>
-                  {contactsData.users.map(u => (
-                    <SelectItem key={u.user.id} value={u.user.id}>{u.user.name || u.user.email}</SelectItem>
+                  {contactsData.users.map((u) => (
+                    <SelectItem key={u.user.id} value={u.user.id}>
+                      {u.user.name || u.user.email}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Button 
-                variant="ghost" 
-                size="sm" 
-                className="text-red-600 hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-700 dark:hover:text-red-400 gap-1"
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-xl border-destructive/20 text-destructive hover:text-destructive"
                 onClick={() => actions.handleBulkDelete(() => contactsData.fetchContacts(true))}
                 disabled={actions.isBulkActionLoading}
               >
                 <Trash2 size={14} />
-                O'chirish
+                O&apos;chirish
               </Button>
             </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={actions.clearSelection}
+              className="justify-start rounded-xl text-primary hover:text-primary"
+            >
+              Tanlovni bekor qilish
+            </Button>
           </div>
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            onClick={actions.clearSelection}
-            className="text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900"
-          >
-            Tanlovni bekor qilish
-          </Button>
-        </div>
-      )}
+        )}
 
-      <div className="flex-1 min-h-0 overflow-auto bg-muted/30">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-[24px] border border-border/70 bg-muted/15">
         {contactsData.loading && contactsData.contacts.length === 0 ? (
           <div className="p-4 space-y-3">
             {Array.from({ length: 8 }).map((_, index) => (
@@ -246,19 +277,25 @@ export function ContactsList() {
             ))}
           </div>
         ) : contactsData.contacts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
+          <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-muted-foreground">
             <User size={48} className="mb-4 opacity-50" />
-            <p>Kontaktlar topilmadi</p>
+            <p className="text-base font-medium text-foreground">Kontaktlar topilmadi</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Filter yoki qidiruv natijasi bo&apos;yicha yozuv topilmadi.
+            </p>
             {contactsData.search && (
-              <Button variant="link" onClick={() => contactsData.setSearch('')}>Qidiruvni tozalash</Button>
+              <Button variant="link" onClick={() => contactsData.setSearch('')}>
+                Qidiruvni tozalash
+              </Button>
             )}
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-border bg-card">
+          <ScrollArea className="h-full">
+            <div className="space-y-4 p-4">
+              <div className="rounded-2xl border border-border/70 bg-card shadow-sm">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-border hover:bg-transparent">
+                  <TableRow className="border-border/70 hover:bg-transparent">
                     <TableHead className="w-10" />
                     <TableHead className="w-10">
                       <Checkbox
@@ -283,7 +320,12 @@ export function ContactsList() {
                     enableArrowNavigation={false}
                     showGradients={false}
                     onItemSelect={(contact) => setViewingContact(contact)}
-                    getRowClassName={(contact) => contact.archivedAt ? 'opacity-60' : undefined}
+                    getRowClassName={(contact) =>
+                      cn(
+                        'transition-colors hover:bg-muted/30',
+                        contact.archivedAt ? 'opacity-60' : undefined
+                      )
+                    }
                     renderItem={(contact) => {
                       const identities = contact.identities ?? []
                       const sourceStyle = contact.leadSource ? getSourceStyle(contact.leadSource.slug || contact.leadSource.name) : null
@@ -302,7 +344,7 @@ export function ContactsList() {
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-3">
-                              <Avatar className="h-8 w-8 shrink-0">
+                              <Avatar className="h-9 w-9 shrink-0 ring-1 ring-border/70">
                                 {contact.avatarUrl && (
                                   <AvatarImage src={contact.avatarUrl} alt={getContactDisplayName(contact)} className="object-cover" />
                                 )}
@@ -356,7 +398,7 @@ export function ContactsList() {
                           </TableCell>
                           <TableCell>
                             {contact.leadSource ? (
-                              <Badge variant="outline" className={cn('text-xs font-medium border', sourceStyle?.bg, sourceStyle?.text)}>
+                              <Badge variant="outline" className={cn('border text-xs font-medium', sourceStyle?.bg, sourceStyle?.text)}>
                                 {SourceIcon && <SourceIcon className="h-3 w-3 mr-1" />}
                                 {contact.leadSource.name}
                               </Badge>
@@ -376,7 +418,7 @@ export function ContactsList() {
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-xl">
                                   <MoreVertical className="h-4 w-4" />
                                 </Button>
                               </DropdownMenuTrigger>
@@ -416,11 +458,11 @@ export function ContactsList() {
             </div>
 
             {(showPagination || hasContacts) && (
-              <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3">
+              <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
                 <span className="text-sm text-muted-foreground">
                   {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
                 </span>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="text-sm text-muted-foreground">Sahifa</span>
                   <span className="text-sm text-foreground">
                     {contactsData.page} / {contactsData.totalPages || 1}
@@ -429,7 +471,7 @@ export function ContactsList() {
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-8 w-8 rounded-xl"
                       onClick={() => contactsData.setPage(1)}
                       disabled={contactsData.page === 1 || contactsData.loading}
                     >
@@ -438,7 +480,7 @@ export function ContactsList() {
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-8 w-8 rounded-xl"
                       onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
                       disabled={contactsData.page === 1 || contactsData.loading}
                     >
@@ -447,7 +489,7 @@ export function ContactsList() {
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-8 w-8 rounded-xl"
                       onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
                       disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
                     >
@@ -456,7 +498,7 @@ export function ContactsList() {
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8"
+                      className="h-8 w-8 rounded-xl"
                       onClick={() => contactsData.setPage(contactsData.totalPages || 1)}
                       disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
                     >
@@ -466,9 +508,11 @@ export function ContactsList() {
                 </div>
               </div>
             )}
-          </div>
+            </div>
+          </ScrollArea>
         )}
-      </div>
+        </div>
+      </CardContent>
 
       {(showCreateModal || editingContact) && (
         <ContactModal
@@ -498,6 +542,6 @@ export function ContactsList() {
           onUpdated={handleContactUpdated}
         />
       )}
-    </div>
+    </Card>
   )
 }

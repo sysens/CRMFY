@@ -98,7 +98,7 @@ function DealsBoardInner() {
   }
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden rounded-sm shadow-sm border border-border">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-b from-background via-background to-muted/20 shadow-xs">
       <BoardToolbar
         pipelines={kanban.pipelines}
         activePipelineId={kanban.activePipelineId}
@@ -123,9 +123,10 @@ function DealsBoardInner() {
         onDragOver={dragDrop.handleDragOver}
         onDragEnd={dragDrop.handleDragEnd}
       >
-        <div className="flex-1 flex overflow-hidden bg-muted/5 relative">
-          <div className="flex-1 overflow-x-auto">
-            <div className="flex h-full min-w-max p-4 gap-4">
+        <div className="relative flex flex-1 overflow-hidden bg-muted/[0.18]">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,hsl(var(--primary)/0.07),transparent_38%),radial-gradient(circle_at_bottom_right,hsl(var(--muted-foreground)/0.06),transparent_32%)]" />
+          <div className="relative flex-1 overflow-x-auto">
+            <div className="flex h-full min-w-max gap-4 px-4 py-4 md:px-5">
               {kanban.filteredColumns.map((col) => (
                 <KanbanColumn
                   key={col.id}
@@ -160,7 +161,6 @@ function DealsBoardInner() {
               />
             </div>
           </div>
-
         </div>
 
         {canSelectDeals && (

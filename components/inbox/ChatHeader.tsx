@@ -52,8 +52,13 @@ export function ConversationListHeader({
   onShowArchived,
 }: ConversationHeaderProps) {
   return (
-    <div className="h-[64px] flex items-center justify-between px-6 border-b shrink-0">
-      <h1 className="text-xl font-black tracking-tight">Kiruvchi</h1>
+    <div className="flex h-[72px] items-center justify-between border-b px-6">
+      <div className="space-y-0.5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+          Omnichannel inbox
+        </p>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">Kiruvchi</h1>
+      </div>
       <div className="flex items-center gap-1">
         <Button variant="ghost" size="icon" onClick={onRefresh} className="h-9 w-9 rounded-full">
           <RefreshCw size={18} className={cn(loading && "animate-spin")} />
@@ -84,7 +89,7 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
         <Input
           type="search"
           placeholder="Chatlarni qidirish..."
-          className="pl-9 h-11 bg-muted/40 border-none focus-visible:ring-2 focus-visible:ring-primary/10 transition-all rounded-xl"
+          className="h-11 rounded-2xl border-border/70 bg-background pl-9 shadow-none transition-all focus-visible:ring-2 focus-visible:ring-primary/10"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -109,11 +114,14 @@ export function ConversationFilterTabs({
   onShowArchived,
 }: FilterTabsProps) {
   return (
-    <div className="px-6 mb-4 grid grid-cols-3 gap-1 shrink-0">
+    <div className="mb-4 grid shrink-0 grid-cols-3 gap-1 px-6">
       <Button 
         variant={!unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
-        className={cn("text-xs font-bold rounded-lg h-9 transition-all", !unreadOnly && !showArchived && "bg-primary/5 text-primary")}
+        className={cn(
+          "h-9 rounded-xl text-xs font-medium transition-all",
+          !unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
+        )}
         onClick={onShowAll}
       >
         Barcha chatlar
@@ -121,7 +129,10 @@ export function ConversationFilterTabs({
       <Button 
         variant={unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
-        className={cn("text-xs font-bold rounded-lg h-9 transition-all", unreadOnly && !showArchived && "bg-primary/5 text-primary")}
+        className={cn(
+          "h-9 rounded-xl text-xs font-medium transition-all",
+          unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
+        )}
         onClick={onShowUnread}
       >
         O'qilmagan
@@ -129,7 +140,10 @@ export function ConversationFilterTabs({
       <Button
         variant={showArchived ? "secondary" : "ghost"}
         size="sm"
-        className={cn("text-xs font-bold rounded-lg h-9 transition-all", showArchived && "bg-primary/5 text-primary")}
+        className={cn(
+          "h-9 rounded-xl text-xs font-medium transition-all",
+          showArchived && "bg-primary/10 text-primary shadow-none"
+        )}
         onClick={onShowArchived}
       >
         Arxiv
@@ -158,7 +172,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
       : '—';
 
   return (
-    <div className="h-[64px] flex items-center justify-between px-6 border-b bg-background relative z-20 shrink-0">
+    <div className="relative z-20 flex h-[72px] items-center justify-between border-b bg-background/95 px-6 backdrop-blur">
       <div className="flex items-center gap-4">
         <Avatar className="h-10 w-10 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
@@ -189,7 +203,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
       <div className="flex items-center gap-1.5">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/50">
+            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/60">
               <Phone size={18} />
             </Button>
           </TooltipTrigger>
@@ -197,7 +211,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/50">
+            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/60">
               <Video size={18} />
             </Button>
           </TooltipTrigger>
@@ -209,7 +223,10 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
             <Button 
               variant="secondary" 
               size="icon" 
-              className={cn("h-10 w-10 rounded-full shadow-sm border border-border transition-all", showInfo && "bg-primary text-primary-foreground border-primary")}
+              className={cn(
+                "h-10 w-10 rounded-full border border-border shadow-none transition-all",
+                showInfo && "border-primary bg-primary text-primary-foreground"
+              )}
               onClick={onToggleInfo}
             >
               <Info size={18} />

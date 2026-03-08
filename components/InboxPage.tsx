@@ -647,55 +647,62 @@ export function InboxPage() {
   }, [])
 
   return (
-    <div className="fixed top-16! inset-0 lg:inset-y-0 lg:left-20 lg:right-0 bg-background flex overflow-hidden z-40">
+    <div className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-hidden bg-background/80 lg:inset-y-0 lg:left-20 lg:right-0">
       <TooltipProvider delayDuration={0}>
-        <div className="flex-1 flex flex-row min-h-0 w-full">
-          <ConversationsSidebar
-            conversations={filteredConversations}
-            selectedId={selectedId}
-            loading={manualRefreshing || conversationsLoading}
-            searchQuery={searchQuery}
-            unreadOnly={unreadOnly}
-            showArchived={showArchived}
-            onSelectConversation={handleSelectConversation}
-            onSearchChange={setSearchQuery}
-            onShowAll={handleShowAllConversations}
-            onShowUnread={handleShowUnreadConversations}
-            onShowArchived={handleShowArchivedConversations}
-            onRefresh={handleManualRefresh}
-            onAction={handleConversationAction}
-            contactStatusByExternalId={userStatusMap}
-          />
+        <div className="flex h-full w-full p-3 lg:p-4">
+          <div className="relative flex min-h-0 w-full overflow-hidden rounded-[28px] border bg-card shadow-sm ring-1 ring-black/5">
+            <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-r from-primary/6 via-transparent to-primary/10" />
+            <div className="relative flex min-h-0 w-full flex-row">
+              <ConversationsSidebar
+                conversations={filteredConversations}
+                selectedId={selectedId}
+                loading={manualRefreshing || conversationsLoading}
+                searchQuery={searchQuery}
+                unreadOnly={unreadOnly}
+                showArchived={showArchived}
+                onSelectConversation={handleSelectConversation}
+                onSearchChange={setSearchQuery}
+                onShowAll={handleShowAllConversations}
+                onShowUnread={handleShowUnreadConversations}
+                onShowArchived={handleShowArchivedConversations}
+                onRefresh={handleManualRefresh}
+                onAction={handleConversationAction}
+                contactStatusByExternalId={userStatusMap}
+              />
 
-          <ChatArea
-            conversation={activeConversation}
-            messages={messages}
-            messagesLoading={messagesLoading}
-            replyText={replyText}
-            sending={sending}
-            showInfo={showInfo}
-            templates={templates}
-            filteredTemplates={filteredTemplates}
-            attachments={attachments}
-            onReplyChange={setReplyText}
-            onSend={handleSendMessage}
-            onToggleInfo={() => setShowInfo(!showInfo)}
-            onLinkClick={() => setShowLinkModal(true)}
-            onCreateLead={() => setShowCreateLeadModal(true)}
-            onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
-            onArchive={() =>
-              selectedId &&
-              handleConversationAction(
-                selectedId,
-                activeConversation?.archivedAt ? 'unarchive' : 'archive'
-              )
-            }
-            onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
-            contactStatusOverride={selectedConversationStatus}
-            onMarkAsRead={handleMarkAsRead}
-            onAddAttachments={handleAddAttachments}
-            onRemoveAttachment={handleRemoveAttachment}
-          />
+              <div className="min-h-0 min-w-0 flex-1 bg-background">
+                <ChatArea
+                  conversation={activeConversation}
+                  messages={messages}
+                  messagesLoading={messagesLoading}
+                  replyText={replyText}
+                  sending={sending}
+                  showInfo={showInfo}
+                  templates={templates}
+                  filteredTemplates={filteredTemplates}
+                  attachments={attachments}
+                  onReplyChange={setReplyText}
+                  onSend={handleSendMessage}
+                  onToggleInfo={() => setShowInfo(!showInfo)}
+                  onLinkClick={() => setShowLinkModal(true)}
+                  onCreateLead={() => setShowCreateLeadModal(true)}
+                  onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
+                  onArchive={() =>
+                    selectedId &&
+                    handleConversationAction(
+                      selectedId,
+                      activeConversation?.archivedAt ? 'unarchive' : 'archive'
+                    )
+                  }
+                  onBlock={() => selectedId && handleConversationAction(selectedId, 'block')}
+                  contactStatusOverride={selectedConversationStatus}
+                  onMarkAsRead={handleMarkAsRead}
+                  onAddAttachments={handleAddAttachments}
+                  onRemoveAttachment={handleRemoveAttachment}
+                />
+              </div>
+            </div>
+          </div>
         </div>
 
         {selectedId && (

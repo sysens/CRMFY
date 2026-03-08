@@ -73,8 +73,10 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     <div 
       onClick={onClick}
       className={cn(
-        "group relative flex items-center gap-3 rounded-xl p-3 text-left transition-all hover:bg-accent cursor-pointer mx-2 mb-1 border border-transparent",
-        isActive ? "bg-accent border-border" : "bg-transparent",
+        "group relative mx-2 mb-1 flex cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-all",
+        isActive
+          ? "border-primary/20 bg-primary/8 shadow-sm"
+          : "border-transparent bg-transparent hover:border-border/70 hover:bg-background/80",
         conversation.archivedAt && "opacity-75"
       )}
     >
@@ -134,7 +136,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
 
       <div 
         className={cn(
-          "absolute right-2 top-1/2 -translate-y-1/2 transition-opacity z-20",
+          "absolute right-2 top-1/2 z-20 -translate-y-1/2 transition-opacity",
           showActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}
         onClick={(e) => e.stopPropagation()}
@@ -143,15 +145,15 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           <Button 
             variant="secondary" 
             size="icon" 
-            className="h-9 w-9 rounded-full bg-background shadow-lg border border-border hover:scale-105 transition-transform"
+            className="h-9 w-9 rounded-full border border-border/70 bg-background shadow-sm transition-transform hover:scale-105"
             onClick={() => setShowActions(!showActions)}
           >
             <MoreHorizontal size={18} />
           </Button>
           
           {showActions && (
-            <div className="absolute right-0 top-full mt-2 w-56 bg-popover text-popover-foreground rounded-2xl shadow-2xl border border-border py-2 z-40 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                <div className="px-4 py-2 mb-1 border-b border-border bg-muted/30">
+            <div className="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-2xl border border-border/70 bg-popover py-2 text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+                <div className="mb-1 border-b border-border bg-muted/30 px-4 py-2">
                   <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Chat ma'lumotlari</p>
                   <div className="text-xs font-bold truncate mt-0.5 flex items-center gap-1.5">
                     {conversation.deal ? (
@@ -171,7 +173,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
               <div className="p-1">
                 <button 
                   onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-accent rounded-xl transition-colors"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors hover:bg-accent"
                 >
                   <Archive size={16} className="text-muted-foreground" />
                   {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
@@ -179,14 +181,14 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
                 <Separator className="my-1 mx-2" />
                 <button 
                   onClick={(e) => handleActionClick(e, 'delete')}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-destructive/10 text-destructive rounded-xl transition-colors"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
                 >
                   <Trash size={16} />
                   O'chirish
                 </button>
                 <button 
                   onClick={(e) => handleActionClick(e, 'block')}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-sm font-medium hover:bg-destructive/10 text-destructive rounded-xl transition-colors"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
                 >
                   <X size={16} />
                   Bloklash

@@ -27,20 +27,42 @@ export function TopStatsBar({ dealsCount, overdueCount, totalValue, currency = '
   }
   
   return (
-    <div className="bg-card border-b border-border px-6 py-3 flex flex-wrap items-center gap-8 text-sm">
-      <div className="flex">
-        <span className="text-muted-foreground text-xs font-medium mr-2.5">{TEXT_DEALS_IN_PROGRESS}</span>
-        <span className="text-primary font-bold text-lg leading-none">{dealsCount}</span>
-      </div>
-      <div className="flex" title={TEXT_OVERDUE_TOOLTIP}>
-        <span className="text-muted-foreground text-xs font-medium mr-2.5">{TEXT_OVERDUE_LABEL}</span>
-        <span className="text-destructive font-bold text-lg leading-none">{overdueCount}</span>
-      </div>
-      <div className="flex flex-col ml-auto text-right">
-        <span className="text-muted-foreground text-xs font-medium">{TEXT_DEAL_VALUE_LABEL}</span>
-        <span className="text-foreground font-bold text-lg leading-none">
-          {dealsCount} {TEXT_DEALS_COUNT_SUFFIX} <span className="text-foreground font-bold">{formatCurrency(totalValue)}</span>
-        </span>
+    <div className="border-b border-border/60 bg-card/70 px-4 py-4 md:px-5">
+      <div className="grid gap-3 md:grid-cols-3">
+        <div className="rounded-xl border border-border/60 bg-background/80 px-4 py-3 shadow-xs">
+          <span className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            {TEXT_DEALS_IN_PROGRESS}
+          </span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
+            {dealsCount}
+          </div>
+        </div>
+
+        <div
+          className="rounded-xl border border-border/60 bg-background/80 px-4 py-3 shadow-xs"
+          title={TEXT_OVERDUE_TOOLTIP}
+        >
+          <span className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            {TEXT_OVERDUE_LABEL}
+          </span>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-destructive">
+            {overdueCount}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-background/80 px-4 py-3 shadow-xs md:text-right">
+          <span className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            {TEXT_DEAL_VALUE_LABEL}
+          </span>
+          <div className="mt-2 flex flex-col gap-1 md:items-end">
+            <span className="text-sm text-muted-foreground">
+              {dealsCount} {TEXT_DEALS_COUNT_SUFFIX}
+            </span>
+            <span className="text-2xl font-semibold tracking-tight text-foreground">
+              {formatCurrency(totalValue)}
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   )

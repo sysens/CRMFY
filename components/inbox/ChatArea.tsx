@@ -64,7 +64,7 @@ export function ChatArea({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 relative bg-background">
+    <div className="relative flex flex-1 flex-col bg-background">
       <ChatHeader
         conversation={conversation}
         showInfo={showInfo}
@@ -72,9 +72,9 @@ export function ChatArea({
         contactStatusOverride={contactStatusOverride}
       />
 
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div className="flex-1 flex flex-col min-w-0 bg-muted/5 relative">
-          <div className="flex-1 overflow-y-auto custom-scrollbar px-2">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
+          <div className="flex-1 overflow-y-auto px-2">
             <MessageList messages={messages} loading={messagesLoading} />
           </div>
 
@@ -111,14 +111,14 @@ export function ChatArea({
 
 function EmptyChatArea() {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center bg-muted/5 relative">
-      <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }} />
-      <div className="text-center max-w-sm px-8 relative z-10">
-        <div className="w-24 h-24 bg-background rounded-[40px] shadow-2xl flex items-center justify-center mx-auto mb-8 border border-border/50 rotate-3 animate-in zoom-in-50 duration-500">
+    <div className="relative flex flex-1 flex-col items-center justify-center bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.06),transparent_30%)]">
+      <div className="pointer-events-none absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }} />
+      <div className="relative z-10 max-w-md px-8 text-center">
+        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-[32px] border border-border/60 bg-card shadow-xl animate-in zoom-in-50 duration-500">
           <MessageCircle size={48} className="text-primary/20" />
         </div>
-        <h2 className="text-3xl font-black mb-3 tracking-tight">Sizning xabarlaringiz</h2>
-        <p className="text-muted-foreground text-sm font-medium leading-relaxed">
+        <h2 className="mb-3 text-3xl font-semibold tracking-tight text-foreground">Sizning xabarlaringiz</h2>
+        <p className="text-sm font-medium leading-relaxed text-muted-foreground">
           Mijozlar bilan muloqotni boshlash uchun chap tarafdan chatni tanlang.
         </p>
       </div>

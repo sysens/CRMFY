@@ -59,64 +59,83 @@ export function BoardToolbar({
   }
 
   return (
-    <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-card">
-      <div className="flex items-center gap-4">
-        <h2 className="font-bold text-foreground uppercase tracking-tight text-lg whitespace-nowrap">
-          {currentPipelineName}
-        </h2>
-        <Separator orientation="vertical" className="h-6" />
-        <div className="relative flex items-center max-w-sm w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-          <Input
-            type="text"
-            placeholder={PLACEHOLDER_SEARCH}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 h-9 bg-muted/50 border-border focus-visible:ring-primary text-xs"
-          />
+    <div className="border-b border-border/60 bg-card/90 px-4 py-4 backdrop-blur md:px-5">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="space-y-1">
+            <span className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+              Bitimlar doskasi
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <h2 className="truncate text-lg font-semibold tracking-tight text-foreground md:text-xl">
+                {currentPipelineName}
+              </h2>
+              <Separator orientation="vertical" className="hidden h-5 md:block" />
+              <p className="text-sm text-muted-foreground">
+                Voronka holatini kuzating, qidiring va yangi bitim yarating.
+              </p>
+            </div>
+          </div>
+
+          <div className="relative flex w-full max-w-xl items-center">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+            <Input
+              type="text"
+              placeholder={PLACEHOLDER_SEARCH}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-10 rounded-lg border-border/70 bg-background/90 pl-9 shadow-none"
+            />
+          </div>
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className={cn(
-            "text-xs font-bold transition-all",
-            showClosedDeals 
-              ? "bg-primary text-primary-foreground border-primary" 
-              : "text-muted-foreground"
+
+        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            className={cn(
+              'h-10 rounded-lg border-border/70 px-4 text-sm font-medium shadow-none transition-colors',
+              showClosedDeals
+                ? 'border-primary/20 bg-primary/10 text-primary hover:bg-primary/15'
+                : 'text-muted-foreground hover:bg-muted/60'
+            )}
+            onClick={() => setShowClosedDeals(!showClosedDeals)}
+          >
+            {showClosedDeals ? TEXT_HIDE_CLOSED : TEXT_SHOW_CLOSED}
+          </Button>
+
+          {pipelines.length > 1 && (
+            <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
+              <SelectTrigger className="h-10 min-w-52 rounded-lg border-border/70 bg-background/90 shadow-none">
+                <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
+              </SelectTrigger>
+              <SelectContent>
+                {pipelines.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
-          onClick={() => setShowClosedDeals(!showClosedDeals)}
-        >
-          {showClosedDeals ? TEXT_HIDE_CLOSED : TEXT_SHOW_CLOSED}
-        </Button>
-        {pipelines.length > 1 && (
-          <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-            <SelectTrigger className="h-8 w-[180px] text-xs border-border bg-card">
-              <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
-            </SelectTrigger>
-            <SelectContent className="bg-card border-border">
-              {pipelines.map(p => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          className="text-muted-foreground border-border hover:bg-muted"
-          onClick={() => router.push('/api/deals/export')}
-        >
-          <Download size={16} className="mr-1" /> {LABEL_EXPORT}
-        </Button>
-        <Button 
-          size="sm" 
-          className="font-bold uppercase tracking-wide bg-primary hover:bg-primary/90 text-primary-foreground" 
-          onClick={handleCreateDeal}
-        >
-          <Plus size={16} className="mr-1" /> {LABEL_NEW_DEAL}
-        </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-10 rounded-lg border-border/70 px-4 text-sm font-medium text-muted-foreground shadow-none hover:bg-muted/60"
+            onClick={() => router.push('/api/deals/export')}
+          >
+            <Download size={16} className="mr-2" /> {LABEL_EXPORT}
+          </Button>
+
+          <Button
+            size="sm"
+            className="h-10 rounded-lg px-4 text-sm font-medium shadow-none"
+            onClick={handleCreateDeal}
+          >
+            <Plus size={16} className="mr-2" /> {LABEL_NEW_DEAL}
+          </Button>
+        </div>
       </div>
     </div>
   )

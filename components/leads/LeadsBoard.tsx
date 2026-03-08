@@ -35,8 +35,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Badge } from '@/components/ui/badge'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -85,7 +94,10 @@ interface LeadColumn {
 const DroppableColumnBody = ({ column, children }: { column: LeadColumn; children: React.ReactNode }) => {
   const { setNodeRef } = useDroppable({ id: column.id })
   return (
-    <div ref={setNodeRef} className="flex-1 overflow-y-auto px-2 custom-scrollbar pb-4 min-h-[100px] bg-[#060606]">
+    <div
+      ref={setNodeRef}
+      className="flex-1 overflow-y-auto px-3 pb-4 pt-3 custom-scrollbar min-h-[120px] bg-transparent"
+    >
       {children}
     </div>
   )
@@ -367,63 +379,148 @@ const LeadsBoardInner = () => {
     return <BoardLoadingSkeleton title="Lidlar" />
   }
 
+  const totalLeads = columns.reduce((count, column) => count + column.leads.length, 0)
+  const customStagesCount = columns.filter((column) => column.isCustom).length
+
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden rounded-sm shadow-sm border border-border">
-      <div className="h-14 border-b border-border flex items-center justify-between px-4 bg-background">
-        <div className="flex items-center gap-4">
-          <h2 className="font-bold text-foreground uppercase tracking-tight text-lg">Lidlar</h2>
-          <Separator orientation="vertical" className="h-6" />
-          <div className="relative group">
-            <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-muted-foreground group-hover:text-foreground transition-colors" size={18} />
-            <input
-              type="text"
-              placeholder="Qidiruv"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-7 pr-4 py-1 text-sm bg-transparent border-none focus:outline-none focus:ring-0 placeholder-muted-foreground text-foreground w-64"
-            />
+    <Card className="flex h-full flex-col overflow-hidden rounded-[28px] border-border/80 bg-card/90 shadow-sm">
+      <CardHeader className="gap-5 border-b border-border/70">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+          <div className="space-y-3">
+            <div>
+              <CardTitle className="text-xl">Lidlar</CardTitle>
+              <CardDescription className="mt-1 max-w-2xl">
+                Yangi arizalarni bosqichlar bo‘yicha boshqaring, tez qidiring va drag-drop bilan harakatlantiring.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary" className="rounded-full px-3 py-1">
+                {totalLeads} ta lid
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                {columns.length} ta bosqich
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                {customStagesCount} ta custom bosqich
+              </Badge>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              className="text-foreground border-border hover:bg-muted"
+              className="rounded-2xl"
               onClick={() => void handleCreateLeadStage()}
               disabled={isCreatingStage}
             >
-              {isCreatingStage ? <Loader2 size={16} className="mr-1 animate-spin" /> : <Plus size={16} className="mr-1" />}
-              Bosqich qo'shish
+              {isCreatingStage ? (
+                <Loader2 size={16} className="mr-2 animate-spin" />
+              ) : (
+                <Plus size={16} className="mr-2" />
+              )}
+              Bosqich qo&apos;shish
             </Button>
-            <Button variant="outline" size="sm" className="text-foreground border-border hover:bg-muted" onClick={() => window.location.href = '/api/contacts/export'}>
-              <Download size={16} className="mr-1" /> Eksport qilish
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-2xl"
+              onClick={() => window.location.href = '/api/contacts/export'}
+            >
+              <Download size={16} className="mr-2" />
+              Eksport qilish
             </Button>
-          <Button size="sm" className="font-bold uppercase tracking-wide bg-primary hover:bg-primary/90 text-primary-foreground" onClick={() => setIsCreateModalOpen(true)}>
-            <Plus size={16} className="mr-1" /> Yangi lid
-          </Button>
+            <Button
+              size="sm"
+              className="rounded-2xl"
+              onClick={() => setIsCreateModalOpen(true)}
+            >
+              <Plus size={16} className="mr-2" />
+              Yangi lid
+            </Button>
+          </div>
         </div>
-      </div>
 
-      <DndContext key={dndKey} sensors={sensors} collisionDetection={closestCorners} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd}>
-        <div className="flex-1 flex overflow-hidden bg-muted/30">
-          <div className="flex-1 overflow-x-auto">
-            <div className="flex h-full min-w-max p-4 gap-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              size={18}
+            />
+            <Input
+              type="text"
+              placeholder="Lidlar bo‘yicha qidiruv"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-11 rounded-2xl pl-10"
+            />
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Bosqich ichida tartiblash va ustunlar orasida ko‘chirish saqlanadi.
+          </p>
+        </div>
+      </CardHeader>
+
+      <CardContent className="min-h-0 flex-1 p-0">
+        <DndContext
+          key={dndKey}
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="flex h-full overflow-hidden bg-muted/15">
+            <ScrollArea className="flex-1">
+              <div className="flex h-full min-w-max gap-4 p-5">
               {filteredColumns.map((col) => (
-                <div key={col.id} className="w-[340px] flex flex-col h-full rounded-lg overflow-hidden bg-muted/50">
-                  <div className="p-3 flex flex-col items-center justify-between border-b border-border bg-background/50 backdrop-blur-sm sticky top-0 z-10 border-t-4" style={{ borderTopColor: col.color }}>
+                  <div
+                    key={col.id}
+                    className="flex h-full w-[348px] flex-col overflow-hidden rounded-[24px] border border-border/70 bg-card/80 shadow-sm"
+                  >
+                    <div
+                      className="sticky top-0 z-10 border-b border-border/70 bg-card/95 px-4 py-4 backdrop-blur"
+                      style={{ boxShadow: `inset 0 3px 0 ${col.color}` }}
+                    >
                     <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="text-xs font-bold text-foreground uppercase tracking-wide">{col.title}</h3>
-                        <div className="text-[11px] text-muted-foreground font-medium">{col.leads.length} lid</div>
+                          <div className="flex items-center gap-2">
+                            <div
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: col.color }}
+                            />
+                            <h3 className="truncate text-sm font-semibold text-foreground">
+                              {col.title}
+                            </h3>
+                          </div>
+                          <div className="mt-2 flex items-center gap-2">
+                            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px]">
+                              {col.leads.length} lid
+                            </Badge>
+                            {col.isCustom ? (
+                              <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-[11px]">
+                                Custom
+                              </Badge>
+                            ) : null}
+                          </div>
                       </div>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-7 w-7">
+                            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-2xl">
                             <MoreVertical className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => openEditStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                openEditStage({
+                                  id: col.id,
+                                  name: col.title,
+                                  color: col.color,
+                                  isCustom: col.isCustom,
+                                })
+                              }
+                            >
                             Tahrirlash
                           </DropdownMenuItem>
                           {col.isCustom ? (
@@ -442,33 +539,43 @@ const LeadsBoardInner = () => {
                   </div>
                   <DroppableColumnBody column={col}>
                     <SortableContext items={col.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
-                      <div className="flex flex-col gap-3 p-1">
+                        <div className="flex flex-col gap-3">
                         {col.leads.map((lead) => (
                           <div key={lead.id} onClick={() => setSelectedLeadId(lead.id)}>
                             <SortableLeadItem lead={lead} />
                           </div>
                         ))}
+                          {col.leads.length === 0 ? (
+                            <div className="rounded-2xl border border-dashed border-border/70 bg-background/60 px-4 py-10 text-center text-sm text-muted-foreground">
+                              Bu bosqichda hozircha lid yo&apos;q.
+                            </div>
+                          ) : null}
                       </div>
                     </SortableContext>
                   </DroppableColumnBody>
                 </div>
               ))}
+              </div>
+            </ScrollArea>
             </div>
-          </div>
-        </div>
-        <DragOverlay dropAnimation={defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as DropAnimation}>
-          {activeLead ? <LeadCard lead={activeLead} /> : null}
-        </DragOverlay>
-      </DndContext>
+          <DragOverlay
+            dropAnimation={
+              defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as DropAnimation
+            }
+          >
+            {activeLead ? <LeadCard lead={activeLead} /> : null}
+          </DragOverlay>
+        </DndContext>
+      </CardContent>
 
       {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
       {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
       <Dialog open={Boolean(editingStage)} onOpenChange={(open) => !open && setEditingStage(null)}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="max-w-xl rounded-[28px] border-border/80 p-0 shadow-2xl">
+          <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Lid bosqichini tahrirlash</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4 px-6 py-5">
             <div className="space-y-2">
               <Label htmlFor="lead-stage-name">Bosqich nomi</Label>
               <Input
@@ -485,28 +592,32 @@ const LeadsBoardInner = () => {
                   type="color"
                   value={editingStageColor}
                   onChange={(event) => setEditingStageColor(event.target.value)}
-                  className="h-10 w-14 rounded border border-border bg-background cursor-pointer"
+                  className="h-10 w-14 cursor-pointer rounded-2xl border border-border bg-background"
                 />
                 <Input
                   value={editingStageColor}
                   onChange={(event) => setEditingStageColor(event.target.value)}
-                  className="font-mono w-28"
+                  className="w-28 font-mono"
                 />
               </div>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingStage(null)}>
+          <DialogFooter className="border-t border-border/70 px-6 py-4">
+            <Button variant="outline" className="rounded-2xl" onClick={() => setEditingStage(null)}>
               Bekor
             </Button>
-            <Button onClick={() => void handleSaveStage()} disabled={savingStageId === editingStage?.id}>
+            <Button
+              className="rounded-2xl"
+              onClick={() => void handleSaveStage()}
+              disabled={savingStageId === editingStage?.id}
+            >
               {savingStageId === editingStage?.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Saqlash
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Card>
   )
 }
 
