@@ -17,7 +17,7 @@
     "lint": "bun run scripts/lint.ts",
     "type-check": "bun run type-check:web && bun run type-check:telegram",
     "typegen:web": "next typegen",
-    "type-check:web": "bun run typegen:web && tsc --noEmit --incremental false -p tsconfig.json",
+    "type-check:web": "bun run typegen:web && bun run scripts/ensure-next-type-stubs.ts && tsc --noEmit --incremental false -p tsconfig.json",
     "type-check:telegram": "tsc --noEmit --incremental false -p telegram-service/tsconfig.json",
     "create-admin": "bun run scripts/create-admin.ts",
     "create-default-pipeline": "bun run scripts/create-default-pipeline.ts",

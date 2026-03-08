@@ -26,6 +26,7 @@ import { CustomFieldsSection } from './components/CustomFieldsSection'
 import { DealDetailFooter } from './components/DealDetailFooter'
 import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 interface DealDetailModalProps {
   dealId: string
@@ -156,21 +157,11 @@ export function DealDetailModal({
   if (!deal) return null
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="deal-detail-title"
-    >
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Modal */}
-      <div className="relative bg-background rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col border border-border">
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden p-0"
+      >
         {/* Header */}
         <DealDetailHeader
           deal={deal}
@@ -261,7 +252,7 @@ export function DealDetailModal({
           deleting={deleting}
           onDelete={handleDeleteDeal}
         />
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

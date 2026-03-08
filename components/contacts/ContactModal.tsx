@@ -3,6 +3,12 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/client/api';
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
@@ -376,19 +382,21 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 className="text-lg font-semibold text-foreground">
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[90vh] max-w-2xl overflow-hidden p-0"
+      >
+        <DialogHeader className="flex-row items-center justify-between border-b border-border px-6 py-4">
+          <DialogTitle className="text-lg font-semibold text-foreground">
             {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
-          </h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+          </DialogTitle>
+          <button type="button" onClick={onClose} className="text-muted-foreground hover:text-foreground">
             <X size={20} />
           </button>
-        </div>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
+        <form onSubmit={handleSubmit} className="max-h-[calc(90vh-88px)] overflow-y-auto p-6">
           {error ? (
             <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 text-destructive rounded-lg text-sm">
               {error}
@@ -602,7 +610,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

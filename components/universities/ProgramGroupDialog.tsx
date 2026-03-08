@@ -18,6 +18,13 @@ import type {
 } from './types'
 import { Button } from '@/components/ui/button'
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -26,6 +33,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
 import {
   Select,
   SelectContent,
@@ -149,168 +158,207 @@ export function ProgramGroupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] max-w-3xl overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-2xl">
+        <DialogHeader className="border-b border-border/70 px-6 py-5">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {formError ? (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {formError}
-            </div>
-          ) : null}
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+          <ScrollArea className="flex-1 px-6 py-5">
+            <div className="space-y-5">
+              {formError ? (
+                <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {formError}
+                </div>
+              ) : null}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Dastur nomi</Label>
-              <Input
-                value={formState.name}
-                onChange={(event) =>
-                  setFormState((current) => ({ ...current, name: event.target.value }))
-                }
-                placeholder="Masalan: Computer Engineering"
-              />
-            </div>
-            <div className="space-y-2 min-w-0">
-              <Label>Fakultet</Label>
-              <Select
-                value={formState.facultyValue || '__none__'}
-                onValueChange={(value) =>
-                  setFormState((current) => ({
-                    ...current,
-                    facultyValue: value === '__none__' ? null : value,
-                  }))
-                }
-              >
-                <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
-                  <SelectValue placeholder="Bog'lanmagan" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">Bog'lanmagan</SelectItem>
-                  {facultyOptions.map((facultyOption) => (
-                    <SelectItem key={facultyOption.value} value={facultyOption.value}>
-                      <span className="block truncate">{facultyOption.label}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Darajalar</Label>
-              <ProgramDegreeSelect
-                multiple
-                options={resolvedDegreeOptions}
-                value={formState.degrees}
-                onChange={(value) =>
-                  setFormState((current) => ({
-                    ...current,
-                    degrees: normalizeDegreeSelection(value, fallbackDegreeName),
-                  }))
-                }
-                onCreateOption={onCreateProgramDegree}
-                onUpdateOption={onUpdateProgramDegree}
-                onDeleteOption={onDeleteProgramDegree}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Til</Label>
-              <Input
-                value={formState.language}
-                onChange={(event) =>
-                  setFormState((current) => ({ ...current, language: event.target.value }))
-                }
-                placeholder="Turkish"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Davomiyligi (yil)</Label>
-              <Input
-                inputMode="numeric"
-                value={formState.durationYearsInput}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    durationYearsInput: sanitizeNumericInput(event.target.value, 2),
-                  }))
-                }
-                placeholder="4"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>To'lov / valyuta</Label>
-              <div className="flex min-w-0">
-                <Input
-                  inputMode="numeric"
-                  value={formState.tuitionFeeInput}
-                  onChange={(event) =>
-                    setFormState((current) => ({
-                      ...current,
-                      tuitionFeeInput: sanitizeNumericInput(event.target.value, 12),
-                    }))
-                  }
-                  className="min-w-0 flex-1 rounded-r-none border-r-0"
-                  placeholder="0"
-                />
-                <Select
-                  value={formState.currency}
-                  onValueChange={(value) =>
-                    setFormState((current) => ({ ...current, currency: value }))
-                  }
-                >
-                  <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CURRENCY_OPTIONS.map((currencyOption) => (
-                      <SelectItem key={currencyOption} value={currencyOption}>
-                        {currencyOption}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-foreground">Faol dastur</p>
-                <p className="text-xs text-muted-foreground">
-                  Faol bo'lmagan dasturlar yangi arizalarda tanlanmaydi.
-                </p>
-              </div>
-              <Switch
-                checked={formState.isActive}
-                onCheckedChange={(checked) =>
-                  setFormState((current) => ({ ...current, isActive: checked }))
-                }
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Tavsif</Label>
-              <Textarea
-                value={formState.description ?? ''}
-                onChange={(event) =>
-                  setFormState((current) => ({ ...current, description: event.target.value }))
-                }
-                rows={3}
-                placeholder="Dastur haqida qisqacha ma'lumot"
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Talablar</Label>
-              <Textarea
-                value={formState.requirements ?? ''}
-                onChange={(event) =>
-                  setFormState((current) => ({ ...current, requirements: event.target.value }))
-                }
-                rows={3}
-                placeholder="Qabul talablari"
-              />
-            </div>
-          </div>
+              <Card className="rounded-3xl border-border/70 shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">Dastur ma&apos;lumotlari</CardTitle>
+                  <CardDescription>
+                    Dastur nomi, fakulteti, darajalari va o&apos;qitish tilini belgilang.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Dastur nomi</Label>
+                    <Input
+                      value={formState.name}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, name: event.target.value }))
+                      }
+                      placeholder="Masalan: Computer Engineering"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <Label>Fakultet</Label>
+                    <Select
+                      value={formState.facultyValue || '__none__'}
+                      onValueChange={(value) =>
+                        setFormState((current) => ({
+                          ...current,
+                          facultyValue: value === '__none__' ? null : value,
+                        }))
+                      }
+                    >
+                      <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
+                        <SelectValue placeholder="Bog'lanmagan" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">Bog'lanmagan</SelectItem>
+                        {facultyOptions.map((facultyOption) => (
+                          <SelectItem key={facultyOption.value} value={facultyOption.value}>
+                            <span className="block truncate">{facultyOption.label}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Darajalar</Label>
+                    <ProgramDegreeSelect
+                      multiple
+                      options={resolvedDegreeOptions}
+                      value={formState.degrees}
+                      onChange={(value) =>
+                        setFormState((current) => ({
+                          ...current,
+                          degrees: normalizeDegreeSelection(value, fallbackDegreeName),
+                        }))
+                      }
+                      onCreateOption={onCreateProgramDegree}
+                      onUpdateOption={onUpdateProgramDegree}
+                      onDeleteOption={onDeleteProgramDegree}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Til</Label>
+                    <Input
+                      value={formState.language}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, language: event.target.value }))
+                      }
+                      placeholder="Turkish"
+                    />
+                  </div>
+                </CardContent>
+              </Card>
 
-          <div className="flex justify-end gap-3">
+              <Card className="rounded-3xl border-border/70 shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">Tijoriy parametrlar</CardTitle>
+                  <CardDescription>
+                    Davomiylik, kontrakt va dastur holatini shu blokda boshqaring.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label>Davomiyligi (yil)</Label>
+                      <Input
+                        inputMode="numeric"
+                        value={formState.durationYearsInput}
+                        onChange={(event) =>
+                          setFormState((current) => ({
+                            ...current,
+                            durationYearsInput: sanitizeNumericInput(event.target.value, 2),
+                          }))
+                        }
+                        placeholder="4"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>To'lov / valyuta</Label>
+                      <div className="flex min-w-0">
+                        <Input
+                          inputMode="numeric"
+                          value={formState.tuitionFeeInput}
+                          onChange={(event) =>
+                            setFormState((current) => ({
+                              ...current,
+                              tuitionFeeInput: sanitizeNumericInput(event.target.value, 12),
+                            }))
+                          }
+                          className="min-w-0 flex-1 rounded-r-none border-r-0"
+                          placeholder="0"
+                        />
+                        <Select
+                          value={formState.currency}
+                          onValueChange={(value) =>
+                            setFormState((current) => ({ ...current, currency: value }))
+                          }
+                        >
+                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CURRENCY_OPTIONS.map((currencyOption) => (
+                              <SelectItem key={currencyOption} value={currencyOption}>
+                                {currencyOption}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Separator />
+
+                  <div className="flex items-center justify-between rounded-2xl border border-border px-4 py-3">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">Faol dastur</p>
+                      <p className="text-xs text-muted-foreground">
+                        Faol bo&apos;lmagan dasturlar yangi arizalarda tanlanmaydi.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={formState.isActive}
+                      onCheckedChange={(checked) =>
+                        setFormState((current) => ({ ...current, isActive: checked }))
+                      }
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="rounded-3xl border-border/70 shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">Qo&apos;shimcha ma&apos;lumot</CardTitle>
+                  <CardDescription>
+                    Dastur tavsifi va qabul talablari shu yerda saqlanadi.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-4">
+                  <div className="space-y-2">
+                    <Label>Tavsif</Label>
+                    <Textarea
+                      value={formState.description ?? ''}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, description: event.target.value }))
+                      }
+                      rows={3}
+                      placeholder="Dastur haqida qisqacha ma'lumot"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Talablar</Label>
+                    <Textarea
+                      value={formState.requirements ?? ''}
+                      onChange={(event) =>
+                        setFormState((current) => ({ ...current, requirements: event.target.value }))
+                      }
+                      rows={3}
+                      placeholder="Qabul talablari"
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </ScrollArea>
+
+          <div className="flex justify-end gap-3 border-t border-border/70 px-6 py-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Bekor qilish
             </Button>

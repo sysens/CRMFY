@@ -12,15 +12,24 @@ import { normalizeCurrencyForStorage } from '@/lib/currency'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { Button } from '@/components/ui/button'
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -217,220 +226,252 @@ export function CreateUniversityDialog({
       <DialogTrigger asChild>
         <Button disabled={!canCreate}>
           <Plus className="mr-2 h-4 w-4" />
-          Universitet qo'shish
+          Universitet qo&apos;shish
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Yangi universitet</DialogTitle>
-          <DialogDescription>
-            Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
-            qo'shimcha maydonlarni birga yarating.
-          </DialogDescription>
+      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-6 py-5 sm:px-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <DialogTitle className="text-xl">Yangi universitet</DialogTitle>
+              <DialogDescription>
+                Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
+                qo&apos;shimcha maydonlarni birga yarating.
+              </DialogDescription>
+            </div>
+            <div className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
+              Yangi yozuv
+            </div>
+          </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          {formError ? (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {formError}
-            </div>
-          ) : null}
-
-          <section className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="university-name">Nomi</Label>
-              <Input
-                id="university-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Masalan: Istanbul Aydin University"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="university-city">Shahar</Label>
-              <Input
-                id="university-city"
-                value={city}
-                onChange={(event) => setCity(event.target.value)}
-                placeholder="Istanbul"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="university-country">Mamlakat</Label>
-              <Input
-                id="university-country"
-                value={country}
-                onChange={(event) => setCountry(event.target.value)}
-                placeholder="Turkey"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="university-website">Veb-sayt</Label>
-              <Input
-                id="university-website"
-                type="url"
-                value={website}
-                onChange={(event) => setWebsite(event.target.value)}
-                placeholder="https://example.edu"
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="university-logo">Logo URL</Label>
-              <Input
-                id="university-logo"
-                type="url"
-                value={logoUrl}
-                onChange={(event) => setLogoUrl(event.target.value)}
-                placeholder="https://cdn.example.edu/logo.png"
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="university-description">Tavsif</Label>
-              <Textarea
-                id="university-description"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Universitet haqida qisqacha ma'lumot"
-                rows={4}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-foreground">Faol holat</p>
-                <p className="text-xs text-muted-foreground">
-                  Faol bo'lmagan universitetlar listda saqlanadi, lekin yangi oqimlarda cheklanishi mumkin.
-                </p>
-              </div>
-              <Switch checked={isActive} onCheckedChange={setIsActive} />
-            </div>
-          </section>
-
-          <section className="space-y-4 rounded-lg border border-border p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Fakultetlar</h3>
-                <p className="text-xs text-muted-foreground">
-                  Dasturlarni fakultetlarga bog'lash uchun ro'yxatni oldindan kiriting.
-                </p>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={addFaculty}>
-                <Plus className="mr-2 h-4 w-4" />
-                Fakultet qo'shish
-              </Button>
-            </div>
-
-            <div className="space-y-2">
-              {faculties.map((faculty, index) => (
-                <div key={`faculty-${index}`} className="flex gap-2">
-                  <Input
-                    value={faculty}
-                    onChange={(event) => setFacultyAt(index, event.target.value)}
-                    placeholder={`Fakultet ${index + 1} nomi`}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="text-muted-foreground"
-                    onClick={() => removeFaculty(index)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+        <form id="create-university-form" onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-6 px-6 py-6 sm:px-8">
+              {formError ? (
+                <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {formError}
                 </div>
-              ))}
-            </div>
-          </section>
+              ) : null}
 
-          <section className="space-y-4 rounded-lg border border-border p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
-                <p className="text-xs text-muted-foreground">
-                  Dasturlar grouped ko'rinishda saqlanadi, har biri ichida bir nechta daraja tanlanishi mumkin.
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setEditingProgramIndex(null)
-                  setProgramDialogOpen(true)
-                }}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Dastur qo'shish
-              </Button>
-            </div>
-
-            {programs.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-                Hozircha dastur qo'shilmagan. Yuqoridagi tugma orqali dastur qo'shing.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {programs.map((program, index) => (
-                  <ProgramGroupCard
-                    key={`${program.name}-${program.degrees.join('-')}-${index}`}
-                    program={program}
-                    onEdit={() => {
-                      setEditingProgramIndex(index)
-                      setProgramDialogOpen(true)
-                    }}
-                    onDelete={() =>
-                      setPrograms((current) =>
-                        current.filter((_, currentIndex) => currentIndex !== index)
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {customFieldDefinitions.length > 0 ? (
-            <section className="space-y-4 rounded-lg border border-border p-4">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Universitet maydonlari</h3>
-                <p className="text-xs text-muted-foreground">
-                  Settingsdagi `Xizmat yo'nalishi = Universitet` va `Tur = Universitet`
-                  maydonlari shu yerda chiqadi.
-                </p>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                {customFieldDefinitions.map((field) => (
-                  <div key={field.id} className="space-y-2">
-                    <Label>
-                      {field.label}
-                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
-                    </Label>
-                    <CustomFieldValueInput
-                      field={field}
-                      value={customFieldValues[field.id]}
-                      disabled={submitting}
-                      onChange={(value) =>
-                        setCustomFieldValues((current) => ({
-                          ...current,
-                          [field.id]: value,
-                        }))
-                      }
-                    />
+              <Card className="gap-0">
+                <CardHeader className="border-b">
+                  <CardTitle>Asosiy ma&apos;lumotlar</CardTitle>
+                  <CardDescription>
+                    Universitetning asosiy rekvizitlari va umumiy tavsifini kiriting.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6 pt-6">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="university-name">Nomi</Label>
+                      <Input
+                        id="university-name"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="Masalan: Istanbul Aydin University"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="university-city">Shahar</Label>
+                      <Input
+                        id="university-city"
+                        value={city}
+                        onChange={(event) => setCity(event.target.value)}
+                        placeholder="Istanbul"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="university-country">Mamlakat</Label>
+                      <Input
+                        id="university-country"
+                        value={country}
+                        onChange={(event) => setCountry(event.target.value)}
+                        placeholder="Turkey"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="university-website">Veb-sayt</Label>
+                      <Input
+                        id="university-website"
+                        type="url"
+                        value={website}
+                        onChange={(event) => setWebsite(event.target.value)}
+                        placeholder="https://example.edu"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="university-logo">Logo URL</Label>
+                      <Input
+                        id="university-logo"
+                        type="url"
+                        value={logoUrl}
+                        onChange={(event) => setLogoUrl(event.target.value)}
+                        placeholder="https://cdn.example.edu/logo.png"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="university-description">Tavsif</Label>
+                      <Textarea
+                        id="university-description"
+                        value={description}
+                        onChange={(event) => setDescription(event.target.value)}
+                        placeholder="Universitet haqida qisqacha ma'lumot"
+                        rows={4}
+                      />
+                    </div>
                   </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
 
-          <div className="flex justify-end gap-3">
+                  <div className="flex flex-col gap-4 rounded-xl border bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">Faol holat</p>
+                      <p className="text-xs text-muted-foreground">
+                        Faol bo&apos;lmagan universitetlar listda saqlanadi, lekin yangi
+                        oqimlarda cheklanishi mumkin.
+                      </p>
+                    </div>
+                    <Switch checked={isActive} onCheckedChange={setIsActive} />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="gap-0">
+                <CardHeader className="border-b">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1">
+                      <CardTitle>Fakultetlar</CardTitle>
+                      <CardDescription>
+                        Dasturlarni fakultetlarga bog&apos;lash uchun ro&apos;yxatni oldindan
+                        kiriting.
+                      </CardDescription>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={addFaculty}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Fakultet qo&apos;shish
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-6">
+                  {faculties.map((faculty, index) => (
+                    <div key={`faculty-${index}`} className="flex gap-2">
+                      <Input
+                        value={faculty}
+                        onChange={(event) => setFacultyAt(index, event.target.value)}
+                        placeholder={`Fakultet ${index + 1} nomi`}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground"
+                        onClick={() => removeFaculty(index)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
+              <Card className="gap-0">
+                <CardHeader className="border-b">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1">
+                      <CardTitle>Dasturlar</CardTitle>
+                      <CardDescription>
+                        Dasturlar grouped ko&apos;rinishda saqlanadi, har biri ichida bir nechta
+                        daraja tanlanishi mumkin.
+                      </CardDescription>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditingProgramIndex(null)
+                        setProgramDialogOpen(true)
+                      }}
+                    >
+                      <Plus className="mr-2 h-4 w-4" />
+                      Dastur qo&apos;shish
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-6">
+                  {programs.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                      Hozircha dastur qo&apos;shilmagan. Yuqoridagi tugma orqali dastur qo&apos;shing.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {programs.map((program, index) => (
+                        <ProgramGroupCard
+                          key={`${program.name}-${program.degrees.join('-')}-${index}`}
+                          program={program}
+                          onEdit={() => {
+                            setEditingProgramIndex(index)
+                            setProgramDialogOpen(true)
+                          }}
+                          onDelete={() =>
+                            setPrograms((current) =>
+                              current.filter((_, currentIndex) => currentIndex !== index)
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {customFieldDefinitions.length > 0 ? (
+                <Card className="gap-0">
+                  <CardHeader className="border-b">
+                    <CardTitle>Universitet maydonlari</CardTitle>
+                    <CardDescription>
+                      Settingsdagi `Xizmat yo&apos;nalishi = Universitet` va `Tur = Universitet`
+                      maydonlari shu yerda chiqadi.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-6">
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {customFieldDefinitions.map((field) => (
+                        <div key={field.id} className="space-y-2">
+                          <Label>
+                            {field.label}
+                            {field.required ? (
+                              <span className="ml-1 text-destructive">*</span>
+                            ) : null}
+                          </Label>
+                          <CustomFieldValueInput
+                            field={field}
+                            value={customFieldValues[field.id]}
+                            disabled={submitting}
+                            onChange={(value) =>
+                              setCustomFieldValues((current) => ({
+                                ...current,
+                                [field.id]: value,
+                              }))
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
+          </ScrollArea>
+
+          <DialogFooter className="border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-8">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Bekor qilish
             </Button>
             <Button type="submit" disabled={submitting || !canCreate}>
               Saqlash
             </Button>
-          </div>
+          </DialogFooter>
         </form>
 
         <ProgramGroupDialog

@@ -35,10 +35,19 @@ export type AuthenticatedContext = AuthContext & {
   db: WorkspaceScopedPrisma
 }
 
-type RouteHandler<T = unknown> = (
+type RouteContext<T = Record<string, never>> = {
+  params: Promise<T>
+}
+
+type AuthRoute<T = Record<string, never>> = {
+  (req: NextRequest): Promise<NextResponse>
+  (req: NextRequest, context: RouteContext<T>): Promise<NextResponse>
+}
+
+type RouteHandler<T = Record<string, never>> = (
   req: NextRequest,
   auth: AuthenticatedContext,
-  params?: T
+  params: T
 ) => Promise<NextResponse>
 
 type PublicRouteHandler = (req: NextRequest) => Promise<NextResponse>
@@ -49,8 +58,11 @@ interface AuthOptions {
   requiredPermission?: Permission
 }
 
-export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOptions) {
-  return async (req: NextRequest, context?: { params: Promise<T> }) => {
+export function withAuth<T = Record<string, never>>(
+  handler: RouteHandler<T>,
+  options?: AuthOptions
+): AuthRoute<T> {
+  return (async (req: NextRequest, context?: RouteContext<T>) => {
     const start = performance.now()
     let userId: string | undefined
     let response: NextResponse | undefined
@@ -107,7 +119,7 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
         }
       }
 
-      const params = context?.params ? await context.params : undefined
+      const params = context ? await context.params : ({} as T)
       const db = getIsolatedPrisma(auth.workspace.id)
 
       const authenticatedAuth: AuthenticatedContext = {
@@ -132,19 +144,19 @@ export function withAuth<T = unknown>(handler: RouteHandler<T>, options?: AuthOp
         userId,
       })
     }
-  }
+  }) as AuthRoute<T>
 }
 
-export function withOptionalAuth<T = unknown>(
-  handler: (req: NextRequest, auth: AuthContext | null, params?: T) => Promise<NextResponse>
-) {
-  return async (req: NextRequest, context?: { params: Promise<T> }) => {
+export function withOptionalAuth<T = Record<string, never>>(
+  handler: (req: NextRequest, auth: AuthContext | null, params: T) => Promise<NextResponse>
+): AuthRoute<T> {
+  return (async (req: NextRequest, context?: RouteContext<T>) => {
     const start = performance.now()
     let response: NextResponse | undefined
 
     try {
       const auth = await getAuth(req)
-      const params = context?.params ? await context.params : undefined
+      const params = context ? await context.params : ({} as T)
       response = await handler(req, auth, params)
       return response
     } catch (error) {
@@ -160,7 +172,7 @@ export function withOptionalAuth<T = unknown>(
         durationMs: duration,
       })
     }
-  }
+  }) as AuthRoute<T>
 }
 
 export function withPublic(handler: PublicRouteHandler, options?: { rateLimit?: { limit: number; windowSeconds: number } }) {

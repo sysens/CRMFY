@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
@@ -466,9 +467,12 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative w-full max-w-2xl h-full bg-background shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 border-l border-border">
+    <Sheet open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        className="w-full max-w-2xl border-l border-border bg-background p-0 shadow-2xl sm:max-w-2xl"
+      >
         <div className="h-16 bg-card border-b border-border flex items-center justify-between px-6 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-primary/10 rounded-lg text-primary">
@@ -831,7 +835,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   )
 }

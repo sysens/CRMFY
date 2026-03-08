@@ -14,7 +14,14 @@ import { DealPicker } from '@/components/ui/DealPicker'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { MultiMemberPicker } from '@/components/ui/MultiMemberPicker'
 import { Calendar } from '@/components/ui/calendar'
-import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import {
   Popover,
   PopoverContent,
@@ -30,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { validateTaskForm, hasValidationErrors, getFirstError } from '../utils/validation'
 import { toast } from 'sonner'
@@ -261,137 +269,250 @@ export function TaskCreateForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="border-b border-border px-4 py-3 bg-muted/50">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">
-            Vazifa nomi <span className="text-red-500">*</span>
-          </span>
-          <Input
-            ref={titleInputRef}
-            placeholder="Nima qilinishi kerak?"
-            value={form.title}
-            onChange={(e) => {
-              setForm((prev) => ({ ...prev, title: e.target.value }))
-              if (errors.title) setErrors(prev => ({ ...prev, title: undefined }))
-            }}
-            required
-            aria-invalid={!!errors.title}
-            aria-describedby={errors.title ? 'title-error' : undefined}
-            className={errors.title ? 'border-red-500' : ''}
-          />
-          {errors.title && (
-            <span id="title-error" className="text-xs text-red-500" role="alert">
-              {errors.title}
-            </span>
-          )}
+    <form
+      onSubmit={handleSubmit}
+      className="border-b border-border/60 bg-gradient-to-b from-background via-background to-muted/20"
+    >
+      <div className="space-y-4 px-4 py-4 md:px-5">
+        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+          <div className="space-y-1">
+            <h3 className="text-base font-semibold tracking-tight">Yangi vazifa</h3>
+            <p className="text-sm text-muted-foreground">
+              Vazifa tafsilotlarini, mas&apos;ullarni va eslatma vaqtini bir joyda belgilang.
+            </p>
+          </div>
+          <div className="inline-flex items-center rounded-lg border border-border/60 bg-card/70 px-3 py-2 text-xs text-muted-foreground shadow-xs">
+            Maydonlar mavjud oqim bilan ishlaydi, faqat ko&apos;rinish yangilandi.
+          </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Tavsif (ixtiyoriy)</span>
-          <Input
-            placeholder="Batafsil ma'lumot..."
-            value={form.description}
-            onChange={(e) => {
-              setForm((prev) => ({ ...prev, description: e.target.value }))
-              if (errors.description) setErrors(prev => ({ ...prev, description: undefined }))
-            }}
-            aria-invalid={!!errors.description}
-            aria-describedby={errors.description ? 'description-error' : undefined}
-            className={errors.description ? 'border-red-500' : ''}
-          />
-          {errors.description && (
-            <span id="description-error" className="text-xs text-red-500" role="alert">
-              {errors.description}
-            </span>
-          )}
-        </div>
-      </div>
-      
-      <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
-        <PresetDatePicker
-          label="Muddati"
-          required
-          value={form.dueDate}
-          onChange={(value) => {
-            setForm((prev) => ({ ...prev, dueDate: value }))
-          }}
-          error={errors.dueDate}
-          onErrorClear={() => setErrors(prev => ({ ...prev, dueDate: undefined }))}
-        />
-        <TimePicker
-          label="Vaqti"
-          value={form.dueTime}
-          onChange={(v) => setForm((prev) => ({ ...prev, dueTime: v }))}
-          error={errors.dueTime}
-          onErrorClear={() => setErrors(prev => ({ ...prev, dueTime: undefined }))}
-        />
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Turi</span>
-          <Select 
-            value={form.type} 
-            onValueChange={(v) => setForm((prev) => ({ ...prev, type: v as Task['type'] }))}
-          >
-            <SelectTrigger className="bg-background border-border">
-              <SelectValue placeholder="Tanlang" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="call">Qo'ng'iroq</SelectItem>
-              <SelectItem value="meet">Uchrashuv</SelectItem>
-              <SelectItem value="email">Email</SelectItem>
-              <SelectItem value="message">Xabar</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Kontakt (ixtiyoriy)</span>
-          <ContactPicker value={form.contact} onChange={(c) => setForm((prev) => ({ ...prev, contact: c }))} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Bitim (ixtiyoriy)</span>
-          <DealPicker value={form.deal} onChange={(d) => setForm((prev) => ({ ...prev, deal: d }))} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Mas'ul (ixtiyoriy)</span>
-          <MemberPicker value={form.owner} onChange={(o) => setForm((prev) => ({ ...prev, owner: o }))} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground font-medium">Ijrochilar (ixtiyoriy)</span>
-          <MultiMemberPicker value={form.assignees} onChange={(a) => setForm((prev) => ({ ...prev, assignees: a }))} />
-        </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mt-3">
-        <PresetDatePicker
-          label="Eslatma sanasi"
-          value={form.reminderDate}
-          onChange={(value) => {
-            setForm((prev) => ({ ...prev, reminderDate: value }))
-          }}
-          error={errors.reminderDate}
-          onErrorClear={() => setErrors(prev => ({ ...prev, reminderDate: undefined }))}
-        />
-        <TimePicker
-          label="Eslatma vaqti"
-          value={form.reminderTime}
-          onChange={(v) => setForm((prev) => ({ ...prev, reminderTime: v }))}
-          error={errors.reminderTime}
-          onErrorClear={() => setErrors(prev => ({ ...prev, reminderTime: undefined }))}
-        />
-      </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+            <CardHeader className="gap-1 border-b border-border/60 pb-4">
+              <CardTitle className="text-sm font-semibold md:text-base">
+                Asosiy ma&apos;lumotlar
+              </CardTitle>
+              <CardDescription>
+                Vazifa sarlavhasi, izoh va turini belgilang.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-5">
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Vazifa nomi <span className="text-red-500">*</span>
+                  </span>
+                  <Input
+                    ref={titleInputRef}
+                    placeholder="Nima qilinishi kerak?"
+                    value={form.title}
+                    onChange={(e) => {
+                      setForm((prev) => ({ ...prev, title: e.target.value }))
+                      if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }))
+                    }}
+                    required
+                    aria-invalid={!!errors.title}
+                    aria-describedby={errors.title ? 'title-error' : undefined}
+                    className={cn(
+                      'h-11 rounded-lg bg-background/90 shadow-none',
+                      errors.title && 'border-red-500'
+                    )}
+                  />
+                  {errors.title && (
+                    <span id="title-error" className="text-xs text-red-500" role="alert">
+                      {errors.title}
+                    </span>
+                  )}
+                </div>
 
-      <div className="flex items-center justify-end gap-2 mt-3">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
-          Bekor qilish
-        </Button>
-        <Button 
-          size="sm" 
-          type="submit" 
-          disabled={saving} 
-          className="bg-blue-600 hover:bg-blue-700 text-white"
-          aria-busy={saving}
-        >
-          {saving ? 'Saqlanmoqda...' : 'Vazifani saqlash'}
-        </Button>
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Turi
+                  </span>
+                  <Select
+                    value={form.type}
+                    onValueChange={(v) => setForm((prev) => ({ ...prev, type: v as Task['type'] }))}
+                  >
+                    <SelectTrigger className="h-11 rounded-lg border-border/70 bg-background/90 shadow-none">
+                      <SelectValue placeholder="Tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="call">Qo&apos;ng&apos;iroq</SelectItem>
+                      <SelectItem value="meet">Uchrashuv</SelectItem>
+                      <SelectItem value="email">Email</SelectItem>
+                      <SelectItem value="message">Xabar</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Tavsif
+                </span>
+                <Input
+                  placeholder="Batafsil ma'lumot..."
+                  value={form.description}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, description: e.target.value }))
+                    if (errors.description) {
+                      setErrors((prev) => ({ ...prev, description: undefined }))
+                    }
+                  }}
+                  aria-invalid={!!errors.description}
+                  aria-describedby={errors.description ? 'description-error' : undefined}
+                  className={cn(
+                    'h-11 rounded-lg bg-background/90 shadow-none',
+                    errors.description && 'border-red-500'
+                  )}
+                />
+                {errors.description && (
+                  <span id="description-error" className="text-xs text-red-500" role="alert">
+                    {errors.description}
+                  </span>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+            <CardHeader className="gap-1 border-b border-border/60 pb-4">
+              <CardTitle className="text-sm font-semibold md:text-base">
+                Muddat va eslatma
+              </CardTitle>
+              <CardDescription>
+                Vazifaning bajarilish muddati va eslatma vaqtini rejalashtiring.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5 pt-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <PresetDatePicker
+                  label="Muddati"
+                  required
+                  value={form.dueDate}
+                  onChange={(value) => {
+                    setForm((prev) => ({ ...prev, dueDate: value }))
+                  }}
+                  error={errors.dueDate}
+                  onErrorClear={() => setErrors((prev) => ({ ...prev, dueDate: undefined }))}
+                />
+                <TimePicker
+                  label="Vaqti"
+                  value={form.dueTime}
+                  onChange={(v) => setForm((prev) => ({ ...prev, dueTime: v }))}
+                  error={errors.dueTime}
+                  onErrorClear={() => setErrors((prev) => ({ ...prev, dueTime: undefined }))}
+                />
+              </div>
+
+              <Separator className="bg-border/60" />
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <PresetDatePicker
+                  label="Eslatma sanasi"
+                  value={form.reminderDate}
+                  onChange={(value) => {
+                    setForm((prev) => ({ ...prev, reminderDate: value }))
+                  }}
+                  error={errors.reminderDate}
+                  onErrorClear={() =>
+                    setErrors((prev) => ({ ...prev, reminderDate: undefined }))
+                  }
+                />
+                <TimePicker
+                  label="Eslatma vaqti"
+                  value={form.reminderTime}
+                  onChange={(v) => setForm((prev) => ({ ...prev, reminderTime: v }))}
+                  error={errors.reminderTime}
+                  onErrorClear={() =>
+                    setErrors((prev) => ({ ...prev, reminderTime: undefined }))
+                  }
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+            <CardHeader className="gap-1 border-b border-border/60 pb-4">
+              <CardTitle className="text-sm font-semibold md:text-base">Bog&apos;lanishlar</CardTitle>
+              <CardDescription>
+                Vazifani mijoz yoki bitim bilan bog&apos;lash uchun foydalaniladi.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Kontakt
+                </span>
+                <ContactPicker
+                  value={form.contact}
+                  onChange={(c) => setForm((prev) => ({ ...prev, contact: c }))}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Bitim
+                </span>
+                <DealPicker
+                  value={form.deal}
+                  onChange={(d) => setForm((prev) => ({ ...prev, deal: d }))}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+            <CardHeader className="gap-1 border-b border-border/60 pb-4">
+              <CardTitle className="text-sm font-semibold md:text-base">
+                Mas&apos;ullar va ijrochilar
+              </CardTitle>
+              <CardDescription>
+                Egasi va bajaruvchilarni belgilang, keyin vazifani saqlang.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Mas&apos;ul
+                </span>
+                <MemberPicker
+                  value={form.owner}
+                  onChange={(o) => setForm((prev) => ({ ...prev, owner: o }))}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Ijrochilar
+                </span>
+                <MultiMemberPicker
+                  value={form.assignees}
+                  onChange={(a) => setForm((prev) => ({ ...prev, assignees: a }))}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-card/70 shadow-xs">
+          <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Saqlashdan oldin tekshirish</p>
+              <p className="text-sm text-muted-foreground">
+                Muddati majburiy. Eslatma maydonlari ixtiyoriy va joriy pickerlar bilan ishlaydi.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+                Bekor qilish
+              </Button>
+              <Button type="submit" disabled={saving} aria-busy={saving} className="min-w-36">
+                {saving ? 'Saqlanmoqda...' : 'Vazifani saqlash'}
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
     </form>
   )

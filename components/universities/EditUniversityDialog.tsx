@@ -14,14 +14,23 @@ import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldVal
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -267,286 +276,318 @@ export function EditUniversityDialog({
 
   return (
     <Dialog open={Boolean(university)} onOpenChange={(open) => !open && onOpenChange(false)}>
-      <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Universitetni tahrirlash</DialogTitle>
-          <DialogDescription>
-            Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
-            qo'shimcha maydonlarni shu oynada boshqaring.
-          </DialogDescription>
+      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-6 py-5 sm:px-8">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-2">
+              <DialogTitle className="text-xl">Universitetni tahrirlash</DialogTitle>
+              <DialogDescription>
+                Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
+                qo&apos;shimcha maydonlarni shu oynada boshqaring.
+              </DialogDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant={university.isActive ? 'default' : 'secondary'}>
+                {university.isActive ? 'Faol' : 'Faol emas'}
+              </Badge>
+              <Badge variant="outline">{university.uniqueStudentCount ?? 0} talaba</Badge>
+              <Badge variant="outline">{university._count?.applications ?? 0} ariza</Badge>
+            </div>
+          </div>
         </DialogHeader>
 
-        <div className="space-y-6">
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={university.isActive ? 'default' : 'secondary'}>
-              {university.isActive ? 'Faol' : 'Faol emas'}
-            </Badge>
-            <Badge variant="outline">{university.uniqueStudentCount ?? 0} talaba</Badge>
-            <Badge variant="outline">{university._count?.applications ?? 0} ariza</Badge>
-          </div>
-
-          {formError ? (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {formError}
-            </div>
-          ) : null}
-
-          <form onSubmit={handleUniversitySubmit} className="space-y-4 rounded-lg border border-border p-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="edit-university-name">Nomi</Label>
-                <Input
-                  id="edit-university-name"
-                  value={formState.name}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, name: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-university-city">Shahar</Label>
-                <Input
-                  id="edit-university-city"
-                  value={formState.city}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, city: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-university-country">Mamlakat</Label>
-                <Input
-                  id="edit-university-country"
-                  value={formState.country}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, country: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-university-website">Veb-sayt</Label>
-                <Input
-                  id="edit-university-website"
-                  type="url"
-                  value={formState.website}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, website: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                />
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="edit-university-logo">Logo URL</Label>
-                <Input
-                  id="edit-university-logo"
-                  type="url"
-                  value={formState.logoUrl}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, logoUrl: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                />
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="edit-university-description">Tavsif</Label>
-                <Textarea
-                  id="edit-university-description"
-                  value={formState.description}
-                  onChange={(event) =>
-                    setFormState((current) => ({ ...current, description: event.target.value }))
-                  }
-                  disabled={!canEdit}
-                  rows={4}
-                />
-              </div>
-              <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3 md:col-span-2">
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-foreground">Faol holat</p>
-                  <p className="text-xs text-muted-foreground">
-                    Faol bo'lmagan universitet listda qoladi, lekin yangi oqimlarda cheklanadi.
-                  </p>
-                </div>
-                <Switch
-                  checked={formState.isActive}
-                  onCheckedChange={(checked) =>
-                    setFormState((current) => ({ ...current, isActive: checked }))
-                  }
-                  disabled={!canEdit}
-                />
-              </div>
-            </div>
-
-            {customFieldDefinitions.length > 0 ? (
-              <div className="space-y-4 border-t border-border pt-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">Universitet maydonlari</h3>
-                  <p className="text-xs text-muted-foreground">
-                    `Universitet` yo'nalishi uchun yaratilgan custom fieldlar shu yerda saqlanadi.
-                  </p>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {customFieldDefinitions.map((field) => (
-                    <div key={field.id} className="space-y-2">
-                      <Label>
-                        {field.label}
-                        {field.required ? <span className="ml-1 text-destructive">*</span> : null}
-                      </Label>
-                      <CustomFieldValueInput
-                        field={field}
-                        value={customFieldValues[field.id]}
-                        disabled={!canEdit || savingUniversity}
-                        onChange={(value) =>
-                          setCustomFieldValues((current) => ({
-                            ...current,
-                            [field.id]: value,
-                          }))
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-6 px-6 py-6 sm:px-8">
+            {formError ? (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {formError}
               </div>
             ) : null}
 
-            <div className="flex justify-end gap-3">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Yopish
-              </Button>
-              {canEdit ? <Button type="submit" disabled={savingUniversity}>Saqlash</Button> : null}
-            </div>
-          </form>
+            <form id="edit-university-form" onSubmit={handleUniversitySubmit}>
+              <Card className="gap-0">
+                <CardHeader className="border-b">
+                  <CardTitle>Karta va holat</CardTitle>
+                  <CardDescription>
+                    Universitetning asosiy ma&apos;lumotlari va custom maydonlarini yangilang.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6 pt-6">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-university-name">Nomi</Label>
+                      <Input
+                        id="edit-university-name"
+                        value={formState.name}
+                        onChange={(event) =>
+                          setFormState((current) => ({ ...current, name: event.target.value }))
+                        }
+                        disabled={!canEdit}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-university-city">Shahar</Label>
+                      <Input
+                        id="edit-university-city"
+                        value={formState.city}
+                        onChange={(event) =>
+                          setFormState((current) => ({ ...current, city: event.target.value }))
+                        }
+                        disabled={!canEdit}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-university-country">Mamlakat</Label>
+                      <Input
+                        id="edit-university-country"
+                        value={formState.country}
+                        onChange={(event) =>
+                          setFormState((current) => ({ ...current, country: event.target.value }))
+                        }
+                        disabled={!canEdit}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-university-website">Veb-sayt</Label>
+                      <Input
+                        id="edit-university-website"
+                        type="url"
+                        value={formState.website}
+                        onChange={(event) =>
+                          setFormState((current) => ({ ...current, website: event.target.value }))
+                        }
+                        disabled={!canEdit}
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="edit-university-logo">Logo URL</Label>
+                      <Input
+                        id="edit-university-logo"
+                        type="url"
+                        value={formState.logoUrl}
+                        onChange={(event) =>
+                          setFormState((current) => ({ ...current, logoUrl: event.target.value }))
+                        }
+                        disabled={!canEdit}
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="edit-university-description">Tavsif</Label>
+                      <Textarea
+                        id="edit-university-description"
+                        value={formState.description}
+                        onChange={(event) =>
+                          setFormState((current) => ({
+                            ...current,
+                            description: event.target.value,
+                          }))
+                        }
+                        disabled={!canEdit}
+                        rows={4}
+                      />
+                    </div>
+                  </div>
 
-          <section className="space-y-4 rounded-lg border border-border p-4">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Fakultetlar</h3>
-              <p className="text-xs text-muted-foreground">
-                Fakultetlar program mapping uchun ishlatiladi.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              {faculties.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
-                  Hozircha fakultet yo'q.
-                </div>
-              ) : (
-                faculties.map((faculty) => (
-                  <div key={faculty.id} className="flex gap-2">
-                    <Input
-                      value={facultyEdits[faculty.id] ?? faculty.name}
-                      onChange={(event) =>
-                        setFacultyEdits((current) => ({
-                          ...current,
-                          [faculty.id]: event.target.value,
-                        }))
+                  <div className="flex flex-col gap-4 rounded-xl border bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">Faol holat</p>
+                      <p className="text-xs text-muted-foreground">
+                        Faol bo&apos;lmagan universitet listda qoladi, lekin yangi oqimlarda
+                        cheklanadi.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={formState.isActive}
+                      onCheckedChange={(checked) =>
+                        setFormState((current) => ({ ...current, isActive: checked }))
                       }
                       disabled={!canEdit}
                     />
-                    {canEdit ? (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={savingFacultyId === faculty.id}
-                          onClick={() => handleFacultySave(faculty)}
-                        >
-                          Saqlash
-                        </Button>
-                        {canDelete ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="text-destructive hover:text-destructive"
-                            disabled={deletingFacultyId === faculty.id}
-                            onClick={() => handleFacultyDelete(faculty.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        ) : null}
-                      </>
-                    ) : null}
                   </div>
-                ))
-              )}
-            </div>
 
-            {canEdit ? (
-              <div className="flex gap-2 border-t border-border pt-4">
-                <Input
-                  value={newFacultyName}
-                  onChange={(event) => setNewFacultyName(event.target.value)}
-                  placeholder="Yangi fakultet nomi"
-                />
-                <Button type="button" disabled={addingFaculty} onClick={handleAddFacultyClick}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Qo'shish
-                </Button>
-              </div>
-            ) : null}
-          </section>
+                  {customFieldDefinitions.length > 0 ? (
+                    <div className="space-y-4 border-t pt-6">
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-semibold text-foreground">
+                          Universitet maydonlari
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          `Universitet` yo&apos;nalishi uchun yaratilgan custom fieldlar shu yerda
+                          saqlanadi.
+                        </p>
+                      </div>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {customFieldDefinitions.map((field) => (
+                          <div key={field.id} className="space-y-2">
+                            <Label>
+                              {field.label}
+                              {field.required ? (
+                                <span className="ml-1 text-destructive">*</span>
+                              ) : null}
+                            </Label>
+                            <CustomFieldValueInput
+                              field={field}
+                              value={customFieldValues[field.id]}
+                              disabled={!canEdit || savingUniversity}
+                              onChange={(value) =>
+                                setCustomFieldValues((current) => ({
+                                  ...current,
+                                  [field.id]: value,
+                                }))
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </form>
 
-          <section className="space-y-4 rounded-lg border border-border p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Dasturlar</h3>
-                <p className="text-xs text-muted-foreground">
-                  Bir xil dastur bir nechta darajaga biriktirilishi mumkin; edit oynada ular grouped ko'rinishda boshqariladi.
-                </p>
-              </div>
-              {canEdit ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditingProgramId(null)
-                    setProgramDialogOpen(true)
-                  }}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  Dastur qo'shish
-                </Button>
-              ) : null}
-            </div>
-
-            {groupedPrograms.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
-                Hozircha dastur yo'q.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {groupedPrograms.map((program) => (
-                  <ProgramGroupCard
-                    key={program.id}
-                    program={program}
-                    onEdit={
-                      canEdit
-                        ? () => {
-                            setEditingProgramId(program.id)
-                            setProgramDialogOpen(true)
+            <Card className="gap-0">
+              <CardHeader className="border-b">
+                <CardTitle>Fakultetlar</CardTitle>
+                <CardDescription>Fakultetlar program mapping uchun ishlatiladi.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-6">
+                {faculties.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                    Hozircha fakultet yo&apos;q.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {faculties.map((faculty) => (
+                      <div key={faculty.id} className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          value={facultyEdits[faculty.id] ?? faculty.name}
+                          onChange={(event) =>
+                            setFacultyEdits((current) => ({
+                              ...current,
+                              [faculty.id]: event.target.value,
+                            }))
                           }
-                        : undefined
-                    }
-                    onDelete={
-                      canDelete
-                        ? () =>
-                            void handleDeleteProgramGroup(
-                              program.id,
-                              program.sourcePrograms.map((item) => item.id)
-                            )
-                        : undefined
-                    }
-                    deleteDisabled={deletingProgramGroupId === program.id}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+                          disabled={!canEdit}
+                        />
+                        {canEdit ? (
+                          <div className="flex shrink-0 gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={savingFacultyId === faculty.id}
+                              onClick={() => handleFacultySave(faculty)}
+                            >
+                              Saqlash
+                            </Button>
+                            {canDelete ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="text-destructive hover:text-destructive"
+                                disabled={deletingFacultyId === faculty.id}
+                                onClick={() => handleFacultyDelete(faculty.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {canEdit ? (
+                  <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row">
+                    <Input
+                      value={newFacultyName}
+                      onChange={(event) => setNewFacultyName(event.target.value)}
+                      placeholder="Yangi fakultet nomi"
+                    />
+                    <Button type="button" disabled={addingFaculty} onClick={handleAddFacultyClick}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Qo&apos;shish
+                    </Button>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+
+            <Card className="gap-0">
+              <CardHeader className="border-b">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="space-y-1">
+                    <CardTitle>Dasturlar</CardTitle>
+                    <CardDescription>
+                      Bir xil dastur bir nechta darajaga biriktirilishi mumkin; edit oynada ular
+                      grouped ko&apos;rinishda boshqariladi.
+                    </CardDescription>
+                  </div>
+                  {canEdit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditingProgramId(null)
+                        setProgramDialogOpen(true)
+                      }}
+                    >
+                      <Plus className="mr-2 h-4 w-4" />
+                      Dastur qo&apos;shish
+                    </Button>
+                  ) : null}
+                </div>
+              </CardHeader>
+              <CardContent className="pt-6">
+                {groupedPrograms.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                    Hozircha dastur yo&apos;q.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groupedPrograms.map((program) => (
+                      <ProgramGroupCard
+                        key={program.id}
+                        program={program}
+                        onEdit={
+                          canEdit
+                            ? () => {
+                                setEditingProgramId(program.id)
+                                setProgramDialogOpen(true)
+                              }
+                            : undefined
+                        }
+                        onDelete={
+                          canDelete
+                            ? () =>
+                                void handleDeleteProgramGroup(
+                                  program.id,
+                                  program.sourcePrograms.map((item) => item.id)
+                                )
+                            : undefined
+                        }
+                        deleteDisabled={deletingProgramGroupId === program.id}
+                      />
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </ScrollArea>
+
+        <DialogFooter className="border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-8">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Yopish
+          </Button>
+          {canEdit ? (
+            <Button form="edit-university-form" type="submit" disabled={savingUniversity}>
+              Saqlash
+            </Button>
+          ) : null}
+        </DialogFooter>
 
         <ProgramGroupDialog
           open={programDialogOpen}

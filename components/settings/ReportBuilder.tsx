@@ -21,9 +21,18 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
 import {
   Select,
   SelectContent,
@@ -32,6 +41,14 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import {
+  Table as DataTable,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
@@ -419,6 +436,10 @@ export default function ReportBuilder() {
       ),
     [pipelines]
   )
+  const selectedStage = useMemo(
+    () => stageOptions.find((stage) => stage.id === filters.stageId) || null,
+    [filters.stageId, stageOptions]
+  )
 
   useEffect(() => {
     if (form.entity !== 'deals') {
@@ -533,16 +554,33 @@ export default function ReportBuilder() {
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <BarChart3 className="w-5 h-5" />
-              Hisobot Builder
-            </CardTitle>
-            <CardDescription>Maxsus hisobotlar yaratish va tahlil qilish</CardDescription>
+      <Card className="border-border/80 shadow-sm">
+        <CardHeader className="flex flex-col gap-4 border-b border-border/60 pb-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <BarChart3 className="h-5 w-5 text-primary" />
+                Hisobot Builder
+              </CardTitle>
+              <CardDescription className="mt-1 max-w-2xl">
+                Maxsus hisobotlar yarating, ularni qayta ishlating va tanlangan
+                segmentlar bo&apos;yicha tezda natija oling.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary" className="rounded-full px-3 py-1">
+                {reports.length} ta hisobot
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                {reports.filter((report) => report.isPublic).length} ta ochiq
+              </Badge>
+              <Badge variant="outline" className="rounded-full px-3 py-1">
+                {reports.filter((report) => report.lastRunAt).length} ta ishga tushirilgan
+              </Badge>
+            </div>
           </div>
           <Button
+            className="rounded-2xl"
             onClick={() => {
               setEditingReport(null)
               setIsDialogOpen(true)
@@ -552,76 +590,102 @@ export default function ReportBuilder() {
             Yangi hisobot
           </Button>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-6">
           {isLoading ? (
-            <div className="flex items-center justify-center py-8">
+            <div className="flex items-center justify-center py-16">
               <Loader2 className="w-6 h-6 animate-spin" />
             </div>
           ) : reports.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <BarChart3 className="w-12 h-12 mx-auto mb-4 opacity-20" />
-              <p>Hisobotlar topilmadi</p>
-              <p className="text-sm">Yangi hisobot yaratib, ma'lumotlarni tahlil qilishni boshlang</p>
+            <div className="rounded-3xl border border-dashed border-border/80 bg-muted/20 px-6 py-16 text-center text-muted-foreground">
+              <BarChart3 className="mx-auto mb-4 h-12 w-12 opacity-20" />
+              <p className="text-base font-medium text-foreground">Hisobotlar topilmadi</p>
+              <p className="mt-1 text-sm">
+                Yangi hisobot yaratib, ma&apos;lumotlarni tahlil qilishni boshlang.
+              </p>
             </div>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid gap-4 xl:grid-cols-2">
               {reports.map((report) => {
                 const TypeIcon = REPORT_TYPES.find((item) => item.value === report.type)?.icon || Table
                 return (
                   <div
                     key={report.id}
-                    className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50"
+                    className="rounded-3xl border border-border/80 bg-card/70 p-5 shadow-sm transition-colors hover:bg-accent/25"
                   >
-                    <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 rounded-full bg-blue-100 dark:bg-blue-900 flex items-center justify-center">
-                        <TypeIcon className="w-5 h-5 text-blue-600" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="font-medium">{report.name}</p>
-                          {report.isPublic ? <Badge variant="secondary">Ochiq</Badge> : null}
+                    <div className="flex flex-col gap-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start gap-4">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                            <TypeIcon className="h-5 w-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-base font-semibold text-foreground">{report.name}</p>
+                              {report.isPublic ? (
+                                <Badge variant="secondary" className="rounded-full px-2.5 py-0.5">
+                                  Ochiq
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {report.description || 'Tavsif qo‘shilmagan'}
+                            </p>
+                          </div>
                         </div>
-                        {report.description ? (
-                          <p className="text-sm text-muted-foreground">{report.description}</p>
-                        ) : null}
-                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                          <span>{ENTITY_OPTIONS.find((item) => item.value === report.config.entity)?.label}</span>
-                          <span>•</span>
-                          <span>{REPORT_TYPES.find((item) => item.value === report.type)?.label}</span>
-                          {report.lastRunAt ? (
-                            <>
-                              <span>•</span>
-                              <span>
-                                Oxirgi ishga tushirish: {new Date(report.lastRunAt).toLocaleDateString('uz')}
-                              </span>
-                            </>
-                          ) : null}
-                        </div>
+                        <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[11px]">
+                          {REPORT_TYPES.find((item) => item.value === report.type)?.label}
+                        </Badge>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleRun(report.id)}
-                        disabled={running}
-                      >
-                        {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                        <span className="ml-1 hidden sm:inline">Ishga tushirish</span>
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => {
-                          setEditingReport(report)
-                          setIsDialogOpen(true)
-                        }}
-                      >
-                        <Settings className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => void handleDelete(report.id)}>
-                        <Trash2 className="w-4 h-4 text-destructive" />
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <Badge variant="outline" className="rounded-full px-2.5 py-1">
+                          {ENTITY_OPTIONS.find((item) => item.value === report.config.entity)?.label}
+                        </Badge>
+                        <span>{report.config.columns?.length || 0} ta ustun</span>
+                        <span>{new Date(report.createdAt).toLocaleDateString('uz-UZ')}</span>
+                        <span>
+                          {report.lastRunAt
+                            ? `Oxirgi ishga tushirish: ${new Date(report.lastRunAt).toLocaleDateString('uz-UZ')}`
+                            : 'Hali ishga tushirilmagan'}
+                        </span>
+                      </div>
+                      <Separator />
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="rounded-2xl"
+                          onClick={() => void handleRun(report.id)}
+                          disabled={running}
+                        >
+                          {running ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <Play className="mr-2 h-4 w-4" />
+                          )}
+                          Ishga tushirish
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-2xl"
+                          onClick={() => {
+                            setEditingReport(report)
+                            setIsDialogOpen(true)
+                          }}
+                        >
+                          <Settings className="mr-2 h-4 w-4" />
+                          Tahrirlash
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-2xl text-destructive hover:text-destructive"
+                          onClick={() => void handleDelete(report.id)}
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" />
+                          O‘chirish
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 )
@@ -631,19 +695,24 @@ export default function ReportBuilder() {
         </CardContent>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
-            <DialogHeader>
+          <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-2xl">
+            <DialogHeader className="border-b border-border/70 px-6 py-5">
               <DialogTitle>{editingReport ? 'Hisobotni tahrirlash' : 'Yangi hisobot'}</DialogTitle>
+              <DialogDescription>
+                Hisobot konfiguratsiyasini bosqichma-bosqich sozlang: asosiy ma&apos;lumotlar,
+                ustunlar va filterlar.
+              </DialogDescription>
             </DialogHeader>
 
-            <Tabs defaultValue="general" className="flex-1 overflow-y-auto">
-              <TabsList className="grid w-full grid-cols-3">
+            <Tabs defaultValue="general" className="flex flex-1 flex-col overflow-hidden px-6 py-5">
+              <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-muted/60 p-1">
                 <TabsTrigger value="general">Asosiy</TabsTrigger>
                 <TabsTrigger value="columns">Ustunlar</TabsTrigger>
                 <TabsTrigger value="filters">Filterlar</TabsTrigger>
               </TabsList>
 
-              <TabsContent value="general" className="space-y-4 mt-4">
+              <ScrollArea className="mt-5 flex-1 pr-1">
+              <TabsContent value="general" className="mt-0 space-y-4">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label>Hisobot nomi *</Label>
@@ -723,7 +792,7 @@ export default function ReportBuilder() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="columns" className="mt-4">
+              <TabsContent value="columns" className="mt-0">
                 <div className="space-y-2">
                   <Label>Hisobotda ko'rsatiladigan ustunlar</Label>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-2 p-4 border rounded-lg">
@@ -743,7 +812,7 @@ export default function ReportBuilder() {
                 </div>
               </TabsContent>
 
-              <TabsContent value="filters" className="mt-4">
+              <TabsContent value="filters" className="mt-0">
                 {form.entity !== 'deals' ? (
                   <div className="rounded-lg border p-4 text-sm text-muted-foreground">
                     Soddalashtirilgan filterlar hozircha bitim hisobotlari uchun yoqilgan.
@@ -840,13 +909,41 @@ export default function ReportBuilder() {
                           </Select>
                         </div>
                       ) : null}
+
+                      <div className="grid gap-3 md:grid-cols-3">
+                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                            Xizmat turi
+                          </p>
+                          <p className="mt-2 text-sm font-medium">
+                            {selectedServiceType?.name || 'Barchasi'}
+                          </p>
+                        </div>
+                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                            Universitet
+                          </p>
+                          <p className="mt-2 text-sm font-medium">
+                            {universities.find((item) => item.id === filters.universityId)?.name || 'Barchasi'}
+                          </p>
+                        </div>
+                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                            Bosqich
+                          </p>
+                          <p className="mt-2 text-sm font-medium">
+                            {selectedStage ? `${selectedStage.pipelineName} / ${selectedStage.name}` : 'Barchasi'}
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}
               </TabsContent>
+              </ScrollArea>
             </Tabs>
 
-            <DialogFooter className="border-t pt-4">
+            <DialogFooter className="border-t border-border/70 px-6 py-4">
               <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
                 Bekor qilish
               </Button>
@@ -860,11 +957,14 @@ export default function ReportBuilder() {
       </Card>
 
       <Dialog open={showResults} onOpenChange={setShowResults}>
-        <DialogContent className="max-w-4xl max-h-[80vh] overflow-hidden flex flex-col">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[84vh] max-w-5xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-2xl">
+          <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Hisobot natijalari</DialogTitle>
+            <DialogDescription>
+              Ishga tushirilgan hisobot natijasi. Jadvalda faqat birinchi 100 ta qator ko‘rsatiladi.
+            </DialogDescription>
           </DialogHeader>
-          <div className="flex-1 overflow-auto">
+          <div className="flex-1 overflow-hidden px-6 py-5">
             {runResult && runResult.data.length > 0 ? (
               (() => {
                 const config = runResult.report.config
@@ -878,37 +978,56 @@ export default function ReportBuilder() {
                 )
 
                 return (
-                  <table className="w-full text-sm border-collapse">
-                    <thead className="bg-muted sticky top-0">
-                      <tr>
-                        {columnLabels.map((label) => (
-                          <th key={label} className="text-left p-2 border font-medium">
-                            {label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {runResult.data.slice(0, 100).map((row, rowIndex) => (
-                        <tr key={`${rowIndex}-${columns.join(':')}`} className="border-b hover:bg-muted/50">
-                          {columns.map((field) => (
-                            <td key={`${rowIndex}-${field}`} className="p-2 border">
-                              {formatCellValue(getNestedValue(row, field))}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <Card className="flex h-full flex-col border-border/80 shadow-sm">
+                    <CardHeader className="border-b border-border/70 pb-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <CardTitle className="text-base">Natijalar jadvali</CardTitle>
+                          <CardDescription>
+                            {runResult.data.length} ta yozuv topildi, birinchi 100 tasi ko‘rsatilmoqda.
+                          </CardDescription>
+                        </div>
+                        <Badge variant="outline" className="rounded-full px-3 py-1">
+                          {columnLabels.length} ta ustun
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="min-h-0 flex-1 p-0">
+                      <ScrollArea className="h-[52vh]">
+                        <DataTable>
+                          <TableHeader className="sticky top-0 z-10 bg-muted/60 backdrop-blur">
+                            <TableRow>
+                              {columnLabels.map((label) => (
+                                <TableHead key={label} className="whitespace-nowrap px-4 py-3 font-semibold">
+                                  {label}
+                                </TableHead>
+                              ))}
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {runResult.data.slice(0, 100).map((row, rowIndex) => (
+                              <TableRow key={`${rowIndex}-${columns.join(':')}`}>
+                                {columns.map((field) => (
+                                  <TableCell key={`${rowIndex}-${field}`} className="px-4 py-3 align-top">
+                                    {formatCellValue(getNestedValue(row, field))}
+                                  </TableCell>
+                                ))}
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </DataTable>
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
                 )
               })()
             ) : (
-              <div className="text-center py-8 text-muted-foreground">
+              <div className="flex h-full items-center justify-center rounded-3xl border border-dashed border-border/80 bg-muted/20 py-12 text-center text-muted-foreground">
                 {runResult?.data.length === 0 ? "Ma'lumotlar topilmadi" : 'Hisobotni ishga tushiring'}
               </div>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="border-t border-border/70 px-6 py-4">
             <Button variant="outline" onClick={() => setShowResults(false)}>
               Yopish
             </Button>

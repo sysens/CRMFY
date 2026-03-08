@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
@@ -209,18 +210,6 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     void loadLeadStages()
   }, [])
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        attemptClose()
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [hasUnsavedChanges, formData, customFieldValues, serviceTypeId, universityId, facultyId, programDegree, programId, newStageName, leadStages, serviceTypes])
-
   const handleCreateStage = async () => {
     const stageName = newStageName.trim()
     if (!stageName) {
@@ -300,9 +289,15 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="absolute inset-0" onClick={attemptClose} />
-      <div className="relative bg-card w-full max-w-2xl max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 border border-border flex flex-col">
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && attemptClose()}>
+      <DialogContent
+        showCloseButton={false}
+        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden border-border/80 bg-card p-0 shadow-2xl"
+        onEscapeKeyDown={(event) => {
+          event.preventDefault()
+          attemptClose()
+        }}
+      >
         <div className="p-6 border-b border-border flex items-center justify-between bg-muted/50">
           <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
           <Button variant="ghost" size="icon" onClick={attemptClose} className="rounded-full hover:bg-muted">
@@ -542,7 +537,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
