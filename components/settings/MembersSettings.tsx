@@ -6,6 +6,7 @@ import { Role } from '@prisma/client'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { api } from '@/lib/client/api'
 
 interface CustomRole {
@@ -417,10 +419,14 @@ const MembersSettings = () => {
       </CardHeader>
       <CardContent className="space-y-6">
         {canCreateMembers && (
-          <div className="rounded-lg border border-border bg-muted p-4 space-y-4">
-            <div className="text-sm font-medium text-foreground">Yangi a&apos;zo taklif qilish</div>
-            <div className="flex flex-wrap gap-3 items-end">
-              <div className="space-y-1 flex-1 min-w-[220px]">
+          <Card className="border-border/70 bg-muted/20 shadow-none">
+            <CardHeader className="pb-4">
+              <CardTitle className="text-base">Yangi a&apos;zo taklif qilish</CardTitle>
+              <CardDescription>Email, rol va kerak bo&apos;lsa filialni biriktirib taklif yuboring.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_220px_220px_176px_auto]">
+                <div className="space-y-1">
                 <Label htmlFor="invite-email">Email manzili</Label>
                 <Input
                   id="invite-email"
@@ -431,38 +437,38 @@ const MembersSettings = () => {
                 />
               </div>
 
-              <div className="space-y-1 min-w-[220px]">
-                <Label htmlFor="invite-role">Rol</Label>
-                <Select value={inviteRoleSelection} onValueChange={setInviteRoleSelection}>
-                  <SelectTrigger id="invite-role">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="admin">Admin</SelectItem>
-                    {selectableCustomRoles.map((r) => (
-                      <SelectItem key={r.id} value={`role:${r.id}`}>
-                        {r.name}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {inviteRoleSelection === NEW_ROLE_VALUE && (
-                <div className="space-y-1 min-w-[220px]">
-                  <Label htmlFor="invite-new-role">Yangi rol nomi</Label>
-                  <Input
-                    id="invite-new-role"
-                    value={inviteNewRoleName}
-                    onChange={(e) => setInviteNewRoleName(e.target.value)}
-                    placeholder="Masalan: operator"
-                  />
+                <div className="space-y-1">
+                  <Label htmlFor="invite-role">Rol</Label>
+                  <Select value={inviteRoleSelection} onValueChange={setInviteRoleSelection}>
+                    <SelectTrigger id="invite-role">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="admin">Admin</SelectItem>
+                      {selectableCustomRoles.map((r) => (
+                        <SelectItem key={r.id} value={`role:${r.id}`}>
+                          {r.name}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
-              )}
 
-              {workspaceHasBranches && (
-                <div className="space-y-1 w-44">
+                {inviteRoleSelection === NEW_ROLE_VALUE && (
+                  <div className="space-y-1">
+                    <Label htmlFor="invite-new-role">Yangi rol nomi</Label>
+                    <Input
+                      id="invite-new-role"
+                      value={inviteNewRoleName}
+                      onChange={(e) => setInviteNewRoleName(e.target.value)}
+                      placeholder="Masalan: operator"
+                    />
+                  </div>
+                )}
+
+                {workspaceHasBranches && (
+                  <div className="space-y-1">
                   <Label>Filial</Label>
                   <Select value={inviteBranchId} onValueChange={(v) => { setInviteBranchId(v); void fetchDeptsForBranch(v); setInviteDeptId('none') }}>
                     <SelectTrigger>
@@ -475,11 +481,11 @@ const MembersSettings = () => {
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
-              )}
+                  </div>
+                )}
 
-              {workspaceHasBranches && (
-                <div className="space-y-1 w-44">
+                {workspaceHasBranches && (
+                  <div className="space-y-1">
                   <Label>Bo&apos;lim</Label>
                   <Select value={inviteDeptId} onValueChange={setInviteDeptId} disabled={inviteBranchId === 'none'}>
                     <SelectTrigger>
@@ -492,17 +498,19 @@ const MembersSettings = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                  </div>
+                )}
+
+                <div className="flex items-end">
+                  <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim()} className="w-full gap-2 sm:w-auto">
+                    {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                    Taklif qilish
+                  </Button>
                 </div>
-              )}
+              </div>
 
-              <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim()} className="bg-blue-600 hover:bg-blue-700 text-white">
-                {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
-                <span className="ml-2">Taklif qilish</span>
-              </Button>
-            </div>
-
-            {lastInviteLink && (
-              <div className="rounded-md border border-emerald-200 dark:border-emerald-900/30 bg-emerald-50 dark:bg-emerald-900/20 p-4">
+              {lastInviteLink && (
+                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4">
                 <div className="flex flex-col gap-2">
                   <p className="text-sm text-emerald-800 dark:text-emerald-400 font-medium">Foydalanuvchi muvaffaqiyatli taklif qilindi!</p>
                   <p className="text-xs text-emerald-600 dark:text-emerald-500">Agar email bormasa, ushbu havolani foydalanuvchiga yuboring:</p>
@@ -521,100 +529,135 @@ const MembersSettings = () => {
                     </Button>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         )}
 
         {error && (
-          <div className="rounded-md border border-red-200 dark:border-red-900/30 bg-red-50 dark:bg-red-900/20 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+          <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
             {error}
           </div>
         )}
 
-        <div className="space-y-3">
-          <div className="text-sm font-medium text-foreground">Ish maydoni a&apos;zolari</div>
+        <Card className="border-border/70 bg-card/95 shadow-none">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-base">Ish maydoni a&apos;zolari</CardTitle>
+                <CardDescription>Rollar, filiallar va kirish darajasini shu yerdan boshqaring.</CardDescription>
+              </div>
+              <Badge variant="secondary">{members.length} ta a&apos;zo</Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
           {loading ? (
             <div className="flex items-center gap-2 text-muted-foreground text-sm py-4">
               <Loader2 className="h-4 w-4 animate-spin" /> A&apos;zolar yuklanmoqda...
             </div>
           ) : (
-            <div className="divide-y divide-border rounded-lg border border-border">
-              {members.map((member) => (
-                <div key={member.id} className="flex items-center justify-between p-4 bg-card first:rounded-t-lg last:rounded-b-lg">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground">{member.user.name || 'Nomsiz foydalanuvchi'}</span>
-                      {getRoleIcon(member.role)}
-                      <span className="text-xs text-muted-foreground">({getMemberRoleName(member)})</span>
-                    </div>
-                    <div className="text-sm text-muted-foreground">{member.user.email}</div>
-                    {workspaceHasBranches && (
-                      <div className="flex gap-2 mt-1">
-                        <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
-                          {member.branch?.name || 'Filial tanlanmagan'}
-                        </span>
-                        <span className="text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">
-                          {member.department?.name || "Bo'lim tanlanmagan"}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+            <div className="overflow-hidden rounded-lg border border-border/70">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Foydalanuvchi</TableHead>
+                    <TableHead>Rol</TableHead>
+                    {workspaceHasBranches ? <TableHead>Filial / Bo&apos;lim</TableHead> : null}
+                    <TableHead className="w-[360px] text-right">Amallar</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {members.map((member) => (
+                    <TableRow key={member.id}>
+                      <TableCell className="align-top">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-foreground">{member.user.name || 'Nomsiz foydalanuvchi'}</span>
+                            {getRoleIcon(member.role)}
+                            <Badge variant="outline" className="font-normal">
+                              {getMemberRoleName(member)}
+                            </Badge>
+                          </div>
+                          <div className="text-sm text-muted-foreground">{member.user.email}</div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="align-top">
+                        <Badge variant={member.role === Role.admin ? 'default' : 'secondary'}>
+                          {member.role === Role.admin ? 'Admin' : 'Custom'}
+                        </Badge>
+                      </TableCell>
+                      {workspaceHasBranches ? (
+                        <TableCell className="align-top">
+                          <div className="flex flex-wrap gap-2">
+                            <Badge variant="secondary">{member.branch?.name || 'Filial tanlanmagan'}</Badge>
+                            <Badge variant="outline">{member.department?.name || "Bo'lim tanlanmagan"}</Badge>
+                          </div>
+                        </TableCell>
+                      ) : null}
+                      <TableCell className="align-top">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Select
+                            value={getMemberRoleSelectValue(member)}
+                            onValueChange={(v) => { void handleRoleChange(member, v) }}
+                            disabled={!canEditMembers}
+                          >
+                            <SelectTrigger className="h-9 w-[220px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="admin">Admin</SelectItem>
+                              <SelectItem value={UNASSIGNED_ROLE_VALUE}>Rol biriktirilmagan</SelectItem>
+                              {selectableCustomRoles.map((r) => (
+                                <SelectItem key={r.id} value={`role:${r.id}`}>
+                                  {r.name}
+                                </SelectItem>
+                              ))}
+                              <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                            </SelectContent>
+                          </Select>
 
-                  <div className="flex items-center gap-3">
-                    <Select
-                      value={getMemberRoleSelectValue(member)}
-                      onValueChange={(v) => { void handleRoleChange(member, v) }}
-                      disabled={!canEditMembers}
-                    >
-                      <SelectTrigger className="w-48 h-8">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="admin">Admin</SelectItem>
-                        <SelectItem value={UNASSIGNED_ROLE_VALUE}>Rol biriktirilmagan</SelectItem>
-                        {selectableCustomRoles.map((r) => (
-                          <SelectItem key={r.id} value={`role:${r.id}`}>
-                            {r.name}
-                          </SelectItem>
-                        ))}
-                        <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
-                      </SelectContent>
-                    </Select>
+                          {workspaceHasBranches && (
+                            <Select
+                              value={member.branchId || 'none'}
+                              onValueChange={(v) => { void handleUpdateMember(member.id, { branchId: v === 'none' ? null : v, departmentId: null }) }}
+                              disabled={!canEditMembers}
+                            >
+                              <SelectTrigger className="h-9 w-[180px]">
+                                <SelectValue placeholder="Filial" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">Filial yo&apos;q</SelectItem>
+                                {branches.map((b) => (
+                                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
 
-                    {workspaceHasBranches && (
-                      <Select
-                        value={member.branchId || 'none'}
-                        onValueChange={(v) => { void handleUpdateMember(member.id, { branchId: v === 'none' ? null : v, departmentId: null }) }}
-                        disabled={!canEditMembers}
-                      >
-                        <SelectTrigger className="w-36 h-8">
-                          <SelectValue placeholder="Filial" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Filial yo&apos;q</SelectItem>
-                          {branches.map((b) => (
-                            <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
+                          {canDeleteMembers && (
+                            <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-red-600" onClick={() => void handleRemove(member.id)}>
+                              <Trash className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
 
-                    {canDeleteMembers && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-red-600" onClick={() => void handleRemove(member.id)}>
-                        <Trash className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              {members.length === 0 && (
-                <div className="p-8 text-center text-sm text-muted-foreground italic">A&apos;zolar topilmadi.</div>
-              )}
+                  {members.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={workspaceHasBranches ? 4 : 3} className="h-24 text-center text-sm text-muted-foreground italic">
+                        A&apos;zolar topilmadi.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
             </div>
           )}
-        </div>
+          </CardContent>
+        </Card>
       </CardContent>
     </Card>
   )

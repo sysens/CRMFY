@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link2, Loader2, Plus, RefreshCw, Save, Shield, Trash, Undo2 } from "lucide-react"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -184,19 +185,25 @@ const WebhookSubscriptionsSettings = () => {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && (
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
         <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-3 rounded-md border border-border p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Yangi obuna</p>
-                <p className="text-xs text-muted-foreground">URL manzilini ko'rsating va qabul qilinadigan voqealarni tanlang.</p>
+          <Card className="border-border/70 bg-muted/20 shadow-none">
+            <CardHeader className="pb-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base">Yangi obuna</CardTitle>
+                  <CardDescription>URL manzilini ko&apos;rsating va qabul qilinadigan voqealarni tanlang.</CardDescription>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => setNewSub({ url: "", events: ["*"], enabled: true })}>
+                  Tozalash
+                </Button>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setNewSub({ url: "", events: ["*"], enabled: true })}>
-                Tozalash
-              </Button>
-            </div>
-            <div className="space-y-2">
+            </CardHeader>
+            <CardContent className="space-y-4">
               <div className="space-y-1">
                 <Label>URL manzili</Label>
                 <Input
@@ -205,13 +212,13 @@ const WebhookSubscriptionsSettings = () => {
                   placeholder="https://example.com/webhooks"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-2">
                 <Label>Voqealar</Label>
-                <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-md border border-border p-2 text-sm">
+                <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-background/80 p-3 text-sm">
                   {allowedEvents.map((event) => {
                     const checked = newSub.events.includes(event)
                     return (
-                      <div key={event} className="flex items-center gap-2">
+                      <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
                         <Checkbox
                           id={`new-event-${event}`}
                           checked={checked}
@@ -224,7 +231,7 @@ const WebhookSubscriptionsSettings = () => {
                             }))
                           }}
                         />
-                        <label htmlFor={`new-event-${event}`} className="text-sm font-normal text-foreground cursor-pointer">
+                        <label htmlFor={`new-event-${event}`} className="cursor-pointer text-sm font-normal text-foreground">
                           {event}
                         </label>
                       </div>
@@ -233,29 +240,29 @@ const WebhookSubscriptionsSettings = () => {
                   {allowedEvents.length === 0 && <span className="text-xs text-muted-foreground">Voqealar yuklanmadi.</span>}
                 </div>
               </div>
-                <div className="flex items-center gap-2 pt-2">
-                  <Checkbox
-                    id="new-sub-enabled"
-                    checked={newSub.enabled}
-                    onCheckedChange={(checked) => setNewSub((p) => ({ ...p, enabled: Boolean(checked) }))}
-                  />
-                  <Label htmlFor="new-sub-enabled" className="text-sm font-normal cursor-pointer">
-                    Yoqilgan
-                  </Label>
-                </div>
-            </div>
-            <Button onClick={() => void handleCreate()} disabled={creating}>
-              {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-              Obunani yaratish
-            </Button>
-          </div>
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2">
+                <Checkbox
+                  id="new-sub-enabled"
+                  checked={newSub.enabled}
+                  onCheckedChange={(checked) => setNewSub((p) => ({ ...p, enabled: Boolean(checked) }))}
+                />
+                <Label htmlFor="new-sub-enabled" className="cursor-pointer text-sm font-normal">
+                  Yoqilgan
+                </Label>
+              </div>
+              <Button onClick={() => void handleCreate()} disabled={creating} className="gap-2">
+                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                Obunani yaratish
+              </Button>
+            </CardContent>
+          </Card>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-foreground">Obunalar</h3>
-              <span className="text-xs text-muted-foreground">jami {subscriptions.length} ta</span>
+              <Badge variant="secondary">jami {subscriptions.length} ta</Badge>
             </div>
-            <div className="overflow-hidden rounded-md border border-border">
+            <div className="overflow-hidden rounded-lg border border-border/70 bg-card/95">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -315,17 +322,19 @@ const WebhookSubscriptionsSettings = () => {
             </div>
 
             {detail && selectedId && (
-              <div className="space-y-3 rounded-md border border-border p-4">
-                <div className="flex items-center justify-between">
+              <Card className="border-border/70 bg-muted/20 shadow-none">
+                <CardHeader className="pb-4">
+                  <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-semibold text-foreground">Obuna ma'lumotlari</p>
-                    <p className="text-xs text-muted-foreground">ID: {detail.id}</p>
+                    <CardTitle className="text-base">Obuna ma&apos;lumotlari</CardTitle>
+                    <CardDescription>ID: {detail.id}</CardDescription>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setDetail(null)}>
                     Yopish
                   </Button>
-                </div>
-                <div className="space-y-2">
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
                   <div className="space-y-1">
                     <Label>URL manzili</Label>
                     <Input
@@ -336,11 +345,11 @@ const WebhookSubscriptionsSettings = () => {
                   </div>
                   <div className="space-y-1">
                     <Label>Voqealar</Label>
-                    <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-md border border-border p-2 text-sm">
+                    <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-background/80 p-3 text-sm">
                       {allowedEvents.map((event) => {
                         const checked = selectedEvents.has(event)
                         return (
-                          <div key={event} className="flex items-center gap-2">
+                          <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
                             <Checkbox
                               id={`detail-event-${event}`}
                               checked={checked}
@@ -354,19 +363,18 @@ const WebhookSubscriptionsSettings = () => {
                       })}
                     </div>
                   </div>
-                    <div className="flex items-center gap-2 pt-2">
-                      <Checkbox
-                        id="detail-sub-enabled"
-                        checked={detail.enabled}
-                        onCheckedChange={(checked) => setDetail({ ...detail, enabled: Boolean(checked) })}
-                      />
-                      <Label htmlFor="detail-sub-enabled" className="text-sm font-normal cursor-pointer">
-                        Yoqilgan
-                      </Label>
-                    </div>
-                </div>
+                  <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2">
+                    <Checkbox
+                      id="detail-sub-enabled"
+                      checked={detail.enabled}
+                      onCheckedChange={(checked) => setDetail({ ...detail, enabled: Boolean(checked) })}
+                    />
+                    <Label htmlFor="detail-sub-enabled" className="cursor-pointer text-sm font-normal">
+                      Yoqilgan
+                    </Label>
+                  </div>
                 {detail.secret && (
-                  <div className="space-y-1 rounded-md border border-border bg-muted p-3">
+                  <div className="space-y-1 rounded-lg border border-border/70 bg-background/80 p-3">
                     <p className="text-xs font-semibold text-muted-foreground">Imzo kaliti (secret)</p>
                     <code className="block break-all text-xs text-foreground">{detail.secret}</code>
                   </div>
@@ -384,7 +392,8 @@ const WebhookSubscriptionsSettings = () => {
                     <Undo2 className="mr-2 h-4 w-4" /> Qayta yuklash
                   </Button>
                 </div>
-              </div>
+                </CardContent>
+              </Card>
             )}
           </div>
         </div>

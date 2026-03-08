@@ -8,7 +8,9 @@
 
 import { useRef } from 'react'
 import { Trash2 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
   TableBody,
@@ -48,112 +50,114 @@ export function TaskDoneList({
   }
 
   return (
-    <div className="border-t border-border bg-background px-4 py-3 overflow-hidden flex flex-col">
-      <div className="flex items-center justify-between mb-4">
-        <div className="text-xs font-black text-muted-foreground uppercase tracking-widest">
-          Bajarilgan vazifalar
+    <Card className="overflow-hidden border-border/70 bg-card/95 shadow-none">
+      <CardHeader className="border-b border-border/70 pb-4">
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="text-xs font-black uppercase tracking-widest text-muted-foreground">
+            Bajarilgan vazifalar
+          </CardTitle>
+          <Badge variant="secondary">{loading ? 'Yuklanmoqda...' : `${tasks.length} ta`}</Badge>
         </div>
-        <div className="text-[10px] font-bold bg-muted px-2 py-0.5 rounded-full text-muted-foreground">
-          {loading ? 'Yuklanmoqda...' : `${tasks.length} ta`}
-        </div>
-      </div>
+      </CardHeader>
       
-      <div 
-        ref={parentRef}
-        className="flex-1 overflow-auto border rounded-xl"
-        style={{ height: `${DONE_LIST_HEIGHT_PX}px` }}
-      >
-        <Table>
-          <TableHeader className="bg-muted/50 sticky top-0 z-10">
-            <TableRow>
-              <TableHead className="w-[100px] text-[10px] font-bold uppercase">Turi</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase">Vazifa</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase">Mijoz / Bitim</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase text-right">Amallar</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody style={{ position: 'relative' }}>
-            {tasks.length === 0 && !loading ? (
+      <CardContent className="overflow-hidden p-4">
+        <div 
+          ref={parentRef}
+          className="flex-1 overflow-auto rounded-xl border border-border/70"
+          style={{ height: `${DONE_LIST_HEIGHT_PX}px` }}
+        >
+          <Table>
+            <TableHeader className="sticky top-0 z-10 bg-muted/50">
               <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center text-muted-foreground text-sm italic">
-                  Bajarilgan vazifalar yo'q
-                </TableCell>
+                <TableHead className="w-[100px] text-[10px] font-bold uppercase">Turi</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase">Vazifa</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase">Mijoz / Bitim</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase text-right">Amallar</TableHead>
               </TableRow>
-            ) : (
-              <>
+            </TableHeader>
+            <TableBody style={{ position: 'relative' }}>
+              {tasks.length === 0 && !loading ? (
                 <TableRow>
-                  <TableCell
-                    colSpan={4}
-                    className="p-0 border-0 h-0 align-baseline"
-                    style={{ height: `${virtualizer.getTotalSize()}px`, padding: 0, lineHeight: 0, border: 0 }}
-                  />
+                  <TableCell colSpan={4} className="h-24 text-center text-sm italic text-muted-foreground">
+                    Bajarilgan vazifalar yo&apos;q
+                  </TableCell>
                 </TableRow>
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const task = tasks[virtualRow.index]
-                  return (
-                    <TableRow
-                      key={task.id}
-                      className="group absolute left-0 right-0 w-full table-row"
-                      style={{
-                        top: virtualRow.start,
-                        position: 'absolute',
-                      }}
-                    >
-                      <TableCell>
-                        <span className="text-[10px] font-bold uppercase px-2 py-1 rounded bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                          {getTaskTypeLabel(task.type)}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="font-bold text-sm line-through opacity-50">{task.title}</span>
-                          {task.description && (
-                            <span className="text-xs text-muted-foreground line-clamp-1">{task.description}</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col gap-1">
-                          {task.contact && (
-                            <span className="text-xs font-medium flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                              {task.contact.name}
-                            </span>
-                          )}
-                          {task.deal && (
-                            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-                              {task.deal.title}
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          onClick={() => onCompleteToggle(task, false)}
-                          className="h-8 text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                        >
-                          Qaytarish
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          onClick={() => onDelete(task)}
-                          className="h-8 w-8 text-muted-foreground hover:text-red-600"
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
+              ) : (
+                <>
+                  <TableRow>
+                    <TableCell
+                      colSpan={4}
+                      className="h-0 border-0 p-0 align-baseline"
+                      style={{ height: `${virtualizer.getTotalSize()}px`, padding: 0, lineHeight: 0, border: 0 }}
+                    />
+                  </TableRow>
+                  {virtualizer.getVirtualItems().map((virtualRow) => {
+                    const task = tasks[virtualRow.index]
+                    return (
+                      <TableRow
+                        key={task.id}
+                        className="group absolute left-0 right-0 w-full table-row"
+                        style={{
+                          top: virtualRow.start,
+                          position: 'absolute',
+                        }}
+                      >
+                        <TableCell>
+                          <Badge variant="outline" className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-400">
+                            {getTaskTypeLabel(task.type)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col">
+                            <span className="text-sm font-bold opacity-60 line-through">{task.title}</span>
+                            {task.description && (
+                              <span className="line-clamp-1 text-xs text-muted-foreground">{task.description}</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col gap-1">
+                            {task.contact && (
+                              <span className="flex items-center gap-1 text-xs font-medium">
+                                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                                {task.contact.name}
+                              </span>
+                            )}
+                            {task.deal && (
+                              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                                {task.deal.title}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            onClick={() => onCompleteToggle(task, false)}
+                            className="h-8 text-xs font-bold text-primary hover:text-primary"
+                          >
+                            Qaytarish
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            onClick={() => onDelete(task)}
+                            className="h-8 w-8 text-muted-foreground hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

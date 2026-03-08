@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 import { Checkbox } from "@/components/ui/checkbox"
@@ -157,19 +156,21 @@ const LeadSourcesSettings = () => {
       <CardContent className="space-y-6">
         {error && <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
-        <div className="rounded-md border border-border">
-          <div className="flex items-center justify-between px-4 py-3">
-            <div className="space-y-1">
-              <h3 className="text-sm font-medium text-foreground">Manba yaratish</h3>
-              <p className="text-xs text-muted-foreground">Sluglar bo'sh bo'lganda avtomatik ravishda yaratiladi.</p>
+        <Card className="border-border/70 bg-muted/20 shadow-none">
+          <CardHeader className="pb-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="text-base">Manba yaratish</CardTitle>
+                <CardDescription>Sluglar bo&apos;sh bo&apos;lganda avtomatik ravishda yaratiladi.</CardDescription>
+              </div>
+              <Button onClick={handleCreate} disabled={creating} size="sm" className="gap-2">
+                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                Manba qo&apos;shish
+              </Button>
             </div>
-            <Button onClick={handleCreate} disabled={creating} size="sm">
-              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              <span className="ml-2">Manba qo'shish</span>
-            </Button>
-          </div>
-          <Separator />
-            <div className="grid gap-4 px-4 py-4 md:grid-cols-2 lg:grid-cols-4">
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_180px]">
               <div className="space-y-1">
                 <Label>Nomi</Label>
                 <Input
@@ -178,29 +179,37 @@ const LeadSourcesSettings = () => {
                   placeholder="LinkedIn Ads"
                 />
               </div>
-                <div className="flex items-center gap-2 pt-6">
-                  <Checkbox
-                    id="new-source-active"
-                    checked={newSource.active}
-                    onCheckedChange={(checked) => setNewSource((prev) => ({ ...prev, active: Boolean(checked) }))}
-                  />
-                  <Label htmlFor="new-source-active" className="text-sm font-normal cursor-pointer">
-                    Faol
-                  </Label>
-                </div>
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2 md:mt-6">
+                <Checkbox
+                  id="new-source-active"
+                  checked={newSource.active}
+                  onCheckedChange={(checked) => setNewSource((prev) => ({ ...prev, active: Boolean(checked) }))}
+                />
+                <Label htmlFor="new-source-active" className="cursor-pointer text-sm font-normal">
+                  Faol
+                </Label>
               </div>
             </div>
-    
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground">Mavjud manbalar</h3>
-                {loading && <span className="text-xs text-muted-foreground">Yuklanmoqda…</span>}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/70 bg-card/95 shadow-none">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-base">Mavjud manbalar</CardTitle>
+                <CardDescription>Lid, kontakt va bitimlarda ishlatiladigan manbalarni shu yerdan yangilang.</CardDescription>
               </div>
-              {sources.length === 0 && !loading ? (
-                <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                  Hozircha lid manbalari yo'q.
-                </div>
-              ) : (
+              {loading ? <span className="text-xs text-muted-foreground">Yuklanmoqda…</span> : null}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {sources.length === 0 && !loading ? (
+              <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                Hozircha lid manbalari yo&apos;q.
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-border/70">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -274,10 +283,12 @@ const LeadSourcesSettings = () => {
                     ))}
                   </TableBody>
                 </Table>
-              )}
-            </div>
-        </CardContent>
-      </Card>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </CardContent>
+    </Card>
   )
 }
 

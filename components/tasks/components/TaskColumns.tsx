@@ -35,6 +35,9 @@ import { TaskCard } from '../TaskCard'
 import { bucketDueAt } from '../utils/dateUtils'
 import { logger } from '@/lib/utils/logger'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 
 interface SortableTaskItemProps {
   task: Task
@@ -91,7 +94,7 @@ function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
   const { setNodeRef } = useDroppable({ id: column.id })
 
   return (
-    <div ref={setNodeRef} className="flex-1 overflow-y-auto px-2 custom-scrollbar pb-4 min-h-[100px] bg-[#060606]">
+    <div ref={setNodeRef} className="min-h-[100px] flex-1 overflow-y-auto px-2 pb-4">
       {children}
     </div>
   )
@@ -119,33 +122,40 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
   const count = column.tasks.length
   
   return (
-    <div
-      className="w-[300px] xl:w-[350px] flex flex-col h-full border-r border-border last:border-r-0"
-    >
-      <div className={`bg-foreground text-background dark:bg-background dark:text-foreground p-3 border-t-[3px] text-center ${column.accentColor}`}>
-        <h3 className="text-[11px] font-bold uppercase tracking-wider mb-1">{column.title}</h3>
-        <div className="text-[11px] text-muted-foreground font-medium">{count} ta vazifa</div>
-      </div>
-
-      <DroppableColumnBody column={column}>
-        <div className="p-3">
-          <SortableContext items={column.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-            {column.tasks.map((task) => (
-              <SortableTaskItem
-                key={task.id}
-                task={task}
-                onCompleteToggle={onCompleteToggle}
-                onDelete={onDelete}
-                onUpdate={onUpdate}
-                isSelected={selectedTaskIds.includes(task.id)}
-                onSelectToggle={onSelectToggle}
-                isHighlighted={task.id === highlightId}
-              />
-            ))}
-          </SortableContext>
+    <Card className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 shadow-sm xl:w-[350px]">
+      <CardHeader className={cn("border-t-[3px] border-b border-border/70 pb-3 pt-4", column.accentColor)}>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="text-xs font-semibold uppercase tracking-[0.18em] text-foreground/90">
+            {column.title}
+          </CardTitle>
+          <Badge variant="secondary">{count} ta</Badge>
         </div>
+      </CardHeader>
+      <DroppableColumnBody column={column}>
+        <CardContent className="p-3 pt-3">
+          <SortableContext items={column.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+            {column.tasks.length > 0 ? (
+              column.tasks.map((task) => (
+                <SortableTaskItem
+                  key={task.id}
+                  task={task}
+                  onCompleteToggle={onCompleteToggle}
+                  onDelete={onDelete}
+                  onUpdate={onUpdate}
+                  isSelected={selectedTaskIds.includes(task.id)}
+                  onSelectToggle={onSelectToggle}
+                  isHighlighted={task.id === highlightId}
+                />
+              ))
+            ) : (
+              <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-8 text-center text-sm text-muted-foreground">
+                Bu ustunda hali vazifa yo&apos;q.
+              </div>
+            )}
+          </SortableContext>
+        </CardContent>
       </DroppableColumnBody>
-    </div>
+    </Card>
   )
 })
 
@@ -273,7 +283,7 @@ export function TaskColumns({
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex-1 overflow-x-auto bg-muted/30">
+      <div className="flex-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/20">
         <div className="flex h-full min-w-max p-4 gap-4">
           {columns.map((col) => (
             <MemoizedColumn
