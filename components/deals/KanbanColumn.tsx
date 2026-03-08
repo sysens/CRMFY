@@ -18,7 +18,6 @@ import {
   LABEL_STAGE_WON,
   LABEL_STAGE_LOST,
   LABEL_SAVE,
-  LABEL_DEALS_COUNT,
   LABEL_EDIT_TO_CLICK,
   LABEL_ADMIN_ONLY,
   ARIA_AUTOMATION,
@@ -69,16 +68,21 @@ export const KanbanColumn = React.memo(function KanbanColumn({
 }: KanbanColumnProps) {
   const count = column.deals.length
   const totalValueCol = calcColumnTotal(column)
+  const formattedColumnValue = formatCurrencyValue(totalValueCol / 100, column.deals[0]?.currency || 'USD', {
+    locale: 'uz-UZ',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })
 
   return (
     <div className="flex h-full w-[340px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-background/80 shadow-xs backdrop-blur">
       <div 
         className={cn(
-          "sticky top-0 z-10 flex flex-col justify-between border-b border-border/60 border-t-4 bg-card/90 px-4 py-4 backdrop-blur",
+          "sticky top-0 z-10 border-b border-border/60 border-t-4 bg-card/90 px-4 py-3 backdrop-blur",
         )}
         style={{ borderTopColor: column.color || 'hsl(var(--muted-foreground))' }}
       >
-        <div className="mb-2 flex w-full items-center justify-between">
+        <div className="flex w-full items-start justify-between gap-2">
           {editingStageId === column.id ? (
             <div className="flex w-full flex-col gap-3 rounded-xl border border-border/60 bg-muted/30 p-3 shadow-inner">
               <Input
@@ -138,13 +142,11 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                 >
                   {column.title}
                 </h3>
-                <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
-                  {column.stageType === 'won'
-                    ? LABEL_STAGE_WON
-                    : column.stageType === 'lost'
-                      ? LABEL_STAGE_LOST
-                      : LABEL_STAGE_ACTIVE}
-                </p>
+                <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span>{count} bitim</span>
+                  <span className="text-border">•</span>
+                  <span className="font-medium text-foreground/80">{formattedColumnValue}</span>
+                </div>
               </div>
               {(canEditStage || canDeleteStage) && (
                 <div className="flex items-center opacity-0 transition-all group-hover/header:opacity-100">
@@ -178,18 +180,6 @@ export const KanbanColumn = React.memo(function KanbanColumn({
               )}
             </div>
           )}
-        </div>
-        <div className="flex items-end justify-between gap-3 rounded-xl border border-border/50 bg-muted/20 px-3 py-2">
-          <div className="text-[11px] font-medium text-muted-foreground">
-            {count} {LABEL_DEALS_COUNT}
-          </div>
-          <span className="text-sm font-semibold text-foreground">
-            {formatCurrencyValue(totalValueCol / 100, column.deals[0]?.currency || 'USD', {
-              locale: 'uz-UZ',
-              minimumFractionDigits: 0,
-              maximumFractionDigits: 0,
-            })}
-          </span>
         </div>
       </div>
 
