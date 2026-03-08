@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { 
   Menu, 
   Search, 
-  Calendar,
   Bell,
   LogOut,
   Loader2,
@@ -197,28 +196,22 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-18 items-center justify-between border-b border-border/80 bg-background/80 px-4 backdrop-blur-xl lg:px-6">
-      <div className="flex items-center gap-4">
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-background lg:px-4">
+      <div className="flex items-center gap-3 px-3 lg:px-0">
         <Button
           variant="ghost"
           size="icon"
-          className="rounded-2xl text-muted-foreground lg:hidden"
+          className="rounded-md text-muted-foreground lg:hidden"
           onClick={onMenuClick}
         >
-          <Menu size={24} />
+          <Menu size={18} />
         </Button>
-        <div className="hidden sm:block">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
-            CRMFY
-          </p>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">{title}</h1>
-        </div>
-        <h1 className="text-lg font-semibold tracking-tight text-foreground sm:hidden">{title}</h1>
+        <h1 className="text-sm font-semibold tracking-tight text-foreground">{title}</h1>
       </div>
 
-      <div className="flex-1 max-w-2xl mx-4 lg:mx-12 hidden md:block relative" ref={searchContainerRef}>
+      <div className="relative mx-4 hidden max-w-xl flex-1 md:block lg:mx-8" ref={searchContainerRef}>
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
             <Input 
               ref={searchInputRef}
               type="text" 
@@ -229,10 +222,10 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 setShowSearchResults(true);
               }}
               onFocus={() => setShowSearchResults(true)}
-              className="h-11 rounded-2xl border-border/70 bg-card/80 pl-11 shadow-sm transition-all focus-visible:ring-primary/25"
+              className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
             />
             {isSearching && (
-              <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={16} />
+              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
             )}
           </div>
   
@@ -242,12 +235,12 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute top-full left-0 right-0 z-50 mt-3 flex max-h-[72vh] flex-col overflow-hidden rounded-3xl border border-border/80 bg-popover/95 shadow-xl backdrop-blur-xl"
+                className="absolute left-0 right-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-sm"
               >
                 <ScrollArea className="max-h-[62vh]">
-                  <div className="p-2.5">
+                  <div className="p-1.5">
                   {!searchResults && isSearching && (
-                    <div className="p-8 text-center text-muted-foreground">
+                    <div className="p-6 text-center text-muted-foreground">
                       <Loader2 className="animate-spin mx-auto mb-2" size={24} />
                       <p className="text-sm font-medium">Qidirilmoqda...</p>
                     </div>
@@ -266,13 +259,13 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                             <button
                               key={contact.id}
                               onClick={() => handleResultClick('contact', contact.id)}
-                              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left group"
+                              className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
                             >
-                              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
                                 {contact.name?.charAt(0).toUpperCase() || '?'}
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-bold truncate">{contact.name}</p>
+                                <p className="truncate text-sm font-medium">{contact.name}</p>
                                 <p className="text-xs text-muted-foreground truncate">{contact.email}</p>
                               </div>
                             </button>
@@ -291,13 +284,13 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                             <button
                               key={deal.id}
                               onClick={() => handleResultClick('deal', deal.id)}
-                              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
                             >
-                              <div className="w-8 h-8 rounded-lg bg-green-500/10 flex items-center justify-center text-green-600 font-bold text-xs">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-green-500/10 text-[11px] font-bold text-green-600">
                                 $
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-bold truncate">{deal.title}</p>
+                                <p className="truncate text-sm font-medium">{deal.title}</p>
                                 <p className="text-xs text-muted-foreground truncate">
                                   {formatCurrencyValue(deal.valueCents / 100, deal.currency, {
                                     locale: 'uz-UZ',
@@ -320,16 +313,16 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                             <button
                               key={task.id}
                               onClick={() => handleResultClick('task', task.id)}
-                              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-accent transition-colors text-left"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
                             >
                               <div className={cn(
-                                "w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs",
+                                "flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-bold",
                                 task.isDone ? "bg-green-500/10 text-green-600" : "bg-orange-500/10 text-orange-600"
                               )}>
                                 {task.isDone ? <CheckCircle2 size={16} /> : <div className="w-2 h-2 rounded-full bg-current" />}
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-bold truncate">{task.title}</p>
+                                <p className="truncate text-sm font-medium">{task.title}</p>
                                 <p className="text-xs text-muted-foreground truncate">
                                   {task.dueAt ? new Date(task.dueAt).toLocaleDateString() : 'Muddati yo\'q'}
                                 </p>
@@ -349,9 +342,9 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                   )}
                   </div>
                 </ScrollArea>
-                <div className="flex items-center justify-between border-t border-border/80 bg-muted/40 px-4 py-3">
-                  <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">
-                    Kontaktlar, bitimlar va vazifalar bo'ylab qidiruv
+                <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2">
+                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Global qidiruv
                   </p>
                   <div className="flex gap-1">
                     <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border text-[10px] font-mono text-muted-foreground">ESC</kbd>
@@ -363,14 +356,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
           </AnimatePresence>
         </div>
   
-        <div className="flex items-center gap-3">
-          <Button
-            variant="outline"
-            className="hidden rounded-2xl border-border/70 bg-card/80 text-foreground shadow-sm hover:bg-accent md:flex"
-          >
-            <Calendar size={16} />
-            Tadbirlar
-          </Button>
+        <div className="flex items-center gap-2 px-3 lg:px-0">
           
           <Popover
             open={showNotifications}
@@ -385,7 +371,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               <Button
                 size="icon"
                 variant="secondary"
-                className="relative size-10 rounded-2xl border border-border/70 bg-card/80 text-secondary-foreground shadow-sm hover:bg-accent"
+                className="relative size-8 rounded-md border border-border bg-background text-secondary-foreground shadow-none hover:bg-accent"
               >
                 <Bell size={18} />
                 {unreadCount > 0 ? (
@@ -395,13 +381,13 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 ) : null}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[360px] rounded-3xl border-border/80 p-0 shadow-xl">
-              <div className="flex items-center justify-between border-b border-border/80 px-4 py-3">
+            <PopoverContent align="end" className="w-[340px] rounded-lg border-border p-0 shadow-sm">
+              <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
                 <div>
-                  <p className="text-sm font-semibold">Bildirishnomalar</p>
-                  <p className="text-xs text-muted-foreground">Jonli task va tizim eventlari</p>
+                  <p className="text-sm font-medium">Bildirishnomalar</p>
+                  <p className="text-[11px] text-muted-foreground">Jonli eventlar</p>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
                   Jonli
                 </span>
               </div>
@@ -412,12 +398,12 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                     <p className="text-sm">Yangi bildirishnomalar yo'q</p>
                   </div>
                 ) : (
-                  <div className="p-2">
+                  <div className="p-1.5">
                     {notifications.map((notif, i) => (
                       <button
                         key={i}
                         type="button"
-                        className="group flex w-full items-start gap-3 rounded-2xl px-3 py-3 text-left transition-colors hover:bg-accent"
+                        className="group flex w-full items-start gap-2 rounded-md px-2.5 py-2.5 text-left transition-colors hover:bg-accent"
                         onClick={() => {
                           setShowNotifications(false)
                           if (notif.taskId) {
@@ -429,7 +415,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                       >
                         <div
                           className={cn(
-                            'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl',
+                            'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md',
                             notif.type === 'TASK_REMINDER'
                               ? 'bg-orange-500/10 text-orange-600 dark:text-orange-300'
                               : 'bg-primary/10 text-primary'
@@ -468,9 +454,9 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-11 rounded-2xl border border-transparent px-1.5 hover:border-border/70 hover:bg-accent"
+                  className="h-8 rounded-md border border-transparent px-1.5 hover:border-border hover:bg-accent"
                 >
-                  <div className="flex size-8 items-center justify-center rounded-2xl bg-primary text-sm font-semibold text-primary-foreground shadow-sm">
+                  <div className="flex size-7 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-none">
                     {userName.charAt(0).toUpperCase()}
                   </div>
                   <span className="hidden max-w-[140px] truncate px-1 text-sm font-medium md:block">
@@ -478,7 +464,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                   </span>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5 shadow-xl">
+              <DropdownMenuContent align="end" className="w-52 rounded-lg p-1 shadow-sm">
                 <DropdownMenuLabel className="px-3 py-2">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                     Hisob

@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import {
@@ -59,22 +58,13 @@ export function BoardToolbar({
   }
 
   return (
-    <div className="border-b border-border/60 bg-card/90 px-4 py-4 backdrop-blur md:px-5">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="space-y-1">
-            <span className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              Bitimlar doskasi
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="truncate text-lg font-semibold tracking-tight text-foreground md:text-xl">
-                {currentPipelineName}
-              </h2>
-              <Separator orientation="vertical" className="hidden h-5 md:block" />
-              <p className="text-sm text-muted-foreground">
-                Voronka holatini kuzating, qidiring va yangi bitim yarating.
-              </p>
-            </div>
+    <div className="border-b border-border bg-card px-3 py-3 md:px-4">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
+              {currentPipelineName}
+            </h2>
           </div>
 
           <div className="relative flex w-full max-w-xl items-center">
@@ -84,7 +74,7 @@ export function BoardToolbar({
               placeholder={PLACEHOLDER_SEARCH}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-10 rounded-lg border-border/70 bg-background/90 pl-9 shadow-none"
+              className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
             />
           </div>
         </div>
@@ -94,7 +84,7 @@ export function BoardToolbar({
             variant="outline"
             size="sm"
             className={cn(
-              'h-10 rounded-lg border-border/70 px-4 text-sm font-medium shadow-none transition-colors',
+              'h-8 rounded-md border-border px-3 text-sm font-medium shadow-none transition-colors',
               showClosedDeals
                 ? 'border-primary/20 bg-primary/10 text-primary hover:bg-primary/15'
                 : 'text-muted-foreground hover:bg-muted/60'
@@ -106,7 +96,7 @@ export function BoardToolbar({
 
           {pipelines.length > 1 && (
             <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-              <SelectTrigger className="h-10 min-w-52 rounded-lg border-border/70 bg-background/90 shadow-none">
+              <SelectTrigger className="h-8 min-w-48 rounded-md border-border bg-background shadow-none">
                 <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
               </SelectTrigger>
               <SelectContent>
@@ -122,7 +112,7 @@ export function BoardToolbar({
           <Button
             variant="outline"
             size="sm"
-            className="h-10 rounded-lg border-border/70 px-4 text-sm font-medium text-muted-foreground shadow-none hover:bg-muted/60"
+            className="h-8 rounded-md border-border px-3 text-sm font-medium text-muted-foreground shadow-none hover:bg-muted/60"
             onClick={() => router.push('/api/deals/export')}
           >
             <Download size={16} className="mr-2" /> {LABEL_EXPORT}
@@ -130,7 +120,7 @@ export function BoardToolbar({
 
           <Button
             size="sm"
-            className="h-10 rounded-lg px-4 text-sm font-medium shadow-none"
+            className="h-8 rounded-md px-3 text-sm font-medium shadow-none"
             onClick={handleCreateDeal}
           >
             <Plus size={16} className="mr-2" /> {LABEL_NEW_DEAL}

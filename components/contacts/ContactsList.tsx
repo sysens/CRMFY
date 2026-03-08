@@ -131,43 +131,26 @@ export function ContactsList() {
   const hasContacts = contactsData.contacts.length > 0
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
-  const archivedVisibleCount = contactsData.contacts.filter((contact) => Boolean(contact.archivedAt)).length
-  const activeVisibleCount = contactsData.contacts.length - archivedVisibleCount
-
   return (
-    <Card className="flex h-full flex-col overflow-hidden rounded-[28px] border-border/70 bg-card/90 shadow-sm">
-      <CardHeader className="gap-5 border-b border-border/60 pb-5">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-          <div className="space-y-2">
+    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
+      <CardHeader className="gap-4 border-b border-border/60 pb-4">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-xl">Kontaktlar</CardTitle>
-              <Badge variant="secondary" className="rounded-full px-3 py-1">
+              <CardTitle className="text-lg">Kontaktlar</CardTitle>
+              <Badge variant="secondary">
                 {contactsData.total} ta kontakt
               </Badge>
             </div>
-            <CardDescription className="max-w-2xl">
-              Kontaktlar bazasini qidiring, filtrlab chiqing va mas&apos;ullar bo&apos;yicha boshqaring.
-              Mavjud bulk action, export va modal oqimlari saqlangan.
-            </CardDescription>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="rounded-full px-3 py-1">
-                Ko&apos;rinayotgan: {contactsData.contacts.length}
-              </Badge>
-              <Badge variant="outline" className="rounded-full px-3 py-1">
-                Faol: {activeVisibleCount}
-              </Badge>
-              <Badge variant="outline" className="rounded-full px-3 py-1">
-                Arxiv: {archivedVisibleCount}
-              </Badge>
-            </div>
+            <CardDescription>Qidirish, filterlash va boshqarish.</CardDescription>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="rounded-2xl gap-2" onClick={actions.handleExport}>
+            <Button variant="outline" className="gap-2" onClick={actions.handleExport}>
               <Download size={16} />
               Eksport qilish
             </Button>
-            <Button className="rounded-2xl gap-2" onClick={() => setShowCreateModal(true)}>
+            <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
               <Plus size={16} />
               Kontakt qo&apos;shish
             </Button>
@@ -182,13 +165,13 @@ export function ContactsList() {
               placeholder="Kontaktlarni qidirish..."
               value={contactsData.search}
               onChange={(e) => contactsData.setSearch(e.target.value)}
-              className="h-11 rounded-2xl bg-background pl-10"
+              className="h-8 rounded-md bg-background pl-9"
             />
           </div>
 
           <Button
             variant={contactsData.includeArchived ? 'default' : 'outline'}
-            className="h-11 rounded-2xl gap-2"
+            className="h-8 gap-2"
             onClick={() => contactsData.setIncludeArchived(!contactsData.includeArchived)}
           >
             <Filter size={16} />
@@ -196,7 +179,7 @@ export function ContactsList() {
           </Button>
 
           <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
-            <SelectTrigger className="h-11 w-full min-w-[190px] rounded-2xl bg-background">
+            <SelectTrigger className="h-8 w-full min-w-[190px] rounded-md bg-background">
               <SelectValue placeholder="Barcha manbalar" />
             </SelectTrigger>
             <SelectContent>
@@ -211,7 +194,7 @@ export function ContactsList() {
         </div>
       </CardHeader>
 
-      <CardContent className="flex min-h-0 flex-1 flex-col gap-4 pt-6">
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
         {actions.selectedIds.length > 0 && (
           <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3">

@@ -116,7 +116,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-[28px] border-border/80 p-0 shadow-xl">
+      <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-xl border-border/80 p-0 shadow-xl">
         <DialogHeader className="border-b border-border/70 px-6 py-5">
           <div className="flex items-center justify-between gap-3">
             <DialogTitle id="create-deal-title" className="text-lg font-bold text-foreground">

@@ -415,7 +415,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[92vh] max-w-4xl overflow-hidden rounded-[28px] border-border/70 p-0 shadow-xl"
+        className="max-h-[92vh] max-w-4xl overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
       >
         <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
           <div className="flex items-start justify-between gap-4">

@@ -91,7 +91,7 @@ function SidebarNav({
 }) {
   return (
     <ScrollArea className="h-full">
-      <nav className={cn('flex flex-col gap-1.5 p-2', compact ? 'items-center' : 'pr-1')}>
+      <nav className={cn('flex flex-col gap-1 p-1.5', compact ? 'items-center' : 'pr-1')}>
         {items.map((item) => {
           const isActive = item.id === currentView
           const isSystemAdmin = item.id === 'administrator'
@@ -103,10 +103,10 @@ function SidebarNav({
               variant={isActive ? 'secondary' : 'ghost'}
               size={compact ? 'icon' : 'default'}
               className={cn(
-                'relative rounded-2xl transition-all duration-200',
+                'relative rounded-md transition-all duration-200',
                 compact
-                  ? 'size-12'
-                  : 'h-11 w-full justify-start gap-3 px-3 text-sm font-medium',
+                  ? 'size-9'
+                  : 'h-8 w-full justify-start gap-2 px-2.5 text-sm font-medium',
                 isActive &&
                   'bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 hover:text-sidebar-primary-foreground shadow-sm',
                 !isActive &&
@@ -121,13 +121,13 @@ function SidebarNav({
                 }
               }}
             >
-              <Icon className={cn(compact ? 'size-[18px]' : 'size-4')} />
+              <Icon className="size-4" />
               {!compact ? <span className="truncate">{item.label}</span> : null}
               {item.badge !== undefined && item.badge > 0 ? (
                 <span
                   className={cn(
-                    'absolute inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-primary-foreground',
-                    compact ? 'top-0 right-0' : 'right-2'
+                    'absolute inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 py-0 text-[10px] font-semibold text-primary-foreground',
+                    compact ? 'right-0 top-0' : 'right-1.5'
                   )}
                 >
                   {item.badge > 99 ? '99+' : item.badge}
@@ -241,41 +241,36 @@ export function Sidebar({
 
   return (
     <TooltipProvider delayDuration={100}>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-20 border-r border-sidebar-border bg-sidebar/85 backdrop-blur-xl lg:flex lg:flex-col">
-        <div className="flex h-20 items-center justify-center border-b border-sidebar-border">
-          <div className="flex size-11 items-center justify-center rounded-2xl bg-sidebar-accent shadow-sm ring-1 ring-border/70">
-            <Image src="/logo.png" alt="CRMFY" width={28} height={28} className="rounded-full" />
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-16 border-r border-sidebar-border bg-sidebar lg:flex lg:flex-col">
+        <div className="flex h-14 items-center justify-center border-b border-sidebar-border">
+          <div className="flex size-9 items-center justify-center rounded-md bg-sidebar-accent ring-1 ring-border/70">
+            <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
           </div>
         </div>
-        <div className="min-h-0 flex-1 py-3">
+        <div className="min-h-0 flex-1 py-2">
           <SidebarNav items={menuItems} currentView={currentView} onNavigate={onNavigate} compact />
-        </div>
-        <div className="border-t border-sidebar-border px-2 py-3 text-center">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground/50">
-            CRMFY
-          </p>
         </div>
       </aside>
 
       <Sheet open={isMobile ? isOpen : false} onOpenChange={setIsOpen}>
         <SheetContent
           side="left"
-          className="w-[300px] border-sidebar-border bg-sidebar px-0 text-sidebar-foreground sm:max-w-[300px]"
+          className="w-[272px] border-sidebar-border bg-sidebar px-0 text-sidebar-foreground sm:max-w-[272px]"
         >
-          <SheetHeader className="border-b border-sidebar-border px-5 pb-4 text-left">
+          <SheetHeader className="border-b border-sidebar-border px-4 pb-3 text-left">
             <div className="flex items-center gap-3">
-              <div className="flex size-11 items-center justify-center rounded-2xl bg-sidebar-accent ring-1 ring-border/70">
-                <Image src="/logo.png" alt="CRMFY" width={28} height={28} className="rounded-full" />
+              <div className="flex size-9 items-center justify-center rounded-md bg-sidebar-accent ring-1 ring-border/70">
+                <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
               </div>
               <div>
-                <SheetTitle className="text-base">CRMFY</SheetTitle>
-                <SheetDescription className="text-xs">
-                  Navigatsiya va tez kirish
+                <SheetTitle className="text-sm">CRMFY</SheetTitle>
+                <SheetDescription className="text-[11px]">
+                  Navigatsiya
                 </SheetDescription>
               </div>
             </div>
           </SheetHeader>
-          <div className="min-h-0 flex-1 py-4">
+          <div className="min-h-0 flex-1 py-2">
             <SidebarNav
               items={menuItems}
               currentView={currentView}

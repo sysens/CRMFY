@@ -392,28 +392,22 @@ const LeadsBoardInner = () => {
   }
 
   const totalLeads = columns.reduce((count, column) => count + column.leads.length, 0)
-  const customStagesCount = columns.filter((column) => column.isCustom).length
 
   return (
-    <Card className="flex h-full flex-col overflow-hidden rounded-[28px] border-border/80 bg-card/90 shadow-sm">
-      <CardHeader className="gap-5 border-b border-border/70">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-          <div className="space-y-3">
+    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
+      <CardHeader className="gap-4 border-b border-border/70">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="space-y-1.5">
             <div>
-              <CardTitle className="text-xl">Lidlar</CardTitle>
-              <CardDescription className="mt-1 max-w-2xl">
-                Yangi arizalarni bosqichlar bo‘yicha boshqaring, tez qidiring va drag-drop bilan harakatlantiring.
-              </CardDescription>
+              <CardTitle className="text-lg">Lidlar</CardTitle>
+              <CardDescription className="mt-1">Bosqichlar bo‘yicha boshqaruv.</CardDescription>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary" className="rounded-full px-3 py-1">
+              <Badge variant="secondary">
                 {totalLeads} ta lid
               </Badge>
-              <Badge variant="outline" className="rounded-full px-3 py-1">
+              <Badge variant="outline">
                 {columns.length} ta bosqich
-              </Badge>
-              <Badge variant="outline" className="rounded-full px-3 py-1">
-                {customStagesCount} ta custom bosqich
               </Badge>
             </div>
           </div>
@@ -422,7 +416,6 @@ const LeadsBoardInner = () => {
             <Button
               variant="outline"
               size="sm"
-              className="rounded-2xl"
               onClick={() => void handleCreateLeadStage()}
             >
               <Plus size={16} className="mr-2" />
@@ -431,7 +424,6 @@ const LeadsBoardInner = () => {
             <Button
               variant="outline"
               size="sm"
-              className="rounded-2xl"
               onClick={() => window.location.href = '/api/contacts/export'}
             >
               <Download size={16} className="mr-2" />
@@ -439,7 +431,6 @@ const LeadsBoardInner = () => {
             </Button>
             <Button
               size="sm"
-              className="rounded-2xl"
               onClick={() => setIsCreateModalOpen(true)}
             >
               <Plus size={16} className="mr-2" />
@@ -459,12 +450,9 @@ const LeadsBoardInner = () => {
               placeholder="Lidlar bo‘yicha qidiruv"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-11 rounded-2xl pl-10"
+              className="h-8 rounded-md pl-9"
             />
           </div>
-          <p className="text-sm text-muted-foreground">
-            Bosqich ichida tartiblash va ustunlar orasida ko‘chirish saqlanadi.
-          </p>
         </div>
       </CardHeader>
 
@@ -588,7 +576,7 @@ const LeadsBoardInner = () => {
           }
         }}
       >
-        <DialogContent className="max-w-xl rounded-[28px] border-border/80 p-0 shadow-xl">
+        <DialogContent className="max-w-xl rounded-xl border-border/80 p-0 shadow-xl">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>{editingStage ? 'Lid bosqichini tahrirlash' : 'Yangi lid bosqichi'}</DialogTitle>
           </DialogHeader>

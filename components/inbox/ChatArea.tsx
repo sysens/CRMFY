@@ -114,7 +114,7 @@ function EmptyChatArea() {
     <div className="relative flex flex-1 flex-col items-center justify-center bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.06),transparent_30%)]">
       <div className="pointer-events-none absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }} />
       <div className="relative z-10 max-w-md px-8 text-center">
-        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-[32px] border border-border/60 bg-card shadow-xl animate-in zoom-in-50 duration-500">
+        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-2xl border border-border/60 bg-card shadow-xl animate-in zoom-in-50 duration-500">
           <MessageCircle size={48} className="text-primary/20" />
         </div>
         <h2 className="mb-3 text-3xl font-semibold tracking-tight text-foreground">Sizning xabarlaringiz</h2>

@@ -119,7 +119,7 @@ return (
             offset={{ top: 20 }}
             theme="system"
             options={{
-              roundness: 18,
+              roundness: 12,
               fill: 'var(--card)',
             }}
           />
@@ -132,14 +132,14 @@ return (
               onNavigate={handleNavigate}
             />
             
-            <div className="h-full flex flex-col lg:ml-20">
+            <div className="flex h-full flex-col lg:ml-16">
               <Header 
                 onMenuClick={() => setSidebarOpen(true)} 
                 title={getPageTitle(currentView)}
                 userName={displayUser.name || displayUser.email}
               />
               
-              <main className="flex-1 min-h-0 overflow-auto px-4 pb-6 pt-4 lg:px-6 lg:pb-8 lg:pt-5">
+              <main className="flex-1 min-h-0 overflow-auto px-3 pb-4 pt-3 lg:px-4 lg:pb-5 lg:pt-4">
                 <ErrorBoundary>
                   {children}
                 </ErrorBoundary>

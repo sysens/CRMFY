@@ -52,24 +52,21 @@ export function ConversationListHeader({
   onShowArchived,
 }: ConversationHeaderProps) {
   return (
-    <div className="flex h-[72px] items-center justify-between border-b px-6">
+    <div className="flex h-14 items-center justify-between border-b px-4">
       <div className="space-y-0.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          Omnichannel inbox
-        </p>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">Kiruvchi</h1>
+        <h1 className="text-sm font-semibold tracking-tight text-foreground">Inbox</h1>
       </div>
       <div className="flex items-center gap-1">
-        <Button variant="ghost" size="icon" onClick={onRefresh} className="h-9 w-9 rounded-full">
-          <RefreshCw size={18} className={cn(loading && "animate-spin")} />
+        <Button variant="ghost" size="icon" onClick={onRefresh} className="h-8 w-8 rounded-md">
+          <RefreshCw size={16} className={cn(loading && "animate-spin")} />
         </Button>
         <Button
           variant={showArchived ? "secondary" : "ghost"}
           size="icon"
-          className={cn("h-9 w-9 rounded-full", showArchived && "bg-primary/10 text-primary")}
+          className={cn("h-8 w-8 rounded-md", showArchived && "bg-primary/10 text-primary")}
           onClick={onShowArchived}
         >
-          <Archive size={18} />
+          <Archive size={16} />
         </Button>
       </div>
     </div>
@@ -83,13 +80,13 @@ interface SearchBarProps {
 
 export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
   return (
-    <div className="p-4 px-6 shrink-0">
+    <div className="shrink-0 px-4 py-3">
       <div className="relative group">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
         <Input
           type="search"
           placeholder="Chatlarni qidirish..."
-          className="h-11 rounded-2xl border-border/70 bg-background pl-9 shadow-none transition-all focus-visible:ring-2 focus-visible:ring-primary/10"
+          className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -114,12 +111,12 @@ export function ConversationFilterTabs({
   onShowArchived,
 }: FilterTabsProps) {
   return (
-    <div className="mb-4 grid shrink-0 grid-cols-3 gap-1 px-6">
+    <div className="mb-3 grid shrink-0 grid-cols-3 gap-1 px-4">
       <Button 
         variant={!unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
         className={cn(
-          "h-9 rounded-xl text-xs font-medium transition-all",
+          "h-8 rounded-md text-xs font-medium transition-all",
           !unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
         )}
         onClick={onShowAll}
@@ -130,7 +127,7 @@ export function ConversationFilterTabs({
         variant={unreadOnly && !showArchived ? "secondary" : "ghost"} 
         size="sm" 
         className={cn(
-          "h-9 rounded-xl text-xs font-medium transition-all",
+          "h-8 rounded-md text-xs font-medium transition-all",
           unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
         )}
         onClick={onShowUnread}
@@ -141,7 +138,7 @@ export function ConversationFilterTabs({
         variant={showArchived ? "secondary" : "ghost"}
         size="sm"
         className={cn(
-          "h-9 rounded-xl text-xs font-medium transition-all",
+          "h-8 rounded-md text-xs font-medium transition-all",
           showArchived && "bg-primary/10 text-primary shadow-none"
         )}
         onClick={onShowArchived}
@@ -172,15 +169,15 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
       : '—';
 
   return (
-    <div className="relative z-20 flex h-[72px] items-center justify-between border-b bg-background/95 px-6 backdrop-blur">
-      <div className="flex items-center gap-4">
-        <Avatar className="h-10 w-10 border border-border shadow-sm">
+    <div className="relative z-20 flex h-14 items-center justify-between border-b bg-background px-4">
+      <div className="flex items-center gap-3">
+        <Avatar className="h-8 w-8 border border-border shadow-sm">
           <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
           <AvatarFallback className="font-bold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
         <div className="flex flex-col">
           <div className="flex items-center gap-2">
-            <span className="text-[15px] font-black leading-none tracking-tight">
+            <span className="text-sm font-semibold leading-none tracking-tight">
               {displayName}
             </span>
             {conversation.channel && (
@@ -194,7 +191,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
                 isOnline ? 'bg-green-500 animate-pulse' : 'bg-muted-foreground/50'
               )}
             />
-            <span className="text-[11px] font-medium text-muted-foreground truncate">
+            <span className="truncate text-[11px] font-medium text-muted-foreground">
               {statusText}
             </span>
           </div>
@@ -203,33 +200,33 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
       <div className="flex items-center gap-1.5">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/60">
-              <Phone size={18} />
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-muted/60">
+              <Phone size={16} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Qo'ng'iroq</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full hover:bg-muted/60">
-              <Video size={18} />
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-muted/60">
+              <Video size={16} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Video qo'ng'iroq</TooltipContent>
         </Tooltip>
-        <Separator orientation="vertical" className="mx-2 h-6" />
+        <Separator orientation="vertical" className="mx-1 h-5" />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button 
               variant="secondary" 
               size="icon" 
               className={cn(
-                "h-10 w-10 rounded-full border border-border shadow-none transition-all",
+                "h-8 w-8 rounded-md border border-border shadow-none transition-all",
                 showInfo && "border-primary bg-primary text-primary-foreground"
               )}
               onClick={onToggleInfo}
             >
-              <Info size={18} />
+              <Info size={16} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Chat tafsilotlari</TooltipContent>

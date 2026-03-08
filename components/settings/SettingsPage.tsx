@@ -232,32 +232,23 @@ const SettingsPage = () => {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-12">
-      <Card className="gap-0 rounded-[28px] border-border/70 bg-card/90 shadow-sm">
+    <div className="mx-auto max-w-7xl space-y-4 pb-8">
+      <Card className="gap-0 rounded-xl border-border bg-card shadow-sm">
         <CardHeader className="border-b border-border/60">
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-            <div className="space-y-2">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-3xl tracking-tight">Sozlamalar</CardTitle>
-                <Badge variant="secondary" className="rounded-full px-3 py-1">
+                <CardTitle className="text-lg tracking-tight">Sozlamalar</CardTitle>
+                <Badge variant="secondary">
                   {visibleTabs.length} ta bo&apos;lim
                 </Badge>
               </div>
-              <CardDescription className="max-w-2xl">
-                Ish maydoni, jamoa, workflow va messenger integratsiyalarini yagona boshqaruv panelida sozlang.
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {visibleTabs.slice(0, 3).map((tab) => (
-                <Badge key={tab.id} variant="outline" className="rounded-full px-3 py-1">
-                  {tab.label}
-                </Badge>
-              ))}
+              <CardDescription>Workspace konfiguratsiyasi.</CardDescription>
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-6 pt-6">
-          <div className="inline-flex w-full flex-wrap gap-2 rounded-2xl border border-border/60 bg-muted/30 p-2">
+        <CardContent className="space-y-4 pt-4">
+          <div className="inline-flex w-full flex-wrap gap-1.5 rounded-lg border border-border/60 bg-muted/20 p-1.5">
             {visibleTabs.map((tab) => {
               const Icon = tab.icon
               const isActive = effectiveActiveTab === tab.id
@@ -267,7 +258,7 @@ const SettingsPage = () => {
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id as TabType)}
                   className={cn(
-                    "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all",
+                    "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",
                     isActive 
                       ? "bg-background text-foreground shadow-sm ring-1 ring-border/60" 
                       : "text-muted-foreground hover:bg-background/70 hover:text-foreground"

@@ -585,7 +585,7 @@ export default function RolesSettings() {
           }
         }}
       >
-        <DialogContent className="max-h-[88vh] max-w-4xl overflow-hidden rounded-[28px] border-border/80 p-0">
+        <DialogContent className="max-h-[88vh] max-w-4xl overflow-hidden rounded-xl border-border/80 p-0">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle className="text-xl">
               {editingRole ? 'Rolni tahrirlash' : 'Yangi rol'}

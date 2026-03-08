@@ -186,7 +186,7 @@ export default function AnalyticsPage() {
   if (isInitialLoading) {
     return (
       <div className="space-y-8 p-8">
-        <Card className="gap-0 rounded-[28px] border-border/70 shadow-sm">
+        <Card className="gap-0 rounded-xl border-border/70 shadow-sm">
           <CardContent className="space-y-6 pt-6">
             <div className="flex items-center justify-between">
               <Skeleton className="h-10 w-48" />
@@ -212,25 +212,25 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-8 p-8">
-      <Card className="gap-0 rounded-[28px] border-border/70 bg-card/90 shadow-sm">
+      <Card className="gap-0 rounded-xl border-border/70 bg-card/90 shadow-sm">
         <CardHeader className="border-b border-border/60">
           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-3xl tracking-tight">Analitika va Hisobotlar</CardTitle>
-                <Badge variant="secondary" className="rounded-full px-3 py-1">
+                <CardTitle className="text-lg tracking-tight">Analitika va Hisobotlar</CardTitle>
+                <Badge variant="secondary">
                   Live dashboard
                 </Badge>
               </div>
               <CardDescription className="max-w-2xl">
-                Savdo samaradorligi, marketing ROI va operatsion faollik bo&apos;yicha batafsil tahlil.
+                Savdo, ROI va operatsion holat.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" className="h-10 rounded-xl px-4" onClick={refreshAll} disabled={isRefreshing}>
+              <Button variant="outline" size="sm" className="h-8 rounded-md px-3" onClick={refreshAll} disabled={isRefreshing}>
                 <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Yangilash
               </Button>
-              <Button size="sm" className="h-10 rounded-xl px-4">
+              <Button size="sm" className="h-8 rounded-md px-3">
                 <Download className="mr-2 h-4 w-4" /> Eksport
               </Button>
             </div>

@@ -520,7 +520,7 @@ export function CreateLeadModal({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-[28px] border-border/80 p-0 sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-xl border-border/80 p-0 sm:max-w-2xl">
         <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
           <DialogTitle>Chatdan yaratish</DialogTitle>
         </DialogHeader>

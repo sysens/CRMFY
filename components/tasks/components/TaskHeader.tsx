@@ -214,7 +214,7 @@ export function TaskHeader({
       )}
 
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-        <DialogContent className="rounded-[28px] border-border/70 sm:max-w-md">
+      <DialogContent className="rounded-xl border-border/70 sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Custom bosqich qo'shish</DialogTitle>
           </DialogHeader>

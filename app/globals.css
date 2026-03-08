@@ -64,7 +64,7 @@
 }
 
 :root {
-  --radius: 1rem;
+  --radius: 0.625rem;
   --background: oklch(0.985 0.003 264.53);
   --foreground: oklch(0.236 0.018 264.18);
   --card: oklch(0.998 0.002 264.53);
@@ -142,10 +142,7 @@
     @apply scroll-smooth;
   }
   body {
-    @apply bg-background text-foreground;
-    background-image:
-      radial-gradient(circle at top, color-mix(in oklab, var(--primary) 10%, transparent) 0%, transparent 42%),
-      linear-gradient(180deg, color-mix(in oklab, var(--background) 92%, white) 0%, var(--background) 100%);
+    @apply bg-background text-sm text-foreground antialiased;
   }
   ::selection {
     background: color-mix(in oklab, var(--primary) 22%, transparent);

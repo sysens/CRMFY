@@ -655,11 +655,10 @@ export function InboxPage() {
   }, [])
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-16 z-40 overflow-hidden bg-background/80 lg:inset-y-0 lg:left-20 lg:right-0">
+    <div className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-hidden bg-background lg:inset-y-0 lg:left-16 lg:right-0">
       <TooltipProvider delayDuration={0}>
-        <div className="flex h-full w-full p-3 lg:p-4">
-          <div className="relative flex min-h-0 w-full overflow-hidden rounded-[28px] border bg-card shadow-sm ring-1 ring-black/5">
-            <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-r from-primary/6 via-transparent to-primary/10" />
+        <div className="flex h-full w-full p-2 lg:p-3">
+          <div className="relative flex min-h-0 w-full overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="relative flex min-h-0 w-full flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}

@@ -125,7 +125,7 @@ export function ContactDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden rounded-[28px] border-border/70 p-0 shadow-xl"
+        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
       >
         <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
