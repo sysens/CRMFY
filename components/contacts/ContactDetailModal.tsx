@@ -17,7 +17,26 @@ import {
   Download,
   Printer,
 } from 'lucide-react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Contact, CustomFieldDefinition } from '@/lib/types/contact';
 import { Notes } from '@/components/Notes';
 import { Timeline } from '@/components/Timeline';
@@ -66,10 +85,9 @@ export function ContactDetailModal({
     return 'Noma\'lum';
   };
 
-  const getInitials = () => {
-    const name = getContactDisplayName();
-    return name.slice(0, 2).toUpperCase();
-  };
+  const displayName = getContactDisplayName();
+
+  const getInitials = () => displayName.slice(0, 2).toUpperCase();
 
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString('uz-UZ', {
@@ -104,91 +122,92 @@ export function ContactDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
-      <div className="relative bg-background rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/30">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-medium text-lg">
-              {getInitials()}
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden rounded-[28px] border-border/70 p-0 shadow-2xl"
+      >
+        <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex items-center gap-4">
+              <Avatar className="h-14 w-14 border border-border/60 ring-4 ring-background">
+                <AvatarImage src={contact.avatarUrl ?? undefined} alt={displayName} className="object-cover" />
+                <AvatarFallback className="text-base font-semibold">{getInitials()}</AvatarFallback>
+              </Avatar>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <DialogTitle className="text-xl tracking-tight">{displayName}</DialogTitle>
+                  <Badge variant={isArchived ? 'outline' : 'secondary'} className="rounded-full px-3 py-1">
+                    {isArchived ? 'Arxivlangan' : 'Faol'}
+                  </Badge>
+                </div>
+                <DialogDescription className="max-w-2xl">
+                  Kontakt tafsilotlari, maxsus maydonlar, eslatmalar va tarix bir joyda.
+                </DialogDescription>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  {contact.owner ? <span>Mas&apos;ul: {contact.owner.name || contact.owner.email}</span> : null}
+                  {contact.leadSource ? <span>Manba: {contact.leadSource.name}</span> : null}
+                  <span>Yaratilgan: {formatDate(contact.createdAt)}</span>
+                </div>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-semibold text-foreground">{getContactDisplayName()}</h2>
-              {contact.owner ? (
-                <p className="text-sm text-muted-foreground">
-                  Mas'ul: {contact.owner.name || contact.owner.email}
-                </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={onEdit} className="rounded-xl gap-2">
+                <Edit2 size={14} />
+                Tahrirlash
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onArchive}
+                className={cn(
+                  'rounded-xl',
+                  isArchived
+                    ? 'text-emerald-600 hover:text-emerald-700'
+                    : 'text-amber-600 hover:text-amber-700'
+                )}
+              >
+                {isArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+              </Button>
+              <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full">
+                <X size={20} />
+              </Button>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)} className="min-h-0 flex-1">
+          <div className="border-b border-border/60 px-6 py-4">
+            <TabsList className="h-11 rounded-xl bg-muted/60 p-1">
+              <TabsTrigger value="info" className="rounded-lg px-4">Ma&apos;lumot</TabsTrigger>
+              <TabsTrigger value="notes" className="rounded-lg px-4 gap-2">
+                <FileText size={14} />
+                Eslatmalar
+              </TabsTrigger>
+              <TabsTrigger value="timeline" className="rounded-lg px-4 gap-2">
+                <History size={14} />
+                Tarix
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-6 p-6">
+              {isArchived ? (
+                <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+                  Bu kontakt arxivlangan
+                </div>
               ) : null}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={onEdit} className="gap-2">
-              <Edit2 size={14} />
-              Tahrirlash
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onArchive}
-              className={isArchived ? 'text-green-500 hover:text-green-600' : 'text-amber-500 hover:text-amber-600'}
-            >
-              {isArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-            </Button>
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground ml-2">
-              <X size={20} />
-            </button>
-          </div>
-        </div>
 
-        <div className="flex items-center px-6 border-b border-border">
-          <button
-            onClick={() => setActiveTab('info')}
-            className={cn(
-              'px-4 py-3 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'info' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Ma'lumot
-          </button>
-          <button
-            onClick={() => setActiveTab('notes')}
-            className={cn(
-              'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
-              activeTab === 'notes' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <FileText size={14} />
-            Eslatmalar
-          </button>
-          <button
-            onClick={() => setActiveTab('timeline')}
-            className={cn(
-              'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
-              activeTab === 'timeline'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <History size={14} />
-            Tarix
-          </button>
-        </div>
-
-        <div className="p-6 overflow-y-auto max-h-[calc(90vh-160px)]">
-          {isArchived ? (
-            <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-600 rounded-lg text-sm">
-              Bu kontakt arxivlangan
-            </div>
-          ) : null}
-
-          {activeTab === 'info' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in duration-300">
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-                  Kontakt ma'lumotlari
-                </h3>
-
-                <div className="space-y-3">
+              <TabsContent value="info" className="mt-0">
+                <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+                  <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+                    <CardHeader className="border-b border-border/60">
+                      <CardTitle className="text-base">Kontakt ma&apos;lumotlari</CardTitle>
+                      <CardDescription>Asosiy aloqa kanallari va bog&apos;liq kontekst.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4 pt-6">
+                      <div className="space-y-4">
                   {contact.email ? (
                     <div className="flex items-start gap-3">
                       <Mail size={18} className="text-muted-foreground mt-0.5" />
@@ -300,118 +319,131 @@ export function ContactDetailModal({
                       </div>
                     </div>
                   ) : null}
-                </div>
+                      </div>
 
-                <div className="mt-8 pt-6 border-t border-border">
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">
-                    Tezkor amallar
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {contact.email ? (
-                      <Button variant="outline" size="sm" className="gap-2" asChild>
-                        <a href={`mailto:${contact.email}`}>
-                          <Mail size={14} />
-                          Xat yuborish
-                        </a>
-                      </Button>
-                    ) : null}
-                    {contact.phone ? (
-                      <Button variant="outline" size="sm" className="gap-2" asChild>
-                        <a href={`tel:${contact.phone}`}>
-                          <Phone size={14} />
-                          Qo'ng'iroq
-                        </a>
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
+                      <Separator />
 
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-                  Maxsus maydonlar
-                </h3>
-
-                {visibleFieldDefinitions.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Maxsus maydonlar aniqlanmagan</p>
-                ) : (
-                  <div className="space-y-3">
-                    {visibleFieldDefinitions.map((field) => {
-                      const value = getCustomFieldValue(field.id);
-                      return (
-                        <div key={field.id} className="p-3 bg-muted rounded-lg">
-                          <p className="text-xs text-muted-foreground mb-1">{field.label}</p>
-                          <div className="text-sm text-foreground">
-                            {value !== null ? (
-                              typeof value === 'object' && value !== null && 'url' in value ? (
-                                <div className="space-y-2">
-                                  <a
-                                    href={(value as { url: string }).url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-primary hover:underline flex items-center gap-2"
-                                  >
-                                    <FileText size={14} />
-                                    {(value as { url: string; text?: string }).text || (value as { url: string }).url.split('/').pop()}
-                                  </a>
-                                  <div className="flex flex-wrap gap-2">
-                                    <button
-                                      type="button"
-                                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
-                                      onClick={() =>
-                                        downloadFile(
-                                          (value as { url: string }).url,
-                                          (value as { url: string; text?: string }).text
-                                        )
-                                      }
-                                    >
-                                      <Download size={12} />
-                                      Yuklab olish
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
-                                      onClick={() =>
-                                        printFile(
-                                          (value as { url: string }).url,
-                                          (value as { url: string; text?: string }).text
-                                        )
-                                      }
-                                    >
-                                      <Printer size={12} />
-                                      Chop etish
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                String(value)
-                              )
-                            ) : (
-                              <span className="text-muted-foreground/50 italic">Belgilanmagan</span>
-                            )}
-                          </div>
+                      <div className="space-y-3">
+                        <h4 className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                          Tezkor amallar
+                        </h4>
+                        <div className="flex flex-wrap gap-2">
+                          {contact.email ? (
+                            <Button variant="outline" size="sm" className="rounded-xl gap-2" asChild>
+                              <a href={`mailto:${contact.email}`}>
+                                <Mail size={14} />
+                                Xat yuborish
+                              </a>
+                            </Button>
+                          ) : null}
+                          {contact.phone ? (
+                            <Button variant="outline" size="sm" className="rounded-xl gap-2" asChild>
+                              <a href={`tel:${contact.phone}`}>
+                                <Phone size={14} />
+                                Qo&apos;ng&apos;iroq
+                              </a>
+                            </Button>
+                          ) : null}
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : null}
+                      </div>
+                    </CardContent>
+                  </Card>
 
-          {activeTab === 'notes' ? (
-            <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
-              <Notes entityType="contact" entityId={contact.id} />
-            </div>
-          ) : null}
+                  <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+                    <CardHeader className="border-b border-border/60">
+                      <CardTitle className="text-base">Maxsus maydonlar</CardTitle>
+                      <CardDescription>Kontaktga biriktirilgan qo&apos;shimcha qiymatlar.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-6">
+                      {visibleFieldDefinitions.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">Maxsus maydonlar aniqlanmagan</p>
+                      ) : (
+                        visibleFieldDefinitions.map((field) => {
+                          const value = getCustomFieldValue(field.id);
+                          return (
+                            <div key={field.id} className="rounded-xl border border-border/60 bg-muted/20 p-3">
+                              <p className="mb-1 text-xs text-muted-foreground">{field.label}</p>
+                              <div className="text-sm text-foreground">
+                                {value !== null ? (
+                                  typeof value === 'object' && value !== null && 'url' in value ? (
+                                    <div className="space-y-2">
+                                      <a
+                                        href={(value as { url: string }).url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center gap-2 text-primary hover:underline"
+                                      >
+                                        <FileText size={14} />
+                                        {(value as { url: string; text?: string }).text || (value as { url: string }).url.split('/').pop()}
+                                      </a>
+                                      <div className="flex flex-wrap gap-2">
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-8 rounded-lg gap-1"
+                                          onClick={() =>
+                                            downloadFile(
+                                              (value as { url: string }).url,
+                                              (value as { url: string; text?: string }).text
+                                            )
+                                          }
+                                        >
+                                          <Download size={12} />
+                                          Yuklab olish
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-8 rounded-lg gap-1"
+                                          onClick={() =>
+                                            printFile(
+                                              (value as { url: string }).url,
+                                              (value as { url: string; text?: string }).text
+                                            )
+                                          }
+                                        >
+                                          <Printer size={12} />
+                                          Chop etish
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    String(value)
+                                  )
+                                ) : (
+                                  <span className="italic text-muted-foreground/50">Belgilanmagan</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              </TabsContent>
 
-          {activeTab === 'timeline' ? (
-            <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
-              <Timeline entityType="contact" entityId={contact.id} />
+              <TabsContent value="notes" className="mt-0 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <Card className="rounded-2xl border-border/70 shadow-sm">
+                  <CardContent className="pt-6">
+                    <Notes entityType="contact" entityId={contact.id} />
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="timeline" className="mt-0 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <Card className="rounded-2xl border-border/70 shadow-sm">
+                  <CardContent className="pt-6">
+                    <Timeline entityType="contact" entityId={contact.id} />
+                  </CardContent>
+                </Card>
+              </TabsContent>
             </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
+          </ScrollArea>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   );
 }

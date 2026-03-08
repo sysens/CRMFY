@@ -458,8 +458,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
 
   if (isLoading) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-        <div className="bg-card p-8 rounded-xl shadow-xl border border-border">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
+        <div className="rounded-2xl border border-border/70 bg-card p-8 shadow-xl">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
       </div>
@@ -471,11 +471,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="w-full max-w-2xl border-l border-border bg-background p-0 shadow-2xl sm:max-w-2xl"
+        className="w-full max-w-2xl border-l border-border/70 bg-background p-0 shadow-2xl sm:max-w-2xl"
       >
-        <div className="h-16 bg-card border-b border-border flex items-center justify-between px-6 shrink-0">
+        <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-border/60 bg-card/95 px-6">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 rounded-lg text-primary">
+            <div className="rounded-xl bg-primary/10 p-2 text-primary">
               <Zap size={20} />
             </div>
             <div>
@@ -507,9 +507,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-6">
+        <div className="flex-1 space-y-6 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] p-6">
           <div className="grid grid-cols-1 gap-6">
-            <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
+            <div className="space-y-4 rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">Asosiy maʼlumotlar</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3">
@@ -553,7 +553,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               </div>
             </div>
 
-            <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
+            <div className="space-y-4 rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">Holat va Manba</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-3">
@@ -612,7 +612,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                 </div>
 
                 {isUniversityServiceType ? (
-                  <div className="grid grid-cols-1 gap-3 rounded-lg border border-border p-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-muted/20 p-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-muted-foreground uppercase">Universitet</label>
                       <Select
@@ -708,7 +708,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           </div>
 
           {customFieldDefinitions.length > 0 && (
-            <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
+            <div className="space-y-4 rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-2">
                 Qo'shimcha maydonlar
               </h3>
@@ -736,7 +736,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             </div>
           )}
 
-          <div className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
+          <div className="space-y-4 rounded-2xl border border-border/70 bg-card/95 p-5 shadow-sm">
             <div className="flex items-center gap-2">
               <Zap size={18} className="text-primary" />
               <h3 className="text-sm font-bold uppercase tracking-wide">Bitimga o'tkazish</h3>
