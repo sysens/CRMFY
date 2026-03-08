@@ -15,6 +15,8 @@ import {
   BarChart3
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import GeneralSettings from './GeneralSettings'
@@ -41,8 +43,8 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
     <div className="space-y-8">
       <section>
         <div className="mb-6">
-          <h3 className="text-xl font-semibold text-gray-900 dark:text-white">Messengerlar Integratsiyasi</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          <h3 className="text-xl font-semibold text-foreground">Messengerlar Integratsiyasi</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
             Ijtimoiy tarmoqlar va messenjerlarni ulash orqali barcha xabarlarni bir joyda boshqaring
           </p>
         </div>
@@ -230,43 +232,59 @@ const SettingsPage = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="space-y-1">
-        <h1 className="text-3xl font-bold text-foreground">Sozlamalar</h1>
-        <p className="text-muted-foreground">
-          Ish maydoni va jamoa sozlamalari
-        </p>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-6 pb-12">
+      <Card className="gap-0 rounded-[28px] border-border/70 bg-card/90 shadow-sm">
+        <CardHeader className="border-b border-border/60">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-3xl tracking-tight">Sozlamalar</CardTitle>
+                <Badge variant="secondary" className="rounded-full px-3 py-1">
+                  {visibleTabs.length} ta bo&apos;lim
+                </Badge>
+              </div>
+              <CardDescription className="max-w-2xl">
+                Ish maydoni, jamoa, workflow va messenger integratsiyalarini yagona boshqaruv panelida sozlang.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {visibleTabs.slice(0, 3).map((tab) => (
+                <Badge key={tab.id} variant="outline" className="rounded-full px-3 py-1">
+                  {tab.label}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-6 pt-6">
+          <div className="inline-flex w-full flex-wrap gap-2 rounded-2xl border border-border/60 bg-muted/30 p-2">
+            {visibleTabs.map((tab) => {
+              const Icon = tab.icon
+              const isActive = effectiveActiveTab === tab.id
+              
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as TabType)}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all",
+                    isActive 
+                      ? "bg-background text-foreground shadow-sm ring-1 ring-border/60" 
+                      : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                  )}
+                >
+                  <Icon className={cn("h-4 w-4", isActive ? "text-foreground" : "text-muted-foreground")} />
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
 
-      {/* Tab Navigation */}
-      <div className="flex flex-wrap gap-1 p-1 bg-muted rounded-xl w-fit">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon
-          const isActive = effectiveActiveTab === tab.id
-          
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as TabType)}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2 text-sm font-medium transition-all rounded-lg",
-                isActive 
-                  ? "bg-card text-foreground shadow-sm" 
-                  : "text-muted-foreground hover:text-foreground hover:bg-card/50"
-              )}
-            >
-              <Icon className={cn("w-4 h-4", isActive ? "text-foreground" : "text-muted-foreground")} />
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Tab Content */}
-      <div className="mt-6 animate-in fade-in duration-300">
-        {renderContent()}
-      </div>
+          <div className="animate-in fade-in duration-300">
+            {renderContent()}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -20,6 +20,7 @@ import {
 import { Download, RefreshCcw, TrendingUp, DollarSign, Zap, Activity } from "lucide-react"
 import useSWR from "swr"
 
+import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -184,46 +185,60 @@ export default function AnalyticsPage() {
 
   if (isInitialLoading) {
     return (
-      <div className="p-8 space-y-8">
-        <div className="flex justify-between items-center">
-          <Skeleton className="h-10 w-48" />
-          <Skeleton className="h-10 w-32" />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Skeleton className="h-[400px]" />
-          <Skeleton className="h-[400px]" />
-          <Skeleton className="h-[400px]" />
-          <Skeleton className="h-[400px]" />
+      <div className="space-y-8 p-8">
+        <Card className="gap-0 rounded-[28px] border-border/70 shadow-sm">
+          <CardContent className="space-y-6 pt-6">
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-10 w-48" />
+              <Skeleton className="h-10 w-32" />
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <Skeleton className="h-32 rounded-2xl" />
+              <Skeleton className="h-32 rounded-2xl" />
+              <Skeleton className="h-32 rounded-2xl" />
+              <Skeleton className="h-32 rounded-2xl" />
+            </div>
+          </CardContent>
+        </Card>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <Skeleton className="h-[400px] rounded-2xl" />
+          <Skeleton className="h-[400px] rounded-2xl" />
+          <Skeleton className="h-[400px] rounded-2xl" />
+          <Skeleton className="h-[400px] rounded-2xl" />
         </div>
       </div>
     )
   }
 
   return (
-    <div className="p-8 space-y-8">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Analitika va Hisobotlar</h1>
-          <p className="text-muted-foreground">Savdo samaradorligi va marketing ROI bo'yicha batafsil tahlil.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={refreshAll} disabled={isRefreshing}>
-            <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Yangilash
-          </Button>
-          <Button size="sm">
-            <Download className="mr-2 h-4 w-4" /> Eksport
-          </Button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
+    <div className="space-y-8 p-8">
+      <Card className="gap-0 rounded-[28px] border-border/70 bg-card/90 shadow-sm">
+        <CardHeader className="border-b border-border/60">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-3xl tracking-tight">Analitika va Hisobotlar</CardTitle>
+                <Badge variant="secondary" className="rounded-full px-3 py-1">
+                  Live dashboard
+                </Badge>
+              </div>
+              <CardDescription className="max-w-2xl">
+                Savdo samaradorligi, marketing ROI va operatsion faollik bo&apos;yicha batafsil tahlil.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="h-10 rounded-xl px-4" onClick={refreshAll} disabled={isRefreshing}>
+                <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Yangilash
+              </Button>
+              <Button size="sm" className="h-10 rounded-xl px-4">
+                <Download className="mr-2 h-4 w-4" /> Eksport
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-blue-500" /> Savdo tezligi
@@ -235,7 +250,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <DollarSign className="h-4 w-4 text-green-500" /> Jami daromad
@@ -247,7 +262,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-yellow-500" /> ROI
@@ -261,7 +276,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-purple-500" /> Konversiya
@@ -272,10 +287,12 @@ export default function AnalyticsPage() {
             <p className="text-xs text-muted-foreground">Muvaffaqiyatli konversiyalar</p>
           </CardContent>
         </Card>
-      </div>
+          </div>
+        </CardContent>
+      </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <Card className="col-span-1">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
             <CardTitle>Manba bo'yicha marketing ROI</CardTitle>
             <CardDescription>
@@ -303,7 +320,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card className="col-span-1">
+        <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
             <CardTitle>Bosqichdagi vaqt</CardTitle>
             <CardDescription>Bitimlar har bir bosqichda ortacha qancha vaqt turadi</CardDescription>
@@ -330,7 +347,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card className="col-span-1">
+        <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
             <CardTitle>Lead manbalari</CardTitle>
             <CardDescription>
@@ -372,7 +389,7 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card className="col-span-1">
+        <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
             <CardTitle>Faollik xaritasi</CardTitle>
             <CardDescription>Xabarlar va bitim faolligi uchun eng band vaqtlar (So'nggi 30 kun)</CardDescription>

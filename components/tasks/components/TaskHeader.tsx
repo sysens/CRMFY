@@ -10,6 +10,8 @@ import { useMemo, useState } from "react"
 import { Search, Plus, MoreHorizontal, CalendarPlus, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { Input } from "@/components/ui/input"
 import {
@@ -85,84 +87,66 @@ export function TaskHeader({
   }
 
   return (
-    <div className="border-b border-border bg-card px-4 py-2 shrink-0">
-      <div className="flex items-center justify-between gap-4 min-h-10">
-        <div className="flex items-center gap-6 h-full">
-          <div className="flex items-center h-full gap-4" role="tablist" aria-label="Ko'rinish tanlash">
-            <button
-              onClick={() => setView("day")}
-              role="tab"
-              aria-selected={view === "day"}
-              aria-label="Kunlik ko'rinishga o'tish"
-              aria-controls="tasks-content"
-              className={cn(
-                "h-full px-1 text-sm uppercase transition-all",
-                view === "day"
-                  ? "text-foreground font-bold border-b-2 border-blue-600"
-                  : "text-muted-foreground font-medium hover:text-foreground",
-              )}
-            >
-              Kunlik
-            </button>
-            <button
-              onClick={() => setView("week")}
-              role="tab"
-              aria-selected={view === "week"}
-              aria-label="Haftalik ko'rinishga o'tish"
-              aria-controls="tasks-content"
-              className={cn(
-                "h-full px-1 text-sm uppercase transition-all",
-                view === "week"
-                  ? "text-foreground font-bold border-b-2 border-blue-600"
-                  : "text-muted-foreground font-medium hover:text-foreground",
-              )}
-            >
-              Haftalik
-            </button>
-            <button
-              onClick={() => setView("month")}
-              role="tab"
-              aria-selected={view === "month"}
-              aria-label="Oylik ko'rinishga o'tish"
-              aria-controls="tasks-content"
-              className={cn(
-                "h-full px-1 text-sm uppercase transition-all",
-                view === "month"
-                  ? "text-foreground font-bold border-b-2 border-blue-600"
-                  : "text-muted-foreground font-medium hover:text-foreground",
-              )}
-            >
-              Oylik
-            </button>
+    <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-4 md:px-5">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Vazifalar boshqaruvi
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-semibold tracking-tight text-foreground">Vazifalar</h2>
+              <Badge variant="secondary" className="rounded-full px-3 py-1">
+                {loading ? "Yuklanmoqda..." : `${totalTasks} vazifa`}
+              </Badge>
+            </div>
           </div>
 
-          <Separator orientation="vertical" className="h-6" />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="inline-flex rounded-2xl border border-border/60 bg-muted/30 p-1" role="tablist" aria-label="Ko'rinish tanlash">
+              {(["day", "week", "month"] as TaskView[]).map((nextView) => (
+                <button
+                  key={nextView}
+                  onClick={() => setView(nextView)}
+                  role="tab"
+                  aria-selected={view === nextView}
+                  aria-label={`${nextView} ko'rinishga o'tish`}
+                  aria-controls="tasks-content"
+                  className={cn(
+                    "rounded-xl px-4 py-2 text-sm font-medium transition-all",
+                    view === nextView
+                      ? "bg-background text-foreground shadow-sm ring-1 ring-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {nextView === "day" ? "Kunlik" : nextView === "week" ? "Haftalik" : "Oylik"}
+                </button>
+              ))}
+            </div>
 
-          <div className="relative group">
-            <Search
-              className="absolute left-0 top-1/2 -translate-y-1/2 text-muted-foreground group-hover:text-foreground transition-colors"
-              size={18}
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              placeholder="Filtr"
-              value={filterText}
-              onChange={(e) => setFilterText(e.target.value)}
-              aria-label="Vazifalarni qidirish"
-              className="pl-7 pr-4 py-1 text-sm bg-transparent border-none focus:outline-none focus:ring-0 placeholder-muted-foreground text-foreground w-64"
-            />
+            <div className="relative min-w-[240px] max-w-sm flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                size={16}
+                aria-hidden="true"
+              />
+              <Input
+                type="text"
+                placeholder="Vazifalarni qidirish..."
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                aria-label="Vazifalarni qidirish"
+                className="h-11 rounded-2xl border-border/70 bg-background pl-9 shadow-none"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="text-xs text-muted-foreground font-medium mr-2" aria-live="polite" aria-atomic="true">
-            {loading ? "Yuklanmoqda..." : `${totalTasks} vazifa`}
-          </div>
+        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           <Button
-            variant={showDone ? "secondary" : "ghost"}
+            variant={showDone ? "secondary" : "outline"}
             size="sm"
-            className="text-xs"
+            className="h-10 rounded-xl px-4 text-sm"
             onClick={() => {
               setShowDone(!showDone)
               if (!showDone) {
@@ -179,7 +163,7 @@ export function TaskHeader({
             <Button
               variant="outline"
               size="sm"
-              className="text-xs gap-1"
+              className="h-10 rounded-xl gap-2 px-4 text-sm"
               onClick={() => setStageDialogOpen(true)}
               aria-label="Custom bosqich qo'shish"
             >
@@ -191,29 +175,29 @@ export function TaskHeader({
           <Button
             variant="ghost"
             size="icon"
-            className="text-muted-foreground"
+            className="h-10 w-10 rounded-full text-muted-foreground"
             aria-label="Qo'shimcha amallar"
           >
-            <MoreHorizontal size={20} />
+            <MoreHorizontal size={18} />
           </Button>
           <Button
             size="sm"
-            className="font-bold uppercase tracking-wide gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+            className="h-10 rounded-xl gap-2 px-4 text-sm font-medium"
             onClick={onShowCreate}
             aria-label="Yangi vazifa qo'shish"
           >
             <Plus size={16} aria-hidden="true" />
-            VAZIFA QO'SHISH
+            Vazifa qo'shish
           </Button>
         </div>
       </div>
 
       {canManageCustomStages && sortedCustomStages.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {sortedCustomStages.map((stage) => (
             <div
               key={stage.id}
-              className="inline-flex items-center gap-2 rounded-full border border-cyan-500/50 bg-cyan-500/10 px-3 py-1 text-xs text-cyan-700 dark:text-cyan-300"
+              className="inline-flex items-center gap-2 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-700 dark:text-cyan-300"
             >
               <span className="font-semibold">{stage.title}</span>
               <span className="opacity-80">{formatStageDate(stage.date)}</span>
@@ -230,31 +214,38 @@ export function TaskHeader({
       )}
 
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="rounded-[28px] border-border/70 sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Custom bosqich qo'shish</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <div className="text-sm font-medium">Bosqich nomi</div>
-              <Input
-                value={stageTitle}
-                onChange={(e) => setStageTitle(e.target.value)}
-                placeholder="Masalan: Shu oy ichida"
-              />
-            </div>
-            <div className="space-y-1">
-              <div className="text-sm font-medium">Sana</div>
-              <Input type="date" value={stageDate} onChange={(e) => setStageDate(e.target.value)} />
-            </div>
-          </div>
+          <Card className="gap-0 rounded-2xl border-border/70 shadow-none">
+            <CardHeader className="border-b border-border/60">
+              <CardTitle className="text-base">Bosqich ma&apos;lumotlari</CardTitle>
+              <CardDescription>Nom va sana asosida vaqtinchalik custom kolonkani yarating.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-6">
+              <div className="space-y-1.5">
+                <div className="text-sm font-medium">Bosqich nomi</div>
+                <Input
+                  value={stageTitle}
+                  onChange={(e) => setStageTitle(e.target.value)}
+                  placeholder="Masalan: Shu oy ichida"
+                  className="h-11 rounded-xl"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-sm font-medium">Sana</div>
+                <Input type="date" value={stageDate} onChange={(e) => setStageDate(e.target.value)} className="h-11 rounded-xl" />
+              </div>
+            </CardContent>
+          </Card>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setStageDialogOpen(false)}>
+            <Button variant="outline" className="rounded-xl" onClick={() => setStageDialogOpen(false)}>
               Bekor qilish
             </Button>
-            <Button onClick={handleCreateCustomStage}>Saqlash</Button>
+            <Button className="rounded-xl" onClick={handleCreateCustomStage}>Saqlash</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
