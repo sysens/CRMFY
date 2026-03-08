@@ -39,7 +39,6 @@ import { Badge } from '@/components/ui/badge'
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -395,24 +394,35 @@ const LeadsBoardInner = () => {
 
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
-      <CardHeader className="gap-4 border-b border-border/70">
+      <CardHeader className="gap-3 border-b border-border/70 px-4 py-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="space-y-1.5">
-            <div>
-              <CardTitle className="text-lg">Lidlar</CardTitle>
-              <CardDescription className="mt-1">Bosqichlar bo‘yicha boshqaruv.</CardDescription>
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle className="text-base">Lidlar</CardTitle>
+              <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px] font-medium">
+                {totalLeads} lid
+              </Badge>
+              <Badge variant="outline" className="h-6 rounded-md px-2 text-[11px] font-medium">
+                {columns.length} bosqich
+              </Badge>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge variant="secondary">
-                {totalLeads} ta lid
-              </Badge>
-              <Badge variant="outline">
-                {columns.length} ta bosqich
-              </Badge>
+
+            <div className="relative w-full max-w-md">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                size={16}
+              />
+              <Input
+                type="text"
+                placeholder="Lidlar bo‘yicha qidiruv"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8 rounded-md pl-9"
+              />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
             <Button
               variant="outline"
               size="sm"
@@ -436,22 +446,6 @@ const LeadsBoardInner = () => {
               <Plus size={16} className="mr-2" />
               Yangi lid
             </Button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative w-full max-w-md">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-              size={18}
-            />
-            <Input
-              type="text"
-              placeholder="Lidlar bo‘yicha qidiruv"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8 rounded-md pl-9"
-            />
           </div>
         </div>
       </CardHeader>
