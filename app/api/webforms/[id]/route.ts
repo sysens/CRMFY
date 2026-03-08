@@ -163,14 +163,32 @@ function generateEmbedSnippet(webformId: string): string {
 (function() {
   var formId = "${webformId}";
   var baseUrl = "${appUrl}";
+  var container = document.getElementById("crm-webform-" + formId);
+  if (!container) return;
+
+  function renderStatus(message, type) {
+    var status = document.createElement("div");
+    status.style.cssText = "margin-top:12px;padding:10px 12px;border-radius:10px;font-size:14px;line-height:1.4;";
+    if (type === "success") {
+      status.style.background = "#ecfdf3";
+      status.style.border = "1px solid #86efac";
+      status.style.color = "#166534";
+    } else {
+      status.style.background = "#fef2f2";
+      status.style.border = "1px solid #fca5a5";
+      status.style.color = "#991b1b";
+    }
+    status.textContent = message;
+    return status;
+  }
   
   fetch(baseUrl + "/api/public/webforms/" + formId)
     .then(function(r) { return r.json(); })
     .then(function(data) {
       if (!data.webform) return;
-      var container = document.getElementById("crm-webform-" + formId);
       var form = document.createElement("form");
       form.style.cssText = "max-width:400px;font-family:system-ui;";
+      var submitStatus = null;
       
         data.webform.fieldsJson.forEach(function(field) {
           var wrapper = document.createElement("div");
@@ -216,6 +234,13 @@ function generateEmbedSnippet(webformId: string): string {
         var formData = new FormData(form);
         var payload = {};
         formData.forEach(function(v, k) { payload[k] = v; });
+        if (submitStatus) {
+          submitStatus.remove();
+          submitStatus = null;
+        }
+        btn.disabled = true;
+        btn.style.opacity = "0.7";
+        btn.textContent = "Yuborilmoqda...";
         
         fetch(baseUrl + "/api/public/webforms/" + formId + "/submit", {
           method: "POST",
@@ -225,16 +250,22 @@ function generateEmbedSnippet(webformId: string): string {
         .then(function(r) { return r.json(); })
           .then(function(result) {
             if (result.success) {
-              var msg = document.createElement("p");
-              msg.style.color = "green";
-              msg.textContent = "Thank you! We will be in touch soon.";
               container.innerHTML = "";
-              container.appendChild(msg);
+              container.appendChild(renderStatus("Thank you! We will be in touch soon.", "success"));
             } else {
-              alert(result.error || "Submission failed");
+              submitStatus = renderStatus(result.error || "Submission failed", "error");
+              form.appendChild(submitStatus);
             }
           })
-        .catch(function() { alert("Network error"); });
+        .catch(function() {
+          submitStatus = renderStatus("Network error", "error");
+          form.appendChild(submitStatus);
+        })
+        .finally(function() {
+          btn.disabled = false;
+          btn.style.opacity = "1";
+          btn.textContent = "Submit";
+        });
       });
       
       container.appendChild(form);

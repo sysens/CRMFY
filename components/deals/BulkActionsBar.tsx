@@ -38,7 +38,7 @@ export function BulkActionsBar({
   if (selectedCount === 0) return null
 
   return (
-    <div className="absolute bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-border/60 bg-card/95 px-5 py-3 text-card-foreground shadow-2xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
+    <div className="absolute bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-border/60 bg-card/95 px-5 py-3 text-card-foreground shadow-xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
       <span className="text-sm font-medium">{selectedCount} {LABEL_SELECTED_COUNT}</span>
       <div className="h-6 w-px bg-border/70" />
       <div className="flex items-center gap-3">

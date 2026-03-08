@@ -242,7 +242,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute top-full left-0 right-0 z-50 mt-3 flex max-h-[72vh] flex-col overflow-hidden rounded-3xl border border-border/80 bg-popover/95 shadow-2xl backdrop-blur-xl"
+                className="absolute top-full left-0 right-0 z-50 mt-3 flex max-h-[72vh] flex-col overflow-hidden rounded-3xl border border-border/80 bg-popover/95 shadow-xl backdrop-blur-xl"
               >
                 <ScrollArea className="max-h-[62vh]">
                   <div className="p-2.5">
@@ -395,7 +395,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 ) : null}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[360px] rounded-3xl border-border/80 p-0 shadow-2xl">
+            <PopoverContent align="end" className="w-[360px] rounded-3xl border-border/80 p-0 shadow-xl">
               <div className="flex items-center justify-between border-b border-border/80 px-4 py-3">
                 <div>
                   <p className="text-sm font-semibold">Bildirishnomalar</p>

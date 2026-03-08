@@ -14,6 +14,14 @@ import {
   Music4,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
 import {
   Popover,
   PopoverContent,
@@ -214,25 +222,33 @@ export function MessageInput({
         />
 
         {filteredTemplates.length > 0 && (
-          <div className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border border-border/70 bg-popover shadow-xl animate-in fade-in slide-in-from-bottom-2">
-            <div className="px-4 py-2 bg-muted/30 border-b flex items-center justify-between">
+          <Card className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border-border/70 bg-popover shadow-lg animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center justify-between border-b border-border/70 bg-muted/30 px-4 py-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Shablonlar</span>
             </div>
-            <ScrollArea className="max-h-[250px] p-1">
-              {filteredTemplates.map((t) => (
-                <button
-                  key={`shortcut-${t.id}`}
-                  className="w-full text-left px-4 py-3 hover:bg-accent rounded-xl transition-all border-b border-border/5 last:border-0 group"
-                  onClick={() => {
-                    onReplyChange(t.body);
-                  }}
-                >
-                  <div className="text-xs font-bold mb-0.5 group-hover:text-primary transition-colors">{t.name}</div>
-                  <div className="text-[10px] text-muted-foreground line-clamp-1">{t.body}</div>
-                </button>
-              ))}
-            </ScrollArea>
-          </div>
+            <Command className="bg-transparent">
+              <CommandList className="max-h-[250px] p-1">
+                <CommandEmpty>Shablon topilmadi</CommandEmpty>
+                <CommandGroup>
+                  {filteredTemplates.map((t) => (
+                    <CommandItem
+                      key={`shortcut-${t.id}`}
+                      value={`${t.name} ${t.body}`}
+                      className="group rounded-xl px-4 py-3"
+                      onSelect={() => {
+                        onReplyChange(t.body);
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="mb-0.5 text-xs font-bold transition-colors group-hover:text-primary">{t.name}</div>
+                        <div className="line-clamp-1 text-[10px] text-muted-foreground">{t.body}</div>
+                      </div>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </Card>
         )}
 
         <div className="flex items-center gap-1.5 pr-1">

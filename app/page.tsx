@@ -112,23 +112,23 @@ const faqItems = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/40 bg-background/40 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
+      <header className="sticky top-0 z-40 border-b border-border/40 bg-background/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center px-4 md:px-6">
           <Link className="flex items-center gap-2 font-black text-2xl tracking-tight text-primary" href="/">
             <img src="/logo.png" alt="CRMFY" className="w-8 h-8" />
             <span>CRMFY</span>
           </Link>
           <nav className="ml-auto flex items-center gap-3 sm:gap-4">
-            <Link className="hidden text-sm dark:text-white text-black hover:dark:text-white/70 hover:text-black/70 sm:inline" href="#imkoniyatlar">
+            <Link className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline" href="#imkoniyatlar">
               Imkoniyatlar
             </Link>
-            <Link className="hidden text-sm dark:text-white text-black hover:dark:text-white/70 hover:text-black/70 sm:inline" href="#modullar">
+            <Link className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline" href="#modullar">
               Modullar
             </Link>
-            <Link className="hidden text-sm dark:text-white text-black hover:dark:text-white/70 hover:text-black/70 sm:inline" href="#jarayon">
+            <Link className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline" href="#jarayon">
               Jarayon
             </Link>
-            <Link className="hidden text-sm dark:text-white text-black hover:dark:text-white/70 hover:text-black/70 sm:inline" href="#narx">
+            <Link className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground sm:inline" href="#narx">
               Narxlar
             </Link>     
             <ThemeToggle />
@@ -143,10 +143,9 @@ export default function LandingPage() {
         </header>
 
         <main>
-        <section className="relative -mt-16 pt-16 overflow-hidden border-b border-border/60 min-h-112 md:min-h-128 bg-background" style={{ position: 'relative', overflow: 'hidden' }}>
-          {/* Darhol ko‘rinadigan yuqori gradient (CSS), Aurora yuklanmasdan oldin */}
+        <section className="relative -mt-16 min-h-112 overflow-hidden border-b border-border/60 bg-background pt-16 md:min-h-128">
           <HeroAuroraBackground />
-          <div className="pointer-events-none absolute inset-0 z-1 bg-[radial-gradient(circle_at_top,rgba(59,130,246,0.08),transparent_55%)]" />
+          <div className="pointer-events-none absolute inset-0 z-1 bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.1),transparent_55%)]" />
           <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
             <div className="relative">
               <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
@@ -355,7 +354,7 @@ export default function LandingPage() {
 
             <div className="grid gap-6 md:grid-cols-3 md:gap-8 justify-items-center">
               {/* 1: Oylik — 3 kishi, 3 oy oldindan 450$ */}
-              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-border max-w-sm min-h-[420px] w-full">
+              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-card/95 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
                     Oylik
@@ -388,7 +387,7 @@ export default function LandingPage() {
               </article>
 
               {/* 2: 3 oyga 700$ */}
-              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-border max-w-sm min-h-[420px] w-full">
+              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-card/95 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
                     3 oy
@@ -421,7 +420,7 @@ export default function LandingPage() {
               </article>
 
               {/* 3: Bir martalik 2100$ */}
-              <article className="flex flex-col overflow-hidden rounded-3xl bg-card shadow-2xl border border-primary/40 max-w-sm min-h-[420px] w-full">
+              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-primary/30 bg-card/95 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
                     Business

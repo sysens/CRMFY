@@ -588,7 +588,7 @@ const LeadsBoardInner = () => {
           }
         }}
       >
-        <DialogContent className="max-w-xl rounded-[28px] border-border/80 p-0 shadow-2xl">
+        <DialogContent className="max-w-xl rounded-[28px] border-border/80 p-0 shadow-xl">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>{editingStage ? 'Lid bosqichini tahrirlash' : 'Yangi lid bosqichi'}</DialogTitle>
           </DialogHeader>

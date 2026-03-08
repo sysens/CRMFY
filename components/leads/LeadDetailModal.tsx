@@ -479,7 +479,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="w-full max-w-2xl border-l border-border/70 bg-background p-0 shadow-2xl sm:max-w-2xl"
+        className="w-full max-w-2xl border-l border-border/70 bg-background p-0 shadow-xl sm:max-w-2xl"
       >
         <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-border/60 bg-card/95 px-6">
           <div className="flex items-center gap-3">

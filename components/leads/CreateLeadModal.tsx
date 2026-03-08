@@ -302,7 +302,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden rounded-[28px] border-border/80 bg-card p-0 shadow-2xl"
+        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden rounded-[28px] border-border/80 bg-card p-0 shadow-xl"
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           void attemptClose()

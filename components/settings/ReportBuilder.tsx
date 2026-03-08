@@ -704,7 +704,7 @@ export default function ReportBuilder() {
         </CardContent>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-2xl">
+          <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-xl">
             <DialogHeader className="border-b border-border/70 px-6 py-5">
               <DialogTitle>{editingReport ? 'Hisobotni tahrirlash' : 'Yangi hisobot'}</DialogTitle>
               <DialogDescription>
@@ -966,7 +966,7 @@ export default function ReportBuilder() {
       </Card>
 
       <Dialog open={showResults} onOpenChange={setShowResults}>
-        <DialogContent className="flex max-h-[84vh] max-w-5xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-2xl">
+        <DialogContent className="flex max-h-[84vh] max-w-5xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-xl">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Hisobot natijalari</DialogTitle>
             <DialogDescription>

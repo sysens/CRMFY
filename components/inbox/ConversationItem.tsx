@@ -1,10 +1,17 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Check, Loader2, Trash, Archive, X, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Separator } from '@/components/ui/separator';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { formatDistanceToNowStrict, formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
@@ -30,8 +37,6 @@ function formatLastSeenShort(lastSeenAt: string): string {
 }
 
 export function ConversationItem({ conversation, isActive, onClick, onAction, contactStatusOverride }: ConversationItemProps) {
-  const [showActions, setShowActions] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const displayName = conversation.contact?.name || conversation.externalChatId;
   const status = contactStatusOverride ?? conversation.contactStatus;
   const isOnline = status?.isOnline ?? false;
@@ -49,23 +54,11 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     }
   }, [conversation.lastMessageAt]);
 
-  useEffect(() => {
-    if (!showActions) return;
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setShowActions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showActions]);
-
   const handleActionClick = (
     e: React.MouseEvent,
     action: 'archive' | 'unarchive' | 'delete' | 'block'
   ) => {
     e.stopPropagation();
-    setShowActions(false);
     onAction(conversation.id, action);
   };
 
@@ -134,69 +127,41 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
         </div>
       </div>
 
-      <div 
-        className={cn(
-          "absolute right-2 top-1/2 z-20 -translate-y-1/2 transition-opacity",
-          showActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="relative" ref={dropdownRef}>
-          <Button 
-            variant="secondary" 
-            size="icon" 
-            className="h-9 w-9 rounded-full border border-border/70 bg-background shadow-sm transition-transform hover:scale-105"
-            onClick={() => setShowActions(!showActions)}
-          >
-            <MoreHorizontal size={18} />
-          </Button>
-          
-          {showActions && (
-            <div className="absolute right-0 top-full z-40 mt-2 w-56 overflow-hidden rounded-2xl border border-border/70 bg-popover py-2 text-popover-foreground shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-                <div className="mb-1 border-b border-border bg-muted/30 px-4 py-2">
-                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Chat ma'lumotlari</p>
-                  <div className="text-xs font-bold truncate mt-0.5 flex items-center gap-1.5">
-                    {conversation.deal ? (
-                      <>
-                        <div className="w-2 h-2 rounded-full bg-blue-500" />
-                        Bitimga biriktirilgan: {conversation.deal.title}
-                      </>
-                    ) : (
-                      <>
-                        <div className="w-2 h-2 rounded-full bg-muted-foreground/30" />
-                        Bitim biriktirilmagan
-                      </>
-                    )}
-                  </div>
-                </div>
-              
-              <div className="p-1">
-                <button 
-                  onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors hover:bg-accent"
-                >
-                  <Archive size={16} className="text-muted-foreground" />
-                  {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
-                </button>
-                <Separator className="my-1 mx-2" />
-                <button 
-                  onClick={(e) => handleActionClick(e, 'delete')}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
-                >
-                  <Trash size={16} />
-                  O'chirish
-                </button>
-                <button 
-                  onClick={(e) => handleActionClick(e, 'block')}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
-                >
-                  <X size={16} />
-                  Bloklash
-                </button>
+      <div className="absolute right-2 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button 
+              variant="secondary" 
+              size="icon" 
+              className="h-9 w-9 rounded-full border border-border/70 bg-background shadow-sm transition-transform hover:scale-105"
+            >
+              <MoreHorizontal size={18} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
+            <DropdownMenuLabel className="px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Chat ma&apos;lumotlari</p>
+              <div className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold">
+                <div className={cn('h-2 w-2 rounded-full', conversation.deal ? 'bg-blue-500' : 'bg-muted-foreground/30')} />
+                {conversation.deal ? `Bitimga biriktirilgan: ${conversation.deal.title}` : 'Bitim biriktirilmagan'}
               </div>
-            </div>
-          )}
-        </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')} className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
+              <Archive size={16} className="text-muted-foreground" />
+              {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={(e) => handleActionClick(e, 'delete')} variant="destructive" className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
+              <Trash size={16} />
+              O'chirish
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={(e) => handleActionClick(e, 'block')} variant="destructive" className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
+              <X size={16} />
+              Bloklash
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
