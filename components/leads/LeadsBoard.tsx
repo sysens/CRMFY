@@ -47,6 +47,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
@@ -124,13 +125,14 @@ const SortableLeadItem = ({ lead }: { lead: Lead }) => {
 }
 
 const LeadsBoardInner = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [columns, setColumns] = useState<LeadColumn[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [activeLead, setActiveLead] = useState<Lead | null>(null)
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
-  const [isCreatingStage, setIsCreatingStage] = useState(false)
+  const [isStageDialogOpen, setIsStageDialogOpen] = useState(false)
   const [editingStage, setEditingStage] = useState<LeadStatus | null>(null)
   const [editingStageName, setEditingStageName] = useState('')
   const [editingStageColor, setEditingStageColor] = useState('#0ea5e9')
@@ -192,46 +194,49 @@ const LeadsBoardInner = () => {
   }, [fetchBoard])
 
   const handleCreateLeadStage = useCallback(async () => {
-    const stageName = window.prompt("Yangi lid bosqichi nomini kiriting")
-    if (!stageName || !stageName.trim()) {
-      return
-    }
-
-    setIsCreatingStage(true)
-    try {
-      await api.request('/api/leads/stages', {
-        method: 'POST',
-        body: JSON.stringify({ name: stageName.trim() }),
-      })
-      toast.success("Yangi bosqich yaratildi")
-      await fetchBoard()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Bosqich yaratishda xatolik")
-    } finally {
-      setIsCreatingStage(false)
-    }
-  }, [fetchBoard])
+    setEditingStage(null)
+    setEditingStageName('')
+    setEditingStageColor('#0ea5e9')
+    setIsStageDialogOpen(true)
+  }, [])
 
   const openEditStage = useCallback((stage: LeadStatus) => {
     setEditingStage(stage)
     setEditingStageName(stage.name)
     setEditingStageColor(stage.color || '#0ea5e9')
+    setIsStageDialogOpen(true)
   }, [])
 
   const handleSaveStage = useCallback(async () => {
-    if (!editingStage) return
+    if (!editingStageName.trim()) {
+      toast.error("Bosqich nomini kiriting")
+      return
+    }
 
-    setSavingStageId(editingStage.id)
+    const currentStageId = editingStage?.id ?? 'new'
+    setSavingStageId(currentStageId)
     try {
-      await api.request(`/api/leads/stages/${editingStage.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: editingStageName.trim(),
-          color: editingStageColor,
-        }),
-      })
-      toast.success("Bosqich yangilandi")
+      if (editingStage) {
+        await api.request(`/api/leads/stages/${editingStage.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: editingStageName.trim(),
+            color: editingStageColor,
+          }),
+        })
+        toast.success("Bosqich yangilandi")
+      } else {
+        await api.request('/api/leads/stages', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: editingStageName.trim(),
+            color: editingStageColor,
+          }),
+        })
+        toast.success("Yangi bosqich yaratildi")
+      }
       setEditingStage(null)
+      setIsStageDialogOpen(false)
       await fetchBoard()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bosqichni yangilab bo'lmadi")
@@ -242,7 +247,14 @@ const LeadsBoardInner = () => {
 
   const handleDeleteStage = useCallback(async (stage: LeadStatus) => {
     if (!stage.isCustom) return
-    if (!window.confirm(`"${stage.name}" bosqichini o'chirmoqchimisiz?`)) {
+    const confirmed = await confirmAsync({
+      title: "Bosqichni o'chirish",
+      message: `"${stage.name}" bosqichini o'chirmoqchimisiz?`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) {
       return
     }
 
@@ -263,7 +275,7 @@ const LeadsBoardInner = () => {
     } finally {
       setDeletingStageId(null)
     }
-  }, [fetchBoard])
+  }, [confirmAsync, fetchBoard])
 
   const leadsById = useMemo(() => {
     const map = new Map<string, Lead>()
@@ -412,13 +424,8 @@ const LeadsBoardInner = () => {
               size="sm"
               className="rounded-2xl"
               onClick={() => void handleCreateLeadStage()}
-              disabled={isCreatingStage}
             >
-              {isCreatingStage ? (
-                <Loader2 size={16} className="mr-2 animate-spin" />
-              ) : (
-                <Plus size={16} className="mr-2" />
-              )}
+              <Plus size={16} className="mr-2" />
               Bosqich qo&apos;shish
             </Button>
             <Button
@@ -570,10 +577,20 @@ const LeadsBoardInner = () => {
 
       {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
       {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
-      <Dialog open={Boolean(editingStage)} onOpenChange={(open) => !open && setEditingStage(null)}>
+      <Dialog
+        open={isStageDialogOpen}
+        onOpenChange={(open) => {
+          setIsStageDialogOpen(open)
+          if (!open) {
+            setEditingStage(null)
+            setEditingStageName('')
+            setEditingStageColor('#0ea5e9')
+          }
+        }}
+      >
         <DialogContent className="max-w-xl rounded-[28px] border-border/80 p-0 shadow-2xl">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
-            <DialogTitle>Lid bosqichini tahrirlash</DialogTitle>
+            <DialogTitle>{editingStage ? 'Lid bosqichini tahrirlash' : 'Yangi lid bosqichi'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 px-6 py-5">
             <div className="space-y-2">
@@ -603,15 +620,22 @@ const LeadsBoardInner = () => {
             </div>
           </div>
           <DialogFooter className="border-t border-border/70 px-6 py-4">
-            <Button variant="outline" className="rounded-2xl" onClick={() => setEditingStage(null)}>
+            <Button
+              variant="outline"
+              className="rounded-2xl"
+              onClick={() => {
+                setEditingStage(null)
+                setIsStageDialogOpen(false)
+              }}
+            >
               Bekor
             </Button>
             <Button
               className="rounded-2xl"
               onClick={() => void handleSaveStage()}
-              disabled={savingStageId === editingStage?.id}
+              disabled={savingStageId === (editingStage?.id ?? 'new')}
             >
-              {savingStageId === editingStage?.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {savingStageId === (editingStage?.id ?? 'new') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               Saqlash
             </Button>
           </DialogFooter>

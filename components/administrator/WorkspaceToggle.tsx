@@ -1,5 +1,9 @@
 'use client'
 
+import { Building2 } from 'lucide-react'
+
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { User } from './types'
 
 interface WorkspaceToggleProps {
@@ -9,27 +13,40 @@ interface WorkspaceToggleProps {
 
 export function WorkspaceToggle({ user, onToggle }: WorkspaceToggleProps) {
   if (user.memberships.length === 0) {
-    return <span className="text-xs text-muted-foreground italic">Workspace yo'q</span>
+    return <span className="text-xs italic text-muted-foreground">Workspace yo&apos;q</span>
   }
 
   return (
-    <div className="space-y-1.5">
-      {user.memberships.map(m => (
-        <div key={m.workspace.id} className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm text-foreground/80">{m.workspace.name}</span>
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-            m.workspace.isPaid 
-              ? 'bg-emerald-500/10 text-emerald-500' 
-              : 'bg-amber-500/10 text-amber-500'
-          }`}>
-            {m.workspace.isPaid ? 'Pro' : 'Trial'}
-          </span>
-          <button
-            onClick={() => onToggle(m.workspace.id, m.workspace.isPaid)}
-            className="text-xs text-primary hover:text-primary/80 hover:underline"
-          >
-            {m.workspace.isPaid ? 'Trial qilish' : 'Pro qilish'}
-          </button>
+    <div className="space-y-2">
+      {user.memberships.map((membership) => (
+        <div
+          key={membership.workspace.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-muted-foreground" />
+              <span className="truncate text-sm font-medium text-foreground">
+                {membership.workspace.name}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge
+              variant={membership.workspace.isPaid ? 'default' : 'secondary'}
+              className="rounded-full"
+            >
+              {membership.workspace.isPaid ? 'Pro' : 'Trial'}
+            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void onToggle(membership.workspace.id, membership.workspace.isPaid)}
+            >
+              {membership.workspace.isPaid ? 'Trial qilish' : 'Pro qilish'}
+            </Button>
+          </div>
         </div>
       ))}
     </div>

@@ -19,6 +19,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Textarea } from "@/components/ui/textarea"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 const TRIGGER_TYPES = [
@@ -152,6 +154,7 @@ const defaultTriggerValues: TriggerValues = {
 const defaultAction = (): ActionDraft => ({ type: 'add_tag', config: { tag: '' } })
 
 const AutomationsSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [rules, setRules] = useState<AutomationRule[]>([])
 
@@ -384,6 +387,15 @@ const AutomationsSettings = () => {
   }
 
   const handleDelete = async (id: string) => {
+    const confirmed = await confirmAsync({
+      title: "Qoidani o'chirish",
+      message: "Ushbu avtomatizatsiya qoidasini o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setDeletingId(id)
     setError(null)
     try {
@@ -554,8 +566,8 @@ const AutomationsSettings = () => {
               </div>
               <div className="space-y-1">
                 <Label>Matn</Label>
-                <textarea
-                  className="min-h-[100px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                <Textarea
+                  className="min-h-[100px]"
                   value={String(action.config.body || '')}
                   onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
                   placeholder="Email matni"

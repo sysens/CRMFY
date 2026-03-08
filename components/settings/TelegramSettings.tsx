@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react"
 import { Loader2, Phone, Key, Send, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
@@ -81,6 +82,7 @@ const resolveErrorMessage = (err: unknown, fallback: string) => {
 }
 
 const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
+  const { confirmAsync } = useConfirmDialog()
   const [account, setAccount] = useState<TelegramAccount | null>(null)
   const [telegramSession, setTelegramSession] = useState<TelegramSessionInfo | null>(null)
   const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
@@ -399,7 +401,14 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }
 
   const handleDisconnect = async () => {
-    if (!confirm("Telegram akkauntni uzmoqchimisiz?")) return
+    const confirmed = await confirmAsync({
+      title: "Telegram akkauntni uzish",
+      message: "Telegram akkauntni uzmoqchimisiz?",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setDeleting(true)
     setError(null)
     try {

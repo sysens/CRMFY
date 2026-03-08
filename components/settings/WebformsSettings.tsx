@@ -5,10 +5,13 @@ import { Copy, Loader2, Plus, RefreshCw, Save, Trash, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
 
 import {
   Select,
@@ -84,6 +87,7 @@ const defaultBuilder = (): BuilderState => ({
 })
 
 const WebformsSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [webforms, setWebforms] = useState<WebformListItem[]>([])
   const [details, setDetails] = useState<Record<string, WebformDetail & { embedSnippet?: string; iframeSnippet?: string }>>({})
@@ -273,6 +277,15 @@ const WebformsSettings = () => {
   }
 
   const handleDelete = async (id: string) => {
+    const confirmed = await confirmAsync({
+      title: "Veb-formani o'chirish",
+      message: "Ushbu veb-formani o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setDeletingId(id)
     setError(null)
     try {
@@ -327,8 +340,9 @@ const WebformsSettings = () => {
               <Loader2 className="h-4 w-4 animate-spin" /> Veb-formalar yuklanmoqda...
             </div>
           ) : (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="space-y-4">
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
+              <Card className="border-border/70 bg-muted/15 shadow-none">
+                <CardHeader className="pb-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-foreground">{builder.id ? "Veb-formani tahrirlash" : "Yangi veb-forma"}</h3>
                 {builder.id && (
@@ -336,8 +350,9 @@ const WebformsSettings = () => {
                     Bekor qilish
                   </Button>
                 )}
-              </div>
-              <div className="space-y-3">
+                </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
                 <div className="space-y-1">
                   <Label htmlFor="wf-name">Nomi</Label>
                   <Input
@@ -389,95 +404,101 @@ const WebformsSettings = () => {
                       Yoqilgan
                     </Label>
                   </div>
-              </div>
 
-              <Separator />
+                  <Separator />
 
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-semibold text-foreground">Maydonlar</h4>
-                      <p className="text-xs text-muted-foreground">Veb-formada ko'rsatiladigan kirish maydonlarini qo'shing.</p>
-                    </div>
-                  <Button variant="outline" size="sm" onClick={handleAddField}>
-                    <Plus className="mr-2 h-4 w-4" /> Maydon qo'shish
-                  </Button>
-                </div>
-                <div className="space-y-3">
-                  {builder.fields.map((field, idx) => (
-                    <div key={`${field.key}-${idx}`} className="rounded-md border border-border p-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <Label>Nomi</Label>
-                          <Input
-                            value={field.label}
-                            onChange={(e) => handleFieldChange(idx, "label", e.target.value)}
-                            placeholder="To'liq ism"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Maydon kaliti</Label>
-                          <Input
-                            value={field.key}
-                            onChange={(e) => handleFieldChange(idx, "key", e.target.value)}
-                            placeholder="name"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Turi</Label>
-                          <Select value={field.type} onValueChange={(v) => handleFieldChange(idx, "type", v)}>
-                            <SelectTrigger className="bg-background border-border h-10">
-                              <SelectValue placeholder="Tanlang" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {FIELD_TYPES.map((t) => (
-                                <SelectItem key={t.value} value={t.value}>
-                                  {t.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pt-6">
-                          <div className="flex items-center gap-2">
-                            <Checkbox
-                              id={`wf-req-${idx}`}
-                              checked={Boolean(field.required)}
-                              onCheckedChange={(checked) => handleFieldChange(idx, "required", checked)}
-                            />
-                            <Label htmlFor={`wf-req-${idx}`} className="text-sm font-normal cursor-pointer">
-                              Majburiy
-                            </Label>
-                          </div>
-                          <Button variant="ghost" size="sm" onClick={() => handleRemoveField(idx)}>
-                            <Trash className="h-4 w-4" />
-                          </Button>
-                        </div>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-semibold text-foreground">Maydonlar</h4>
+                        <p className="text-xs text-muted-foreground">Veb-formada ko'rsatiladigan kirish maydonlarini qo'shing.</p>
                       </div>
+                      <Button variant="outline" size="sm" onClick={handleAddField}>
+                        <Plus className="mr-2 h-4 w-4" /> Maydon qo'shish
+                      </Button>
                     </div>
-                  ))}
-                  {builder.fields.length === 0 && (
-                    <p className="text-xs text-muted-foreground">Hozircha maydonlar yo'q. Kamida bittasini qo'shing.</p>
-                  )}
-                </div>
-              </div>
+                    <ScrollArea className="max-h-[420px] pr-4">
+                      <div className="space-y-3">
+                        {builder.fields.map((field, idx) => (
+                          <div key={`${field.key}-${idx}`} className="rounded-md border border-border p-3">
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div className="space-y-1">
+                                <Label>Nomi</Label>
+                                <Input
+                                  value={field.label}
+                                  onChange={(e) => handleFieldChange(idx, "label", e.target.value)}
+                                  placeholder="To'liq ism"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label>Maydon kaliti</Label>
+                                <Input
+                                  value={field.key}
+                                  onChange={(e) => handleFieldChange(idx, "key", e.target.value)}
+                                  placeholder="name"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label>Turi</Label>
+                                <Select value={field.type} onValueChange={(v) => handleFieldChange(idx, "type", v)}>
+                                  <SelectTrigger className="bg-background border-border h-10">
+                                    <SelectValue placeholder="Tanlang" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {FIELD_TYPES.map((t) => (
+                                      <SelectItem key={t.value} value={t.value}>
+                                        {t.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-6">
+                                <div className="flex items-center gap-2">
+                                  <Checkbox
+                                    id={`wf-req-${idx}`}
+                                    checked={Boolean(field.required)}
+                                    onCheckedChange={(checked) => handleFieldChange(idx, "required", checked)}
+                                  />
+                                  <Label htmlFor={`wf-req-${idx}`} className="text-sm font-normal cursor-pointer">
+                                    Majburiy
+                                  </Label>
+                                </div>
+                                <Button variant="ghost" size="sm" onClick={() => handleRemoveField(idx)}>
+                                  <Trash className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                        {builder.fields.length === 0 && (
+                          <p className="text-xs text-muted-foreground">Hozircha maydonlar yo'q. Kamida bittasini qo'shing.</p>
+                        )}
+                      </div>
+                    </ScrollArea>
+                  </div>
 
-              <div className="flex items-center gap-3">
-                <Button onClick={() => void handleSave()} disabled={saving}>
-                  {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                  {builder.id ? "Saqlash" : "Veb-formani yaratish"}
-                </Button>
-                <Button variant="outline" onClick={resetBuilder} disabled={saving}>
-                  Tozalash
-                </Button>
-              </div>
-            </div>
+                  <div className="flex items-center gap-3">
+                    <Button onClick={() => void handleSave()} disabled={saving}>
+                      {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                      {builder.id ? "Saqlash" : "Veb-formani yaratish"}
+                    </Button>
+                    <Button variant="outline" onClick={resetBuilder} disabled={saving}>
+                      Tozalash
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
 
             <div className="space-y-4">
+              <Card className="border-border/70 bg-card/95 shadow-none">
+                <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-foreground">Mavjud veb-formalar</h3>
                 <span className="text-xs text-muted-foreground">jami {webforms.length} ta</span>
               </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
               <div className="overflow-hidden rounded-md border border-border">
                 <Table>
                   <TableHeader>
@@ -532,9 +553,12 @@ const WebformsSettings = () => {
                     </TableBody>
                 </Table>
               </div>
+                </CardContent>
+              </Card>
 
               {selectedDetail && (
-                <div className="space-y-3 rounded-md border border-border p-4">
+                <Card className="border-border/70 bg-muted/10 shadow-none">
+                  <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-semibold text-foreground">Ko'rish: {selectedDetail.name}</p>
@@ -542,14 +566,15 @@ const WebformsSettings = () => {
                     </div>
                     {loadingDetailId === selectedDetail.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                   </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
 
                   <div className="space-y-2 rounded-md border border-border bg-muted p-3">
                     {selectedDetail.fieldsJson?.map((f) => (
                       <div key={f.key} className="space-y-1 text-sm">
                         <div className="font-medium text-foreground">{f.label}</div>
                         {f.type === "textarea" ? (
-                          <textarea
-                            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                          <Textarea
                             rows={2}
                             placeholder={f.label}
                             readOnly
@@ -580,8 +605,8 @@ const WebformsSettings = () => {
                               <Copy className="mr-2 h-4 w-4" /> Nusxa olish
                             </Button>
                           </div>
-                          <textarea
-                            className="w-full rounded-md border border-border bg-muted p-2 text-xs font-mono"
+                          <Textarea
+                            className="font-mono text-xs"
                             rows={6}
                             readOnly
                             value={selectedDetail.embedSnippet}
@@ -602,8 +627,8 @@ const WebformsSettings = () => {
                                 <Copy className="mr-2 h-4 w-4" /> Nusxa olish
                               </Button>
                             </div>
-                            <textarea
-                              className="w-full rounded-md border border-border bg-muted p-2 text-xs font-mono"
+                            <Textarea
+                              className="font-mono text-xs"
                               rows={3}
                               readOnly
                               value={selectedDetail.iframeSnippet}
@@ -613,7 +638,8 @@ const WebformsSettings = () => {
                       </div>
                     )}
 
-                </div>
+                  </CardContent>
+                </Card>
               )}
             </div>
           </div>

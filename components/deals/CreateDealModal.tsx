@@ -5,7 +5,15 @@ import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
@@ -107,17 +115,21 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="create-deal-title">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} aria-hidden="true" />
-      <div className="relative bg-background rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in duration-200 border border-border">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 id="create-deal-title" className="text-lg font-bold text-foreground">{TITLE_NEW_DEAL}</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground" aria-label={ARIA_CLOSE}>
-            <X size={20} />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-[28px] border-border/80 p-0 shadow-2xl">
+        <DialogHeader className="border-b border-border/70 px-6 py-5">
+          <div className="flex items-center justify-between gap-3">
+            <DialogTitle id="create-deal-title" className="text-lg font-bold text-foreground">
+              {TITLE_NEW_DEAL}
+            </DialogTitle>
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label={ARIA_CLOSE}>
+              <X size={20} />
+            </Button>
+          </div>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+        <ScrollArea className="max-h-[calc(90vh-88px)]">
+          <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
@@ -297,17 +309,18 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
             </div>
           )}
 
-          <div className="flex justify-end gap-3 pt-4">
-            <Button type="button" variant="outline" onClick={onClose} disabled={form.loading}>
-              {LABEL_CANCEL}
-            </Button>
-            <Button type="submit" disabled={form.loading}>
-              {form.loading && <Loader2 size={16} className="mr-2 animate-spin" />}
-              {LABEL_CREATE}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <DialogFooter className="border-t border-border/70 px-0 pt-4">
+              <Button type="button" variant="outline" onClick={onClose} disabled={form.loading}>
+                {LABEL_CANCEL}
+              </Button>
+              <Button type="submit" disabled={form.loading}>
+                {form.loading && <Loader2 size={16} className="mr-2 animate-spin" />}
+                {LABEL_CREATE}
+              </Button>
+            </DialogFooter>
+          </form>
+        </ScrollArea>
+      </DialogContent>
+    </Dialog>
   )
 }

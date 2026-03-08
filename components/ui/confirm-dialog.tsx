@@ -26,6 +26,8 @@ interface ConfirmOptions {
   onCancel?: () => void
 }
 
+type ConfirmAsyncOptions = Omit<ConfirmOptions, "onConfirm" | "onCancel">
+
 interface UndoAction {
   id: string
   message: string
@@ -47,6 +49,27 @@ export function useConfirm() {
     throw new Error("useConfirm must be used within ConfirmProvider")
   }
   return context
+}
+
+export function useConfirmDialog() {
+  const context = useConfirm()
+
+  const confirmAsync = useCallback(
+    (options: ConfirmAsyncOptions) =>
+      new Promise<boolean>((resolve) => {
+        context.confirm({
+          ...options,
+          onConfirm: () => resolve(true),
+          onCancel: () => resolve(false),
+        })
+      }),
+    [context]
+  )
+
+  return {
+    ...context,
+    confirmAsync,
+  }
 }
 
 interface ConfirmProviderProps {

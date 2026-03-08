@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, CheckCircle, AlertCircle, Link as LinkIcon, Shield,
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
@@ -26,6 +27,7 @@ interface StatusResponse {
 }
 
 const WhatsAppSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [account, setAccount] = useState<WhatsAppAccount | null>(null)
   const [webhookUrl, setWebhookUrl] = useState("")
   const [verifyTokenConfigured, setVerifyTokenConfigured] = useState(false)
@@ -101,7 +103,14 @@ const WhatsAppSettings = () => {
   }
 
   const handleDisconnect = async () => {
-    if (!confirm("WhatsApp integratsiyasini uzmoqchimisiz?")) return
+    const confirmed = await confirmAsync({
+      title: "WhatsApp integratsiyasini uzish",
+      message: "WhatsApp integratsiyasini uzmoqchimisiz?",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setDeleting(true)
     setError(null)
     try {

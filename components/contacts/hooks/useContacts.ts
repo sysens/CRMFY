@@ -5,6 +5,7 @@ import useSWR, { mutate as globalMutate } from 'swr'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
 import type { Contact, CustomFieldDefinition } from '@/lib/types/contact'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const LIMIT = 25
 
@@ -159,6 +160,7 @@ interface UseContactActionsReturn {
 }
 
 export function useContactActions(): UseContactActionsReturn {
+  const { confirmAsync } = useConfirmDialog()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [isBulkActionLoading, setIsBulkActionLoading] = useState(false)
 
@@ -194,7 +196,14 @@ export function useContactActions(): UseContactActionsReturn {
 
   const handleDelete = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const name = contact.name || contact.email || contact.phone || 'Kontakt'
-    if (!window.confirm(`${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) {
+    const confirmed = await confirmAsync({
+      title: "Kontaktni o'chirish",
+      message: `${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) {
       return
     }
     try {
@@ -204,10 +213,17 @@ export function useContactActions(): UseContactActionsReturn {
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Kontaktni o\'chirishda xatolik')
     }
-  }, [])
+  }, [confirmAsync])
 
   const handleBulkDelete = useCallback(async (onSuccess: () => void) => {
-    if (!window.confirm(`${selectedIds.length} ta kontaktni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`)) return
+    const confirmed = await confirmAsync({
+      title: "Kontaktlarni ommaviy o'chirish",
+      message: `${selectedIds.length} ta kontaktni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setIsBulkActionLoading(true)
     try {
       await api.request('/api/contacts/bulk', {
@@ -222,7 +238,7 @@ export function useContactActions(): UseContactActionsReturn {
     } finally {
       setIsBulkActionLoading(false)
     }
-  }, [selectedIds])
+  }, [confirmAsync, selectedIds])
 
   const handleBulkChangeOwner = useCallback(async (ownerId: string, onSuccess: () => void) => {
     setIsBulkActionLoading(true)

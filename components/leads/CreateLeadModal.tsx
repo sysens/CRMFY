@@ -4,6 +4,7 @@ import React, { useMemo, useState, useEffect } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
@@ -44,6 +45,7 @@ interface LeadStage {
 }
 
 export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) => {
+  const { confirmAsync } = useConfirmDialog()
   const [formData, setFormData] = useState({
     title: '',
     firstName: '',
@@ -109,13 +111,21 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       return Object.keys(value).length > 0
     })
 
-  const attemptClose = () => {
+  const attemptClose = async () => {
     if (!hasUnsavedChanges) {
       onClose()
       return
     }
 
-    if (window.confirm("Kiritilgan ma'lumotlar saqlanmagan. Modalni yopishni xohlaysizmi?")) {
+    const confirmed = await confirmAsync({
+      title: "Saqlanmagan o'zgarishlar",
+      message: "Kiritilgan ma'lumotlar saqlanmagan. Modalni yopishni xohlaysizmi?",
+      confirmLabel: 'Yopish',
+      cancelLabel: 'Qolish',
+      variant: 'destructive',
+    })
+
+    if (confirmed) {
       onClose()
     }
   }
@@ -289,18 +299,18 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   }
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && attemptClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
         className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden rounded-[28px] border-border/80 bg-card p-0 shadow-2xl"
         onEscapeKeyDown={(event) => {
           event.preventDefault()
-          attemptClose()
+          void attemptClose()
         }}
       >
         <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
           <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
-          <Button variant="ghost" size="icon" onClick={attemptClose} className="rounded-full hover:bg-muted">
+          <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full hover:bg-muted">
             <X size={20} />
           </Button>
         </div>
@@ -530,7 +540,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           )}
 
           <div className="flex gap-3 border-t border-border/60 pt-4">
-            <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-muted" onClick={attemptClose}>Bekor qilish</Button>
+            <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-muted" onClick={() => void attemptClose()}>Bekor qilish</Button>
             <Button className="flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Saqlash

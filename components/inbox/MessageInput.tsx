@@ -14,6 +14,13 @@ import {
   Music4,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Textarea } from '@/components/ui/textarea';
 import type { Conversation, Template } from '@/lib/types/inbox';
 import { PlatformIcon } from './shared';
 import { cn } from '@/lib/utils';
@@ -156,62 +163,62 @@ export function MessageInput({
 
       <div className="relative flex items-end gap-3 bg-muted/40 rounded-2xl border border-transparent focus-within:border-primary/20 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/5 transition-all shadow-sm">
         <div className="flex flex-col">
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn("h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80", showTemplates && "bg-primary text-primary-foreground hover:bg-primary/90")}
-            onClick={() => setShowTemplates(!showTemplates)}
-          >
-            <Zap size={20} />
-          </Button>
-          
-          {showTemplates && (
-            <div className="absolute bottom-full left-0 mb-4 w-80 bg-background rounded-3xl shadow-2xl border border-border overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-4 duration-300">
-              <div className="px-5 py-4 bg-muted/30 border-b flex items-center justify-between">
+          <Popover open={showTemplates} onOpenChange={setShowTemplates}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn("h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80", showTemplates && "bg-primary text-primary-foreground hover:bg-primary/90")}
+              >
+                <Zap size={20} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" side="top" className="w-80 rounded-3xl border-border/70 p-0 shadow-xl">
+              <div className="flex items-center justify-between border-b border-border/70 bg-muted/30 px-5 py-4">
                 <span className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground">Tezkor javoblar</span>
                 <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={() => setShowTemplates(false)}>
                   <X size={14} />
                 </Button>
               </div>
-              <div className="max-h-[350px] overflow-y-auto custom-scrollbar p-1">
+              <ScrollArea className="max-h-[350px] p-1">
                 {templates.length === 0 ? (
                   <div className="px-6 py-10 text-center">
                     <FileText size={32} className="mx-auto mb-3 opacity-10" />
-                    <p className="text-xs text-muted-foreground font-medium">Shablonlar saqlanmagan</p>
+                    <p className="text-xs font-medium text-muted-foreground">Shablonlar saqlanmagan</p>
                   </div>
                 ) : (
-                  templates.map((t) => (
+                  templates.map((template) => (
                     <button
-                      key={t.id}
-                      className="w-full text-left px-5 py-4 hover:bg-accent rounded-2xl transition-all border-b border-border/10 last:border-0 group"
-                      onClick={() => handleTemplateSelect(t.body)}
+                      key={template.id}
+                      className="group w-full rounded-2xl border-b border-border/10 px-5 py-4 text-left transition-all last:border-0 hover:bg-accent"
+                      onClick={() => handleTemplateSelect(template.body)}
                     >
-                      <div className="text-sm font-black mb-1 group-hover:text-primary transition-colors">{t.name}</div>
-                      <div className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">{t.body}</div>
+                      <div className="mb-1 text-sm font-black transition-colors group-hover:text-primary">{template.name}</div>
+                      <div className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{template.body}</div>
                     </button>
                   ))
                 )}
-              </div>
-            </div>
-          )}
+              </ScrollArea>
+            </PopoverContent>
+          </Popover>
         </div>
 
-        <textarea
+        <Textarea
           value={replyText}
           onChange={(e) => onReplyChange(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Xabar yozish..."
-          className="flex-1 bg-transparent border-none focus:outline-none focus:ring-0 text-[15px] p-2 resize-none overflow-y-auto custom-scrollbar leading-relaxed"
+          className="min-h-0 flex-1 resize-none border-0 bg-transparent p-2 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
           rows={1}
           style={{ height: 'auto' }}
         />
 
         {filteredTemplates.length > 0 && (
-          <div className="absolute bottom-full left-0 mb-2 w-80 bg-background rounded-2xl shadow-2xl border border-border overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2">
+          <div className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border border-border/70 bg-popover shadow-xl animate-in fade-in slide-in-from-bottom-2">
             <div className="px-4 py-2 bg-muted/30 border-b flex items-center justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Shablonlar</span>
             </div>
-            <div className="max-h-[250px] overflow-y-auto custom-scrollbar p-1">
+            <ScrollArea className="max-h-[250px] p-1">
               {filteredTemplates.map((t) => (
                 <button
                   key={`shortcut-${t.id}`}
@@ -224,7 +231,7 @@ export function MessageInput({
                   <div className="text-[10px] text-muted-foreground line-clamp-1">{t.body}</div>
                 </button>
               ))}
-            </div>
+            </ScrollArea>
           </div>
         )}
 

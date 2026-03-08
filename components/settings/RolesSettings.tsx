@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -100,6 +101,7 @@ const ACTION_LABELS: Record<string, string> = {
 }
 
 export default function RolesSettings() {
+  const { confirmAsync } = useConfirmDialog()
   const { data, isLoading, mutate: mutateRoles } = useSWR<RolesResponse>(ROLES_KEY, fetcher)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null)
@@ -350,7 +352,14 @@ export default function RolesSettings() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Rolni o'chirishni xohlaysizmi?")) return
+    const confirmed = await confirmAsync({
+      title: "Rolni o'chirish",
+      message: "Rolni o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
 
     try {
       await deleteRoleTrigger({ id })

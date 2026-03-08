@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { 
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter 
 } from '@/components/ui/dialog'
@@ -47,6 +48,7 @@ interface Props {
 }
 
 export default function DeadlineTracker({ applicationId }: Props) {
+  const { confirmAsync } = useConfirmDialog()
   const { data, isLoading } = useSWR(`/api/applications/${applicationId}/deadlines`, fetcher)
   
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -100,7 +102,14 @@ export default function DeadlineTracker({ applicationId }: Props) {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Muddatni o\'chirishni xohlaysizmi?')) return
+    const confirmed = await confirmAsync({
+      title: "Muddatni o'chirish",
+      message: "Muddatni o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     
     await fetchWithCsrf(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
       method: 'DELETE',

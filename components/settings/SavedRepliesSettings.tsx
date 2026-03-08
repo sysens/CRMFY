@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface InboxTemplate {
@@ -28,6 +29,7 @@ type Draft = {
 const defaultDraft: Draft = { name: "", body: "", shortcut: "" }
 
 const SavedRepliesSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [templates, setTemplates] = useState<InboxTemplate[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -125,7 +127,14 @@ const SavedRepliesSettings = () => {
   }
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Ushbu shablonni o'chirishni xohlaysizmi?")) return
+    const confirmed = await confirmAsync({
+      title: "Shablonni o'chirish",
+      message: "Ushbu shablonni o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setDeletingId(id)
     setError(null)
     try {

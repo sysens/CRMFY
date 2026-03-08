@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
+import { RefreshCw } from 'lucide-react'
 import { useUsers } from './hooks/useUsers'
 import { useDeleteUser } from './hooks/useDeleteUser'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -11,6 +12,7 @@ import { UserList } from './UserList'
 import { UserCreateForm } from './UserCreateForm'
 import { User, DeleteModalState } from './types'
 import { api } from '@/lib/client/api'
+import { Button } from '@/components/ui/button'
 
 // Phase 3: Code Splitting - Dynamic imports for modals
 const UserDeleteModal = dynamic(
@@ -76,15 +78,14 @@ export function AdministratorPage() {
           <h1 className="text-2xl font-bold text-foreground">Administrator Panel</h1>
           <p className="text-muted-foreground text-sm mt-1">Kompaniyalarni va workspace'larni boshqarish</p>
         </div>
-        <button 
+        <Button
+          type="button"
+          variant="outline"
           onClick={() => mutate()}
-          className="inline-flex items-center gap-2 px-4 py-2 border border-input text-sm font-medium rounded-lg text-foreground bg-background hover:bg-accent hover:text-accent-foreground transition-colors"
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
+          <RefreshCw className="h-4 w-4" />
           Yangilash
-        </button>
+        </Button>
       </div>
 
       <UserCreateForm 

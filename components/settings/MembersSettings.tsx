@@ -8,6 +8,13 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -18,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
 
 interface CustomRole {
@@ -65,6 +73,7 @@ const UNASSIGNED_ROLE_VALUE = '__unassigned_role__'
 const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
 
 const MembersSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [members, setMembers] = useState<Member[]>([])
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([])
   const [branches, setBranches] = useState<Branch[]>([])
@@ -82,6 +91,9 @@ const MembersSettings = () => {
   const [inviteDeptId, setInviteDeptId] = useState<string | 'none'>('none')
   const [inviting, setInviting] = useState(false)
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null)
+  const [newRoleDialogMember, setNewRoleDialogMember] = useState<Member | null>(null)
+  const [newRoleName, setNewRoleName] = useState('')
+  const [creatingRoleForMember, setCreatingRoleForMember] = useState(false)
 
   const inviteBranchIdRef = useRef(inviteBranchId)
   useEffect(() => {
@@ -347,9 +359,8 @@ const MembersSettings = () => {
     }
 
     if (value === NEW_ROLE_VALUE) {
-      const roleName = window.prompt("Yangi rol nomini kiriting")
-      if (!roleName?.trim()) return
-      await handleUpdateMember(member.id, { role: { type: 'custom', customRoleName: roleName.trim() } })
+      setNewRoleDialogMember(member)
+      setNewRoleName('')
       return
     }
 
@@ -365,7 +376,14 @@ const MembersSettings = () => {
   }
 
   const handleRemove = async (memberId: string) => {
-    if (!confirm("Ushbu xodimni olib tashlamoqchimisiz?")) return
+    const confirmed = await confirmAsync({
+      title: "Xodimni olib tashlash",
+      message: "Ushbu xodimni olib tashlamoqchimisiz?",
+      confirmLabel: "Olib tashlash",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setError(null)
     try {
       await api.request(`/api/settings/workspace/members?id=${memberId}`, {
@@ -375,6 +393,26 @@ const MembersSettings = () => {
       await loadMembers()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load members')
+    }
+  }
+
+  const handleCreateRoleForMember = async () => {
+    if (!newRoleDialogMember) return
+    const trimmedRoleName = newRoleName.trim()
+    if (!trimmedRoleName) {
+      setError('Yangi rol nomini kiriting')
+      return
+    }
+
+    setCreatingRoleForMember(true)
+    try {
+      await handleUpdateMember(newRoleDialogMember.id, {
+        role: { type: 'custom', customRoleName: trimmedRoleName },
+      })
+      setNewRoleDialogMember(null)
+      setNewRoleName('')
+    } finally {
+      setCreatingRoleForMember(false)
     }
   }
 
@@ -522,7 +560,7 @@ const MembersSettings = () => {
                       className="h-8"
                       onClick={() => {
                         navigator.clipboard.writeText(lastInviteLink)
-                        alert('Havola nusxalandi!')
+                        toast.success('Havola nusxalandi')
                       }}
                     >
                       Nusxalash
@@ -659,6 +697,46 @@ const MembersSettings = () => {
           </CardContent>
         </Card>
       </CardContent>
+      <Dialog
+        open={Boolean(newRoleDialogMember)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setNewRoleDialogMember(null)
+            setNewRoleName('')
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Yangi rol yaratish</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="member-new-role-name">Rol nomi</Label>
+            <Input
+              id="member-new-role-name"
+              value={newRoleName}
+              onChange={(event) => setNewRoleName(event.target.value)}
+              placeholder="Masalan: operator"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setNewRoleDialogMember(null)
+                setNewRoleName('')
+              }}
+            >
+              Bekor
+            </Button>
+            <Button type="button" onClick={() => void handleCreateRoleForMember()} disabled={creatingRoleForMember}>
+              {creatingRoleForMember ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Saqlash
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

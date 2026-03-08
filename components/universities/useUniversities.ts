@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { api, ApiError } from '@/lib/client/api'
 import { toast } from 'sonner'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 import type {
   CreateUniversityPayload,
@@ -56,6 +57,7 @@ function mapPermissions(
 }
 
 export function useUniversities() {
+  const { confirmAsync } = useConfirmDialog()
   const [universities, setUniversities] = useState<University[]>([])
   const [programDegrees, setProgramDegrees] = useState<ProgramDegreeOption[]>([])
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<
@@ -203,7 +205,14 @@ export function useUniversities() {
 
   const handleDelete = useCallback(
     async (id: string) => {
-      if (!window.confirm("Universitetni o'chirishni xohlaysizmi?")) {
+      const confirmed = await confirmAsync({
+        title: "Universitetni o'chirish",
+        message: "Universitetni o'chirishni xohlaysizmi?",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
+      if (!confirmed) {
         return false
       }
 
@@ -220,7 +229,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [confirmAsync, refreshUniversities]
   )
 
   const handleAddFaculty = useCallback(
@@ -267,7 +276,14 @@ export function useUniversities() {
 
   const handleDeleteFaculty = useCallback(
     async (universityId: string, facultyId: string) => {
-      if (!window.confirm("Fakultetni o'chirishni xohlaysizmi?")) {
+      const confirmed = await confirmAsync({
+        title: "Fakultetni o'chirish",
+        message: "Fakultetni o'chirishni xohlaysizmi?",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
+      if (!confirmed) {
         return false
       }
 
@@ -286,7 +302,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [confirmAsync, refreshUniversities]
   )
 
   const handleAddProgram = useCallback(
@@ -333,11 +349,14 @@ export function useUniversities() {
 
   const handleDeleteProgram = useCallback(
     async (universityId: string, programId: string) => {
-      if (
-        !window.confirm(
-          "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi."
-        )
-      ) {
+      const confirmed = await confirmAsync({
+        title: "Dasturni o'chirish",
+        message: "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi.",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
+      if (!confirmed) {
         return false
       }
 
@@ -356,7 +375,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [confirmAsync, refreshUniversities]
   )
 
   const handleCreateProgramGroup = useCallback(
@@ -414,11 +433,14 @@ export function useUniversities() {
       representativeProgramId: string,
       sourceProgramIds: string[]
     ) => {
-      if (
-        !window.confirm(
-          "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi."
-        )
-      ) {
+      const confirmed = await confirmAsync({
+        title: "Dasturni o'chirish",
+        message: "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi.",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
+      if (!confirmed) {
         return false
       }
 
@@ -441,7 +463,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [confirmAsync, refreshUniversities]
   )
 
   const handleCreateProgramDegree = useCallback(
@@ -488,7 +510,14 @@ export function useUniversities() {
 
   const handleDeleteProgramDegree = useCallback(
     async (id: string) => {
-      if (!window.confirm("Darajani o'chirishni xohlaysizmi?")) {
+      const confirmed = await confirmAsync({
+        title: "Darajani o'chirish",
+        message: "Darajani o'chirishni xohlaysizmi?",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
+      if (!confirmed) {
         return false
       }
 
@@ -507,7 +536,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [confirmAsync, refreshUniversities]
   )
 
   return {

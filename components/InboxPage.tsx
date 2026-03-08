@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from 'sonner'
 import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
@@ -81,6 +82,7 @@ function buildTelegramStatusKeys(value: string): string[] {
 }
 
 export function InboxPage() {
+  const { confirmAsync } = useConfirmDialog()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [replyText, setReplyText] = useState('')
   const [sending, setSending] = useState(false)
@@ -571,7 +573,13 @@ export function InboxPage() {
     action: 'archive' | 'unarchive' | 'delete' | 'block'
   ) => {
     if (action === 'delete') {
-      const confirmed = window.confirm("Ushbu chatni o'chirishni xohlaysizmi?")
+      const confirmed = await confirmAsync({
+        title: "Chatni o'chirish",
+        message: "Ushbu chatni o'chirishni xohlaysizmi?",
+        confirmLabel: "O'chirish",
+        cancelLabel: "Bekor qilish",
+        variant: "destructive",
+      })
       if (!confirmed) return
 
       try {

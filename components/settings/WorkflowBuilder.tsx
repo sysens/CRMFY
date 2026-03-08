@@ -41,6 +41,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/client/api'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
@@ -75,16 +76,17 @@ const TRIGGER_TYPES = [
 ]
 
 const NODE_TYPES = [
-  { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-blue-500' },
-  { value: 'send_notification', label: 'Bildirishnoma', icon: Bell, color: 'bg-yellow-500' },
-  { value: 'send_telegram', label: 'Telegram xabar', icon: MessageSquare, color: 'bg-cyan-500' },
-  { value: 'wait', label: 'Kutish', icon: Clock, color: 'bg-gray-500' },
-  { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-purple-500' },
-  { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-green-500' },
-  { value: 'update_status', label: 'Status o\'zgartirish', icon: Settings, color: 'bg-orange-500' },
+  { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-blue-500/90' },
+  { value: 'send_notification', label: 'Bildirishnoma', icon: Bell, color: 'bg-amber-500/90' },
+  { value: 'send_telegram', label: 'Telegram xabar', icon: MessageSquare, color: 'bg-cyan-500/90' },
+  { value: 'wait', label: 'Kutish', icon: Clock, color: 'bg-slate-500/90' },
+  { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-violet-500/90' },
+  { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-emerald-500/90' },
+  { value: 'update_status', label: 'Status o\'zgartirish', icon: Settings, color: 'bg-orange-500/90' },
 ]
 
 export default function WorkflowBuilder() {
+  const { confirmAsync } = useConfirmDialog()
   const { data, isLoading } = useSWR('/api/workflows', fetcher)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null>(null)
@@ -204,7 +206,14 @@ export default function WorkflowBuilder() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Workflowni o\'chirishni xohlaysizmi?')) return
+    const confirmed = await confirmAsync({
+      title: "Workflow'ni o'chirish",
+      message: "Workflow'ni o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     try {
       await api.request(`/api/workflows?id=${id}`, { method: 'DELETE' })
       mutate('/api/workflows')
@@ -258,13 +267,17 @@ export default function WorkflowBuilder() {
                   className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50"
                 >
                   <div className="flex items-center gap-4">
-                    <div className={cn(
-                      "w-10 h-10 rounded-full flex items-center justify-center",
-                      workflow.isActive ? "bg-green-100 dark:bg-green-900" : "bg-gray-100 dark:bg-gray-800"
-                    )}>
+                    <div
+                      className={cn(
+                        "flex h-10 w-10 items-center justify-center rounded-full border",
+                        workflow.isActive
+                          ? "border-emerald-500/30 bg-emerald-500/10"
+                          : "border-border bg-muted/60"
+                      )}
+                    >
                       <TriggerIcon className={cn(
                         "w-5 h-5",
-                        workflow.isActive ? "text-green-600" : "text-gray-400"
+                        workflow.isActive ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
                       )} />
                     </div>
                     <div>

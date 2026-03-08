@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Plus, Trash2, Building2, MapPin, Layers, ChevronRight, ChevronDown } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/lib/client/api"
@@ -32,6 +33,7 @@ interface BranchesSettingsProps {
 }
 
 export default function BranchesSettings({ defaultView = 'branches' }: BranchesSettingsProps) {
+  const { confirmAsync } = useConfirmDialog()
   const [branches, setBranches] = useState<Branch[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [newBranchName, setNewBranchName] = useState("")
@@ -95,7 +97,14 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
   }
 
   const handleDeleteBranch = async (id: string) => {
-    if (!confirm("Haqiqatan ham ushbu filialni o'chirmoqchimisiz?")) return
+    const confirmed = await confirmAsync({
+      title: "Filialni o'chirish",
+      message: "Haqiqatan ham ushbu filialni o'chirmoqchimisiz?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     try {
       await api.request(`/api/branches/${id}`, { method: "DELETE" })
       toast.success("Filial o'chirildi")

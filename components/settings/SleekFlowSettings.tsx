@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { Loader2, RefreshCw, CheckCircle, Trash2, Key, Globe, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
@@ -16,6 +17,7 @@ interface SleekFlowAccount {
 }
 
 export const SleekFlowSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<SleekFlowAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -77,7 +79,14 @@ export const SleekFlowSettings = () => {
   }
 
   const handleDisconnect = async (accountId: string) => {
-    if (!confirm("SleekFlow akkauntni uzmoqchimisiz?")) return
+    const confirmed = await confirmAsync({
+      title: "SleekFlow akkauntni uzish",
+      message: "SleekFlow akkauntni uzmoqchimisiz?",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setDeleting(accountId)
     setError(null)
     try {

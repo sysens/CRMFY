@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -353,6 +354,7 @@ function buildFilters(
 }
 
 export default function ReportBuilder() {
+  const { confirmAsync } = useConfirmDialog()
   const { data, isLoading } = useSWR<{ reports?: SavedReport[] }>('/api/reports', fetcher)
   const { data: metadata } = useSWR<ReportMetadataResponse>('/api/reports?action=metadata', fetcher)
 
@@ -543,7 +545,14 @@ export default function ReportBuilder() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Hisobotni o'chirishni xohlaysizmi?")) {
+    const confirmed = await confirmAsync({
+      title: "Hisobotni o'chirish",
+      message: "Hisobotni o'chirishni xohlaysizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) {
       return
     }
 

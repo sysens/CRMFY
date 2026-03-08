@@ -27,6 +27,7 @@ import { DealDetailFooter } from './components/DealDetailFooter'
 import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 interface DealDetailModalProps {
   dealId: string
@@ -39,6 +40,7 @@ export function DealDetailModal({
   onClose,
   onUpdated,
 }: DealDetailModalProps) {
+  const { confirmAsync } = useConfirmDialog()
   const [activeTab, setActiveTab] = useState<DealDetailTab>(TAB_INFO)
   const [deleting, setDeleting] = useState(false)
 
@@ -128,7 +130,13 @@ export function DealDetailModal({
 
   const handleDeleteDeal = useCallback(async () => {
     if (!deal || deleting) return
-    const confirmed = window.confirm(`"${deal.title}" bitimini o'chirmoqchimisiz?`)
+    const confirmed = await confirmAsync({
+      title: "Bitimni o'chirish",
+      message: `"${deal.title}" bitimini o'chirmoqchimisiz?`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
     if (!confirmed) return
 
     setDeleting(true)
@@ -146,7 +154,7 @@ export function DealDetailModal({
     } finally {
       setDeleting(false)
     }
-  }, [deal, deleting, onClose, onUpdated])
+  }, [confirmAsync, deal, deleting, onClose, onUpdated])
 
   // Loading skeleton
   if (loading && !deal) {

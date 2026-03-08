@@ -17,6 +17,7 @@ import {
   Plus
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
@@ -151,6 +152,7 @@ function formatIdentityValue(provider: ChannelProvider, value: string): string {
 }
 
 export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalProps) => {
+  const { confirmAsync } = useConfirmDialog()
   const [lead, setLead] = useState<Lead | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -436,7 +438,13 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
 
   const handleDeleteLead = async () => {
     if (!lead || isDeleting) return
-    const confirmed = window.confirm(`"${lead.title || lead.name || 'Lid'}" lidini o'chirmoqchimisiz?`)
+    const confirmed = await confirmAsync({
+      title: "Lidni o'chirish",
+      message: `"${lead.title || lead.name || 'Lid'}" lidini o'chirmoqchimisiz?`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
     if (!confirmed) return
 
     setIsDeleting(true)
