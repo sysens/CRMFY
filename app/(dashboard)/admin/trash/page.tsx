@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton'
 import { 
@@ -15,6 +16,7 @@ import {
   TableRow 
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -147,7 +149,7 @@ export default function TrashPage() {
 
   return (
     <div className="p-6 space-y-6">
-        <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <Trash2 className="w-6 h-6 text-red-500" />
@@ -161,105 +163,122 @@ export default function TrashPage() {
           </Button>
         </div>
 
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input 
-            placeholder="O'chirilgan elementlarni qidirish..." 
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div className="flex gap-2">
-          <select 
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-          >
-              <option value="all">Barcha turlar</option>
-              <option value="contact">Kontaktlar</option>
-              <option value="deal">Bitimlar</option>
-              <option value="task">Vazifalar</option>
-              <option value="pipeline">Voronkalar</option>
-              <option value="stage">Bosqichlar</option>
-              <option value="webform">Veb-formalar</option>
-              <option value="note">Eslatmalar</option>
-          </select>
-        </div>
-      </div>
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base">Filtrlar</CardTitle>
+          <CardDescription>Qidiruv va tur bo&apos;yicha axlat qutisidagi elementlarni toraytiring.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-col gap-4 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input 
+                placeholder="O'chirilgan elementlarni qidirish..." 
+                className="pl-10"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Select value={filterType} onValueChange={setFilterType}>
+              <SelectTrigger className="w-full sm:w-[220px]">
+                <SelectValue placeholder="Barcha turlar" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Barcha turlar</SelectItem>
+                <SelectItem value="contact">Kontaktlar</SelectItem>
+                <SelectItem value="deal">Bitimlar</SelectItem>
+                <SelectItem value="task">Vazifalar</SelectItem>
+                <SelectItem value="pipeline">Voronkalar</SelectItem>
+                <SelectItem value="stage">Bosqichlar</SelectItem>
+                <SelectItem value="webform">Veb-formalar</SelectItem>
+                <SelectItem value="note">Eslatmalar</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
 
-      <div className="border rounded-lg bg-card overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Element</TableHead>
-              <TableHead>Tur</TableHead>
-              <TableHead>O'chirilgan sana</TableHead>
-              <TableHead className="text-right">Amal</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              Array.from({ length: 6 }).map((_, index) => (
-                <TableRow key={`trash-loading-${index}`}>
-                  <TableCell><Skeleton className="h-5 w-40" /></TableCell>
-                  <TableCell><Skeleton className="h-5 w-20" /></TableCell>
-                  <TableCell><Skeleton className="h-5 w-36" /></TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Skeleton className="h-8 w-20" />
-                      <Skeleton className="h-8 w-20" />
-                    </div>
-                  </TableCell>
+      <Card className="overflow-hidden border-border/70 shadow-none">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="text-base">O&apos;chirilgan elementlar</CardTitle>
+            <Badge variant="secondary">{filteredItems.length} ta</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-hidden rounded-none border-t border-border/70">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Element</TableHead>
+                  <TableHead>Tur</TableHead>
+                  <TableHead>O'chirilgan sana</TableHead>
+                  <TableHead className="text-right">Amal</TableHead>
                 </TableRow>
-              ))
-            ) : filteredItems.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
-                  Axlat qutisi bo'sh
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredItems.map((item) => (
-                <TableRow key={`${item.type}-${item.id}`}>
-                  <TableCell className="font-medium">{item.displayName}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary" className={getTypeColor(item.type)}>
-                        {getTypeLabel(item.type)}
-                      </Badge>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {format(new Date(item.deletedAt), 'dd.MM.yyyy HH:mm')}
-                  </TableCell>
-                  <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          className="gap-1"
-                          onClick={() => openConfirmDialog('restore', item)}
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          Tiklash
-                        </Button>
-                        <Button 
-                          variant="destructive" 
-                          size="sm" 
-                          className="gap-1"
-                          onClick={() => openConfirmDialog('purge', item)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          O'chirish
-                        </Button>
-                      </div>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  Array.from({ length: 6 }).map((_, index) => (
+                    <TableRow key={`trash-loading-${index}`}>
+                      <TableCell><Skeleton className="h-5 w-40" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-20" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-36" /></TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Skeleton className="h-8 w-20" />
+                          <Skeleton className="h-8 w-20" />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : filteredItems.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
+                      Axlat qutisi bo&apos;sh
                     </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+                  </TableRow>
+                ) : (
+                  filteredItems.map((item) => (
+                    <TableRow key={`${item.type}-${item.id}`}>
+                      <TableCell className="font-medium">{item.displayName}</TableCell>
+                      <TableCell>
+                        <Badge variant="secondary" className={getTypeColor(item.type)}>
+                          {getTypeLabel(item.type)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {format(new Date(item.deletedAt), 'dd.MM.yyyy HH:mm')}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button 
+                            variant="outline" 
+                            size="sm" 
+                            className="gap-1"
+                            onClick={() => openConfirmDialog('restore', item)}
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                            Tiklash
+                          </Button>
+                          <Button 
+                            variant="destructive" 
+                            size="sm" 
+                            className="gap-1"
+                            onClick={() => openConfirmDialog('purge', item)}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                            O&apos;chirish
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
 
       <Dialog open={confirmDialog.open} onOpenChange={(open) => setConfirmDialog({ ...confirmDialog, open })}>
         <DialogContent>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { RefreshCcw, Search, AlertCircle, CheckCircle2, History } from 'lucide-react';
@@ -75,7 +75,7 @@ export default function WebhookLogsPage() {
 
   return (
     <div className="space-y-6">
-        <div className="flex justify-between items-center">
+      <div className="flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Webhook Jurnallari</h1>
             <p className="text-muted-foreground">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
@@ -86,42 +86,55 @@ export default function WebhookLogsPage() {
           </Button>
         </div>
 
-      <Card>
-        <CardHeader className="pb-3">
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base">Filtrlar</CardTitle>
+          <CardDescription>Provayder va holat bo&apos;yicha webhook oqimini kuzating.</CardDescription>
+        </CardHeader>
+        <CardContent>
           <div className="flex flex-wrap gap-4">
-            <div className="flex-1 min-w-[200px]">
+            <div className="min-w-[240px] flex-1">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <Input placeholder="Event ID qidirish..." className="pl-8" />
-                </div>
+                <Input placeholder="Event ID qidirish..." className="pl-8" />
               </div>
-              <Select value={provider} onValueChange={setProvider}>
-                <SelectTrigger className="w-[150px]">
-                  <SelectValue placeholder="Provayder" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Barcha provayderlar</SelectItem>
-                  <SelectItem value="telegram">Telegram</SelectItem>
-                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                  <SelectItem value="instagram">Instagram</SelectItem>
-                  <SelectItem value="facebook">Facebook</SelectItem>
-                  <SelectItem value="tiktok">TikTok</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-[150px]">
-                  <SelectValue placeholder="Holat" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Barcha holatlar</SelectItem>
-                  <SelectItem value="success">Muvaffaqiyatli</SelectItem>
-                  <SelectItem value="error">Xatolik</SelectItem>
-                </SelectContent>
-              </Select>
+            </div>
+            <Select value={provider} onValueChange={setProvider}>
+              <SelectTrigger className="w-[170px]">
+                <SelectValue placeholder="Provayder" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Barcha provayderlar</SelectItem>
+                <SelectItem value="telegram">Telegram</SelectItem>
+                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                <SelectItem value="instagram">Instagram</SelectItem>
+                <SelectItem value="facebook">Facebook</SelectItem>
+                <SelectItem value="tiktok">TikTok</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger className="w-[170px]">
+                <SelectValue placeholder="Holat" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Barcha holatlar</SelectItem>
+                <SelectItem value="success">Muvaffaqiyatli</SelectItem>
+                <SelectItem value="error">Xatolik</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="text-base">Webhook yozuvlari</CardTitle>
+            <Badge variant="secondary">{total} ta</Badge>
           </div>
         </CardHeader>
         <CardContent>
-          <div className="rounded-md border">
+          <div className="rounded-lg border border-border/70">
             <Table>
               <TableHeader>
                   <TableRow>

@@ -1,20 +1,65 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Shield, Activity, Trash2, Webhook } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function WorkspaceAdminPage() {
+  const items = [
+    {
+      title: "Workspace sozlamalari",
+      description: "A'zolar, rollar va ish maydoni konfiguratsiyasini boshqaring.",
+      icon: Shield,
+      status: "Asosiy"
+    },
+    {
+      title: "Audit jurnali",
+      description: "Kim, qachon va nimani o'zgartirganini kuzating.",
+      icon: Activity,
+      status: "Kuzatuv"
+    },
+    {
+      title: "Webhook jurnallari",
+      description: "Tashqi provayderlardan kelgan eventlar holatini tekshiring.",
+      icon: Webhook,
+      status: "Integratsiya"
+    },
+    {
+      title: "Axlat qutisi",
+      description: "O'chirilgan elementlarni tiklash yoki butunlay tozalash.",
+      icon: Trash2,
+      status: "Recovery"
+    },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
-      <h1 className="text-2xl font-bold">Workspace Boshqaruvi</h1>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Workspace Sozlamalari</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">Workspace a'zolari va konfiguratsiyalarini boshqaring.</p>
-          </CardContent>
-        </Card>
+    <div className="space-y-6 p-6">
+      <div className="space-y-2">
+        <h1 className="text-2xl font-bold tracking-tight">Workspace boshqaruvi</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Administrativ bo'limlar, audit nazorati va tiklash jarayonlari uchun markaziy boshqaruv nuqtasi.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {items.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Card key={item.title} className="border-border/70 bg-card/95 shadow-none">
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
+                    <Icon className="h-5 w-5 text-primary" />
+                  </div>
+                  <Badge variant="secondary">{item.status}</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                <CardTitle className="text-base">{item.title}</CardTitle>
+                <CardDescription>{item.description}</CardDescription>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
     </div>
   );

@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
@@ -144,33 +149,35 @@ export default function AuditLogPage() {
         </div>
 
           <div className="flex items-center gap-2">
-            <select 
-              className="p-2 border rounded-md text-sm bg-background"
-              value={entityType}
-              onChange={(e) => { setEntityType(e.target.value); setOffset(0); }}
-            >
-              <option value="">Barcha turlar</option>
-              <option value="contact">Kontaktlar</option>
-              <option value="deal">Bitimlar</option>
-              <option value="task">Vazifalar</option>
-              <option value="lead">Leadlar</option>
-              <option value="pipeline">Voronkalar</option>
-              <option value="stage">Bosqichlar</option>
-              <option value="webform">Veb-formalar</option>
-              <option value="note">Eslatmalar</option>
-            </select>
+            <Select value={entityType || 'all'} onValueChange={(value) => { setEntityType(value === 'all' ? '' : value); setOffset(0); }}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue placeholder="Barcha turlar" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Barcha turlar</SelectItem>
+                <SelectItem value="contact">Kontaktlar</SelectItem>
+                <SelectItem value="deal">Bitimlar</SelectItem>
+                <SelectItem value="task">Vazifalar</SelectItem>
+                <SelectItem value="lead">Leadlar</SelectItem>
+                <SelectItem value="pipeline">Voronkalar</SelectItem>
+                <SelectItem value="stage">Bosqichlar</SelectItem>
+                <SelectItem value="webform">Veb-formalar</SelectItem>
+                <SelectItem value="note">Eslatmalar</SelectItem>
+              </SelectContent>
+            </Select>
 
-            <select 
-              className="p-2 border rounded-md text-sm bg-background"
-              value={action}
-              onChange={(e) => { setAction(e.target.value); setOffset(0); }}
-            >
-              <option value="">Barcha amallar</option>
-              <option value="CREATE">Yaratish</option>
-              <option value="UPDATE">Tahrirlash</option>
-              <option value="DELETE">O'chirish</option>
-              <option value="RESTORE">Tiklash</option>
-            </select>
+            <Select value={action || 'all'} onValueChange={(value) => { setAction(value === 'all' ? '' : value); setOffset(0); }}>
+              <SelectTrigger className="w-[170px]">
+                <SelectValue placeholder="Barcha amallar" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Barcha amallar</SelectItem>
+                <SelectItem value="CREATE">Yaratish</SelectItem>
+                <SelectItem value="UPDATE">Tahrirlash</SelectItem>
+                <SelectItem value="DELETE">O&apos;chirish</SelectItem>
+                <SelectItem value="RESTORE">Tiklash</SelectItem>
+              </SelectContent>
+            </Select>
 
             <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
               <RefreshCw className={`w-4 h-4 mr-1 ${loading ? 'animate-spin' : ''}`} />
@@ -179,42 +186,54 @@ export default function AuditLogPage() {
           </div>
       </div>
 
-      <Card className="overflow-hidden border-none shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted/50 text-muted-foreground font-medium border-b">
-              <tr>
-                <th className="px-4 py-3">Vaqt</th>
-                <th className="px-4 py-3">Foydalanuvchi</th>
-                <th className="px-4 py-3">Amal</th>
-                <th className="px-4 py-3">Ob'ekt turi</th>
-                <th className="px-4 py-3">ID</th>
-                <th className="px-4 py-3">Tafsilotlar</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
+      <Card className="overflow-hidden border-border/70 shadow-none">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Audit jurnali</CardTitle>
+              <CardDescription>Foydalanuvchi amallari va tizim o&apos;zgarishlari tarixi.</CardDescription>
+            </div>
+            <Badge variant="secondary">{total} ta yozuv</Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead>Vaqt</TableHead>
+                  <TableHead>Foydalanuvchi</TableHead>
+                  <TableHead>Amal</TableHead>
+                  <TableHead>Ob&apos;ekt turi</TableHead>
+                  <TableHead>ID</TableHead>
+                  <TableHead>Tafsilotlar</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td colSpan={6} className="px-4 py-4 h-12 bg-gray-50/50"></td>
-                  </tr>
+                  <TableRow key={i}>
+                    <TableCell colSpan={6} className="px-4 py-3">
+                      <Skeleton className="h-10 w-full" />
+                    </TableCell>
+                  </TableRow>
                 ))
               ) : logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                <TableRow>
+                  <TableCell colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     Hech qanday ma'lumot topilmadi.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                  <TableRow key={log.id} className="transition-colors hover:bg-muted/30">
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
                       <div className="flex items-center gap-2">
                         <Clock size={14} />
                         {format(new Date(log.createdAt), 'dd.MM.yyyy HH:mm')}
                       </div>
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                         <div className="flex items-center gap-2">
                           <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
                             {log.user?.name?.[0] || log.user?.email?.[0]?.toUpperCase() || '?'}
@@ -224,42 +243,43 @@ export default function AuditLogPage() {
                             <div className="text-[10px] text-muted-foreground">{log.user?.email || '-'}</div>
                           </div>
                         </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase ${getActionColor(log.action)}`}>
+                      </TableCell>
+                      <TableCell>
+                        <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${getActionColor(log.action)}`}>
                           {getActionLabel(log.action)}
                         </span>
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground font-medium text-[11px]">
+                      </TableCell>
+                      <TableCell className="text-[11px] font-medium text-muted-foreground">
                         {getEntityTypeLabel(log.entityType)}
-                      </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                      </TableCell>
+                    <TableCell className="font-mono text-[11px] text-muted-foreground">
                       {log.entityId || '-'}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                           {log.payload ? (
-                            <div className="group relative">
-                              <button className="text-primary hover:underline flex items-center gap-1">
+                            <Popover>
+                              <PopoverTrigger asChild>
+                                <Button variant="ghost" size="sm" className="gap-1 px-0 text-primary hover:text-primary">
                                 <Info size={14} /> Ko'rish
-                              </button>
-                              <div className="absolute right-0 bottom-full mb-2 hidden group-hover:block z-50">
-                                <Card className="p-3 w-80 shadow-xl border bg-popover text-popover-foreground">
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent align="end" className="w-96 p-3">
                                   <pre className="text-[10px] whitespace-pre-wrap font-mono max-h-40 overflow-y-auto">
                                     {parseDetails(log.payload)}
                                   </pre>
-                                </Card>
-                              </div>
-                            </div>
+                              </PopoverContent>
+                            </Popover>
                           ) : '-'}
-                        </td>
-                  </tr>
+                        </TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
 
-        <div className="p-4 border-t flex items-center justify-between bg-muted/20">
+        <div className="flex items-center justify-between border-t bg-muted/20 p-4">
             <p className="text-xs text-muted-foreground">
               {total > 0 ? (
                 <>Jami: <span className="font-medium text-foreground">{total}</span> tadan {offset + 1}-{Math.min(offset + limit, total)} ko'rsatilmoqda</>

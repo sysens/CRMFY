@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from "react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -166,30 +167,38 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
         </CardHeader>
         <CardContent className="space-y-6">
           {defaultView === 'branches' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border border-border rounded-lg bg-muted">
-              <div className="space-y-2">
-                <Label>Filial nomi</Label>
-                <Input 
-                  placeholder="Masalan: Toshkent filiali" 
-                  value={newBranchName} 
-                  onChange={e => setNewBranchName(e.target.value)} 
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Manzil (ixtiyoriy)</Label>
-                <Input 
-                  placeholder="Masalan: Chilonzor 1-mavze" 
-                  value={newBranchAddress} 
-                  onChange={e => setNewBranchAddress(e.target.value)} 
-                />
-              </div>
-              <div className="md:col-span-2 flex justify-end">
-                <Button onClick={handleCreateBranch} disabled={!newBranchName}>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Filial qo'shish
-                </Button>
-              </div>
-            </div>
+            <Card className="border-border/70 bg-muted/20 shadow-none">
+              <CardHeader className="pb-4">
+                <CardTitle className="text-base">Yangi filial</CardTitle>
+                <CardDescription>Nom va ixtiyoriy manzilni kiriting, keyin filialni yarating.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Filial nomi</Label>
+                    <Input 
+                      placeholder="Masalan: Toshkent filiali" 
+                      value={newBranchName} 
+                      onChange={e => setNewBranchName(e.target.value)} 
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Manzil (ixtiyoriy)</Label>
+                    <Input 
+                      placeholder="Masalan: Chilonzor 1-mavze" 
+                      value={newBranchAddress} 
+                      onChange={e => setNewBranchAddress(e.target.value)} 
+                    />
+                  </div>
+                  <div className="flex justify-end md:col-span-2">
+                    <Button onClick={handleCreateBranch} disabled={!newBranchName} className="gap-2">
+                      <Plus className="h-4 w-4" />
+                      Filial qo&apos;shish
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           <div className="space-y-4">
@@ -205,9 +214,9 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
               </div>
             ) : (
               branches.map(branch => (
-                <div key={branch.id} className="border border-border rounded-lg overflow-hidden">
+                <Card key={branch.id} className="overflow-hidden border-border/70 bg-card/95 shadow-none">
                   <div 
-                    className="flex items-center justify-between p-4 bg-card cursor-pointer hover:bg-muted transition-colors"
+                    className="flex cursor-pointer items-center justify-between p-4 transition-colors hover:bg-muted/40"
                     onClick={() => toggleBranch(branch.id)}
                   >
                     <div className="flex items-center gap-4">
@@ -223,14 +232,14 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
                       </div>
                     </div>
                     <div className="flex items-center gap-4">
-                      <div className="text-xs text-muted-foreground flex items-center gap-3">
-                        <span className="bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-2 py-1 rounded">
+                      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                        <Badge variant="outline" className="text-indigo-700 dark:text-indigo-300">
                           {branch._count.departments} bo'lim
-                        </span>
+                        </Badge>
                         {defaultView === 'branches' && (
-                          <span className="bg-muted text-muted-foreground px-2 py-1 rounded">
+                          <Badge variant="secondary">
                             {branch._count.members} hodim
-                          </span>
+                          </Badge>
                         )}
                       </div>
                       {defaultView === 'branches' && (
@@ -250,7 +259,7 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
                   </div>
 
                   {(expandedBranch === branch.id || defaultView === 'departments') && (
-                    <div className="p-4 bg-muted border-t border-border space-y-4">
+                    <div className="space-y-4 border-t border-border/70 bg-muted/20 p-4">
                       <div className="flex items-center gap-2">
                         <Layers className="w-4 h-4 text-muted-foreground" />
                         <span className="text-sm font-medium text-foreground">Ichki bo'limlar</span>
@@ -258,7 +267,7 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
 
                       <div className="space-y-2">
                         {branch.departments?.map(dept => (
-                          <div key={dept.id} className="flex items-center justify-between bg-card p-2 px-3 rounded border border-border text-sm">
+                          <div key={dept.id} className="flex items-center justify-between rounded-lg border border-border/70 bg-background/80 p-2 px-3 text-sm">
                             <span>{dept.name}</span>
                             <Button 
                               variant="ghost" 
@@ -271,7 +280,9 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
                           </div>
                         ))}
                         {(!branch.departments || branch.departments.length === 0) && (
-                          <div className="text-xs text-muted-foreground italic px-1">Bo'limlar mavjud emas</div>
+                          <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-xs italic text-muted-foreground">
+                            Bo&apos;limlar mavjud emas
+                          </div>
                         )}
                       </div>
 
@@ -288,7 +299,7 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
                       </div>
                     </div>
                   )}
-                </div>
+                </Card>
               ))
             )}
           </div>

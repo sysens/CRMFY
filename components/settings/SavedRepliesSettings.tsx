@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react"
 import { Loader2, Plus, RefreshCw, Save, Trash } from "lucide-react"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface InboxTemplate {
@@ -153,19 +155,25 @@ const SavedRepliesSettings = () => {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && (
+          <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </div>
+        )}
         <div className="grid gap-6 lg:grid-cols-2">
-          <div className="space-y-3 rounded-md border border-border p-4">
-            <div className="flex items-center justify-between">
+          <Card className="border-border/70 bg-muted/20 shadow-none">
+            <CardHeader className="pb-4">
+              <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-foreground">Yangi javob</p>
-                <p className="text-xs text-muted-foreground">Ixtiyoriy qisqartma bilan shablon yarating.</p>
+                  <CardTitle className="text-base">Yangi javob</CardTitle>
+                  <CardDescription>Ixtiyoriy qisqartma bilan qayta ishlatiladigan shablon yarating.</CardDescription>
               </div>
               <Button variant="outline" size="sm" onClick={() => setDraft(defaultDraft)}>
                 Tozalash
               </Button>
-            </div>
-            <div className="space-y-2">
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
               <div className="space-y-1">
                 <Label>Nomi</Label>
                 <Input value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
@@ -180,27 +188,27 @@ const SavedRepliesSettings = () => {
               </div>
               <div className="space-y-1">
                 <Label>Matn</Label>
-                <textarea
-                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+                <Textarea
                   rows={5}
                   value={draft.body}
                   onChange={(e) => setDraft((p) => ({ ...p, body: e.target.value }))}
                   placeholder="Salom {{contact.name}}, ..."
+                  className="min-h-32 resize-none"
                 />
               </div>
-            </div>
-            <Button onClick={() => void handleCreate()} disabled={creating}>
-              {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-              Yaratish
-            </Button>
-          </div>
+              <Button onClick={() => void handleCreate()} disabled={creating} className="gap-2">
+                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                Yaratish
+              </Button>
+            </CardContent>
+          </Card>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-foreground">Saqlangan javoblar</h3>
-              <span className="text-xs text-muted-foreground">jami {templates.length} ta</span>
+              <Badge variant="secondary">jami {templates.length} ta</Badge>
             </div>
-            <div className="overflow-hidden rounded-md border border-border">
+            <div className="overflow-hidden rounded-lg border border-border/70 bg-card/95">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -301,10 +309,13 @@ const SavedRepliesSettings = () => {
               </Table>
             </div>
             {editingId && (
-              <div className="space-y-2 rounded-md border border-border p-3">
-                <p className="text-sm font-semibold text-foreground">Matn</p>
-                <textarea
-                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              <Card className="border-border/70 bg-muted/20 shadow-none">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Matn</CardTitle>
+                  <CardDescription>Tanlangan javobning asosiy matnini shu yerdan tahrirlang.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                <Textarea
                   rows={6}
                   value={edits[editingId]?.body || ""}
                   onChange={(e) =>
@@ -313,8 +324,10 @@ const SavedRepliesSettings = () => {
                       [editingId]: { ...(prev[editingId] || defaultDraft), body: e.target.value },
                     }))
                   }
+                  className="min-h-36 resize-none"
                 />
-              </div>
+                </CardContent>
+              </Card>
             )}
           </div>
         </div>
