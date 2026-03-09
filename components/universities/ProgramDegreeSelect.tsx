@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronsUpDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Command,
@@ -56,12 +55,16 @@ export function ProgramDegreeSelect({
   const [editingOptionName, setEditingOptionName] = useState('')
   const [savingOptionId, setSavingOptionId] = useState<string | null>(null)
   const [deletingOptionId, setDeletingOptionId] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
 
   const selectedNames = useMemo(() => {
     const allowed = new Set(options.map((option) => normalizeOptionName(option.name)))
     return value.filter((item) => allowed.has(normalizeOptionName(item)))
   }, [options, value])
+
+  const allSelected = useMemo(
+    () => options.length > 0 && selectedNames.length === options.length,
+    [options.length, selectedNames.length]
+  )
 
   const triggerLabel = useMemo(() => {
     if (selectedNames.length === 0) {
@@ -69,26 +72,11 @@ export function ProgramDegreeSelect({
     }
 
     if (multiple) {
-      if (selectedNames.length === 1) {
-        return selectedNames[0] ?? placeholder
-      }
-
       return `${selectedNames.length} ta daraja tanlandi`
     }
 
     return selectedNames[0] ?? placeholder
   }, [multiple, placeholder, selectedNames])
-
-  const filteredOptions = useMemo(() => {
-    const normalizedQuery = normalizeOptionName(searchQuery)
-    if (!normalizedQuery) {
-      return options
-    }
-
-    return options.filter((option) =>
-      normalizeOptionName(option.name).includes(normalizedQuery)
-    )
-  }, [options, searchQuery])
 
   const resetCreateState = () => {
     setCreating(false)
@@ -136,7 +124,6 @@ export function ProgramDegreeSelect({
 
     onChange(multiple ? [...selectedNames, created.name] : [created.name])
     resetCreateState()
-    setSearchQuery('')
   }
 
   const handleRename = async (option: ProgramDegreeOption) => {
@@ -199,28 +186,40 @@ export function ProgramDegreeSelect({
             className
           )}
         >
-          <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-            {multiple && selectedNames.length > 1 ? (
-              <Badge variant="secondary" className="shrink-0 rounded-md">
-                {selectedNames.length}
-              </Badge>
-            ) : null}
-            <span className="truncate">{triggerLabel}</span>
-          </span>
+          <span className="truncate">{triggerLabel}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[360px] p-0">
-        <Command shouldFilter={false}>
-          <CommandInput
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            placeholder="Darajalarni qidirish..."
-          />
+        <Command>
+          <CommandInput placeholder="Darajalarni qidirish..." />
           <CommandList className="max-h-[320px]">
             <CommandEmpty>Daraja topilmadi.</CommandEmpty>
+            {multiple ? (
+              <CommandGroup>
+                <CommandItem
+                  value="select-all"
+                  onSelect={() => {
+                    if (allSelected) {
+                      onChange([])
+                    } else {
+                      onChange(options.map((option) => option.name))
+                    }
+                  }}
+                >
+                  <Check
+                    className={cn(
+                      'mr-2 h-4 w-4',
+                      allSelected ? 'opacity-100' : 'opacity-0'
+                    )}
+                  />
+                  <span className="font-medium">Barchasini tanlash</span>
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+            {multiple ? <CommandSeparator /> : null}
             <CommandGroup heading="Darajalar" className="p-2">
-              {filteredOptions.map((option) => {
+              {options.map((option) => {
                 const isSelected = selectedNames.some(
                   (item) => normalizeOptionName(item) === normalizeOptionName(option.name)
                 )
@@ -261,19 +260,14 @@ export function ProgramDegreeSelect({
                     key={option.id}
                     value={option.name}
                     onSelect={() => toggleSelection(option.name)}
-                    className={cn(
-                      'mb-1 rounded-md border border-transparent px-3 py-2',
-                      isSelected && 'border-primary/20 bg-primary/5'
-                    )}
+                    className="mb-1 rounded-md px-2 py-2"
                   >
-                    <span
+                    <Check
                       className={cn(
-                        'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border border-border',
-                        isSelected && 'border-primary bg-primary text-primary-foreground'
+                        'mr-2 h-4 w-4 shrink-0',
+                        isSelected ? 'opacity-100' : 'opacity-0'
                       )}
-                    >
-                      {isSelected ? <Check className="h-3 w-3" /> : null}
-                    </span>
+                    />
                     <span className="min-w-0 flex-1 truncate">{option.name}</span>
 
                     {canManage ? (
