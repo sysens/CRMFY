@@ -76,44 +76,38 @@ export function BoardToolbar({
 
   return (
     <div className="border-b border-border bg-card px-3 py-3 md:px-4">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
-              {currentPipelineName}
-            </h2>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
+          {currentPipelineName}
+        </h2>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[220px] flex-1 xl:min-w-[320px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-              <Input
-                type="text"
-                placeholder={PLACEHOLDER_SEARCH}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
-              />
-            </div>
-
-            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
-              <span className="text-muted-foreground">{compactInProgressLabel}</span>
-              <span className="font-semibold text-foreground">{dealsCount}</span>
-            </div>
-
-            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
-              <span className="text-muted-foreground">{compactOverdueLabel}</span>
-              <span className="font-semibold text-destructive">{overdueCount}</span>
-            </div>
-
-            <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
-              <span className="text-muted-foreground">{compactValueLabel}</span>
-              <span className="font-semibold text-foreground">{formattedTotalValue}</span>
-            </div>
-          </div>
+        <div className="relative min-w-[220px] flex-1 xl:min-w-[280px]">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+          <Input
+            type="text"
+            placeholder={PLACEHOLDER_SEARCH}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+        <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+          <span className="text-muted-foreground">{compactInProgressLabel}</span>
+          <span className="font-semibold text-foreground">{dealsCount}</span>
+        </div>
+
+        <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+          <span className="text-muted-foreground">{compactOverdueLabel}</span>
+          <span className="font-semibold text-destructive">{overdueCount}</span>
+        </div>
+
+        <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
+          <span className="text-muted-foreground">{compactValueLabel}</span>
+          <span className="font-semibold text-foreground">{formattedTotalValue}</span>
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"

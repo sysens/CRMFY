@@ -9,6 +9,7 @@ import { getMediaUrl } from './shared';
 import 'yet-another-react-lightbox/styles.css';
 import { FormattedMessageText } from './FormattedMessageText';
 import Image from 'next/image';
+import { Skeleton } from '@/components/ui/skeleton';
 
 const Lightbox = dynamic(
   () => import('yet-another-react-lightbox').then((mod) => mod.default),
@@ -152,13 +153,11 @@ function PendingMediaPlaceholder({
         )}
       >
         <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
-          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 animate-pulse rounded-full bg-primary/60" />}
+          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 rounded-full bg-primary/60" />}
         </div>
         <div className="flex-1 min-w-0">
-          {isPending ? <p className="text-xs font-semibold text-foreground/80">Audio yuklanmoqda...</p> : null}
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
-            <div className={cn("h-full bg-primary/60 animate-pulse", isPending ? "w-1/3" : "w-2/3")} />
-          </div>
+          <Skeleton className="h-3 w-24 bg-muted-foreground/20" />
+          <Skeleton className="mt-2 h-1.5 w-full bg-muted-foreground/20" />
         </div>
       </div>
     );
@@ -176,10 +175,8 @@ function PendingMediaPlaceholder({
           <FileText size={24} className="text-primary" />
         </div>
         <div className="flex-1 min-w-0">
-          {isPending ? <p className="text-xs font-semibold text-foreground/80">Fayl yuklanmoqda...</p> : null}
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
-            <div className={cn("h-full bg-primary/60 animate-pulse", isPending ? "w-1/3" : "w-2/3")} />
-          </div>
+          <Skeleton className="h-3 w-28 bg-muted-foreground/20" />
+          <Skeleton className="mt-2 h-1.5 w-full bg-muted-foreground/20" />
         </div>
       </div>
     );
@@ -188,18 +185,19 @@ function PendingMediaPlaceholder({
   return (
     <div
       className={cn(
-        "relative mb-1 h-[180px] w-full max-w-[240px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+        "relative mb-1 h-[180px] w-[240px] max-w-[240px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
         className
       )}
     >
       <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
-      <div className="absolute inset-0 animate-pulse bg-white/5" />
-      {isPending ? (
-        <div className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[10px] text-white">
-          <Loader2 size={12} className="animate-spin" />
-          <span>{kind === 'video' ? 'Video yuklanmoqda...' : 'Media yuklanmoqda...'}</span>
+      <div className="absolute inset-0 bg-white/5" />
+      <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
+        <Skeleton className="h-[55%] w-full rounded-xl bg-white/10" />
+        <div className="space-y-1">
+          <Skeleton className="h-3 w-2/3 bg-white/10" />
+          <Skeleton className="h-3 w-1/3 bg-white/10" />
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }
@@ -709,7 +707,10 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
         {!isCallMessage && groupText && (
           <p className="whitespace-pre-wrap wrap-break-word">
-            <FormattedMessageText text={groupText} />
+            <FormattedMessageText
+              text={groupText}
+              linkClassName={isOutgoing ? 'text-primary-foreground' : 'text-foreground'}
+            />
           </p>
         )}
 

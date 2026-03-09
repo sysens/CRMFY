@@ -106,7 +106,12 @@ function parseSegments(text: string): Segment[] {
   return segments;
 }
 
-function segmentToNode(segment: Segment, key: number, className?: string): React.ReactNode {
+function segmentToNode(
+  segment: Segment,
+  key: number,
+  className?: string,
+  linkClassName?: string
+): React.ReactNode {
   switch (segment.type) {
     case 'text':
       return <span key={key}>{segment.content}</span>;
@@ -118,7 +123,7 @@ function segmentToNode(segment: Segment, key: number, className?: string): React
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className={cn('text-primary underline underline-offset-2 break-all', className)}
+          className={cn('break-all underline underline-offset-2', linkClassName, className)}
         >
           {segment.content}
         </a>
@@ -168,9 +173,11 @@ function segmentToNode(segment: Segment, key: number, className?: string): React
 export function FormattedMessageText({
   text,
   className,
+  linkClassName,
 }: {
   text: string;
   className?: string;
+  linkClassName?: string;
 }) {
   const nodes = useMemo(() => {
     const lines = text.split(/\n/);
@@ -179,7 +186,9 @@ export function FormattedMessageText({
       const isQuote = line.startsWith('> ');
       const content = isQuote ? line.slice(2) : line;
       const segments = parseSegments(content);
-      const lineNodes = segments.map((seg, i) => segmentToNode(seg, lineIdx * 1000 + i, className));
+      const lineNodes = segments.map((seg, i) =>
+        segmentToNode(seg, lineIdx * 1000 + i, className, linkClassName)
+      );
       if (isQuote) {
         result.push(
           <blockquote

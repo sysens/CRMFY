@@ -146,11 +146,11 @@ export function ConversationFilterTabs({
         </Button>
       </div>
       <Select value={selectedProvider} onValueChange={onProviderChange}>
-        <SelectTrigger className="h-8 w-[9.5rem] rounded-md text-xs">
-          <SelectValue placeholder="Manba" />
-        </SelectTrigger>
+          <SelectTrigger className="h-8 w-[9.5rem] rounded-md text-xs">
+            <SelectValue placeholder="Manba" />
+          </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value="all">Barcha manbalar</SelectItem>
+          <SelectItem value="all">Barchasi</SelectItem>
           {providerOptions.map((provider) => (
             <SelectItem key={provider} value={provider}>
               {getProviderLabel(provider)}

@@ -205,11 +205,20 @@ export function InboxPage() {
   useEffect(() => {
     if (!selectedId) return
     if (conversations.some((conversation) => conversation.id === selectedId)) return
+    if (conversationsLoading || manualRefreshing) return
+    if (selectedConversationSnapshot?.id === selectedId) return
 
     selectedIdRef.current = null
     setSelectedId(null)
     clearMessages()
-  }, [clearMessages, conversations, selectedId])
+  }, [
+    clearMessages,
+    conversations,
+    conversationsLoading,
+    manualRefreshing,
+    selectedConversationSnapshot,
+    selectedId,
+  ])
 
   useEffect(() => {
     fetchMessagesRef.current = fetchMessages

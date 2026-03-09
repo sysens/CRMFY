@@ -88,65 +88,60 @@ export function TaskHeader({
 
   return (
     <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-4 md:px-5">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-              Vazifalar boshqaruvi
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold tracking-tight text-foreground">Vazifalar</h2>
-              <Badge variant="secondary" className="rounded-full px-3 py-1">
-                {loading ? "Yuklanmoqda..." : `${totalTasks} vazifa`}
-              </Badge>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="inline-flex rounded-2xl border border-border/60 bg-muted/30 p-1" role="tablist" aria-label="Ko'rinish tanlash">
-              {(["day", "week", "month"] as TaskView[]).map((nextView) => (
-                <button
-                  key={nextView}
-                  onClick={() => setView(nextView)}
-                  role="tab"
-                  aria-selected={view === nextView}
-                  aria-label={`${nextView} ko'rinishga o'tish`}
-                  aria-controls="tasks-content"
-                  className={cn(
-                    "rounded-xl px-4 py-2 text-sm font-medium transition-all",
-                    view === nextView
-                      ? "bg-background text-foreground shadow-sm ring-1 ring-border/60"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {nextView === "day" ? "Kunlik" : nextView === "week" ? "Haftalik" : "Oylik"}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative min-w-[240px] max-w-sm flex-1">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                size={16}
-                aria-hidden="true"
-              />
-              <Input
-                type="text"
-                placeholder="Vazifalarni qidirish..."
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                aria-label="Vazifalarni qidirish"
-                className="h-11 rounded-2xl border-border/70 bg-background pl-9 shadow-none"
-              />
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Vazifalar</h2>
+          <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px]">
+            {loading ? '...' : `${totalTasks} vazifa`}
+          </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+        <div
+          className="inline-flex rounded-md border border-border/60 bg-muted/30 p-1"
+          role="tablist"
+          aria-label="Ko'rinish tanlash"
+        >
+          {(["day", "week", "month"] as TaskView[]).map((nextView) => (
+            <button
+              key={nextView}
+              onClick={() => setView(nextView)}
+              role="tab"
+              aria-selected={view === nextView}
+              aria-label={`${nextView} ko'rinishga o'tish`}
+              aria-controls="tasks-content"
+              className={cn(
+                "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
+                view === nextView
+                  ? "bg-background text-foreground shadow-sm ring-1 ring-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {nextView === "day" ? "Kunlik" : nextView === "week" ? "Haftalik" : "Oylik"}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative min-w-[220px] max-w-sm flex-1">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            size={16}
+            aria-hidden="true"
+          />
+          <Input
+            type="text"
+            placeholder="Vazifalarni qidirish..."
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            aria-label="Vazifalarni qidirish"
+            className="h-8 rounded-md border-border/70 bg-background pl-9 shadow-none"
+          />
+        </div>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
             variant={showDone ? "secondary" : "outline"}
             size="sm"
-            className="h-10 rounded-xl px-4 text-sm"
+            className="h-8 rounded-md px-3 text-sm"
             onClick={() => {
               setShowDone(!showDone)
               if (!showDone) {
@@ -163,7 +158,7 @@ export function TaskHeader({
             <Button
               variant="outline"
               size="sm"
-              className="h-10 rounded-xl gap-2 px-4 text-sm"
+              className="h-8 rounded-md gap-2 px-3 text-sm"
               onClick={() => setStageDialogOpen(true)}
               aria-label="Custom bosqich qo'shish"
             >
@@ -175,14 +170,14 @@ export function TaskHeader({
           <Button
             variant="ghost"
             size="icon"
-            className="h-10 w-10 rounded-full text-muted-foreground"
+            className="h-8 w-8 rounded-md text-muted-foreground"
             aria-label="Qo'shimcha amallar"
           >
             <MoreHorizontal size={18} />
           </Button>
           <Button
             size="sm"
-            className="h-10 rounded-xl gap-2 px-4 text-sm font-medium"
+            className="h-8 rounded-md gap-2 px-3 text-sm font-medium"
             onClick={onShowCreate}
             aria-label="Yangi vazifa qo'shish"
           >

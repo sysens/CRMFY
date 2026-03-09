@@ -395,34 +395,32 @@ const LeadsBoardInner = () => {
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
       <CardHeader className="gap-3 border-b border-border/70 px-4 py-4">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-base">Lidlar</CardTitle>
-              <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px] font-medium">
-                {totalLeads} lid
-              </Badge>
-              <Badge variant="outline" className="h-6 rounded-md px-2 text-[11px] font-medium">
-                {columns.length} bosqich
-              </Badge>
-            </div>
-
-            <div className="relative w-full max-w-md">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                size={16}
-              />
-              <Input
-                type="text"
-                placeholder="Lidlar bo‘yicha qidiruv"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 rounded-md pl-9"
-              />
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <CardTitle className="text-base">Lidlar</CardTitle>
+            <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px] font-medium">
+              {totalLeads} lid
+            </Badge>
+            <Badge variant="outline" className="h-6 rounded-md px-2 text-[11px] font-medium">
+              {columns.length} bosqich
+            </Badge>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+          <div className="relative w-full max-w-xs flex-1 xl:max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              size={16}
+            />
+            <Input
+              type="text"
+              placeholder="Lidlar bo‘yicha qidiruv"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 rounded-md pl-9"
+            />
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -473,6 +471,16 @@ const LeadsBoardInner = () => {
                     >
                     <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
+                          <div className="mb-2 flex items-center gap-2">
+                            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px]">
+                              {col.leads.length}
+                            </Badge>
+                            {col.isCustom ? (
+                              <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-[11px]">
+                                Custom
+                              </Badge>
+                            ) : null}
+                          </div>
                           <div className="flex items-center gap-2">
                             <div
                               className="h-2.5 w-2.5 rounded-full"
@@ -481,16 +489,6 @@ const LeadsBoardInner = () => {
                             <h3 className="truncate text-sm font-semibold text-foreground">
                               {col.title}
                             </h3>
-                          </div>
-                          <div className="mt-2 flex items-center gap-2">
-                            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px]">
-                              {col.leads.length} lid
-                            </Badge>
-                            {col.isCustom ? (
-                              <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-[11px]">
-                                Custom
-                              </Badge>
-                            ) : null}
                           </div>
                       </div>
                       <DropdownMenu>
