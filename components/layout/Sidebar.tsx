@@ -91,7 +91,7 @@ function SidebarNav({
 }) {
   return (
     <ScrollArea className="h-full">
-      <nav className={cn('flex flex-col gap-1 p-1.5', compact ? 'items-center' : 'pr-1')}>
+      <nav className={cn('flex flex-col gap-1', compact ? 'items-center' : 'pr-1')}>
         {items.map((item) => {
           const isActive = item.id === currentView
           const isSystemAdmin = item.id === 'administrator'
@@ -241,7 +241,7 @@ export function Sidebar({
 
   return (
     <TooltipProvider delayDuration={100}>
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-16 border-r border-sidebar-border bg-sidebar lg:flex lg:flex-col">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden px-1.5 border-r border-sidebar-border bg-sidebar lg:flex lg:flex-col">
         <div className="flex h-14 items-center justify-center border-b border-sidebar-border">
           <div className="flex size-9 items-center justify-center rounded-md bg-sidebar-accent ring-1 ring-border/70">
             <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
