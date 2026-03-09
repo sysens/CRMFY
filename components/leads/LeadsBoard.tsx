@@ -44,10 +44,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
@@ -96,7 +93,7 @@ const DroppableColumnBody = ({ column, children }: { column: LeadColumn; childre
   return (
     <div
       ref={setNodeRef}
-      className="flex-1 overflow-y-auto px-3 pb-4 pt-3 custom-scrollbar min-h-[120px] bg-transparent"
+      className="min-h-[120px] flex-1 overflow-y-auto bg-transparent px-3 pb-4 pt-3 custom-scrollbar"
     >
       {children}
     </div>
@@ -394,7 +391,7 @@ const LeadsBoardInner = () => {
 
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
-      <CardHeader className="gap-3 border-b border-border/70 px-4 py-4">
+      <CardHeader className="gap-3 border-b border-border/70 px-4 py-0">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <CardTitle className="text-base">Lidlar</CardTitle>
@@ -448,7 +445,7 @@ const LeadsBoardInner = () => {
         </div>
       </CardHeader>
 
-      <CardContent className="min-h-0 flex-1 p-0">
+      <CardContent className="min-h-0 flex-1 overflow-hidden p-0">
         <DndContext
           key={dndKey}
           sensors={sensors}
@@ -458,37 +455,38 @@ const LeadsBoardInner = () => {
           onDragEnd={handleDragEnd}
         >
           <div className="flex h-full overflow-hidden bg-muted/15">
-            <ScrollArea className="flex-1">
-              <div className="flex h-full min-w-max gap-4 p-5">
+            <div className="flex-1 overflow-x-auto overflow-y-hidden">
+              <div className="flex min-h-full min-w-max gap-4 p-5">
               {filteredColumns.map((col) => (
                   <div
                     key={col.id}
-                    className="flex h-full w-[348px] flex-col overflow-hidden rounded-[24px] border border-border/70 bg-card/80 shadow-sm"
+                    className="flex h-[calc(100vh-14rem)] min-h-[32rem] w-[348px] flex-col overflow-hidden rounded-[24px] border border-border/70 bg-card/80 shadow-sm"
                   >
                     <div
-                      className="sticky top-0 z-10 border-b border-border/70 bg-card/95 px-4 py-4 backdrop-blur"
+                      className="border-b border-border/70 bg-card/95 px-4 py-4 backdrop-blur"
                       style={{ boxShadow: `inset 0 3px 0 ${col.color}` }}
                     >
                     <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
-                          <div className="mb-2 flex items-center gap-2">
-                            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px]">
-                              {col.leads.length}
-                            </Badge>
-                            {col.isCustom ? (
-                              <Badge variant="outline" className="rounded-full px-2.5 py-0.5 text-[11px]">
-                                Custom
-                              </Badge>
-                            ) : null}
-                          </div>
                           <div className="flex items-center gap-2">
-                            <div
-                              className="h-2.5 w-2.5 rounded-full"
-                              style={{ backgroundColor: col.color }}
-                            />
                             <h3 className="truncate text-sm font-semibold text-foreground">
                               {col.title}
                             </h3>
+                            <div
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: col.color }}
+                            />
+                            <span
+                              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold text-white"
+                              style={{ backgroundColor: col.color }}
+                            >
+                              {col.leads.length}
+                            </span>
+                            {col.isCustom ? (
+                              <Badge variant="outline" className="rounded-full px-2 py-0.5 text-[11px]">
+                                Custom
+                              </Badge>
+                            ) : null}
                           </div>
                       </div>
                       <DropdownMenu>
@@ -543,8 +541,8 @@ const LeadsBoardInner = () => {
                 </div>
               ))}
               </div>
-            </ScrollArea>
             </div>
+          </div>
           <DragOverlay
             dropAnimation={
               defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as DropAnimation

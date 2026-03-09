@@ -125,7 +125,7 @@ export function ContactDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
+        className="flex h-[90vh] max-h-[90vh] max-w-6xl flex-col overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
       >
         <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -200,16 +200,16 @@ export function ContactDetailModal({
               ) : null}
 
               <TabsContent value="info" className="mt-0">
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+                <div className="space-y-6">
                   <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                     <CardHeader className="border-b border-border/60">
                       <CardTitle className="text-base">Kontakt ma&apos;lumotlari</CardTitle>
                       <CardDescription>Asosiy aloqa kanallari va bog&apos;liq kontekst.</CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-4 pt-6">
-                      <div className="space-y-4">
+                    <CardContent className="space-y-5 pt-6">
+                      <div className="grid gap-4 md:grid-cols-2">
                   {contact.email ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <Mail size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Elektron pochta</p>
@@ -221,7 +221,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.phone ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <Phone size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Telefon</p>
@@ -233,7 +233,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.identities.length > 0 ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <MessageSquare size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Kanallar</p>
@@ -252,7 +252,7 @@ export function ContactDetailModal({
                     </div>
                   ) : null}
 
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                     <Calendar size={18} className="text-muted-foreground mt-0.5" />
                     <div>
                       <p className="text-xs text-muted-foreground">Yaratilgan</p>
@@ -261,7 +261,7 @@ export function ContactDetailModal({
                   </div>
 
                   {contact.owner ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <User size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Mas'ul</p>
@@ -271,7 +271,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.leadSource ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <ArrowRight size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Lead manbasi</p>
@@ -281,7 +281,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.serviceType ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <ArrowRight size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Xizmat yo'nalishi</p>
@@ -291,7 +291,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.university ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <ArrowRight size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Universitet</p>
@@ -301,7 +301,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.faculty ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <ArrowRight size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Fakultet</p>
@@ -311,7 +311,7 @@ export function ContactDetailModal({
                   ) : null}
 
                   {contact.program ? (
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3">
                       <ArrowRight size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Dastur</p>
