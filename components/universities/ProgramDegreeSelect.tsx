@@ -190,10 +190,10 @@ export function ProgramDegreeSelect({
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[300px] p-0 sm:w-[320px]">
+      <PopoverContent align="start" className="w-[300px] overflow-hidden p-0 sm:w-[320px]">
         <Command>
           <CommandInput className="h-9" placeholder="Darajalarni qidirish..." />
-          <CommandList className="max-h-[260px]">
+          <CommandList className="max-h-[260px] overflow-y-auto overscroll-contain">
             <CommandEmpty>Daraja topilmadi.</CommandEmpty>
             {multiple ? (
               <CommandGroup>

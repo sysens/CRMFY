@@ -25,19 +25,14 @@ async function ensureWorkspaceProgramDegrees(
 ): Promise<void> {
   const existing = await db.programDegreeOption.findMany({
     where: { workspaceId },
-    select: { name: true },
+    select: { id: true, name: true },
   })
 
-  const existingNames = new Set(
-    existing.map((item) => item.name.trim().toLocaleLowerCase())
-  )
+  if (existing.length > 0) {
+    return
+  }
 
   for (const [index, defaultName] of DEFAULT_PROGRAM_DEGREE_NAMES.entries()) {
-    const normalizedName = defaultName.trim().toLocaleLowerCase()
-    if (existingNames.has(normalizedName)) {
-      continue
-    }
-
     await db.programDegreeOption.create({
       data: {
         workspaceId,
@@ -45,7 +40,6 @@ async function ensureWorkspaceProgramDegrees(
         order: index + 1,
       },
     })
-    existingNames.add(normalizedName)
   }
 }
 
