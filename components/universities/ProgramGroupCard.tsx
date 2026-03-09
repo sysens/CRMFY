@@ -52,7 +52,7 @@ export function ProgramGroupCard({
 
   return (
     <div>
-      <div className="min-w-0 space-y-3 border p-1">
+      <div className="min-w-0 space-y-3 border p-2">
         <div className="flex items-start justify-between gap-3 ">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">

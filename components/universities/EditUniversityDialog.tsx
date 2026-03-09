@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 
 import {
@@ -153,8 +153,14 @@ export function EditUniversityDialog({
   const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
   const [savingProgramGroup, setSavingProgramGroup] = useState(false)
   const [deletingProgramGroupId, setDeletingProgramGroupId] = useState<string | null>(null)
+  const initializedUniversityIdRef = useRef<string | null>(null)
 
   useEffect(() => {
+    const currentUniversityId = university?.id ?? null
+    const shouldResetNestedProgramDialog =
+      initializedUniversityIdRef.current !== currentUniversityId
+
+    initializedUniversityIdRef.current = currentUniversityId
     setFormState(getInitialFormState(university))
     setCustomFieldValues(parseCustomFieldFormValues(university?.customFields))
     setFacultyEdits(
@@ -162,8 +168,11 @@ export function EditUniversityDialog({
     )
     setNewFacultyName('')
     setFormError(null)
-    setProgramDialogOpen(false)
-    setEditingProgramId(null)
+
+    if (shouldResetNestedProgramDialog) {
+      setProgramDialogOpen(false)
+      setEditingProgramId(null)
+    }
   }, [university])
 
   const faculties = university?.faculties ?? []
@@ -260,10 +269,6 @@ export function EditUniversityDialog({
       : await onCreateProgramGroup(university.id, toProgramGroupPayload(draft))
 
     setSavingProgramGroup(false)
-
-    if (isSuccessful) {
-      setEditingProgramId(null)
-    }
 
     return isSuccessful
   }
@@ -536,17 +541,18 @@ export function EditUniversityDialog({
                   ) : null}
                 </div>
               </CardHeader>
-              <CardContent className="pt-6">
+              <CardContent className="pt-6 px-2">
                 {groupedPrograms.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
                     Hozircha dastur yo&apos;q.
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-3 ">
                     {groupedPrograms.map((program) => (
                       <ProgramGroupCard
                         key={program.id}
                         program={program}
+                        
                         onEdit={
                           canEdit
                             ? () => {
