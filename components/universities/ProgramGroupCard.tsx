@@ -27,6 +27,29 @@ export function ProgramGroupCard({
   onDelete,
   deleteDisabled = false,
 }: ProgramGroupCardProps) {
+  const detailItems = [
+    {
+      label: 'Fakultet',
+      value: program.facultyLabel ?? "Bog'lanmagan",
+      truncate: true,
+    },
+    {
+      label: 'Til',
+      value: program.language,
+      truncate: true,
+    },
+    {
+      label: 'Davomiyligi',
+      value: `${program.durationYears} yil`,
+      truncate: false,
+    },
+    {
+      label: "To'lov",
+      value: formatTuition(program),
+      truncate: false,
+    },
+  ]
+
   return (
     <div className="rounded-xl border border-border/70 bg-card/60 p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -42,23 +65,24 @@ export function ProgramGroupCard({
               {program.isActive ? 'Faol' : 'Faol emas'}
             </Badge>
           </div>
-          <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
-            <div className="min-w-0">
-              <span className="font-medium text-foreground/80">Fakultet:</span>{' '}
-              <span className="inline-block max-w-full truncate align-bottom">
-                {program.facultyLabel ?? "Bog'lanmagan"}
-              </span>
-            </div>
-            <div>
-              <span className="font-medium text-foreground/80">Til:</span> {program.language}
-            </div>
-            <div>
-              <span className="font-medium text-foreground/80">Davomiylik:</span>{' '}
-              {program.durationYears} yil
-            </div>
-            <div>
-              <span className="font-medium text-foreground/80">To'lov:</span> {formatTuition(program)}
-            </div>
+          <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+            {detailItems.map((item) => (
+              <div
+                key={`${program.name}-${item.label}`}
+                className="min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+              >
+                <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+                <p
+                  className={
+                    item.truncate
+                      ? 'mt-1 truncate text-sm text-foreground'
+                      : 'mt-1 whitespace-normal break-words text-sm text-foreground'
+                  }
+                >
+                  {item.value}
+                </p>
+              </div>
+            ))}
           </div>
           {program.description ? (
             <p className="text-xs text-muted-foreground">{program.description}</p>
