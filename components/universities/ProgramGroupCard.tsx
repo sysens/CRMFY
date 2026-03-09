@@ -52,9 +52,10 @@ export function ProgramGroupCard({
 
   return (
     <div className="rounded-xl border border-border/70 bg-card/60 p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
             <p className="truncate text-sm font-semibold text-foreground">{program.name}</p>
             {program.degrees.map((degree) => (
               <Badge key={`${program.name}-${degree}`} variant="secondary">
@@ -64,53 +65,53 @@ export function ProgramGroupCard({
             <Badge variant={program.isActive ? 'default' : 'secondary'}>
               {program.isActive ? 'Faol' : 'Faol emas'}
             </Badge>
+            </div>
           </div>
-          <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
-            {detailItems.map((item) => (
-              <div
-                key={`${program.name}-${item.label}`}
-                className="min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
-              >
-                <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
-                <p
-                  className={
-                    item.truncate
-                      ? 'mt-1 truncate text-sm text-foreground'
-                      : 'mt-1 whitespace-normal break-words text-sm text-foreground'
-                  }
-                >
-                  {item.value}
-                </p>
-              </div>
-            ))}
-          </div>
-          {program.description ? (
-            <p className="text-xs text-muted-foreground">{program.description}</p>
-          ) : null}
-        </div>
 
-        {onEdit || onDelete ? (
-          <div className="flex shrink-0 items-center gap-2 self-start">
+          {onEdit || onDelete ? (
+            <div className="flex shrink-0 items-center gap-1">
             {onEdit ? (
-              <Button type="button" size="sm" variant="outline" onClick={onEdit}>
-                <Pencil className="mr-2 h-4 w-4" />
-                Tahrirlash
+              <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={onEdit}>
+                <Pencil className="h-4 w-4" />
               </Button>
             ) : null}
             {onDelete ? (
               <Button
                 type="button"
-                size="sm"
+                size="icon"
                 variant="ghost"
-                className="text-destructive hover:text-destructive"
+                className="h-8 w-8 text-destructive hover:text-destructive"
                 disabled={deleteDisabled}
                 onClick={onDelete}
               >
-                <Trash2 className="mr-2 h-4 w-4" />
-                O'chirish
+                <Trash2 className="h-4 w-4" />
               </Button>
             ) : null}
-          </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="grid gap-2 text-xs sm:grid-cols-2 xl:grid-cols-4">
+          {detailItems.map((item) => (
+            <div
+              key={`${program.name}-${item.label}`}
+              className="min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+            >
+              <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+              <p
+                className={
+                  item.truncate
+                    ? 'mt-1 truncate text-sm text-foreground'
+                    : 'mt-1 whitespace-normal break-words text-sm text-foreground'
+                }
+              >
+                {item.value}
+              </p>
+            </div>
+          ))}
+        </div>
+        {program.description ? (
+          <p className="text-xs text-muted-foreground">{program.description}</p>
         ) : null}
       </div>
     </div>
