@@ -1,9 +1,8 @@
 "use client";
 
 import React, { Component, ErrorInfo, ReactNode } from "react";
-import { Button } from "./ui/button";
-import { AlertCircle } from "lucide-react";
 import * as Sentry from "@sentry/nextjs";
+import { AppErrorState } from "@/components/AppErrorState";
 
 interface Props {
   children?: ReactNode;
@@ -46,27 +45,11 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="flex flex-col items-center justify-center min-h-[400px] p-6 text-center space-y-4 border rounded-lg bg-destructive/5 border-destructive/20">
-          <AlertCircle className="w-12 h-12 text-destructive" />
-          <h2 className="text-2xl font-bold">Xatolik yuz berdi</h2>
-          <p className="text-muted-foreground max-w-md">
-            {this.state.error?.message || "Kutilmagan xatolik yuz berdi. Iltimos, qayta urinib ko'ring."}
-          </p>
-          <div className="flex gap-2">
-            <Button
-              onClick={this.handleReset}
-              variant="outline"
-            >
-              Qayta urinish
-            </Button>
-            <Button
-              onClick={() => window.location.reload()}
-              variant="default"
-            >
-              Sahifani yangilash
-            </Button>
-          </div>
-        </div>
+        <AppErrorState
+          error={this.state.error}
+          onRetry={this.handleReset}
+          onReload={() => window.location.reload()}
+        />
       );
     }
 

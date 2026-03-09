@@ -1,17 +1,10 @@
 import type { Metadata, Viewport } from 'next'
-import { Plus_Jakarta_Sans } from 'next/font/google'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Providers } from '@/components/Providers'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NewRelicBrowserAgent } from '@/components/NewRelicBrowserAgent'
 import ClickSpark from '@/components/ClickSpark'
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-jakarta',
-})
 
 export const metadata: Metadata = {
   title: {
@@ -55,7 +48,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={plusJakartaSans.variable}>
+    <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased">
         <NewRelicBrowserAgent />
         <Providers>

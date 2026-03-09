@@ -43,6 +43,7 @@ import {
   isRequestContextCompatible,
 } from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
+import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
 
 interface AuthUser {
   id: string
@@ -132,81 +133,93 @@ async function withOperationTimeout<T>(
 }
 
 async function getDbAuthBySessionId(sessionId: string): Promise<AuthContext | null> {
-  const dbSession = await prisma.session.findUnique({
-    where: { id: sessionId },
-    include: {
-      user: {
-        include: {
-          memberships: {
-            include: {
-              workspace: true,
-              customRole: { select: { id: true, name: true } },
+  try {
+    const dbSession = await prisma.session.findUnique({
+      where: { id: sessionId },
+      include: {
+        user: {
+          include: {
+            memberships: {
+              include: {
+                workspace: true,
+                customRole: { select: { id: true, name: true } },
+              },
             },
           },
         },
       },
-    },
-  })
+    })
 
-  if (!dbSession) return null
+    if (!dbSession) return null
 
-  if (dbSession.expiresAt < new Date()) {
-    await prisma.session.deleteMany({ where: { id: sessionId } })
-    return null
-  }
+    if (dbSession.expiresAt < new Date()) {
+      await prisma.session.deleteMany({ where: { id: sessionId } })
+      return null
+    }
 
-  const membership = dbSession.workspaceId
-    ? dbSession.user.memberships.find((m) => m.workspaceId === dbSession.workspaceId) ?? null
-    : (dbSession.user.memberships[0] ?? null)
+    const membership = dbSession.workspaceId
+      ? dbSession.user.memberships.find((m) => m.workspaceId === dbSession.workspaceId) ?? null
+      : (dbSession.user.memberships[0] ?? null)
 
-  if (dbSession.workspaceId && !membership) {
-    logger.warn(
-      { sessionId, workspaceId: dbSession.workspaceId, userId: dbSession.userId },
-      "[Session] DB session membership not found, invalidating"
-    )
-    await prisma.session.deleteMany({ where: { id: sessionId } })
-    return null
-  }
+    if (dbSession.workspaceId && !membership) {
+      logger.warn(
+        { sessionId, workspaceId: dbSession.workspaceId, userId: dbSession.userId },
+        "[Session] DB session membership not found, invalidating"
+      )
+      await prisma.session.deleteMany({ where: { id: sessionId } })
+      return null
+    }
 
-  const workspace = membership?.workspace ?? null
-  const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
+    const workspace = membership?.workspace ?? null
+    const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
 
-  return {
-    session: {
-      id: dbSession.id,
-      userId: dbSession.userId,
-      workspaceId: dbSession.workspaceId,
-      ipAddress: dbSession.ipAddress ?? "unknown",
-      userAgent: dbSession.userAgent ?? "unknown",
-      expiresAt: dbSession.expiresAt,
-    },
-    user: {
-      id: dbSession.user.id,
-      email: dbSession.user.email,
-      name: dbSession.user.name,
-      avatarUrl: dbSession.user.avatarUrl,
-      isAdmin: dbSession.user.isAdmin,
-      createdAt: dbSession.user.createdAt,
-    },
-    workspace: workspace
-      ? {
-          id: workspace.id,
-          name: workspace.name,
-          hasBranches: workspace.hasBranches,
-          autoAssignLeads: workspace.autoAssignLeads,
-          createdAt: workspace.createdAt,
-        }
-      : null,
-    membership: membership
-      ? {
-          workspaceId: membership.workspaceId,
-          userId: membership.userId,
-          role: membership.role,
-          branchId: membership.branchId,
-          customRoleId: membership.customRoleId ?? null,
-          customRoleName: cleanedCustomRoleName,
-        }
-      : null,
+    return {
+      session: {
+        id: dbSession.id,
+        userId: dbSession.userId,
+        workspaceId: dbSession.workspaceId,
+        ipAddress: dbSession.ipAddress ?? "unknown",
+        userAgent: dbSession.userAgent ?? "unknown",
+        expiresAt: dbSession.expiresAt,
+      },
+      user: {
+        id: dbSession.user.id,
+        email: dbSession.user.email,
+        name: dbSession.user.name,
+        avatarUrl: dbSession.user.avatarUrl,
+        isAdmin: dbSession.user.isAdmin,
+        createdAt: dbSession.user.createdAt,
+      },
+      workspace: workspace
+        ? {
+            id: workspace.id,
+            name: workspace.name,
+            hasBranches: workspace.hasBranches,
+            autoAssignLeads: workspace.autoAssignLeads,
+            createdAt: workspace.createdAt,
+          }
+        : null,
+      membership: membership
+        ? {
+            workspaceId: membership.workspaceId,
+            userId: membership.userId,
+            role: membership.role,
+            branchId: membership.branchId,
+            customRoleId: membership.customRoleId ?? null,
+            customRoleName: cleanedCustomRoleName,
+          }
+        : null,
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (isDatabaseConnectionError(error) || isDatabaseConfigurationError(error))
+    ) {
+      logger.error({ err: error, sessionId }, "[Session] Database unavailable during session lookup")
+      return null
+    }
+
+    throw error
   }
 }
 

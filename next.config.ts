@@ -5,6 +5,7 @@ import { withSentryConfig } from "@sentry/nextjs";
 const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
 const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
 const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
+const distDir = process.env.NEXT_DIST_DIR?.trim() || undefined;
 
 const cspDirectives = [
   "default-src 'self'",
@@ -33,6 +34,7 @@ const shouldUploadSentrySourceMaps =
   Boolean(process.env.SENTRY_PROJECT);
 
 const nextConfig: NextConfig = {
+  ...(distDir ? { distDir } : {}),
   compress: true,
   images: {
     remotePatterns: imageHost ? [
