@@ -72,6 +72,13 @@ interface RoiResponse {
   leadSourceMode: "lead" | "deal"
 }
 
+class AnalyticsFetchError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = "AnalyticsFetchError"
+  }
+}
+
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"]
 const WEEKDAYS = ["Dush", "Sesh", "Chor", "Pay", "Jum", "Shan", "Yak"]
 
@@ -84,7 +91,10 @@ const usdFormatter = new Intl.NumberFormat("en-US", {
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
   if (!response.ok) {
-    throw new Error(`${url} so'rovida xatolik: ${response.status}`)
+    const payload = (await response.json().catch(() => ({ error: "Noma'lum xatolik" }))) as {
+      error?: string
+    }
+    throw new AnalyticsFetchError(payload.error || `${url} so'rovida xatolik`, response.status)
   }
   return (await response.json()) as T
 }
@@ -137,8 +147,9 @@ export default function AnalyticsPage() {
     data: roiResponse,
     isLoading: roiLoading,
     isValidating: roiValidating,
+    error: roiError,
     mutate: refreshRoi,
-  } = useSWR<RoiResponse>("/api/analytics/roi", fetchRoi, {
+  } = useSWR<RoiResponse, AnalyticsFetchError>("/api/analytics/roi", fetchRoi, {
     revalidateOnFocus: false,
   })
 
@@ -146,8 +157,9 @@ export default function AnalyticsPage() {
     data: velocityData,
     isLoading: velocityLoading,
     isValidating: velocityValidating,
+    error: velocityError,
     mutate: refreshVelocity,
-  } = useSWR<VelocityData>("/api/analytics/sales-velocity", fetchVelocity, {
+  } = useSWR<VelocityData, AnalyticsFetchError>("/api/analytics/sales-velocity", fetchVelocity, {
     revalidateOnFocus: false,
   })
 
@@ -155,8 +167,9 @@ export default function AnalyticsPage() {
     data: heatmapData = [],
     isLoading: heatmapLoading,
     isValidating: heatmapValidating,
+    error: heatmapError,
     mutate: refreshHeatmap,
-  } = useSWR<HeatmapDataItem[]>("/api/analytics/activity-heatmap", fetchHeatmap, {
+  } = useSWR<HeatmapDataItem[], AnalyticsFetchError>("/api/analytics/activity-heatmap", fetchHeatmap, {
     revalidateOnFocus: false,
   })
 
@@ -178,6 +191,10 @@ export default function AnalyticsPage() {
     heatmapData.length === 0
 
   const isRefreshing = roiValidating || velocityValidating || heatmapValidating
+  const pageError = roiError ?? velocityError ?? heatmapError
+  const isForbidden =
+    pageError instanceof AnalyticsFetchError &&
+    (pageError.status === 401 || pageError.status === 403)
 
   const refreshAll = async () => {
     await Promise.all([refreshRoi(), refreshVelocity(), refreshHeatmap()])
@@ -206,6 +223,31 @@ export default function AnalyticsPage() {
           <Skeleton className="h-[400px] rounded-2xl" />
           <Skeleton className="h-[400px] rounded-2xl" />
         </div>
+      </div>
+    )
+  }
+
+  if (pageError) {
+    return (
+      <div className="space-y-6 p-8">
+        <Card className="mx-auto max-w-2xl rounded-xl border-border/70 shadow-sm">
+          <CardHeader>
+            <CardTitle>{isForbidden ? "Ruxsat yo'q" : "Analitika yuklanmadi"}</CardTitle>
+            <CardDescription>
+              {isForbidden
+                ? "Sizda ushbu bo'limni ko'rish huquqi yo'q."
+                : pageError.message}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center gap-2">
+            {!isForbidden ? (
+              <Button size="sm" onClick={refreshAll} disabled={isRefreshing}>
+                <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+                Qayta urinish
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
       </div>
     )
   }

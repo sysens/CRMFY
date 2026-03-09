@@ -68,6 +68,18 @@ interface SidebarProps {
   onNavigate: (view: View) => void
 }
 
+interface SidebarMeResponse {
+  user?: {
+    isAdmin?: boolean
+  }
+  workspace?: {
+    id?: string
+  }
+  membership?: {
+    role?: 'admin' | 'custom'
+  }
+}
+
 interface MenuItem {
   icon: React.ElementType
   label: string
@@ -77,6 +89,15 @@ interface MenuItem {
 
 const UNREAD_KEY = '/api/inbox/unread-count'
 const ME_KEY = '/api/me'
+
+export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boolean {
+  return (
+    typeof event.unreadCount === "number" ||
+    event.archivedAt !== undefined ||
+    event.blockedAt !== undefined ||
+    event.deletedAt !== undefined
+  )
+}
 
 function SidebarNav({
   items,
@@ -162,7 +183,7 @@ export function Sidebar({
 }: SidebarProps) {
   const [isMobile, setIsMobile] = useState(false)
 
-  const { data: meData } = useSWR<{ user?: { isAdmin?: boolean }; workspace?: { id?: string } }>(
+  const { data: meData } = useSWR<SidebarMeResponse>(
     ME_KEY,
     meFetcher,
     { revalidateOnFocus: false }
@@ -174,6 +195,7 @@ export function Sidebar({
   )
 
   const isAdmin = !!meData?.user?.isAdmin
+  const isWorkspaceAdmin = isAdmin || meData?.membership?.role === 'admin'
   const workspaceId = meData?.workspace?.id ?? null
   const inboxUnread = unreadData?.totalUnread ?? 0
 
@@ -188,8 +210,8 @@ export function Sidebar({
   }, [mutateUnread])
 
   const handleConversationUpdate = useCallback(
-    (_event: ConversationUpdatedEvent) => {
-      if (typeof _event.unreadCount === 'number') {
+    (event: ConversationUpdatedEvent) => {
+      if (shouldRefreshUnreadCount(event)) {
         void mutateUnread()
       }
     },
@@ -230,14 +252,17 @@ export function Sidebar({
       { icon: Settings, label: 'Sozlamalar', id: 'settings' },
     ]
 
-    if (isAdmin) {
+    if (isWorkspaceAdmin) {
       baseItems.push({ icon: Trash2, label: 'Savatcha', id: 'trash' })
       baseItems.push({ icon: History, label: 'Audit logi', id: 'audit' })
+    }
+
+    if (isAdmin) {
       baseItems.push({ icon: ShieldCheck, label: 'Tizim admini', id: 'administrator' })
     }
 
     return baseItems
-  }, [inboxUnread, isAdmin])
+  }, [inboxUnread, isAdmin, isWorkspaceAdmin])
 
   return (
     <TooltipProvider delayDuration={100}>

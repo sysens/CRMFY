@@ -11,10 +11,10 @@ import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
 import { NETWORK_TIMEOUT_MS } from '../constants'
 
 const DEFAULT_DAY_COLUMNS: Omit<TaskColumn, 'tasks'>[] = [
-  { id: 'overdue', title: 'MUDDATI O\'TGAN VAZIFALAR', accentColor: 'border-red-500', headerTextColor: 'text-red-600' },
-  { id: 'today', title: 'BUGUNGI VAZIFALAR', accentColor: 'border-green-500', headerTextColor: 'text-green-600' },
-  { id: 'tomorrow', title: 'ERTAGI VAZIFALAR', accentColor: 'border-border', headerTextColor: 'text-muted-foreground' },
-  { id: 'next_week', title: 'KELGUSI HAFTADAGI VAZIFALAR', accentColor: 'border-border', headerTextColor: 'text-muted-foreground' },
+  { id: 'overdue', title: 'MUDDATI O\'TGAN VAZIFALAR', accentColor: 'bg-red-400/75', headerTextColor: 'text-red-600' },
+  { id: 'today', title: 'BUGUNGI VAZIFALAR', accentColor: 'bg-green-400/75', headerTextColor: 'text-green-600' },
+  { id: 'tomorrow', title: 'ERTAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-muted-foreground' },
+  { id: 'next_week', title: 'KELGUSI HAFTADAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-muted-foreground' },
 ]
 
 function startOfTodayLocal() {

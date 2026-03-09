@@ -35,78 +35,107 @@ export async function POST(req: NextRequest) {
   }
 
   const tokenHash = hashToken(token)
-
-  const onboardingToken = await prisma.onboardingToken.findUnique({
-    where: { tokenHash },
-    include: { user: true }
-  })
-
-  if (!onboardingToken || onboardingToken.expiresAt < new Date() || onboardingToken.usedAt) {
-    return NextResponse.json({ error: "Havola yaroqsiz yoki muddati o'tgan" }, { status: 400 })
-  }
-
   const passwordHash = await hashPassword(password)
-  await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: onboardingToken.userId },
-      data: { passwordHash }
-    })
-    await tx.session.deleteMany({
-      where: { userId: onboardingToken.userId }
-    })
-  })
+  const claimedAt = new Date()
 
-  const existingMembership = await prisma.workspaceMember.findFirst({
-    where: { userId: onboardingToken.userId }
-  })
-
-  let membership = existingMembership
-
-  if (!membership) {
-    const workspace = await prisma.workspace.create({
-      data: {
-        name: onboardingToken.user.name ? `${onboardingToken.user.name}'s Workspace` : "Workspace",
-        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-      }
-    })
-    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
-    membership = await prisma.workspaceMember.create({
-      data: {
-        workspaceId: workspace.id,
-        userId: onboardingToken.userId,
-        role: 'admin',
-        customRoleId: adminRole.id,
-      }
-    })
+  interface SetupPasswordResult {
+    userId: string
+    workspaceId: string
+    isInvited: boolean
   }
 
-  const memberCount = await prisma.workspaceMember.count({
-    where: { workspaceId: membership.workspaceId }
-  })
+  let setupResult: SetupPasswordResult
 
   try {
-    const sessionResult = await createSession(onboardingToken.userId, membership.workspaceId, req, {
-      invalidateExisting: true,
+    setupResult = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.onboardingToken.updateMany({
+        where: {
+          tokenHash,
+          usedAt: null,
+          expiresAt: { gt: claimedAt },
+        },
+        data: { usedAt: claimedAt },
+      })
+
+      if (claimed.count !== 1) {
+        throw new Error("invalid_or_expired_token")
+      }
+
+      const onboardingToken = await tx.onboardingToken.findUnique({
+        where: { tokenHash },
+        include: { user: true },
+      })
+
+      if (!onboardingToken) {
+        throw new Error("invalid_or_expired_token")
+      }
+
+      await tx.user.update({
+        where: { id: onboardingToken.userId },
+        data: { passwordHash },
+      })
+
+      await tx.session.deleteMany({
+        where: { userId: onboardingToken.userId },
+      })
+
+      let membership = await tx.workspaceMember.findFirst({
+        where: { userId: onboardingToken.userId },
+      })
+
+      if (!membership) {
+        const workspace = await tx.workspace.create({
+          data: {
+            name: onboardingToken.user.name ? `${onboardingToken.user.name}'s Workspace` : "Workspace",
+            trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          },
+        })
+        const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)
+        membership = await tx.workspaceMember.create({
+          data: {
+            workspaceId: workspace.id,
+            userId: onboardingToken.userId,
+            role: "admin",
+            customRoleId: adminRole.id,
+          },
+        })
+      }
+
+      const memberCount = await tx.workspaceMember.count({
+        where: { workspaceId: membership.workspaceId },
+      })
+
+      return {
+        userId: onboardingToken.userId,
+        workspaceId: membership.workspaceId,
+        isInvited: memberCount > 1,
+      }
     })
-    
-    await prisma.onboardingToken.update({
-      where: { id: onboardingToken.id },
-      data: { usedAt: new Date() }
+  } catch (error) {
+    if (error instanceof Error && error.message === "invalid_or_expired_token") {
+      return NextResponse.json({ error: "Havola yaroqsiz yoki muddati o'tgan" }, { status: 400 })
+    }
+
+    logger.error({ err: error }, "Failed to finalize setup-password")
+    return NextResponse.json({ error: "Parolni o'rnatishda xatolik yuz berdi" }, { status: 500 })
+  }
+
+  try {
+    const sessionResult = await createSession(setupResult.userId, setupResult.workspaceId, req, {
+      invalidateExisting: true,
     })
 
     const res = NextResponse.json({ 
       success: true, 
-      userId: onboardingToken.userId,
-      isInvited: memberCount > 1
+      userId: setupResult.userId,
+      isInvited: setupResult.isInvited
     })
     setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
     return res
   } catch (err) {
-    const error = err as Error
-    logger.error({ err: error }, "Session creation failed during setup-password")
+    logger.error({ err }, "Session creation failed during setup-password")
     return NextResponse.json({ 
-      error: "Sessiya yaratishda xatolik yuz berdi", 
-      details: error.message 
+      error: "Sessiya yaratishda xatolik yuz berdi"
     }, { status: 500 })
   }
 }

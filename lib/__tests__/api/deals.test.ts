@@ -4,6 +4,34 @@ import type { Prisma, Role } from '@prisma/client'
 
 // Get the exact return type from the repository
 type DealFromRepository = Awaited<ReturnType<typeof import('@/lib/server/services/deal/deal.repository').findDeals>>['deals'][0]
+type KanbanDealFromService = Awaited<ReturnType<typeof import('@/lib/server/services/deal/deal.service').dealService.getKanbanBoard>>['columns'][number]['deals'][number]
+
+const createMockKanbanDeal = (
+  overrides: Partial<KanbanDealFromService>
+): KanbanDealFromService => ({
+  id: 'deal-1',
+  title: 'Deal',
+  valueCents: 0,
+  currency: 'USD',
+  serviceTypeId: null,
+  universityId: null,
+  facultyId: null,
+  programId: null,
+  stageId: 's1',
+  closedAt: null,
+  createdAt: new Date('2026-03-09T10:00:00.000Z'),
+  stageChangedAt: new Date('2026-03-09T10:00:00.000Z'),
+  tags: [],
+  contact: null,
+  owner: null,
+  stage: { id: 's1', name: 'New', color: '#3b82f6', pipelineId: 'p1' },
+  serviceType: null,
+  university: null,
+  faculty: null,
+  program: null,
+  _count: { tasks: 0 },
+  ...overrides,
+})
 
 // Full mock auth context helper
 const createMockAuth = (overrides: Partial<{
@@ -116,6 +144,30 @@ vi.mock('@/lib/server/services/deal/deal.service', () => ({
     create: vi.fn(),
     getKanbanBoard: vi.fn(),
   },
+}))
+
+vi.mock('@/lib/server/services/stage/stage.service', () => ({
+  stageService: {
+    repairDeletedStageReferences: vi.fn(() => Promise.resolve({ movedDealIds: [], affectedPipelineIds: [] })),
+  },
+}))
+
+vi.mock('@/lib/server/entity-preferences', () => ({
+  resolveServiceTypeContext: vi.fn(() =>
+    Promise.resolve({
+      id: 'service-type-1',
+      key: 'general',
+      name: 'General',
+    })
+  ),
+  resolveEducationPreference: vi.fn(() =>
+    Promise.resolve({
+      universityId: null,
+      facultyId: null,
+      programId: null,
+    })
+  ),
+  getEntityPreferenceErrorMessage: vi.fn(() => 'Invalid entity preference input'),
 }))
 
 vi.mock('@/lib/server/db/cache', () => ({
@@ -261,7 +313,7 @@ describe('Deals API', () => {
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
         body: JSON.stringify({
           title: 'New Deal',
-          value: 5000,
+          valueCents: 500000,
           pipelineId: 'pipe-1',
           stageId: 'stage-1',
         }),
@@ -314,6 +366,60 @@ describe('Deals API', () => {
       const data = await response.json()
       expect(data).toHaveProperty('columns')
       expect(Array.isArray(data.columns)).toBe(true)
+    })
+
+    it('should preserve dashboard period filters in kanban response', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { dealService } = await import('@/lib/server/services/deal/deal.service')
+
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
+      vi.mocked(dealService.getKanbanBoard).mockResolvedValue({
+        columns: [
+          {
+            id: 's1',
+            name: 'New',
+            color: '#3b82f6',
+            order: 1,
+            pipelineId: 'p1',
+            stageType: 'normal',
+            workspaceId: 'ws-1',
+            deletedAt: null,
+            createdAt: new Date(),
+            creatorId: null,
+            workspaceName: null,
+            pipelineName: null,
+            creatorName: null,
+            maxInactiveDays: 30,
+            deals: [
+              createMockKanbanDeal({
+                id: 'deal-old',
+                createdAt: new Date('2026-02-01T10:00:00.000Z'),
+                valueCents: 1000,
+              }),
+              createMockKanbanDeal({
+                id: 'deal-new',
+                createdAt: new Date('2026-03-09T10:00:00.000Z'),
+                valueCents: 2000,
+              }),
+            ],
+            totalDeals: 2,
+            totalValue: 3000,
+          },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      })
+
+      const req = new NextRequest('http://localhost:3000/api/deals/kanban?period=custom&startDate=2026-03-09&endDate=2026-03-09&tzOffsetMinutes=0')
+      const { GET } = await import('@/app/api/deals/kanban/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.columns[0].deals).toHaveLength(1)
+      expect(data.columns[0].deals[0].id).toBe('deal-new')
+      expect(data.columns[0].totalDeals).toBe(1)
+      expect(data.columns[0].totalValue).toBe(2000)
     })
   })
 })

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { getServiceTypeByKey } from "@/lib/server/service-types"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
@@ -26,12 +26,19 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const skip = (page - 1) * limit
   const take = limit
   const workspaceId = auth.workspace.id
+  const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
+
+  if (!canViewAllContacts && ownerId && ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Missing permission: contacts:view_all" }, { status: 403 })
+  }
+
+  const effectiveOwnerId = canViewAllContacts ? ownerId : auth.user.id
 
   const where: Prisma.ContactWhereInput = {
     workspaceId,
     deletedAt: null,
     ...(includeArchived ? {} : { archivedAt: null }),
-    ...(ownerId ? { ownerId } : {}),
+    ...(effectiveOwnerId ? { ownerId: effectiveOwnerId } : {}),
   }
 
   if (q) {

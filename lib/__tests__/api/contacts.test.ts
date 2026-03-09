@@ -32,6 +32,10 @@ vi.mock('@/lib/server/db', () => ({
     customFieldValue: {
       findMany: vi.fn(),
     },
+    workspaceMember: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+    },
   },
 }))
 
@@ -52,6 +56,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
 vi.mock('@/lib/server/permissions', () => ({
   hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
   hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
+  canAccessEntity: vi.fn(() => Promise.resolve(true)),
   checkPermission: vi.fn(async (req: NextRequest) => {
     const { getAuth } = await import('@/lib/server/auth')
     const auth = await getAuth(req)
@@ -97,6 +102,17 @@ vi.mock('@/lib/server/lead-sources', () => ({
 
 vi.mock('@/lib/server/events', () => ({
   recordTimelineEvent: vi.fn(() => Promise.resolve()),
+}))
+
+vi.mock('@/lib/server/entity-preferences', () => ({
+  resolveServiceTypeContext: vi.fn(() => Promise.resolve({ id: 'service-1', key: 'general' })),
+  resolveEducationPreference: vi.fn(() => Promise.resolve({ universityId: null, facultyId: null, programId: null })),
+  getEntityPreferenceErrorMessage: vi.fn(() => 'Invalid entity preference input'),
+}))
+
+vi.mock('@/lib/server/serialization', () => ({
+  serializeEntityWithCustomFields: vi.fn(async (_entityType: string, _workspaceId: string, loader: () => Promise<MockContact | null>) => loader()),
+  serializeEntitiesWithCustomFields: vi.fn(async (_entityType: string, _workspaceId: string, entities: MockContact[]) => entities),
 }))
 
 vi.mock('@/lib/server/audit-logger', () => ({
@@ -155,6 +171,54 @@ describe('Contacts API', () => {
       // Response should contain contact data
       expect(data).toBeTruthy()
     })
+
+    it('should scope list to current owner when contacts:view_all is missing', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { hasPermissionForAuth } = await import('@/lib/server/permissions')
+      const { contactService } = await import('@/lib/server/services/contact/contact.service')
+
+      const mockAuth: MockAuthContext = {
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      }
+      vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(hasPermissionForAuth).mockImplementation(async (_auth, permission) => permission !== 'contacts:view_all')
+
+      const req = new NextRequest('http://localhost:3000/api/contacts')
+      const { GET } = await import('@/app/api/contacts/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      expect(vi.mocked(contactService.findMany)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          canViewAll: false,
+          ownerId: 'user-1',
+          userId: 'user-1',
+        })
+      )
+    })
+
+    it('should reject owner filter for another user without contacts:view_all', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { hasPermissionForAuth } = await import('@/lib/server/permissions')
+
+      const mockAuth: MockAuthContext = {
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      }
+      vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(hasPermissionForAuth).mockImplementation(async (_auth, permission) => permission !== 'contacts:view_all')
+
+      const req = new NextRequest('http://localhost:3000/api/contacts?ownerId=user-2')
+      const { GET } = await import('@/app/api/contacts/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(403)
+    })
   })
 
   describe('POST /api/contacts', () => {
@@ -211,6 +275,44 @@ describe('Contacts API', () => {
       const response = await POST(req)
 
       expect(response.status).toBe(400)
+    })
+  })
+
+  describe('GET /api/contacts/[id]', () => {
+    it('should block access to another owner contact without contacts:view_all', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+      const { canAccessEntity } = await import('@/lib/server/permissions')
+
+      const mockAuth: MockAuthContext = {
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      }
+      vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(canAccessEntity).mockResolvedValue(false)
+      vi.mocked(prisma.contact.findFirst).mockResolvedValue({
+        id: 'contact-2',
+        name: 'Other Contact',
+        ownerId: 'user-2',
+        workspaceId: 'ws-1',
+        deletedAt: null,
+        identities: [],
+        owner: null,
+        leadSource: null,
+        serviceType: null,
+        university: null,
+        faculty: null,
+        program: null,
+      } as never)
+      vi.mocked(prisma.customFieldValue.findMany).mockResolvedValue([])
+
+      const req = new NextRequest('http://localhost:3000/api/contacts/contact-2')
+      const { GET } = await import('@/app/api/contacts/[id]/route')
+      const response = await GET(req, { params: Promise.resolve({ id: 'contact-2' }) })
+
+      expect(response.status).toBe(403)
     })
   })
 })

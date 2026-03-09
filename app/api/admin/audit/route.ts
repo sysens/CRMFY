@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
-import { prisma } from "@/lib/server/db"
+import { Prisma, Role } from "@prisma/client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { forbidden, handleApiError } from "@/lib/server/responses"
-import { Prisma } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { forbidden } from "@/lib/server/responses"
+import { requireRole } from "@/lib/server/tenant"
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 type JsonObject = { [key: string]: JsonValue }
@@ -28,7 +29,9 @@ function sanitizePayload(value: JsonValue, depth: number = 0): JsonValue {
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (!auth.user.isAdmin) {
+  try {
+    requireRole(auth, Role.admin)
+  } catch {
     return forbidden("Ruxsat yo'q")
   }
 

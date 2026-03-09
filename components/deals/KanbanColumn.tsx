@@ -75,12 +75,12 @@ export const KanbanColumn = React.memo(function KanbanColumn({
   })
 
   return (
-    <div className="flex h-full w-[340px] flex-col overflow-hidden rounded-2xl border border-border/60 bg-background/80 shadow-xs backdrop-blur">
+    <div className="flex h-full w-[340px] flex-col overflow-hidden border backdrop-blur">
       <div 
         className={cn(
-          "sticky top-0 z-10 border-b border-border/60 border-t-4 bg-card/90 px-4 py-3 backdrop-blur",
+          "sticky top-0 z-10 px-4 py-0.5 backdrop-blur",
         )}
-        style={{ borderTopColor: column.color || 'hsl(var(--muted-foreground))' }}
+        style={{ backgroundColor: column.color}}
       >
         <div className="flex w-full items-start justify-between gap-2">
           {editingStageId === column.id ? (
@@ -127,10 +127,10 @@ export const KanbanColumn = React.memo(function KanbanColumn({
             </div>
           ) : (
             <div className="group/header flex w-full items-center justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex items-center justify-center">
                 <h3 
                   className={cn(
-                    "truncate text-sm font-semibold tracking-tight text-foreground",
+                    "truncate text-sm font-semibold tracking-tight text-foreground pr-2.5",
                     canEditStage && "cursor-pointer transition-colors hover:text-primary"
                   )}
                   onClick={() => {
@@ -142,21 +142,21 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                 >
                   {column.title}
                 </h3>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                  <span>{count} bitim</span>
-                  <span className="text-border">•</span>
-                  <span className="font-medium text-foreground/80">{formattedColumnValue}</span>
+                <div className="flex items-center gap-2 text-[11px] text-white">
+                  <span>{count}</span>
+                  <span className="text-white">•</span>
+                  <span className="font-medium text-white">{formattedColumnValue}</span>
                 </div>
               </div>
               {(canEditStage || canDeleteStage) && (
-                <div className="flex items-center opacity-0 transition-all group-hover/header:opacity-100">
+                <div className="flex items-center opacity-0 transition-all group-hover/header:opacity-950">
                   {canEditStage && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation()
                         onAutomation(column.id, column.title)
                       }}
-                      className="rounded-lg p-2 text-muted-foreground hover:bg-muted/70 hover:text-primary"
+                      className="rounded-lg p-2 text-yellow-200 hover:bg-muted/70 hover:text-primary"
                       title={ARIA_AUTOMATION}
                       aria-label={ARIA_AUTOMATION}
                     >
@@ -169,7 +169,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                         e.stopPropagation()
                         onDeleteStage(column.id, column.title)
                       }}
-                      className="rounded-lg p-2 text-muted-foreground hover:bg-muted/70 hover:text-destructive"
+                      className="rounded-lg p-2 text-red-400 hover:bg-muted/70 hover:text-destructive"
                       title={ARIA_DELETE_STAGE_BTN}
                       aria-label={ARIA_DELETE_STAGE_BTN}
                     >

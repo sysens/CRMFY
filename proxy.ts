@@ -91,8 +91,12 @@ export async function proxy(request: NextRequest) {
   const isPublicPath = 
     pathname === '/' || 
     pathname === '/login' || 
+    pathname === '/register' ||
+    pathname === '/docs' ||
     pathname === '/privacy-policy' ||
     pathname === '/terms-of-service' ||
+    pathname.startsWith('/webforms/') ||
+    pathname === '/api/docs' ||
     pathname.startsWith('/api/integrations/tiktok/callback') ||
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/forgot-password') ||

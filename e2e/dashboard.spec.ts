@@ -20,6 +20,16 @@ test.describe('Dashboard', () => {
     // Should redirect to login
     await expect(page).toHaveURL(/login/);
   });
+
+  test('should redirect to login when analytics is opened without authentication', async ({ page }) => {
+    await page.goto('/analytics');
+    await expect(page).toHaveURL(/login/);
+  });
+
+  test('should redirect to login when tasks is opened without authentication', async ({ page }) => {
+    await page.goto('/tasks');
+    await expect(page).toHaveURL(/login/);
+  });
 });
 
 test.describe('Dashboard Navigation', () => {

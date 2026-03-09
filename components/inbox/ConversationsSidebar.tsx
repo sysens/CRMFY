@@ -65,14 +65,6 @@ export function ConversationsSidebar({
           onShowArchived={onShowArchived}
         />
         <div className="border-b px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-medium text-foreground">Suhbatlar</p>
-            {showArchived ? (
-              <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px]">
-                Arxiv
-              </Badge>
-            ) : null}
-          </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {conversations.length} chat • {unreadCount} o&apos;qilmagan
           </p>

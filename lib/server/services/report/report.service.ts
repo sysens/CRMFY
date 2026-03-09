@@ -23,6 +23,13 @@ import {
   normalizeReportFilters,
 } from "./report.types"
 
+interface ReportExecutionScope {
+  allowedEntities: ReadonlyArray<ReportEntity>
+  canViewAllContacts: boolean
+  canViewAllDeals: boolean
+  userId: string
+}
+
 type LegacyFilterPredicate =
   | string
   | number
@@ -43,28 +50,41 @@ export class ReportService {
    * Find all reports for a workspace
    * Returns both user's own reports and public reports
    */
-  async findMany(workspaceId: string, userId: string) {
-    return prisma.savedReport.findMany({
+  async findMany(workspaceId: string, userId: string, allowedEntities: ReadonlyArray<ReportEntity>) {
+    const reports = await prisma.savedReport.findMany({
       where: {
         workspaceId,
         OR: [{ creatorId: userId }, { isPublic: true }],
       },
       orderBy: { updatedAt: "desc" },
     })
+
+    return reports.filter((report) => this.canAccessReportEntity(report.config, allowedEntities))
   }
 
   /**
    * Find a single report by ID
    * Checks ownership and public visibility
    */
-  async findById(id: string, workspaceId: string, userId: string) {
-    return prisma.savedReport.findFirst({
+  async findById(
+    id: string,
+    workspaceId: string,
+    userId: string,
+    allowedEntities: ReadonlyArray<ReportEntity>
+  ) {
+    const report = await prisma.savedReport.findFirst({
       where: {
         id,
         workspaceId,
         OR: [{ creatorId: userId }, { isPublic: true }],
       },
     })
+
+    if (!report || !this.canAccessReportEntity(report.config, allowedEntities)) {
+      return null
+    }
+
+    return report
   }
 
   /**
@@ -157,14 +177,19 @@ export class ReportService {
    * Execute a report and return results
    * Builds dynamic queries based on report configuration
    */
-  async run(id: string, workspaceId: string, userId: string): Promise<ReportRunResult | null> {
-    const report = await this.findById(id, workspaceId, userId)
+  async run(
+    id: string,
+    workspaceId: string,
+    userId: string,
+    scope: ReportExecutionScope
+  ): Promise<ReportRunResult | null> {
+    const report = await this.findById(id, workspaceId, userId, scope.allowedEntities)
     if (!report) {
       return null
     }
 
     const config = this.normalizeReportConfig(report.config)
-    const where = this.buildWhereClause(config.entity, workspaceId, config.filters)
+    const where = this.buildWhereClause(config.entity, workspaceId, config.filters, scope)
     const data = await this.executeQuery(config.entity, where)
 
     await prisma.savedReport.update({
@@ -197,20 +222,25 @@ export class ReportService {
   private buildWhereClause(
     entity: ReportEntity,
     workspaceId: string,
-    filters?: ReportFilter[]
+    filters: ReportFilter[] | undefined,
+    scope: ReportExecutionScope
   ): Prisma.ApplicationWhereInput | Prisma.ContactWhereInput | Prisma.DealWhereInput {
     if (entity === "deals") {
-      return this.buildDealWhereClause(workspaceId, filters)
+      return this.buildDealWhereClause(workspaceId, filters, scope)
     }
 
     if (entity === "contacts") {
-      return this.buildContactWhereClause(workspaceId, filters)
+      return this.buildContactWhereClause(workspaceId, filters, scope)
     }
 
     return this.buildApplicationWhereClause(workspaceId, filters)
   }
 
-  private buildDealWhereClause(workspaceId: string, filters?: ReportFilter[]): Prisma.DealWhereInput {
+  private buildDealWhereClause(
+    workspaceId: string,
+    filters: ReportFilter[] | undefined,
+    scope: ReportExecutionScope
+  ): Prisma.DealWhereInput {
     const clauses: Prisma.DealWhereInput[] = []
 
     for (const filter of filters ?? []) {
@@ -236,17 +266,20 @@ export class ReportService {
       ? {
           workspaceId,
           deletedAt: null,
+          ...(!scope.canViewAllDeals ? { ownerId: scope.userId } : {}),
           AND: clauses,
         }
       : {
           workspaceId,
           deletedAt: null,
+          ...(!scope.canViewAllDeals ? { ownerId: scope.userId } : {}),
         }
   }
 
   private buildContactWhereClause(
     workspaceId: string,
-    filters?: ReportFilter[]
+    filters: ReportFilter[] | undefined,
+    scope: ReportExecutionScope
   ): Prisma.ContactWhereInput {
     const clauses = (filters ?? [])
       .filter((filter): filter is LegacyReportFilter => filter.kind === "legacy")
@@ -256,11 +289,13 @@ export class ReportService {
       ? {
           workspaceId,
           deletedAt: null,
+          ...(!scope.canViewAllContacts ? { ownerId: scope.userId } : {}),
           AND: clauses,
         }
       : {
           workspaceId,
           deletedAt: null,
+          ...(!scope.canViewAllContacts ? { ownerId: scope.userId } : {}),
         }
   }
 
@@ -386,6 +421,18 @@ export class ReportService {
           }
         : undefined,
     }
+  }
+
+  private canAccessReportEntity(
+    config: Prisma.JsonValue,
+    allowedEntities: ReadonlyArray<ReportEntity>
+  ): boolean {
+    if (allowedEntities.length === 0) {
+      return false
+    }
+
+    const normalizedConfig = this.normalizeReportConfig(config)
+    return allowedEntities.includes(normalizedConfig.entity)
   }
 
   private collectStoredReportFilters(values: Prisma.JsonValue[]): StoredReportFilter[] {

@@ -13,10 +13,25 @@ import { ReportType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { reportService } from "@/lib/server/services"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { MAX_CONFIG_SIZE_BYTES, validateJsonSize } from "@/lib/validations/json-limits"
+
+type ReportEntity = "applications" | "deals" | "contacts"
+
+interface ReportEntityAccess {
+  applications: boolean
+  contacts: boolean
+  deals: boolean
+}
+
+interface ReportRunAccessScope {
+  allowedEntities: ReadonlyArray<ReportEntity>
+  canViewAllContacts: boolean
+  canViewAllDeals: boolean
+  userId: string
+}
 
 const reportFilterValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const reportFilterSchema = z.discriminatedUnion("kind", [
@@ -77,6 +92,24 @@ const reportUpdateSchema = z.object({
   isPublic: z.boolean().optional(),
 })
 
+async function getReportEntityAccess(auth: AuthenticatedContext): Promise<ReportEntityAccess> {
+  const [applications, contacts, deals] = await Promise.all([
+    hasResourceActionForAuth(auth, "applications", "view"),
+    hasResourceActionForAuth(auth, "contacts", "view"),
+    hasResourceActionForAuth(auth, "deals", "view"),
+  ])
+
+  return {
+    applications,
+    contacts,
+    deals,
+  }
+}
+
+function toAllowedReportEntities(access: ReportEntityAccess): ReportEntity[] {
+  return (["applications", "contacts", "deals"] as const).filter((entity) => access[entity])
+}
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "reports", "view"))) {
     return forbidden("Missing permission: reports:view")
@@ -85,6 +118,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
   const action = url.searchParams.get("action")
+  const allowedEntities = toAllowedReportEntities(await getReportEntityAccess(auth))
 
   if (action === "metadata") {
     const [serviceTypes, universities, pipelines] = await Promise.all([
@@ -121,12 +155,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   if (id) {
-    const report = await reportService.findById(id, auth.workspace.id, auth.user.id)
+    const report = await reportService.findById(id, auth.workspace.id, auth.user.id, allowedEntities)
     if (!report) return notFound("Report not found")
     return jsonSuccess({ report })
   }
 
-  const reports = await reportService.findMany(auth.workspace.id, auth.user.id)
+  const reports = await reportService.findMany(auth.workspace.id, auth.user.id, allowedEntities)
   return jsonSuccess({ reports })
 })
 
@@ -142,7 +176,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const id = url.searchParams.get("id")
     if (!id) return badRequest("Report ID required")
 
-    const result = await reportService.run(id, auth.workspace.id, auth.user.id)
+    const [entityAccess, canViewAllContacts, canViewAllDeals] = await Promise.all([
+      getReportEntityAccess(auth),
+      hasPermissionForAuth(auth, "contacts:view_all"),
+      hasPermissionForAuth(auth, "deals:view_all"),
+    ])
+
+    const scope: ReportRunAccessScope = {
+      allowedEntities: toAllowedReportEntities(entityAccess),
+      canViewAllContacts,
+      canViewAllDeals,
+      userId: auth.user.id,
+    }
+
+    const result = await reportService.run(id, auth.workspace.id, auth.user.id, scope)
     if (!result) return notFound("Report not found")
 
     return jsonSuccess(result)

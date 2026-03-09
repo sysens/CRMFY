@@ -125,6 +125,7 @@ export default function TrashPage() {
     switch (type) {
       case 'contact': return 'bg-blue-100 text-blue-700';
       case 'deal': return 'bg-green-100 text-green-700';
+      case 'lead': return 'bg-violet-100 text-violet-700';
       case 'task': return 'bg-amber-100 text-amber-700';
       case 'pipeline': return 'bg-purple-100 text-purple-700';
       case 'stage': return 'bg-indigo-100 text-indigo-700';
@@ -138,6 +139,7 @@ export default function TrashPage() {
     switch (type) {
       case 'contact': return 'Kontakt';
       case 'deal': return 'Bitim';
+      case 'lead': return 'Lid';
       case 'task': return 'Vazifa';
       case 'pipeline': return 'Voronka';
       case 'stage': return 'Bosqich';
@@ -187,6 +189,7 @@ export default function TrashPage() {
                 <SelectItem value="all">Barcha turlar</SelectItem>
                 <SelectItem value="contact">Kontaktlar</SelectItem>
                 <SelectItem value="deal">Bitimlar</SelectItem>
+                <SelectItem value="lead">Lidlar</SelectItem>
                 <SelectItem value="task">Vazifalar</SelectItem>
                 <SelectItem value="pipeline">Voronkalar</SelectItem>
                 <SelectItem value="stage">Bosqichlar</SelectItem>

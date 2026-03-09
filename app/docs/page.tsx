@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
 import SwaggerUI from 'swagger-ui-react'
 import 'swagger-ui-react/swagger-ui.css'
 
@@ -11,7 +10,7 @@ import 'swagger-ui-react/swagger-ui.css'
 export default function DocsPage() {
   return (
     <div className="min-h-screen bg-white">
-      <div className="bg-lieaner-to-r from-blue-600 to-indigo-700 text-white py-8 px-6">
+      <div className="bg-linear-to-r from-blue-600 to-indigo-700 px-6 py-8 text-white">
         <div className="max-w-7xl mx-auto">
           <h1 className="text-3xl font-bold">CRMFY API Documentation</h1>
           <p className="mt-2 text-blue-100">

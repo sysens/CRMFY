@@ -4,8 +4,43 @@ import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/per
 import { forbidden } from "@/lib/server/responses"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { stageService } from "@/lib/server/services/stage/stage.service"
+import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 
 export const dynamic = "force-dynamic"
+
+type KanbanDeal = {
+  id: string
+  createdAt: Date
+  valueCents: number
+}
+
+type KanbanColumn = {
+  id: string
+  deals: KanbanDeal[]
+  totalDeals: number
+  totalValue: number
+}
+
+function parseIsoDateOnly(value: string | null): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null
+}
+
+function filterColumnsByCreatedAtRange(columns: KanbanColumn[], start: Date, end: Date): KanbanColumn[] {
+  return columns.map((column) => {
+    const deals = column.deals.filter((deal) => {
+      const createdAt = new Date(deal.createdAt)
+      return createdAt >= start && createdAt <= end
+    })
+    return {
+      ...column,
+      deals,
+      totalDeals: deals.length,
+      totalValue: deals.reduce((sum, deal) => sum + deal.valueCents, 0),
+    }
+  })
+}
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "deals", "view"))) {
@@ -29,9 +64,20 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       ? Math.min(Math.trunc(limitRaw), 100)
       : 50
   const stageId = searchParams.get("stageId") || undefined
+  const period = searchParams.get("period") || undefined
+  const tzOffsetMinutesRaw = searchParams.get("tzOffsetMinutes")
+  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : 0
+  const customStartDate = parseIsoDateOnly(searchParams.get("startDate"))
+  const customEndDate = parseIsoDateOnly(searchParams.get("endDate"))
   const showClosedParam = searchParams.get("showClosed")
   const showClosed =
     showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
+  const hasDateWindow = Boolean(period && period !== "all")
+  const effectiveLimit = hasDateWindow ? Math.max(limit, 1000) : limit
+  const periodBoundaries =
+    hasDateWindow && period
+      ? getPeriodBoundaries(period, Number.isNaN(tzOffsetMinutes) ? 0 : tzOffsetMinutes, customStartDate ?? undefined, customEndDate ?? undefined)
+      : null
 
   await stageService.repairDeletedStageReferences(auth.workspace.id, pipelineId)
 
@@ -42,14 +88,20 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ownerId,
     branchId,
     cursor,
-    limit,
+    limit: effectiveLimit,
     stageId,
     showClosed,
   })
 
+  const filteredColumns = periodBoundaries
+    ? filterColumnsByCreatedAtRange(columns as KanbanColumn[], periodBoundaries.start, periodBoundaries.end)
+    : columns
+
+  const filteredDealCount = filteredColumns.reduce((sum, column) => sum + column.deals.length, 0)
+
   return NextResponse.json({
-    columns,
-    nextCursor,
-    hasMore,
+    columns: filteredColumns,
+    nextCursor: hasDateWindow ? null : nextCursor,
+    hasMore: hasDateWindow ? filteredDealCount >= effectiveLimit : hasMore,
   })
 })

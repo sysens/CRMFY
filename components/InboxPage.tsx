@@ -633,6 +633,8 @@ export function InboxPage() {
         if (res.ok) {
           toast.success("Chat o'chirildi")
           removeConversation(conversationId)
+          window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+          void globalMutate(INBOX_UNREAD_KEY)
           if (selectedId === conversationId) {
             selectedIdRef.current = null
             setSelectedId(null)
@@ -676,6 +678,9 @@ export function InboxPage() {
         } else {
           await fetchConversations({ silent: true })
         }
+
+        window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
+        void globalMutate(INBOX_UNREAD_KEY)
       } else {
         const data = await res.json().catch(() => ({}))
         toast.error(data.error || 'Amalni bajarishda xatolik')

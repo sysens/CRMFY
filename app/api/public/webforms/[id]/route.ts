@@ -63,10 +63,11 @@ export async function GET(
       name: true,
       fieldsJson: true,
       enabled: true,
+      deletedAt: true,
     },
   })
 
-  if (!webform || !webform.enabled) {
+  if (!webform || !webform.enabled || webform.deletedAt !== null) {
     return NextResponse.json(
       { error: "Webform not found or disabled" },
       { 
@@ -77,7 +78,14 @@ export async function GET(
   }
 
   return NextResponse.json(
-    { webform },
+    {
+      webform: {
+        id: webform.id,
+        name: webform.name,
+        fieldsJson: webform.fieldsJson,
+        enabled: webform.enabled,
+      },
+    },
     {
       headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
     }

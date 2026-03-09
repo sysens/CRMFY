@@ -63,7 +63,6 @@ const TasksPageInner = () => {
     columns,
     doneTasks
   )
-
   const { handleCompleteToggle, handleDelete, handleUpdate } = useTaskActions({
     loadColumns,
     loadDoneTasks,
@@ -153,7 +152,7 @@ const TasksPageInner = () => {
   return (
     <Card
       className={cn(
-        'h-full flex flex-col border-border bg-background',
+        'h-full flex flex-col border-0 bg-background pt-0 ',
         showCreate ? 'overflow-visible' : 'overflow-hidden'
       )}
     >

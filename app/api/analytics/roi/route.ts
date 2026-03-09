@@ -35,6 +35,13 @@ interface LeadSourceAggregateRow {
   percentage: number
 }
 
+interface MarketingSpendGroupRow {
+  utmSource: string | null
+  _sum: {
+    amountCents: number | null
+  }
+}
+
 interface LeadLikeRecord {
   leadSourceId: string | null
   utmSource: string | null
@@ -175,13 +182,11 @@ export async function GET(req: NextRequest) {
         },
       },
     }),
-    canViewAllDeals
-      ? prisma.marketingSpend.groupBy({
-          by: ["utmSource"],
-          where: { workspaceId },
-          _sum: { amountCents: true },
-        })
-      : Promise.resolve([]),
+    prisma.marketingSpend.groupBy({
+      by: ["utmSource"],
+      where: { workspaceId },
+      _sum: { amountCents: true },
+    }),
     prisma.lead.findMany({
       where: {
         workspaceId,
@@ -221,6 +226,7 @@ export async function GET(req: NextRequest) {
   }
 
   const roiMap = new Map<string, RoiAggregateRow>()
+  const visibleSourceKeys = new Set<string>()
   const ensureRoiRow = (key: string, label: string): RoiAggregateRow => {
     const existing = roiMap.get(key)
     if (existing) return existing
@@ -251,12 +257,16 @@ export async function GET(req: NextRequest) {
     )
 
     const aggregate = ensureRoiRow(resolved.key, resolved.label)
+    visibleSourceKeys.add(resolved.key)
     aggregate.revenue += (deal.valueCents || 0) / 100
     aggregate.dealCount += 1
   }
 
-  for (const row of spendGroups) {
+  for (const row of spendGroups as MarketingSpendGroupRow[]) {
     const resolved = resolveWithUtmOnly(row.utmSource, sourceBySlug, sourceByName)
+    if (!canViewAllDeals && !visibleSourceKeys.has(resolved.key)) {
+      continue
+    }
     const aggregate = ensureRoiRow(resolved.key, resolved.label)
     aggregate.spend += (row._sum.amountCents || 0) / 100
   }

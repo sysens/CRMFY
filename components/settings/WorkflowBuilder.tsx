@@ -1,10 +1,8 @@
 'use client'
 
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import useSWR, { mutate } from 'swr'
 import { 
-  Play, 
-  Pause, 
   Plus, 
   Trash2, 
   Settings, 
@@ -17,10 +15,10 @@ import {
   GitBranch,
   User,
   MessageSquare,
-  ChevronRight,
   X,
   ArrowRight,
-  GripVertical
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -45,9 +43,31 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const fetcher = (url: string) => fetch(url).then(res => res.json())
 
+const triggerTypeValues = [
+  'deal_created',
+  'deal_stage_changed',
+  'lead_created',
+  'application_status_changed',
+  'visa_status_changed',
+  'deadline_approaching',
+] as const
+
+const nodeTypeValues = [
+  'send_email',
+  'send_notification',
+  'send_telegram',
+  'wait',
+  'condition',
+  'assign_user',
+  'update_status',
+] as const
+
+type TriggerType = (typeof triggerTypeValues)[number]
+type WorkflowNodeType = (typeof nodeTypeValues)[number]
+
 interface WorkflowNode {
   id: string
-  type: string
+  type: WorkflowNodeType
   config: JsonObject
   position: { x: number; y: number }
   nextNodes: string[]
@@ -57,7 +77,7 @@ interface Workflow {
   id: string
   name: string
   description: string | null
-  trigger: { type: string; config?: JsonObject }
+  trigger: { type: TriggerType; config?: JsonObject }
   isActive: boolean
   nodes: WorkflowNode[]
   _count?: { executions: number }
@@ -73,7 +93,7 @@ const TRIGGER_TYPES = [
   { value: 'application_status_changed', label: 'Ariza statusi o\'zgarganda', icon: GitBranch },
   { value: 'visa_status_changed', label: 'Viza statusi o\'zgarganda', icon: GitBranch },
   { value: 'deadline_approaching', label: 'Deadline yaqinlashganda', icon: Clock },
-]
+] as const
 
 const NODE_TYPES = [
   { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-blue-500/90' },
@@ -83,7 +103,83 @@ const NODE_TYPES = [
   { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-violet-500/90' },
   { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-emerald-500/90' },
   { value: 'update_status', label: 'Status o\'zgartirish', icon: Settings, color: 'bg-orange-500/90' },
-]
+] as const
+
+function synchronizeNextNodes(nodes: WorkflowNode[]): WorkflowNode[] {
+  const nodeIds = new Set(nodes.map((node) => node.id))
+
+  return nodes.map((node, index) => {
+    if (node.type === 'condition') {
+      const trueNodeId = typeof node.config.trueNodeId === 'string' && nodeIds.has(node.config.trueNodeId)
+        ? node.config.trueNodeId
+        : null
+      const falseNodeId = typeof node.config.falseNodeId === 'string' && nodeIds.has(node.config.falseNodeId)
+        ? node.config.falseNodeId
+        : null
+      const nextNodes = [trueNodeId, falseNodeId].filter((value): value is string => Boolean(value))
+      return { ...node, nextNodes }
+    }
+
+    const nextNodeId = nodes[index + 1]?.id
+    return {
+      ...node,
+      nextNodes: nextNodeId ? [nextNodeId] : [],
+    }
+  })
+}
+
+function moveNode(nodes: WorkflowNode[], nodeId: string, direction: 'up' | 'down'): WorkflowNode[] {
+  const currentIndex = nodes.findIndex((node) => node.id === nodeId)
+  if (currentIndex === -1) return nodes
+
+  const nextIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1
+  if (nextIndex < 0 || nextIndex >= nodes.length) return nodes
+
+  const reordered = [...nodes]
+  const [node] = reordered.splice(currentIndex, 1)
+  reordered.splice(nextIndex, 0, node)
+  return synchronizeNextNodes(reordered)
+}
+
+function isConfiguredNode(node: WorkflowNode): boolean {
+  switch (node.type) {
+    case 'send_email':
+      return typeof node.config.subject === 'string' && node.config.subject.trim().length > 0 &&
+        typeof node.config.message === 'string' && node.config.message.trim().length > 0
+    case 'send_notification':
+      return typeof node.config.title === 'string' && node.config.title.trim().length > 0 &&
+        typeof node.config.message === 'string' && node.config.message.trim().length > 0
+    case 'send_telegram':
+      return typeof node.config.message === 'string' && node.config.message.trim().length > 0
+    case 'wait':
+      return typeof node.config.minutes === 'number' && node.config.minutes > 0
+    case 'assign_user':
+      return typeof node.config.userId === 'string' && node.config.userId.trim().length > 0
+    case 'update_status':
+      return typeof node.config.status === 'string' && node.config.status.trim().length > 0
+    case 'condition':
+      return typeof node.config.field === 'string' && node.config.field.trim().length > 0 &&
+        typeof node.config.operator === 'string' && node.config.operator.trim().length > 0 &&
+        typeof node.config.value === 'string' && node.config.value.trim().length > 0
+    default:
+      return false
+  }
+}
+
+function getNodeFlowLabel(node: WorkflowNode, nodes: WorkflowNode[]): string {
+  if (node.type === 'condition') {
+    const trueNodeLabel = nodes.find((item) => item.id === node.nextNodes[0])?.type
+    const falseNodeLabel = nodes.find((item) => item.id === node.nextNodes[1])?.type
+    const parts = [
+      trueNodeLabel ? `ha → ${trueNodeLabel}` : null,
+      falseNodeLabel ? `yo'q → ${falseNodeLabel}` : null,
+    ].filter((value): value is string => value !== null)
+    return parts.join(' | ')
+  }
+
+  const nextNode = nodes.find((item) => item.id === node.nextNodes[0])
+  return nextNode ? `keyingi: ${nextNode.type}` : 'yakuniy qadam'
+}
 
 export default function WorkflowBuilder() {
   const { confirmAsync } = useConfirmDialog()
@@ -95,7 +191,7 @@ export default function WorkflowBuilder() {
   const [form, setForm] = useState({
     name: '',
     description: '',
-    triggerType: 'deal_created',
+    triggerType: 'deal_created' as TriggerType,
   })
   
   const [nodes, setNodes] = useState<WorkflowNode[]>([])
@@ -108,14 +204,14 @@ export default function WorkflowBuilder() {
         description: editingWorkflow.description || '',
         triggerType: editingWorkflow.trigger.type,
       })
-      setNodes(editingWorkflow.nodes || [])
+      setNodes(synchronizeNextNodes(editingWorkflow.nodes || []))
     } else {
       setForm({ name: '', description: '', triggerType: 'deal_created' })
       setNodes([])
     }
   }, [editingWorkflow])
 
-  const addNode = (type: string) => {
+  const addNode = (type: WorkflowNodeType) => {
     const newNode: WorkflowNode = {
       id: `node_${Date.now()}`,
       type,
@@ -123,22 +219,27 @@ export default function WorkflowBuilder() {
       position: { x: 200, y: nodes.length * 100 + 100 },
       nextNodes: [],
     }
-    setNodes([...nodes, newNode])
+    setNodes((prev) => synchronizeNextNodes([...prev, newNode]))
+    setSelectedNode(newNode.id)
   }
 
   const removeNode = (nodeId: string) => {
-    setNodes(nodes.filter(n => n.id !== nodeId))
-    setNodes(prev => prev.map(n => ({
-      ...n,
-      nextNodes: n.nextNodes.filter(id => id !== nodeId)
-    })))
+    setNodes((prev) => synchronizeNextNodes(prev.filter((node) => node.id !== nodeId)))
     if (selectedNode === nodeId) setSelectedNode(null)
   }
 
   const updateNodeConfig = (nodeId: string, config: JsonObject) => {
-    setNodes(nodes.map(n => 
-      n.id === nodeId ? { ...n, config: { ...n.config, ...config } } : n
-    ))
+    setNodes((prev) =>
+      synchronizeNextNodes(
+        prev.map((node) =>
+          node.id === nodeId ? { ...node, config: { ...node.config, ...config } } : node
+        )
+      )
+    )
+  }
+
+  const moveSelectedNode = (nodeId: string, direction: 'up' | 'down') => {
+    setNodes((prev) => moveNode(prev, nodeId, direction))
   }
 
   const handleSave = async () => {
@@ -146,9 +247,14 @@ export default function WorkflowBuilder() {
       toast.error('Workflow nomi kiritilishi kerak')
       return
     }
+    if (nodes.length === 0) {
+      toast.error('Workflow uchun kamida bitta qadam qo\'shing')
+      return
+    }
     
     setSaving(true)
     try {
+      const normalizedNodes = synchronizeNextNodes(nodes)
       if (editingWorkflow) {
         await api.request(`/api/workflows?id=${editingWorkflow.id}`, {
           method: 'PATCH',
@@ -163,7 +269,7 @@ export default function WorkflowBuilder() {
         await api.request(`/api/workflows?id=${editingWorkflow.id}&action=nodes`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes }),
+          body: JSON.stringify({ nodes: normalizedNodes }),
         })
         
         toast.success('Workflow yangilandi')
@@ -175,7 +281,7 @@ export default function WorkflowBuilder() {
             name: form.name,
             description: form.description || null,
             trigger: { type: form.triggerType },
-            nodes,
+            nodes: normalizedNodes,
           }),
         })
         toast.success('Workflow yaratildi')
@@ -184,8 +290,8 @@ export default function WorkflowBuilder() {
       mutate('/api/workflows')
       setIsDialogOpen(false)
       setEditingWorkflow(null)
-    } catch {
-      toast.error('Xatolik yuz berdi')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi')
     } finally {
       setSaving(false)
     }
@@ -200,8 +306,8 @@ export default function WorkflowBuilder() {
       })
       mutate('/api/workflows')
       toast.success(workflow.isActive ? 'Workflow o\'chirildi' : 'Workflow faollashtirildi')
-    } catch {
-      toast.error('Xatolik yuz berdi')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi')
     }
   }
 
@@ -218,8 +324,8 @@ export default function WorkflowBuilder() {
       await api.request(`/api/workflows?id=${id}`, { method: 'DELETE' })
       mutate('/api/workflows')
       toast.success('Workflow o\'chirildi')
-    } catch {
-      toast.error('Xatolik yuz berdi')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi')
     }
   }
 
@@ -345,7 +451,7 @@ export default function WorkflowBuilder() {
                 </div>
                 <div className="space-y-2">
                   <Label>Trigger (Boshlang'ich hodisa)</Label>
-                  <Select value={form.triggerType} onValueChange={(v) => setForm({ ...form, triggerType: v })}>
+                  <Select value={form.triggerType} onValueChange={(value: TriggerType) => setForm({ ...form, triggerType: value })}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -376,8 +482,8 @@ export default function WorkflowBuilder() {
               <div className="border-t pt-4">
                 <div className="flex items-center justify-between mb-4">
                   <Label className="text-base">Qadamlar (Nodes)</Label>
-                  <div className="flex gap-2">
-                    {NODE_TYPES.slice(0, 4).map(nodeType => (
+                  <div className="flex flex-wrap gap-2">
+                    {NODE_TYPES.map(nodeType => (
                       <Button
                         key={nodeType.value}
                         variant="outline"
@@ -417,14 +523,43 @@ export default function WorkflowBuilder() {
                                 <div className={cn("w-8 h-8 rounded flex items-center justify-center text-white", nodeType?.color || 'bg-gray-500')}>
                                   <Icon className="w-4 h-4" />
                                 </div>
-<div className="flex-1">
+                                <div className="flex-1">
+                                  <div className="flex items-center gap-2">
                                     <p className="font-medium text-sm">{nodeType?.label || node.type}</p>
-                                    {node.config.message ? (
-                                      <p className="text-xs text-muted-foreground truncate">
-                                        {String(node.config.message).substring(0, 30)}...
-                                      </p>
-                                    ) : null}
+                                    <Badge variant={isConfiguredNode(node) ? 'secondary' : 'outline'} className="h-5 px-1.5 text-[10px]">
+                                      {isConfiguredNode(node) ? 'Tayyor' : 'Draft'}
+                                    </Badge>
                                   </div>
+                                  <p className="text-xs text-muted-foreground truncate">
+                                    {getNodeFlowLabel(node, nodes)}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6"
+                                    disabled={index === 0}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      moveSelectedNode(node.id, 'up')
+                                    }}
+                                  >
+                                    <ArrowUp className="w-3 h-3" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6"
+                                    disabled={index === nodes.length - 1}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      moveSelectedNode(node.id, 'down')
+                                    }}
+                                  >
+                                    <ArrowDown className="w-3 h-3" />
+                                  </Button>
+                                </div>
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -534,7 +669,19 @@ export default function WorkflowBuilder() {
                             />
                           </div>
                         )}
-                        
+
+                        {selectedNodeData.type === 'assign_user' && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Xodim ID</Label>
+                            <Input
+                              value={String(selectedNodeData.config.userId || '')}
+                              onChange={(e) => updateNodeConfig(selectedNode, { userId: e.target.value })}
+                              placeholder="user_cuid"
+                              className="h-8 text-sm"
+                            />
+                          </div>
+                        )}
+
                         {selectedNodeData.type === 'update_status' && (
                           <div className="space-y-1">
                             <Label className="text-xs">Yangi status</Label>
@@ -553,6 +700,85 @@ export default function WorkflowBuilder() {
                               </SelectContent>
                             </Select>
                           </div>
+                        )}
+
+                        {selectedNodeData.type === 'condition' && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Maydon</Label>
+                              <Input
+                                value={String(selectedNodeData.config.field || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { field: e.target.value })}
+                                placeholder="status"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Operator</Label>
+                              <Select
+                                value={String(selectedNodeData.config.operator || '')}
+                                onValueChange={(value) => updateNodeConfig(selectedNode, { operator: value })}
+                              >
+                                <SelectTrigger className="h-8 text-sm">
+                                  <SelectValue placeholder="Operator" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="equals">Teng</SelectItem>
+                                  <SelectItem value="not_equals">Teng emas</SelectItem>
+                                  <SelectItem value="contains">O'z ichiga oladi</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Qiymat</Label>
+                              <Input
+                                value={String(selectedNodeData.config.value || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { value: e.target.value })}
+                                placeholder="won"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Ha bo'lsa</Label>
+                              <Select
+                                value={String(selectedNodeData.config.trueNodeId || '')}
+                                onValueChange={(value) => updateNodeConfig(selectedNode, { trueNodeId: value })}
+                              >
+                                <SelectTrigger className="h-8 text-sm">
+                                  <SelectValue placeholder="Qadam tanlang" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {nodes
+                                    .filter((node) => node.id !== selectedNodeData.id)
+                                    .map((node) => (
+                                      <SelectItem key={node.id} value={node.id}>
+                                        {NODE_TYPES.find((item) => item.value === node.type)?.label || node.type}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Yo'q bo'lsa</Label>
+                              <Select
+                                value={String(selectedNodeData.config.falseNodeId || '')}
+                                onValueChange={(value) => updateNodeConfig(selectedNode, { falseNodeId: value })}
+                              >
+                                <SelectTrigger className="h-8 text-sm">
+                                  <SelectValue placeholder="Qadam tanlang" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {nodes
+                                    .filter((node) => node.id !== selectedNodeData.id)
+                                    .map((node) => (
+                                      <SelectItem key={node.id} value={node.id}>
+                                        {NODE_TYPES.find((item) => item.value === node.type)?.label || node.type}
+                                      </SelectItem>
+                                    ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </>
                         )}
                       </div>
                     </div>

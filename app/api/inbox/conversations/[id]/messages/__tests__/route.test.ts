@@ -1,0 +1,250 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NextRequest } from "next/server"
+import { Provider } from "@prisma/client"
+
+import { POST } from "../route"
+
+const {
+  getAuth,
+  validateCsrfToken,
+  hasPermissionForAuth,
+  hasResourceActionForAuth,
+  invalidateConversationsCache,
+  broadcastRealtime,
+  enqueueOutboundMessage,
+  processOutboundMessage,
+  getAppUrlBaseForInternalFetch,
+  txMessageCreate,
+  transactionMock,
+  conversationFindFirst,
+  conversationUpdate,
+  messageFindMany,
+} = vi.hoisted(() => ({
+  getAuth: vi.fn(),
+  validateCsrfToken: vi.fn(),
+  hasPermissionForAuth: vi.fn(),
+  hasResourceActionForAuth: vi.fn(),
+  invalidateConversationsCache: vi.fn(),
+  broadcastRealtime: vi.fn(),
+  enqueueOutboundMessage: vi.fn(),
+  processOutboundMessage: vi.fn(),
+  getAppUrlBaseForInternalFetch: vi.fn(),
+  txMessageCreate: vi.fn(),
+  transactionMock: vi.fn(),
+  conversationFindFirst: vi.fn(),
+  conversationUpdate: vi.fn(),
+  messageFindMany: vi.fn(),
+}))
+
+vi.mock("@/lib/server/auth", () => ({
+  getAuth,
+}))
+
+vi.mock("@/lib/server/csrf", () => ({
+  validateCsrfToken,
+}))
+
+vi.mock("@/lib/server/permissions", () => ({
+  hasPermissionForAuth,
+  hasResourceActionForAuth,
+}))
+
+vi.mock("@/lib/server/cache/workspace-cache", () => ({
+  invalidateConversationsCache,
+}))
+
+vi.mock("@/lib/server/realtime", () => ({
+  broadcastRealtime,
+}))
+
+vi.mock("@/lib/server/outbound", () => ({
+  enqueueOutboundMessage,
+  processOutboundMessage,
+}))
+
+vi.mock("@/lib/server/app-url", () => ({
+  getAppUrlBaseForInternalFetch,
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: {
+    warn: vi.fn(),
+  },
+}))
+
+vi.mock("@/lib/server/db", () => ({
+  prisma: {
+    $transaction: transactionMock,
+    conversation: {
+      findFirst: conversationFindFirst,
+      update: conversationUpdate,
+    },
+    message: {
+      findMany: messageFindMany,
+    },
+  },
+}))
+
+interface AuthContextMock {
+  user: { id: string }
+  workspace: { id: string }
+  membership: { workspaceId: string; userId: string }
+}
+
+interface ConversationLookupRecord {
+  id: string
+  assignedUserId: string | null
+  firstResponseAt: Date | null
+  channelAccount: {
+    provider: Provider
+    userId: string
+  }
+}
+
+interface CreatedMessageRecord {
+  id: string
+  direction: "out"
+  text: string
+  mediaUrl: string | null
+  mediaType: string | null
+  mediaGroupId: string | null
+  status: "pending" | "sent" | "read" | "failed"
+  createdAt: Date
+  externalMessageId: string | null
+  callType: null
+  callDurationSeconds: null
+}
+
+describe("POST /api/inbox/conversations/[id]/messages", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+
+    getAuth.mockResolvedValue({
+      user: { id: "user-1" },
+      workspace: { id: "ws-1" },
+      membership: { workspaceId: "ws-1", userId: "user-1" },
+    } satisfies AuthContextMock)
+
+    validateCsrfToken.mockResolvedValue({ valid: true })
+    hasResourceActionForAuth.mockResolvedValue(true)
+    hasPermissionForAuth.mockResolvedValue(true)
+    invalidateConversationsCache.mockResolvedValue(undefined)
+    broadcastRealtime.mockResolvedValue(undefined)
+    enqueueOutboundMessage.mockResolvedValue(undefined)
+    processOutboundMessage.mockResolvedValue(undefined)
+    getAppUrlBaseForInternalFetch.mockReturnValue(null)
+
+    conversationFindFirst.mockResolvedValue({
+      id: "conv-1",
+      assignedUserId: "user-1",
+      firstResponseAt: null,
+      channelAccount: {
+        provider: Provider.telegram,
+        userId: "user-1",
+      },
+    } satisfies ConversationLookupRecord)
+
+    conversationUpdate.mockResolvedValue(undefined)
+
+    const createdMessages: CreatedMessageRecord[] = [
+      {
+        id: "msg-1",
+        direction: "out",
+        text: "Salom",
+        mediaUrl: "https://cdn.example.com/1.jpg",
+        mediaType: "image/jpeg",
+        mediaGroupId: "group-1",
+        status: "pending",
+        createdAt: new Date("2026-03-09T10:00:00.000Z"),
+        externalMessageId: null,
+        callType: null,
+        callDurationSeconds: null,
+      },
+      {
+        id: "msg-2",
+        direction: "out",
+        text: "",
+        mediaUrl: "https://cdn.example.com/2.jpg",
+        mediaType: "image/jpeg",
+        mediaGroupId: "group-1",
+        status: "pending",
+        createdAt: new Date("2026-03-09T10:00:01.000Z"),
+        externalMessageId: null,
+        callType: null,
+        callDurationSeconds: null,
+      },
+    ]
+
+    let createIndex = 0
+    txMessageCreate.mockImplementation(async () => createdMessages[createIndex++] ?? createdMessages[1])
+    messageFindMany.mockResolvedValue(createdMessages)
+
+    transactionMock.mockImplementation(
+      async (
+        callback: (tx: {
+          message: {
+            create: typeof txMessageCreate
+          }
+        }) => Promise<CreatedMessageRecord[]>
+      ) =>
+        callback({
+          message: {
+            create: txMessageCreate,
+          },
+        })
+    )
+  })
+
+  it("broadcasts every created attachment as realtime items", async () => {
+    const request = new NextRequest("http://localhost:3000/api/inbox/conversations/conv-1/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Salom",
+        attachments: [
+          {
+            url: "https://cdn.example.com/1.jpg",
+            mediaType: "image/jpeg",
+            fileName: "1.jpg",
+          },
+          {
+            url: "https://cdn.example.com/2.jpg",
+            mediaType: "image/jpeg",
+            fileName: "2.jpg",
+          },
+        ],
+      }),
+    })
+
+    const response = await POST(request, { params: Promise.resolve({ id: "conv-1" }) })
+    const payload = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(payload.messages).toHaveLength(2)
+    expect(broadcastRealtime).toHaveBeenNthCalledWith(1, "ws-1", {
+      type: "message.created",
+      payload: {
+        items: [
+          {
+            conversationId: "conv-1",
+            messageId: "msg-1",
+            message: expect.objectContaining({ id: "msg-1" }),
+          },
+          {
+            conversationId: "conv-1",
+            messageId: "msg-2",
+            message: expect.objectContaining({ id: "msg-2" }),
+          },
+        ],
+      },
+    })
+    expect(broadcastRealtime).toHaveBeenNthCalledWith(2, "ws-1", {
+      type: "conversation_updated",
+      payload: {
+        conversationId: "conv-1",
+        unreadCount: 0,
+      },
+    })
+    expect(enqueueOutboundMessage).toHaveBeenCalledTimes(2)
+    expect(processOutboundMessage).toHaveBeenCalledTimes(2)
+  })
+})

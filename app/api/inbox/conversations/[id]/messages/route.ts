@@ -242,13 +242,20 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   await invalidateConversationsCache(workspaceId)
 
+  const realtimeMessageItems = createdMessages.map((createdMessage) => ({
+    conversationId: id,
+    messageId: createdMessage.id,
+    message: createdMessage,
+  }))
+
   broadcastRealtime(workspaceId, {
     type: "message.created",
-    payload: {
-      conversationId: id,
-      messageId: latestCreatedMessage.id,
-      message: latestCreatedMessage,
-    },
+    payload:
+      realtimeMessageItems.length === 1
+        ? realtimeMessageItems[0]
+        : {
+            items: realtimeMessageItems,
+          },
   })
 
   broadcastRealtime(workspaceId, {

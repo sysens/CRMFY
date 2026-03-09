@@ -68,26 +68,26 @@ export function UniversityLogoUploadField({
         onChange={(event) => void handleFileChange(event)}
       />
 
-      <div className="flex min-h-16 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-            <ImageIcon className="h-4 w-4 text-muted-foreground" />
-            {value ? getLogoFileLabel(value) : 'Logo yuklanmagan'}
-          </div>
+      <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex items-center gap-3">
+          {value ? (
+            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border/70 bg-background">
+              <img
+                src={value}
+                alt="Universitet logosi"
+                className="h-full w-full object-cover"
+                loading="lazy"
+              />
+            </div>
+          ) : (
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border/70 bg-background text-muted-foreground">
+              <ImageIcon className="h-5 w-5" />
+            </div>
+          )}
+
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {value ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 px-3"
-              onClick={() => window.open(value, '_blank', 'noopener,noreferrer')}
-            >
-              Ko&apos;rish
-            </Button>
-          ) : null}
           <Button
             type="button"
             variant="outline"

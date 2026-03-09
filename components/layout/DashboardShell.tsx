@@ -119,7 +119,7 @@ return (
           <SileoToaster
             position="top-center"
             offset={{ top: 20 }}
-            theme="system"
+            theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
             options={{
               roundness: 12,
               fill: 'var(--card)',

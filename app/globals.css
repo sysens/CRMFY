@@ -160,3 +160,15 @@
     scrollbar-width: none;
   }
 }
+
+[data-sileo-viewport][data-theme="dark"] [data-sileo-description] {
+  color: var(--card-foreground);
+}
+
+[data-sileo-viewport][data-theme="light"] [data-sileo-description] {
+  color: var(--muted-foreground);
+}
+
+[data-sileo-viewport] [data-sileo-button] {
+  color: var(--foreground);
+}

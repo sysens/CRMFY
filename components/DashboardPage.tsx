@@ -238,6 +238,8 @@ export default function DashboardPage() {
     const params = new URLSearchParams();
     if (pipelineId !== 'all') params.append('pipelineId', pipelineId);
     if (branchId !== 'all') params.append('branchId', branchId);
+    if (period !== 'all') params.append('period', period);
+    params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString());
     if (period === 'custom') {
       if (startDate) params.append('startDate', startDate);
       if (endDate) params.append('endDate', endDate);

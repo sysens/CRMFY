@@ -1,44 +1,18 @@
-import { NextRequest } from 'next/server';
-import { eventEmitter, EVENTS } from '@/lib/server/events';
-import { getAuthSession } from '@/lib/server/auth';
+import { NextResponse } from "next/server"
 
-interface NotificationData {
-  userId?: string;
-  [key: string]: unknown;
-}
-
-export async function GET(req: NextRequest) {
-  const session = await getAuthSession();
-  if (!session) {
-    return new Response('Unauthorized', { status: 401 });
-  }
-
-  const userId = session.id;
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream({
-    start(controller) {
-      const onNotification = (rawData: unknown) => {
-        const data = rawData as NotificationData;
-        if (!data.userId || data.userId === userId) {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-        }
-      };
-
-      eventEmitter.on(EVENTS.NOTIFICATION, onNotification);
-
-      req.signal.addEventListener('abort', () => {
-        eventEmitter.off(EVENTS.NOTIFICATION, onNotification);
-        controller.close();
-      });
+/**
+ * @deprecated Notifications SSE stream is deprecated. Use Pusher-based realtime updates instead.
+ */
+export async function GET() {
+  return NextResponse.json(
+    {
+      error: "Notifications SSE stream is deprecated. Please use Pusher realtime updates.",
+      migration: {
+        client: "Use usePusher from @/lib/client/use-pusher or useRealtime from @/lib/client/use-realtime",
+        channels: ["private-workspace-{workspaceId}", "private-user-{userId}"],
+        events: ["notification", "conversation_updated", "message.created", "message.sent", "message.read"],
+      },
     },
-  });
-
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-    },
-  });
+    { status: 410 }
+  )
 }

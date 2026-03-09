@@ -178,13 +178,12 @@ function PresetDatePicker({
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="z-[80] w-auto p-0"
+          className="z-80 w-auto p-0 visually-hiddn"
           align="start"
           side="bottom"
           sideOffset={8}
           collisionPadding={16}
         >
-          <Card className="w-fit max-w-[300px] gap-0 rounded-xl border border-border bg-card py-0 shadow-sm">
             <CardContent className="p-0">
               <Calendar
                 locale={uz}
@@ -194,7 +193,7 @@ function PresetDatePicker({
                 month={currentMonth}
                 onMonthChange={setCurrentMonth}
                 fixedWeeks
-                className="p-3 [--cell-size:--spacing(9.5)]"
+                className="p-0 px-2 [--cell-size:--spacing(9.5)]"
               />
             </CardContent>
             <CardFooter className="grid grid-cols-3 gap-2 border-t px-6 pt-4 pb-4">
@@ -217,7 +216,6 @@ function PresetDatePicker({
                 </Button>
               ))}
             </CardFooter>
-          </Card>
         </PopoverContent>
       </Popover>
       {error && (
@@ -314,7 +312,7 @@ export function TaskCreateForm({
                     aria-invalid={!!errors.title}
                     aria-describedby={errors.title ? 'title-error' : undefined}
                     className={cn(
-                      'h-11 rounded-lg bg-background/90 shadow-none',
+                      'rounded-lg bg-background/90 shadow-none',
                       errors.title && 'border-red-500'
                     )}
                   />

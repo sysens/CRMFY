@@ -93,6 +93,8 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
   const urlOwnerId = searchParams?.get('ownerId')
   const urlLeadSourceId = searchParams?.get('leadSourceId')
   const urlStageId = searchParams?.get('stageId')
+  const urlPeriod = searchParams?.get('period')
+  const urlTzOffsetMinutes = searchParams?.get('tzOffsetMinutes')
   const urlStartDate = searchParams?.get('startDate')
   const urlEndDate = searchParams?.get('endDate')
 
@@ -105,6 +107,8 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     if (urlOwnerId) params.append('ownerId', urlOwnerId)
     if (urlLeadSourceId) params.append('leadSourceId', urlLeadSourceId)
     if (urlStageId) params.append('stageId', urlStageId)
+    if (urlPeriod) params.append('period', urlPeriod)
+    if (urlTzOffsetMinutes) params.append('tzOffsetMinutes', urlTzOffsetMinutes)
     if (urlStartDate) params.append('startDate', urlStartDate)
     if (urlEndDate) params.append('endDate', urlEndDate)
     return `/api/deals/kanban?${params.toString()}`

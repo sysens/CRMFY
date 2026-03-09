@@ -49,19 +49,20 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (done !== undefined) {
+    const completedAt = done ? new Date() : null
     const result = await prisma.task.updateMany({
       where: {
         id: { in: uniqueIds },
         workspaceId,
       },
-      data: { isDone: done },
+      data: { isDone: done, doneAt: completedAt },
     })
 
     await createAuditLog({
       action: AuditAction.UPDATE,
       entityType: "task",
       entityId: "bulk",
-      payload: { ids: uniqueIds, done },
+      payload: { ids: uniqueIds, done, doneAt: completedAt?.toISOString() ?? null },
       userId: auth.user.id,
       workspaceId,
     })

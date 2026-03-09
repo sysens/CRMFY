@@ -126,12 +126,12 @@ export function ConversationFilterTabs({
 }: FilterTabsProps) {
   return (
     <div className="flex items-center gap-2 px-3 pb-3">
-      <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
+      <div className="w-full flex items-start justify-start min-w-0 ">
         <Button 
           variant={!unreadOnly ? "secondary" : "ghost"} 
           size="sm" 
           className={cn(
-            "h-8 rounded-md px-2 text-xs font-medium transition-all",
+            "h-8 w-fit rounded-md px-2 text-xs font-medium transition-all mr-2",
             !unreadOnly && "bg-primary/10 text-primary shadow-none"
           )}
           onClick={onShowAll}
@@ -151,7 +151,7 @@ export function ConversationFilterTabs({
         </Button>
       </div>
       <Select value={selectedProvider} onValueChange={onProviderChange}>
-          <SelectTrigger className="h-8 w-[9.5rem] rounded-md text-xs">
+          <SelectTrigger className="h-8 rounded-md text-xs">
             <SelectValue placeholder="Manba" />
           </SelectTrigger>
         <SelectContent align="end">

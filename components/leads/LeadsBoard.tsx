@@ -51,6 +51,7 @@ import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
+import styles from 'yet-another-react-lightbox/styles.css'
 
 interface Lead {
   id: string
@@ -86,6 +87,10 @@ interface LeadColumn {
   color: string
   isCustom: boolean
   leads: Lead[]
+}
+
+function escapeCsvValue(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`
 }
 
 const DroppableColumnBody = ({ column, children }: { column: LeadColumn; children: React.ReactNode }) => {
@@ -383,15 +388,47 @@ const LeadsBoardInner = () => {
     setDragSourceColumnId(null)
   }
 
+  const handleExportLeads = useCallback(() => {
+    const rows = filteredColumns.flatMap((column) =>
+      column.leads.map((lead) => [
+        lead.id,
+        column.title,
+        lead.title,
+        lead.name ?? '',
+        lead.phone ?? '',
+        lead.email ?? '',
+        lead.owner?.name ?? '',
+        new Date(lead.createdAt).toISOString(),
+      ])
+    )
+
+    const csvRows = [
+      ['ID', 'Bosqich', 'Sarlavha', 'F.I.O', 'Telefon', 'Email', "Mas'ul", 'Yaratilgan'],
+      ...rows,
+    ]
+      .map((row) => row.map((cell) => escapeCsvValue(String(cell))).join(','))
+      .join('\n')
+
+    const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  }, [filteredColumns])
+
   if (isLoading && columns.length === 0) {
     return <BoardLoadingSkeleton title="Lidlar" />
   }
 
   const totalLeads = columns.reduce((count, column) => count + column.leads.length, 0)
-
+  
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
-      <CardHeader className="gap-3 border-b border-border/70 px-4 py-0">
+      <CardHeader className="gap-3 border-b border-border/70 px-4 !py-0">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <CardTitle className="text-base">Lidlar</CardTitle>
@@ -429,7 +466,7 @@ const LeadsBoardInner = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => window.location.href = '/api/contacts/export'}
+              onClick={handleExportLeads}
             >
               <Download size={16} className="mr-2" />
               Eksport qilish
@@ -456,37 +493,25 @@ const LeadsBoardInner = () => {
         >
           <div className="flex h-full overflow-hidden bg-muted/15">
             <div className="flex-1 overflow-x-auto overflow-y-hidden">
-              <div className="flex min-h-full min-w-max gap-4 p-5">
+              <div className="flex min-h-full min-w-max gap-4 p-5 pt-0">
               {filteredColumns.map((col) => (
                   <div
                     key={col.id}
-                    className="flex h-[calc(100vh-14rem)] min-h-[32rem] w-[348px] flex-col overflow-hidden rounded-[24px] border border-border/70 bg-card/80 shadow-sm"
+                    className="flex h-[calc(100vh-14rem)] min-h-128 w-[348px] flex-col overflow-hidden border border-border/70 bg-card/80"
                   >
-                    <div
-                      className="border-b border-border/70 bg-card/95 px-4 py-4 backdrop-blur"
-                      style={{ boxShadow: `inset 0 3px 0 ${col.color}` }}
+                    <div className={`px-4 py-0.5 backdrop-blur`}
+                    style={{ backgroundColor: `${col.color}` }}
                     >
                     <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex">
                             <h3 className="truncate text-sm font-semibold text-foreground">
                               {col.title}
                             </h3>
-                            <div
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: col.color }}
-                            />
                             <span
-                              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold text-white"
-                              style={{ backgroundColor: col.color }}
-                            >
+                              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold text-white">
                               {col.leads.length}
                             </span>
-                            {col.isCustom ? (
-                              <Badge variant="outline" className="rounded-full px-2 py-0.5 text-[11px]">
-                                Custom
-                              </Badge>
-                            ) : null}
                           </div>
                       </div>
                       <DropdownMenu>

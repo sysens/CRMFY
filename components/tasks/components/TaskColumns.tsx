@@ -120,11 +120,10 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
   highlightId,
 }: ColumnProps) {
   const count = column.tasks.length
-  
   return (
-    <Card className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 shadow-sm xl:w-[350px]">
-      <CardHeader className={cn("border-t-[3px] border-b border-border/70 pb-3 pt-4", column.accentColor)}>
-        <div className="flex items-center justify-between gap-3">
+    <Card className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 shadow-sm xl:w-[350px] p-0">
+      <CardHeader className={cn(`flex items-center justify-center py-2`, column.accentColor)}>
+        <div className={`flex items-center justify-between gap-3`}>
           <CardTitle className="text-xs font-semibold uppercase tracking-[0.18em] text-foreground/90">
             {column.title}
           </CardTitle>
@@ -173,6 +172,27 @@ interface TaskColumnsProps {
   onLoadColumns: () => Promise<void>
 }
 
+export interface TaskOrderUpdate {
+  id: string
+  dueAt: string
+}
+
+export function buildColumnOrderUpdates(columnId: TaskBucket, tasks: Task[]): TaskOrderUpdate[] {
+  if (tasks.length === 0) return []
+
+  const baseDueAt = bucketDueAt(columnId, tasks[0].dueAt)
+  baseDueAt.setSeconds(0, 0)
+
+  return tasks.map((task, index) => {
+    const nextDueAt = new Date(baseDueAt)
+    nextDueAt.setMinutes(baseDueAt.getMinutes() + index)
+    return {
+      id: task.id,
+      dueAt: nextDueAt.toISOString(),
+    }
+  })
+}
+
 export function TaskColumns({
   columns,
   setColumns,
@@ -218,14 +238,32 @@ export function TaskColumns({
       const overIndex = items.findIndex((i) => i.id === overId)
 
       if (activeIndex !== overIndex && activeIndex >= 0 && overIndex >= 0) {
+        const reorderedTasks = arrayMove(items, activeIndex, overIndex)
         setColumns((prev) => {
           const newCols = [...prev]
           newCols[columnIndex] = {
             ...newCols[columnIndex],
-            tasks: arrayMove(items, activeIndex, overIndex),
+            tasks: reorderedTasks,
           }
           return newCols
         })
+
+        try {
+          const updates = buildColumnOrderUpdates(activeColumnId as TaskBucket, reorderedTasks)
+          await Promise.all(
+            updates.map((update) =>
+              fetchWithCsrf(`/api/tasks/${update.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dueAt: update.dueAt }),
+              })
+            )
+          )
+          await onLoadColumns()
+        } catch (err) {
+          logger.error('Vazifa tartibini saqlashda xatolik', err, { columnId: activeColumnId })
+          await onLoadColumns()
+        }
       }
     } else {
       setColumns((prev) => {

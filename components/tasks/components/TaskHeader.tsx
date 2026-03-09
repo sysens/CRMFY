@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -87,7 +86,7 @@ export function TaskHeader({
   }
 
   return (
-    <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-4 md:px-5">
+    <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-3 md:px-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="text-base font-semibold tracking-tight text-foreground">Vazifalar</h2>

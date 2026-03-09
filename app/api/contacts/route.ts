@@ -121,6 +121,13 @@ export async function GET(req: NextRequest) {
     resolvedLeadSourceId = source?.id
   }
 
+  const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
+  if (!canViewAllContacts && ownerId && ownerId !== auth.user.id) {
+    return NextResponse.json({ error: "Missing permission: contacts:view_all" }, { status: 403 })
+  }
+
+  const effectiveOwnerId = canViewAllContacts ? ownerId : auth.user.id
+
   // Service already handles N+1 optimization with batch loading of custom fields
   const result = await contactService.findMany({
     workspaceId: auth.workspace.id,
@@ -129,9 +136,9 @@ export async function GET(req: NextRequest) {
     page,
     limit,
     cursor,
-    ownerId,
+    ownerId: effectiveOwnerId,
     leadSourceId: resolvedLeadSourceId,
-    canViewAll: true,
+    canViewAll: canViewAllContacts,
     userId: auth.user!.id,
   })
 
