@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 
 import type { ProgramDegreeOption } from './types'
@@ -194,10 +193,12 @@ export function ProgramDegreeSelect({
       <PopoverContent align="start" className="w-[300px] overflow-hidden p-0 sm:w-[320px]">
         <Command>
           <CommandInput className="h-9" placeholder="Darajalarni qidirish..." />
-          <ScrollArea
-            className="max-h-[260px]"
-            onWheelCapture={(event) => {
+          <div
+            className="max-h-[260px] overflow-y-auto overscroll-contain"
+            onWheel={(event) => {
+              event.preventDefault()
               event.stopPropagation()
+              event.currentTarget.scrollTop += event.deltaY
             }}
           >
             <CommandList className="max-h-none overflow-visible">
@@ -360,7 +361,7 @@ export function ProgramDegreeSelect({
                 </>
               ) : null}
             </CommandList>
-          </ScrollArea>
+          </div>
         </Command>
       </PopoverContent>
     </Popover>
