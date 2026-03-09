@@ -297,7 +297,7 @@ export function EditUniversityDialog({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="space-y-4 px-4 py-4 sm:px-5">
+          <div className="space-y-4 px-2">
             {formError ? (
               <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {formError}

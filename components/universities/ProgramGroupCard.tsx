@@ -15,7 +15,7 @@ interface ProgramGroupCardProps {
 
 function formatTuition(program: ProgramGroupDraft): string {
   if (program.tuitionFee === null) {
-    return "To'lov ko'rsatilmagan"
+    return "Ko'rsatilmagan"
   }
 
   return `${program.tuitionFee} ${program.currency}`
@@ -51,9 +51,9 @@ export function ProgramGroupCard({
   ]
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card/60 p-4">
-      <div className="min-w-0 space-y-3">
-        <div className="flex items-start justify-between gap-3">
+    <div>
+      <div className="min-w-0 space-y-3 border p-1">
+        <div className="flex items-start justify-between gap-3 ">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
             <p className="truncate text-sm font-semibold text-foreground">{program.name}</p>
@@ -95,14 +95,14 @@ export function ProgramGroupCard({
           {detailItems.map((item) => (
             <div
               key={`${program.name}-${item.label}`}
-              className="min-w-0 rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
+              className="min-w-0"
             >
               <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
               <p
                 className={
                   item.truncate
                     ? 'mt-1 truncate text-sm text-foreground'
-                    : 'mt-1 whitespace-normal break-words text-sm text-foreground'
+                    : 'mt-1 whitespace-normal wrap-break-word text-sm text-foreground'
                 }
               >
                 {item.value}
