@@ -91,6 +91,7 @@ export function InboxPage() {
   const [showCreateLeadModal, setShowCreateLeadModal] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
+  const [sourceFilter, setSourceFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [showInfo, setShowInfo] = useState(false)
   const [manualRefreshing, setManualRefreshing] = useState(false)
@@ -161,15 +162,37 @@ export function InboxPage() {
     [filterTemplates, replyText]
   )
 
+  const availableSourceOptions = useMemo(() => {
+    const providers = new Set<string>()
+    for (const conversation of conversations) {
+      const provider = conversation.channel?.provider?.trim().toLowerCase()
+      if (provider) {
+        providers.add(provider)
+      }
+    }
+
+    return Array.from(providers).sort((left, right) => left.localeCompare(right))
+  }, [conversations])
+
+  useEffect(() => {
+    if (sourceFilter === 'all') return
+    if (availableSourceOptions.includes(sourceFilter)) return
+    setSourceFilter('all')
+  }, [availableSourceOptions, sourceFilter])
+
   const filteredConversations = useMemo(() => {
     return conversations.filter((item) => {
       if (unreadOnly && item.unreadCount === 0) return false
+      if (sourceFilter !== 'all') {
+        const provider = item.channel?.provider?.trim().toLowerCase() ?? ''
+        if (provider !== sourceFilter) return false
+      }
       const name = (item.contact?.name || item.externalChatId || '').toLowerCase()
       const deal = (item.deal?.title || '').toLowerCase()
       const query = searchQuery.toLowerCase()
       return name.includes(query) || deal.includes(query)
     })
-  }, [conversations, searchQuery, unreadOnly])
+  }, [conversations, searchQuery, sourceFilter, unreadOnly])
 
   useEffect(() => {
     selectedIdRef.current = selectedId
@@ -659,7 +682,7 @@ export function InboxPage() {
       <TooltipProvider delayDuration={0}>
         <div className="flex h-full w-full p-2 lg:p-3">
           <div className="relative flex min-h-0 w-full overflow-hidden rounded-xl border bg-card shadow-sm">
-            <div className="relative flex min-h-0 w-full flex-row">
+            <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}
                 selectedId={selectedId}
@@ -667,8 +690,11 @@ export function InboxPage() {
                 searchQuery={searchQuery}
                 unreadOnly={unreadOnly}
                 showArchived={showArchived}
+                sourceFilter={sourceFilter}
+                sourceOptions={availableSourceOptions}
                 onSelectConversation={handleSelectConversation}
                 onSearchChange={setSearchQuery}
+                onSourceFilterChange={setSourceFilter}
                 onShowAll={handleShowAllConversations}
                 onShowUnread={handleShowUnreadConversations}
                 onShowArchived={handleShowArchivedConversations}
@@ -677,7 +703,7 @@ export function InboxPage() {
                 contactStatusByExternalId={userStatusMap}
               />
 
-              <div className="min-h-0 min-w-0 flex-1 bg-background">
+              <div className="flex min-h-0 min-w-0 flex-1 bg-background">
                 <ChatArea
                   conversation={activeConversation}
                   messages={messages}

@@ -3,6 +3,19 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 
+const PROVIDER_META: Record<string, { label: string; shortLabel: string; className: string }> = {
+  telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-sky-500' },
+  instagram: { label: 'Instagram', shortLabel: 'IG', className: 'bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-600' },
+  facebook: { label: 'Facebook', shortLabel: 'FB', className: 'bg-blue-600' },
+  whatsapp: { label: 'WhatsApp', shortLabel: 'WA', className: 'bg-green-500' },
+  tiktok: { label: 'TikTok', shortLabel: 'TT', className: 'bg-zinc-900' },
+};
+
+export function getProviderLabel(provider: string): string {
+  const normalized = provider.trim().toLowerCase();
+  return PROVIDER_META[normalized]?.label ?? provider;
+}
+
 export const getMediaUrl = (url: string | undefined | null) => {
   if (!url || typeof url !== 'string') return undefined;
   
@@ -86,7 +99,9 @@ const TelegramIcon = ({ className }: { className?: string }) => (
 );
 
 export function PlatformIcon({ provider, className }: { provider: string, className?: string }) {
-  if (provider === 'telegram') {
+  const normalizedProvider = provider.trim().toLowerCase();
+
+  if (normalizedProvider === 'telegram') {
     return (
       <div className={cn("w-5 h-5 rounded-full bg-sky-500 flex items-center justify-center shadow-sm", className)} title="Telegram">
         <TelegramIcon className="w-3 h-3 text-white" />
@@ -94,14 +109,8 @@ export function PlatformIcon({ provider, className }: { provider: string, classN
     );
   }
 
-  const meta: Record<string, { label: string; className: string }> = {
-    instagram: { label: 'IG', className: 'bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-600' },
-    facebook: { label: 'FB', className: 'bg-blue-600' },
-    whatsapp: { label: 'WA', className: 'bg-green-500' },
-  };
-
-  const fallback = { label: '?', className: 'bg-muted' };
-  const { label, className: bgClass } = meta[provider] ?? fallback;
+  const fallback = { shortLabel: '?', className: 'bg-muted' };
+  const { shortLabel, className: bgClass } = PROVIDER_META[normalizedProvider] ?? fallback;
 
   return (
     <div
@@ -110,9 +119,9 @@ export function PlatformIcon({ provider, className }: { provider: string, classN
         bgClass,
         className
       )}
-      title={provider}
+      title={getProviderLabel(normalizedProvider)}
     >
-      {label}
+      {shortLabel}
     </div>
   );
 }

@@ -18,13 +18,20 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
-import { PlatformIcon, getMediaUrl } from './shared';
+import { PlatformIcon, getMediaUrl, getProviderLabel } from './shared';
 
 function formatLastSeen(lastSeenAt: string): string {
   try {
@@ -97,54 +104,60 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
 
 interface FilterTabsProps {
   unreadOnly: boolean;
-  showArchived: boolean;
+  selectedProvider: string;
+  providerOptions: string[];
   onShowAll: () => void;
   onShowUnread: () => void;
-  onShowArchived: () => void;
+  onProviderChange: (provider: string) => void;
 }
 
 export function ConversationFilterTabs({
   unreadOnly,
-  showArchived,
+  selectedProvider,
+  providerOptions,
   onShowAll,
   onShowUnread,
-  onShowArchived,
+  onProviderChange,
 }: FilterTabsProps) {
   return (
-    <div className="mb-3 grid shrink-0 grid-cols-3 gap-1 px-4">
-      <Button 
-        variant={!unreadOnly && !showArchived ? "secondary" : "ghost"} 
-        size="sm" 
-        className={cn(
-          "h-8 rounded-md text-xs font-medium transition-all",
-          !unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
-        )}
-        onClick={onShowAll}
-      >
-        Barcha chatlar
-      </Button>
-      <Button 
-        variant={unreadOnly && !showArchived ? "secondary" : "ghost"} 
-        size="sm" 
-        className={cn(
-          "h-8 rounded-md text-xs font-medium transition-all",
-          unreadOnly && !showArchived && "bg-primary/10 text-primary shadow-none"
-        )}
-        onClick={onShowUnread}
-      >
-        O'qilmagan
-      </Button>
-      <Button
-        variant={showArchived ? "secondary" : "ghost"}
-        size="sm"
-        className={cn(
-          "h-8 rounded-md text-xs font-medium transition-all",
-          showArchived && "bg-primary/10 text-primary shadow-none"
-        )}
-        onClick={onShowArchived}
-      >
-        Arxiv
-      </Button>
+    <div className="flex items-center gap-2 px-3 pb-3">
+      <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
+        <Button 
+          variant={!unreadOnly ? "secondary" : "ghost"} 
+          size="sm" 
+          className={cn(
+            "h-8 rounded-md px-2 text-xs font-medium transition-all",
+            !unreadOnly && "bg-primary/10 text-primary shadow-none"
+          )}
+          onClick={onShowAll}
+        >
+          Barchasi
+        </Button>
+        <Button 
+          variant={unreadOnly ? "secondary" : "ghost"} 
+          size="sm" 
+          className={cn(
+            "h-8 rounded-md px-2 text-xs font-medium transition-all",
+            unreadOnly && "bg-primary/10 text-primary shadow-none"
+          )}
+          onClick={onShowUnread}
+        >
+          O'qilmagan
+        </Button>
+      </div>
+      <Select value={selectedProvider} onValueChange={onProviderChange}>
+        <SelectTrigger className="h-8 w-[9.5rem] rounded-md text-xs">
+          <SelectValue placeholder="Manba" />
+        </SelectTrigger>
+        <SelectContent align="end">
+          <SelectItem value="all">Barcha manbalar</SelectItem>
+          {providerOptions.map((provider) => (
+            <SelectItem key={provider} value={provider}>
+              {getProviderLabel(provider)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

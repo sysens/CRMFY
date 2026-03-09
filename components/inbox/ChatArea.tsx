@@ -64,7 +64,7 @@ export function ChatArea({
   }
 
   return (
-    <div className="relative flex flex-1 flex-col bg-background">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       <ChatHeader
         conversation={conversation}
         showInfo={showInfo}
@@ -73,8 +73,8 @@ export function ChatArea({
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
-          <div className="flex-1 overflow-y-auto px-2">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2">
             <MessageList messages={messages} loading={messagesLoading} />
           </div>
 

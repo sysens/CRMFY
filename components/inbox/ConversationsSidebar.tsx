@@ -20,8 +20,11 @@ export interface ConversationsSidebarProps {
   searchQuery: string
   unreadOnly: boolean
   showArchived: boolean
+  sourceFilter: string
+  sourceOptions: string[]
   onSelectConversation: (id: string) => void
   onSearchChange: (query: string) => void
+  onSourceFilterChange: (provider: string) => void
   onShowAll: () => void
   onShowUnread: () => void
   onShowArchived: () => void
@@ -38,8 +41,11 @@ export function ConversationsSidebar({
   searchQuery,
   unreadOnly,
   showArchived,
+  sourceFilter,
+  sourceOptions,
   onSelectConversation,
   onSearchChange,
+  onSourceFilterChange,
   onShowAll,
   onShowUnread,
   onShowArchived,
@@ -48,10 +54,9 @@ export function ConversationsSidebar({
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   const unreadCount = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0)
-  const currentViewLabel = showArchived ? 'Arxiv' : unreadOnly ? "O'qilmagan" : 'Barcha chatlar'
 
   return (
-    <aside className="flex h-full w-[20rem] max-w-[20rem] shrink-0 flex-col border-r border-border bg-background">
+    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border bg-background xl:w-[19rem] xl:max-w-[19rem]">
       <div className="shrink-0 border-b bg-background">
         <ConversationListHeader
           onRefresh={onRefresh}
@@ -59,54 +64,54 @@ export function ConversationsSidebar({
           showArchived={showArchived}
           onShowArchived={onShowArchived}
         />
-        <div className="border-b px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
+        <div className="border-b px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-medium text-foreground">Suhbatlar</p>
-            <Badge variant="secondary" className="shrink-0">
-              {currentViewLabel}
-            </Badge>
+            {showArchived ? (
+              <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px]">
+                Arxiv
+              </Badge>
+            ) : null}
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Badge variant="outline" className="bg-background/70">
-              {conversations.length} suhbat
-            </Badge>
-            <Badge variant="outline" className="bg-background/70">
-              {unreadCount} unread
-            </Badge>
-          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {conversations.length} chat • {unreadCount} o&apos;qilmagan
+          </p>
         </div>
         <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
-        <div className="border-b pb-4">
+        <div className="border-b">
           <ConversationFilterTabs
             unreadOnly={unreadOnly}
-            showArchived={showArchived}
+            selectedProvider={sourceFilter}
+            providerOptions={sourceOptions}
             onShowAll={onShowAll}
             onShowUnread={onShowUnread}
-            onShowArchived={onShowArchived}
+            onProviderChange={onSourceFilterChange}
           />
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="px-1.5 py-2 pb-4">
-          {loading && conversations.length === 0 ? (
-            <ConversationListSkeleton />
-          ) : conversations.length === 0 ? (
-            <EmptyConversations />
-          ) : (
-            conversations.map((conv) => (
-              <ConversationItem
-                key={conv.id}
-                conversation={conv}
-                isActive={conv.id === selectedId}
-                onClick={() => onSelectConversation(conv.id)}
-                onAction={onAction}
-                contactStatusOverride={contactStatusByExternalId?.[conv.externalChatId]}
-              />
-            ))
-          )}
-        </div>
-      </ScrollArea>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
+          <div className="px-1.5 py-2 pb-4">
+            {loading && conversations.length === 0 ? (
+              <ConversationListSkeleton />
+            ) : conversations.length === 0 ? (
+              <EmptyConversations />
+            ) : (
+              conversations.map((conv) => (
+                <ConversationItem
+                  key={conv.id}
+                  conversation={conv}
+                  isActive={conv.id === selectedId}
+                  onClick={() => onSelectConversation(conv.id)}
+                  onAction={onAction}
+                  contactStatusOverride={contactStatusByExternalId?.[conv.externalChatId]}
+                />
+              ))
+            )}
+          </div>
+        </ScrollArea>
+      </div>
     </aside>
   )
 }
