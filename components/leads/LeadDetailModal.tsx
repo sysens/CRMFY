@@ -19,7 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
-import { Sheet, SheetContent } from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
@@ -481,6 +481,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         showCloseButton={false}
         className="w-full max-w-2xl border-l border-border/70 bg-background p-0 shadow-xl sm:max-w-2xl"
       >
+        <SheetTitle className="sr-only">{lead?.title || leadDisplayName}</SheetTitle>
+        <SheetDescription className="sr-only">
+          Lid tafsilotlari, holati, maxsus maydonlari va eslatmalarini boshqarish paneli.
+        </SheetDescription>
         <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-border/60 bg-card/95 px-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-primary/10 p-2 text-primary">
