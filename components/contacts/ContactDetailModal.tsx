@@ -141,9 +141,6 @@ export function ContactDetailModal({
                     {isArchived ? 'Arxivlangan' : 'Faol'}
                   </Badge>
                 </div>
-                <DialogDescription className="max-w-2xl">
-                  Kontakt tafsilotlari, maxsus maydonlar, eslatmalar va tarix bir joyda.
-                </DialogDescription>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                   {contact.owner ? <span>Mas&apos;ul: {contact.owner.name || contact.owner.email}</span> : null}
                   {contact.leadSource ? <span>Manba: {contact.leadSource.name}</span> : null}

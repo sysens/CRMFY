@@ -74,9 +74,6 @@ export function UniversityLogoUploadField({
             <ImageIcon className="h-4 w-4 text-muted-foreground" />
             {value ? getLogoFileLabel(value) : 'Logo yuklanmagan'}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            PNG, JPG yoki WEBP. URL qo&apos;lda kiritilmaydi, fayl yuklanadi.
-          </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">

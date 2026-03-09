@@ -158,8 +158,16 @@ export async function updateProgramDegree(params: {
 
     const current = await tx.programDegreeOption.findFirst({
       where: {
-        id: params.degreeId,
         workspaceId: params.workspaceId,
+        OR: [
+          { id: params.degreeId },
+          {
+            name: {
+              equals: normalizeProgramDegreeName(params.degreeId),
+              mode: "insensitive",
+            },
+          },
+        ],
       },
       select: {
         id: true,
@@ -259,8 +267,16 @@ export async function deleteProgramDegree(params: {
 
     const current = await tx.programDegreeOption.findFirst({
       where: {
-        id: params.degreeId,
         workspaceId: params.workspaceId,
+        OR: [
+          { id: params.degreeId },
+          {
+            name: {
+              equals: normalizeProgramDegreeName(params.degreeId),
+              mode: "insensitive",
+            },
+          },
+        ],
       },
       select: {
         id: true,
