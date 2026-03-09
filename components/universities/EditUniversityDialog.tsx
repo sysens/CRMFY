@@ -30,13 +30,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 import { DEGREE_OPTIONS } from './constants'
 import { ProgramGroupCard } from './ProgramGroupCard'
 import { ProgramGroupDialog } from './ProgramGroupDialog'
+import { UniversityLogoUploadField } from './UniversityLogoUploadField'
 import { createEmptyProgramGroup, groupUniversityPrograms } from './program-group-utils'
 import type {
   Faculty,
@@ -276,8 +276,8 @@ export function EditUniversityDialog({
 
   return (
     <Dialog open={Boolean(university)} onOpenChange={(open) => !open && onOpenChange(false)}>
-      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="border-b px-6 py-5 sm:px-8">
+      <DialogContent className="flex h-[88vh] max-h-[88vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
               <DialogTitle className="text-xl">Universitetni tahrirlash</DialogTitle>
@@ -296,8 +296,8 @@ export function EditUniversityDialog({
           </div>
         </DialogHeader>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-6 px-6 py-6 sm:px-8">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="space-y-4 px-4 py-4 sm:px-5">
             {formError ? (
               <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {formError}
@@ -312,7 +312,7 @@ export function EditUniversityDialog({
                     Universitetning asosiy ma&apos;lumotlari va custom maydonlarini yangilang.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-6 pt-6">
+                <CardContent className="space-y-4 pt-4">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="edit-university-name">Nomi</Label>
@@ -360,18 +360,14 @@ export function EditUniversityDialog({
                         disabled={!canEdit}
                       />
                     </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <Label htmlFor="edit-university-logo">Logo URL</Label>
-                      <Input
-                        id="edit-university-logo"
-                        type="url"
-                        value={formState.logoUrl}
-                        onChange={(event) =>
-                          setFormState((current) => ({ ...current, logoUrl: event.target.value }))
-                        }
-                        disabled={!canEdit}
-                      />
-                    </div>
+                    <UniversityLogoUploadField
+                      id="edit-university-logo"
+                      value={formState.logoUrl}
+                      disabled={!canEdit}
+                      onChange={(value) =>
+                        setFormState((current) => ({ ...current, logoUrl: value }))
+                      }
+                    />
                     <div className="space-y-2 md:col-span-2">
                       <Label htmlFor="edit-university-description">Tavsif</Label>
                       <Textarea
@@ -576,9 +572,9 @@ export function EditUniversityDialog({
               </CardContent>
             </Card>
           </div>
-        </ScrollArea>
+        </div>
 
-        <DialogFooter className="border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-8">
+        <DialogFooter className="border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Yopish
           </Button>

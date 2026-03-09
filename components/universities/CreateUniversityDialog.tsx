@@ -29,13 +29,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 import { DEGREE_OPTIONS } from './constants'
 import { ProgramGroupCard } from './ProgramGroupCard'
 import { ProgramGroupDialog } from './ProgramGroupDialog'
+import { UniversityLogoUploadField } from './UniversityLogoUploadField'
 import {
   createEmptyProgramGroup,
   flattenProgramGroupsForCreate,
@@ -229,8 +229,8 @@ export function CreateUniversityDialog({
           Universitet qo&apos;shish
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
-        <DialogHeader className="border-b px-6 py-5 sm:px-8">
+      <DialogContent className="flex h-[88vh] max-h-[88vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="border-b px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
               <DialogTitle className="text-xl">Yangi universitet</DialogTitle>
@@ -245,9 +245,13 @@ export function CreateUniversityDialog({
           </div>
         </DialogHeader>
 
-        <form id="create-university-form" onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="space-y-6 px-6 py-6 sm:px-8">
+        <form
+          id="create-university-form"
+          onSubmit={handleSubmit}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="space-y-4 px-4 py-4 sm:px-5">
               {formError ? (
                 <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {formError}
@@ -261,7 +265,7 @@ export function CreateUniversityDialog({
                     Universitetning asosiy rekvizitlari va umumiy tavsifini kiriting.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-6 pt-6">
+                <CardContent className="space-y-4 pt-4">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="university-name">Nomi</Label>
@@ -301,16 +305,11 @@ export function CreateUniversityDialog({
                         placeholder="https://example.edu"
                       />
                     </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <Label htmlFor="university-logo">Logo URL</Label>
-                      <Input
-                        id="university-logo"
-                        type="url"
-                        value={logoUrl}
-                        onChange={(event) => setLogoUrl(event.target.value)}
-                        placeholder="https://cdn.example.edu/logo.png"
-                      />
-                    </div>
+                    <UniversityLogoUploadField
+                      id="university-logo"
+                      value={logoUrl}
+                      onChange={setLogoUrl}
+                    />
                     <div className="space-y-2 md:col-span-2">
                       <Label htmlFor="university-description">Tavsif</Label>
                       <Textarea
@@ -462,9 +461,9 @@ export function CreateUniversityDialog({
                 </Card>
               ) : null}
             </div>
-          </ScrollArea>
+          </div>
 
-          <DialogFooter className="border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-8">
+          <DialogFooter className="border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Bekor qilish
             </Button>
