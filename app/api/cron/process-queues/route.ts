@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { processQueueOnce } from "@/lib/server/queue"
+import { processQueueOnce, requeueTimedOutProcessingJobs } from "@/lib/server/queue"
 import { logger } from "@/lib/server/logger"
 import { sendEmail } from "@/lib/server/email"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
@@ -147,11 +147,20 @@ export async function GET(req: NextRequest) {
     telegramMedia: 0,
     pdf: 0,
     outbound: 0,
+    recovered: {
+      outbound: 0,
+      email: 0,
+      webhook: 0,
+      automation: 0,
+      telegramMedia: 0,
+      pdf: 0,
+    },
     errors: [] as string[],
   }
 
   // Chiquvchi xabarlar (Telegram/WhatsApp/...) – worker ishlamasa ham cron orqali ishlanadi
   try {
+    results.recovered.outbound = await requeueTimedOutProcessingJobs("outbound-messages")
     results.outbound = await processQueueOnce(
       "outbound-messages",
       processOutboundMessage,
@@ -164,6 +173,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    results.recovered.email = await requeueTimedOutProcessingJobs("email")
     results.email = await processQueueOnce("email", processEmail, 10)
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error"
@@ -172,6 +182,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    results.recovered.webhook = await requeueTimedOutProcessingJobs("webhook")
     results.webhook = await processQueueOnce("webhook", processWebhook, 10)
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error"
@@ -180,6 +191,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    results.recovered.automation = await requeueTimedOutProcessingJobs("automation")
     results.automation = await processQueueOnce("automation", processAutomation, 5)
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error"
@@ -188,6 +200,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    results.recovered.telegramMedia = await requeueTimedOutProcessingJobs("telegram-media")
     results.telegramMedia = await processQueueOnce("telegram-media", processTelegramMedia, 5)
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error"
@@ -196,6 +209,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    results.recovered.pdf = await requeueTimedOutProcessingJobs(PDF_PROCESSING_QUEUE)
     results.pdf = await processQueueOnce(
       PDF_PROCESSING_QUEUE,
       processPdfProcessingJob,

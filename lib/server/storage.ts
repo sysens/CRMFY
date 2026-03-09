@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { logger } from "./logger";
 
@@ -47,6 +47,77 @@ function getS3Client() {
   return _s3Client;
 }
 
+export function getPublicFileUrl(key: string): string {
+  const R2_PUBLIC_DOMAIN = process.env.R2_PUBLIC_DOMAIN;
+  return R2_PUBLIC_DOMAIN
+    ? `${R2_PUBLIC_DOMAIN.replace(/\/$/, "")}/${key}`
+    : key;
+}
+
+export function resolveStoredObjectKey(urlOrKey: string): string {
+  const normalized = urlOrKey.trim()
+  if (!normalized) {
+    throw new Error("Storage key is required")
+  }
+
+  const publicDomain = process.env.R2_PUBLIC_DOMAIN?.replace(/\/$/, "")
+  if (publicDomain && normalized.startsWith(publicDomain)) {
+    return normalized.slice(publicDomain.length + 1)
+  }
+
+  try {
+    const parsedUrl = new URL(normalized)
+    return parsedUrl.pathname.replace(/^\/+/, "")
+  } catch {
+    return normalized
+  }
+}
+
+type StorageResponseBody = NonNullable<GetObjectCommandOutput["Body"]>
+
+async function readResponseBodyToBuffer(body: StorageResponseBody): Promise<Buffer> {
+  if (typeof body.transformToByteArray === "function") {
+    return Buffer.from(await body.transformToByteArray())
+  }
+
+  if (typeof body.transformToWebStream === "function") {
+    const reader = body.transformToWebStream().getReader()
+    const chunks: Uint8Array[] = []
+
+    while (true) {
+      const chunk = await reader.read()
+      if (chunk.done) {
+        break
+      }
+      chunks.push(chunk.value)
+    }
+
+    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))
+  }
+
+  throw new Error("Unsupported storage response body")
+}
+
+export async function downloadFile(urlOrKey: string): Promise<Buffer> {
+  const key = resolveStoredObjectKey(urlOrKey)
+
+  if (!process.env.R2_BUCKET_NAME) {
+    throw new Error("R2_BUCKET_NAME is not defined")
+  }
+
+  const command = new GetObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME,
+    Key: key,
+  })
+
+  const response = await withRetry(() => getS3Client().send(command), "downloadFile")
+  if (!response.Body) {
+    throw new Error(`Stored file not found: ${key}`)
+  }
+
+  return readResponseBodyToBuffer(response.Body)
+}
+
 export async function uploadFile(
   file: Buffer | Uint8Array,
   key: string,
@@ -62,11 +133,8 @@ export async function uploadFile(
   });
 
   await withRetry(() => getS3Client().send(command), 'uploadFile');
-  
-  const R2_PUBLIC_DOMAIN = process.env.R2_PUBLIC_DOMAIN;
-  return R2_PUBLIC_DOMAIN 
-    ? `${R2_PUBLIC_DOMAIN.replace(/\/$/, "")}/${key}`
-    : key;
+
+  return getPublicFileUrl(key);
 }
 
 export async function deleteFile(key: string) {

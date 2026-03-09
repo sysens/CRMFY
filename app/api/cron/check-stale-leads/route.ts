@@ -3,6 +3,14 @@ import { prisma } from "@/lib/server/db"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { logger } from "@/lib/server/logger"
 
+function buildStaleDealNotificationDedupeKey(deal: {
+  id: string
+  stageId: string
+  stageChangedAt: Date
+}): string {
+  return `stale_deal:${deal.id}:${deal.stageId}:${deal.stageChangedAt.toISOString()}`
+}
+
 export async function GET(req: NextRequest) {
   const authError = verifyCronAuth(req)
   if (authError) return authError
@@ -57,6 +65,7 @@ export async function GET(req: NextRequest) {
       title: string
       body: string
       link: string
+      dedupeKey: string
     }[] = []
 
     for (const deal of potentialStaleDeals) {
@@ -75,19 +84,26 @@ export async function GET(req: NextRequest) {
           type: "stale_deal",
           title: "Stale Deal Alert",
           body: `Deal "${deal.title}" has been inactive in ${stage.name} stage`,
-          link: `/deals?id=${deal.id}`
+          link: `/deals?id=${deal.id}`,
+          dedupeKey: buildStaleDealNotificationDedupeKey(deal),
         })
       }
     }
 
+    let createdCount = 0
     if (notifications.length > 0) {
-      await prisma.notification.createMany({
+      const result = await prisma.notification.createMany({
         data: notifications,
         skipDuplicates: true,
       })
+      createdCount = result.count
     }
 
-    return NextResponse.json({ success: true, alertedCount: notifications.length })
+    return NextResponse.json({
+      success: true,
+      alertedCount: createdCount,
+      evaluatedCount: notifications.length,
+    })
   } catch (error) {
     logger.error({ err: error }, "Check stale leads cron failed")
     return NextResponse.json({ error: "Internal error" }, { status: 500 })

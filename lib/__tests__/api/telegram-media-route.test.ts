@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NextRequest } from "next/server"
+
+const getAuth = vi.fn()
+const findFirstChannelAccount = vi.fn()
+const redisGet = vi.fn()
+const mediaRateLimiter = vi.fn()
+
+vi.mock("@/lib/server/auth", () => ({
+  getAuth,
+}))
+
+vi.mock("@/lib/server/db", () => ({
+  prisma: {
+    channelAccount: {
+      findFirst: findFirstChannelAccount,
+    },
+    message: {
+      updateMany: vi.fn(),
+    },
+  },
+}))
+
+vi.mock("@/lib/server/redis", () => ({
+  redis: {
+    get: redisGet,
+    setex: vi.fn(),
+  },
+}))
+
+vi.mock("@/lib/server/telegram-media-handler", () => ({
+  waitForMediaResponse: vi.fn(),
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: {
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  },
+}))
+
+vi.mock("@/lib/server/rate-limit", () => ({
+  mediaRateLimiter,
+  getRateLimitHeaders: vi.fn(() => ({})),
+}))
+
+describe("GET /api/media/telegram", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getAuth.mockResolvedValue({
+      user: { id: "user-1" },
+      workspace: { id: "ws-1" },
+    })
+    mediaRateLimiter.mockResolvedValue({ allowed: true, retryAfter: 0 })
+  })
+
+  it("rejects tg:// media access when the channel account is outside the workspace", async () => {
+    findFirstChannelAccount.mockResolvedValueOnce(null)
+
+    const { GET } = await import("@/app/api/media/telegram/route")
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-2/file-1")
+    )
+
+    expect(response.status).toBe(403)
+  })
+
+  it("allows tg:// media access when the channel account belongs to the workspace", async () => {
+    findFirstChannelAccount.mockResolvedValueOnce({ id: "account-1" })
+    redisGet.mockResolvedValueOnce("https://cdn.crmfy.test/file.webp")
+
+    const { GET } = await import("@/app/api/media/telegram/route")
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-1/file-1")
+    )
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get("location")).toBe("https://cdn.crmfy.test/file.webp")
+  })
+})

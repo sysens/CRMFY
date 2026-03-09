@@ -1,5 +1,6 @@
 import { createQueue } from "./queue"
 import { logger } from "./logger"
+import { downloadFile } from "./storage"
 
 export const PDF_PROCESSING_QUEUE = "pdf-processing"
 
@@ -8,6 +9,7 @@ export type PdfEntityType = "contact" | "deal" | "lead"
 export type PdfProcessingJob = {
   workspaceId: string
   fileUrl: string
+  storageKey?: string
   fileName: string
   entityType: PdfEntityType
   entityId: string
@@ -29,15 +31,8 @@ export async function enqueuePdfProcessingJob(job: PdfProcessingJob): Promise<vo
 }
 
 export async function processPdfProcessingJob(job: PdfProcessingJob): Promise<void> {
-  const response = await fetch(job.fileUrl, {
-    signal: AbortSignal.timeout(30_000),
-  })
-
-  if (!response.ok) {
-    throw new Error(`Failed to download file: ${response.status}`)
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer())
+  const fileLocation = job.storageKey ?? job.fileUrl
+  const buffer = await downloadFile(fileLocation)
 
   let extractedText = ""
 

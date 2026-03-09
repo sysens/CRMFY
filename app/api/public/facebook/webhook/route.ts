@@ -3,7 +3,7 @@ import { prisma } from "@/lib/server/db"
 import { Provider } from "@prisma/client"
 import { processFacebookWebhook } from "@/lib/server/meta-client"
 import { logger } from "@/lib/server/logger"
-import { resolveUniqueConnectedAccount } from "@/lib/server/channel-account-resolution"
+import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams
@@ -56,10 +56,11 @@ export async function POST(req: NextRequest) {
 
     for (const entry of entries) {
       const pageId = entry.id
-      const channelAccount = await resolveUniqueConnectedAccount({
+      const resolution = await resolveConnectedAccountResolution({
         provider: Provider.facebook,
         externalIds: [pageId],
       })
+      const channelAccount = resolution.account
 
       if (!channelAccount) {
         const count = await prisma.channelAccount.count({
@@ -69,8 +70,26 @@ export async function POST(req: NextRequest) {
             externalId: pageId,
           },
         })
-        logger.warn({ pageId, count }, "[facebook webhook] no unique connected channel account for page")
+        logger.warn(
+          {
+            pageId,
+            count,
+            matchedWorkspaces: resolution.workspaceCount,
+          },
+          "[facebook webhook] no resolvable connected channel account for page"
+        )
         continue
+      }
+
+      if (resolution.duplicateInWorkspace) {
+        logger.warn(
+          {
+            pageId,
+            workspaceId: channelAccount.workspaceId,
+            duplicateCount: resolution.matchCount,
+          },
+          "[facebook webhook] duplicate active channel accounts detected; using newest match"
+        )
       }
 
       try {

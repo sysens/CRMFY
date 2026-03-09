@@ -7,19 +7,35 @@ interface ResolveUniqueConnectedAccountParams {
   externalIds: string[]
 }
 
-export async function resolveUniqueConnectedAccount(
-  params: ResolveUniqueConnectedAccountParams
-): Promise<ChannelAccount | null> {
-  const externalIds = Array.from(
+export interface ConnectedAccountResolution {
+  account: ChannelAccount | null
+  matchCount: number
+  workspaceCount: number
+  duplicateInWorkspace: boolean
+}
+
+function normalizeExternalIds(externalIds: string[]): string[] {
+  return Array.from(
     new Set(
-      params.externalIds
+      externalIds
         .map((externalId) => externalId.trim())
         .filter((externalId) => externalId.length > 0)
     )
   )
+}
+
+export async function resolveConnectedAccountResolution(
+  params: ResolveUniqueConnectedAccountParams
+): Promise<ConnectedAccountResolution> {
+  const externalIds = normalizeExternalIds(params.externalIds)
 
   if (externalIds.length === 0) {
-    return null
+    return {
+      account: null,
+      matchCount: 0,
+      workspaceCount: 0,
+      duplicateInWorkspace: false,
+    }
   }
 
   const accounts = await prisma.channelAccount.findMany({
@@ -31,9 +47,36 @@ export async function resolveUniqueConnectedAccount(
     orderBy: { createdAt: "desc" },
   })
 
-  if (accounts.length !== 1) {
-    return null
+  if (accounts.length === 0) {
+    return {
+      account: null,
+      matchCount: 0,
+      workspaceCount: 0,
+      duplicateInWorkspace: false,
+    }
   }
 
-  return accounts[0]
+  const workspaceIds = Array.from(new Set(accounts.map((account) => account.workspaceId)))
+  if (workspaceIds.length > 1) {
+    return {
+      account: null,
+      matchCount: accounts.length,
+      workspaceCount: workspaceIds.length,
+      duplicateInWorkspace: false,
+    }
+  }
+
+  return {
+    account: accounts[0] ?? null,
+    matchCount: accounts.length,
+    workspaceCount: workspaceIds.length,
+    duplicateInWorkspace: accounts.length > 1,
+  }
+}
+
+export async function resolveUniqueConnectedAccount(
+  params: ResolveUniqueConnectedAccountParams
+): Promise<ChannelAccount | null> {
+  const resolution = await resolveConnectedAccountResolution(params)
+  return resolution.account
 }

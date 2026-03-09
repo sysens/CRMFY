@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NextRequest } from "next/server"
+
+const getAuth = vi.fn()
+const hasPermissionForAuth = vi.fn()
+const authorizeChannel = vi.fn()
+
+vi.mock("@/lib/server/auth", () => ({
+  getAuth,
+}))
+
+vi.mock("@/lib/server/permissions", () => ({
+  hasPermissionForAuth,
+}))
+
+vi.mock("@/lib/server/pusher", () => ({
+  getPusherServer: vi.fn(() => ({
+    authorizeChannel,
+  })),
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: {
+    warn: vi.fn(),
+    debug: vi.fn(),
+  },
+}))
+
+function buildRequest(channelName: string): NextRequest {
+  const formData = new FormData()
+  formData.set("socket_id", "123.456")
+  formData.set("channel_name", channelName)
+
+  return new NextRequest("http://localhost:3000/api/pusher/auth", {
+    method: "POST",
+    body: formData,
+  })
+}
+
+describe("POST /api/pusher/auth", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getAuth.mockResolvedValue({
+      user: { id: "user-1", name: "User One", email: "user@example.com" },
+      workspace: { id: "ws-1" },
+      membership: { role: "custom" },
+    })
+    authorizeChannel.mockReturnValue({ auth: "ok" })
+  })
+
+  it("allows private user channels without workspace-wide permissions", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-user-user-1"))
+
+    expect(response.status).toBe(200)
+    expect(authorizeChannel).toHaveBeenCalledWith(
+      "123.456",
+      "private-user-user-1",
+      expect.objectContaining({ user_id: "user-1" })
+    )
+  })
+
+  it("forbids workspace channel subscriptions for limited users", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1"))
+
+    expect(response.status).toBe(403)
+    expect(authorizeChannel).not.toHaveBeenCalled()
+  })
+
+  it("allows workspace channel when user has a workspace-wide operational permission", async () => {
+    hasPermissionForAuth.mockImplementation(async (auth, permission: string) => permission === "inbox:view_all")
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1"))
+
+    expect(response.status).toBe(200)
+    expect(authorizeChannel).toHaveBeenCalled()
+  })
+})

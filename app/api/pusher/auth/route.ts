@@ -2,22 +2,26 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { getPusherServer } from "@/lib/server/pusher"
 import { logger } from "@/lib/server/logger"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, type Permission } from "@/lib/server/permissions"
 
-const WORKSPACE_REALTIME_VIEW_RESOURCES = [
-  "inbox",
-  "deals",
-  "leads",
-  "contacts",
-  "tasks",
-  "analytics",
-  "applications",
-  "universities",
-  "reports",
-  "workflows",
-  "automations",
-  "settings",
+const WORKSPACE_REALTIME_PERMISSIONS: readonly Permission[] = [
+  "workspace:manage",
+  "inbox:view_all",
+  "contacts:view_all",
+  "deals:view_all",
+  "leads:view_all",
+  "tasks:view_all",
 ] as const
+
+async function canSubscribeToWorkspaceChannel(
+  auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>
+): Promise<boolean> {
+  const permissionChecks = await Promise.all(
+    WORKSPACE_REALTIME_PERMISSIONS.map((permission) => hasPermissionForAuth(auth, permission))
+  )
+
+  return permissionChecks.some(Boolean)
+}
 
 export async function POST(req: NextRequest) {
   const startedAt = Date.now()
@@ -47,12 +51,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   if (channelName === expectedWorkspaceChannel) {
-    const viewChecks = await Promise.all(
-      WORKSPACE_REALTIME_VIEW_RESOURCES.map((resource) =>
-        hasResourceActionForAuth(auth, resource, "view")
-      )
-    )
-    if (!viewChecks.some(Boolean)) {
+    if (!(await canSubscribeToWorkspaceChannel(auth))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
   }

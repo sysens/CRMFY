@@ -224,6 +224,7 @@ model Notification {
   body        String
   type        String
   link        String?
+  dedupeKey   String?
   isRead      Boolean  @default(false)
   createdAt   DateTime @default(now())
 
@@ -232,4 +233,5 @@ model Notification {
 
   @@index([workspaceId, userId])
   @@index([isRead])
+  @@unique([workspaceId, userId, dedupeKey])
 }

@@ -6,6 +6,7 @@ import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
 import { logger } from "@/lib/server/logger"
 import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
+import { Provider } from "@prisma/client"
 
 const REDIS_URL = process.env.REDIS_URL
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
@@ -70,6 +71,23 @@ function getPublisher() {
 // ✅ File size limits
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
 const FETCH_TIMEOUT = 30000 // 30 seconds
+
+async function canAccessTelegramMedia(
+  workspaceId: string,
+  channelAccountId: string
+): Promise<boolean> {
+  const channelAccount = await prisma.channelAccount.findFirst({
+    where: {
+      id: channelAccountId,
+      workspaceId,
+      provider: Provider.telegram,
+      status: { in: ["connected", "active"] },
+    },
+    select: { id: true },
+  })
+
+  return Boolean(channelAccount)
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -260,6 +278,15 @@ async function handleMTProtoMedia(
   }
 
   const [, channelAccountId, fileId] = match
+
+  const allowed = await canAccessTelegramMedia(workspaceId, channelAccountId)
+  if (!allowed) {
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: rateLimitHeaders }
+    )
+  }
+
   const cacheKey = `${MEDIA_URL_CACHE_PREFIX}${channelAccountId}:${fileId}`
 
   const cachedUrl = (await redis.get(cacheKey)) as string | null | undefined

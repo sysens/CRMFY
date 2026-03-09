@@ -12,6 +12,7 @@ interface QueueJob<T> {
   attempts: number
   maxAttempts: number
   status: 'pending' | 'processing' | 'completed' | 'failed'
+  processingStartedAt?: number
   error?: string
 }
 
@@ -19,6 +20,41 @@ const QUEUE_PREFIX = "queue:"
 const PROCESSING_TIMEOUT = 30000
 const DEFAULT_MAX_ATTEMPTS = 3
 const DLQ_PREFIX = "dlq:"
+
+function parseQueueJob<T extends JobData>(jobString: string): QueueJob<T> | null {
+  try {
+    return JSON.parse(jobString) as QueueJob<T>
+  } catch {
+    return null
+  }
+}
+
+function toProcessingJob<T extends JobData>(job: QueueJob<T>): QueueJob<T> {
+  return {
+    ...job,
+    attempts: job.attempts + 1,
+    status: "processing",
+    processingStartedAt: Date.now(),
+  }
+}
+
+function toPendingJob<T extends JobData>(job: QueueJob<T>, error?: string): QueueJob<T> {
+  return {
+    ...job,
+    status: "pending",
+    processingStartedAt: undefined,
+    error,
+  }
+}
+
+function toFailedJob<T extends JobData>(job: QueueJob<T>, error: string): QueueJob<T> {
+  return {
+    ...job,
+    status: "failed",
+    processingStartedAt: undefined,
+    error,
+  }
+}
 
 // ✅ Sentry rate limiting
 const sentryRateLimiter = new Map<string, number>()
@@ -55,6 +91,53 @@ function shouldSendToSentry(queueName: string): boolean {
 async function generateJobId(queueName: string): Promise<string> {
   const counter = await redis.incr(`${QUEUE_PREFIX}${queueName}:counter`)
   return `${queueName}:${Date.now()}:${counter}`
+}
+
+export async function requeueTimedOutProcessingJobs<T extends JobData>(
+  queueName: string,
+  timeoutMs: number = PROCESSING_TIMEOUT,
+  maxJobs: number = 50
+): Promise<number> {
+  const queueKey = `${QUEUE_PREFIX}${queueName}`
+  const processingKey = `${queueKey}:processing`
+  const processingJobs = await redis.lrange(processingKey, 0, maxJobs - 1)
+  const now = Date.now()
+  let recoveredCount = 0
+
+  for (const processingJobString of processingJobs) {
+    if (typeof processingJobString !== "string") {
+      continue
+    }
+
+    const processingJob = parseQueueJob<T>(processingJobString)
+    if (!processingJob) {
+      await redis.lrem(processingKey, 1, processingJobString)
+      logger.warn({ queue: queueName }, "Removed malformed processing job")
+      continue
+    }
+
+    const processingStartedAt = processingJob.processingStartedAt ?? processingJob.createdAt
+    if (now - processingStartedAt < timeoutMs) {
+      continue
+    }
+
+    const recoveredJob = toPendingJob(processingJob, processingJob.error)
+    await redis.lrem(processingKey, 1, processingJobString)
+    await redis.lpush(queueKey, JSON.stringify(recoveredJob))
+    recoveredCount += 1
+
+    logger.warn(
+      {
+        queue: queueName,
+        jobId: processingJob.id,
+        processingStartedAt,
+        timeoutMs,
+      },
+      "Recovered stale processing job"
+    )
+  }
+
+  return recoveredCount
 }
 
 export function createQueue<T extends JobData>(name: string) {
@@ -109,11 +192,7 @@ export function createQueue<T extends JobData>(name: string) {
     getJob: async (jobId: string): Promise<QueueJob<T> | null> => {
       const jobData = await redis.hget(`${queueKey}:jobs`, jobId)
       if (!jobData) return null
-      try {
-        return typeof jobData === 'string' ? JSON.parse(jobData) : jobData as QueueJob<T>
-      } catch {
-        return null
-      }
+      return typeof jobData === "string" ? parseQueueJob<T>(jobData) : null
     },
 
     getStats: async () => {
@@ -133,6 +212,8 @@ export function createQueue<T extends JobData>(name: string) {
 
     processNext: async (processor: JobProcessor<T>): Promise<boolean> => {
       try {
+        await requeueTimedOutProcessingJobs<T>(name)
+
         const delayedJobs = await redis.zrange(
           `${queueKey}:delayed`,
           0,
@@ -149,53 +230,52 @@ export function createQueue<T extends JobData>(name: string) {
         const jobString = await redis.rpop(queueKey)
         if (!jobString) return false
 
-        let job: QueueJob<T>
-        try {
-          job = typeof jobString === 'string' ? JSON.parse(jobString) : jobString as QueueJob<T>
-        } catch {
+        if (typeof jobString !== "string") {
+          logger.error({ jobString, queue: name }, "Unexpected non-string job in queue")
+          return false
+        }
+
+        const job = parseQueueJob<T>(jobString)
+        if (!job) {
           logger.error({ jobString }, "Failed to parse job from queue")
           return false
         }
 
-        await redis.lpush(processingKey, jobString)
-
-        job.attempts++
-        job.status = 'processing'
+        const processingJob = toProcessingJob(job)
+        const processingJobString = JSON.stringify(processingJob)
+        await redis.lpush(processingKey, processingJobString)
 
         try {
-          await processor(job.data)
-          
-          job.status = 'completed'
-          await redis.lrem(processingKey, 1, jobString)
+          await processor(processingJob.data)
+          await redis.lrem(processingKey, 1, processingJobString)
           await redis.incr(`${completedKey}:count`)
           
-          logger.debug({ jobId: job.id, queue: name }, "Job completed successfully")
+          logger.debug({ jobId: processingJob.id, queue: name }, "Job completed successfully")
           return true
         } catch (err) {
-          job.error = err instanceof Error ? err.message : String(err)
+          const errorMessage = err instanceof Error ? err.message : String(err)
           
-          if (job.attempts < job.maxAttempts) {
-            job.status = 'pending'
-            const updatedJobString = JSON.stringify(job)
-            await redis.lrem(processingKey, 1, jobString)
+          if (processingJob.attempts < processingJob.maxAttempts) {
+            const updatedJobString = JSON.stringify(toPendingJob(processingJob, errorMessage))
+            await redis.lrem(processingKey, 1, processingJobString)
             await redis.lpush(queueKey, updatedJobString)
             logger.warn({ 
               err, 
-              jobId: job.id, 
+              jobId: processingJob.id, 
               queue: name, 
-              attempt: job.attempts,
-              maxAttempts: job.maxAttempts 
+              attempt: processingJob.attempts,
+              maxAttempts: processingJob.maxAttempts 
             }, "Job failed, will retry")
           } else {
-            job.status = 'failed'
-            const failedJobString = JSON.stringify(job)
-            await redis.lrem(processingKey, 1, jobString)
+            const failedJob = toFailedJob(processingJob, errorMessage)
+            const failedJobString = JSON.stringify(failedJob)
+            await redis.lrem(processingKey, 1, processingJobString)
             await redis.lpush(failedKey, failedJobString)
             
             // ✅ Send to Dead Letter Queue with alerting
-            await sendToDLQ(name, job, job.error || 'Unknown error')
+            await sendToDLQ(name, failedJob, errorMessage)
             
-            logger.error({ err, jobId: job.id, queue: name }, "Job failed permanently")
+            logger.error({ err, jobId: processingJob.id, queue: name }, "Job failed permanently")
           }
           return false
         }
@@ -210,18 +290,23 @@ export function createQueue<T extends JobData>(name: string) {
       const failedJobs = await redis.lrange(failedKey, 0, -1)
       
       for (const jobStr of failedJobs) {
-        try {
-          const job: QueueJob<T> = typeof jobStr === 'string' ? JSON.parse(jobStr) : jobStr as QueueJob<T>
-          job.attempts = 0
-          job.status = 'pending'
-          job.error = undefined
-          
-          await redis.lrem(failedKey, 1, jobStr)
-          await redis.lpush(queueKey, JSON.stringify(job))
-          retried++
-        } catch {
+        if (typeof jobStr !== "string") {
           continue
         }
+
+        const job = parseQueueJob<T>(jobStr)
+        if (!job) {
+          continue
+        }
+
+        job.attempts = 0
+        job.status = 'pending'
+        job.processingStartedAt = undefined
+        job.error = undefined
+        
+        await redis.lrem(failedKey, 1, jobStr)
+        await redis.lpush(queueKey, JSON.stringify(job))
+        retried++
       }
       
       return retried
@@ -259,6 +344,8 @@ export function createWorker<T extends JobData>(
 
     while (isRunning) {
       try {
+        await requeueTimedOutProcessingJobs<T>(name)
+
         if (!isRunning) break
 
         const jobString = await redis.rpop(`${QUEUE_PREFIX}${name}`)
@@ -270,63 +357,62 @@ export function createWorker<T extends JobData>(
         }
         emptyDelayMs = EMPTY_QUEUE_DELAY_MS
 
-        let job: QueueJob<T>
-        try {
-          job = typeof jobString === 'string' ? JSON.parse(jobString) : jobString as QueueJob<T>
-        } catch (err) {
+        if (typeof jobString !== "string") {
+          logger.error({ jobString, queue: name }, "Unexpected non-string job in queue")
+          continue
+        }
+
+        const job = parseQueueJob<T>(jobString)
+        if (!job) {
           logger.error({ jobString }, "Failed to parse job from queue")
           continue
         }
 
         // Move to processing queue only after parse succeeds
-        await redis.lpush(`${QUEUE_PREFIX}${name}:processing`, jobString)
+        const processingJob = toProcessingJob(job)
+        const processingJobString = JSON.stringify(processingJob)
+        await redis.lpush(`${QUEUE_PREFIX}${name}:processing`, processingJobString)
 
         // ✅ Check again after operation
         if (!isRunning) {
           // Put job back if we're shutting down
-          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
-          await redis.lpush(`${QUEUE_PREFIX}${name}`, jobString).catch(() => {})
+          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, processingJobString)
+          await redis.lpush(`${QUEUE_PREFIX}${name}`, JSON.stringify(toPendingJob(processingJob))).catch(() => {})
           break
         }
 
         // ✅ Reset error counter on success
         consecutiveErrors = 0
 
-        job.attempts++
-        job.status = 'processing'
-
         try {
-          await processor(job.data)
-          
-          job.status = 'completed'
-          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
+          await processor(processingJob.data)
+          await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, processingJobString)
           await redis.incr(`${QUEUE_PREFIX}${name}:completed:count`)
           
-          logger.debug({ jobId: job.id, queue: name }, "Job completed successfully")
+          logger.debug({ jobId: processingJob.id, queue: name }, "Job completed successfully")
         } catch (err) {
-          job.error = err instanceof Error ? err.message : String(err)
+          const errorMessage = err instanceof Error ? err.message : String(err)
           
-          if (job.attempts < job.maxAttempts) {
-            job.status = 'pending'
-            const updatedJobString = JSON.stringify(job)
-            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
+          if (processingJob.attempts < processingJob.maxAttempts) {
+            const updatedJobString = JSON.stringify(toPendingJob(processingJob, errorMessage))
+            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, processingJobString)
             await redis.lpush(`${QUEUE_PREFIX}${name}`, updatedJobString)
             logger.warn({ 
               err, 
-              jobId: job.id, 
+              jobId: processingJob.id, 
               queue: name, 
-              attempt: job.attempts,
-              maxAttempts: job.maxAttempts 
+              attempt: processingJob.attempts,
+              maxAttempts: processingJob.maxAttempts 
             }, "Job failed, will retry")
           } else {
-            job.status = 'failed'
-            const failedJobString = JSON.stringify(job)
-            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, jobString)
+            const failedJob = toFailedJob(processingJob, errorMessage)
+            const failedJobString = JSON.stringify(failedJob)
+            await redis.lrem(`${QUEUE_PREFIX}${name}:processing`, 1, processingJobString)
             await redis.lpush(`${QUEUE_PREFIX}${name}:failed`, failedJobString)
             
-            await sendToDLQ(name, job, job.error || 'Unknown error')
+            await sendToDLQ(name, failedJob, errorMessage)
             
-            logger.error({ err, jobId: job.id, queue: name }, "Job failed permanently")
+            logger.error({ err, jobId: processingJob.id, queue: name }, "Job failed permanently")
           }
         }
       } catch (err) {
@@ -411,6 +497,8 @@ export async function processQueueOnce<T extends JobData>(
   const queue = createQueue<T>(queueName)
   let processed = 0
 
+  await requeueTimedOutProcessingJobs<T>(queueName)
+
   for (let i = 0; i < maxJobs; i++) {
     const didProcess = await queue.processNext(processor)
     if (didProcess) {
@@ -458,7 +546,7 @@ export const telegramMediaQueue = createQueue<{
 }>("telegram-media")
 
 // ✅ Dead Letter Queue (DLQ) with Sentry alerting and duplicate prevention
-async function sendToDLQ<T>(queueName: string, job: QueueJob<T>, error: string) {
+async function sendToDLQ<T extends JobData>(queueName: string, job: QueueJob<T>, error: string) {
   const dlqKey = `${DLQ_PREFIX}${queueName}`
   
   try {
@@ -528,50 +616,47 @@ export async function getDLQStats(queueName: string) {
 }
 
 // ✅ Get DLQ entries
-export async function getDLQEntries<T>(queueName: string, limit: number = 10): Promise<QueueJob<T>[]> {
+export async function getDLQEntries<T extends JobData>(queueName: string, limit: number = 10): Promise<QueueJob<T>[]> {
   const dlqKey = `${DLQ_PREFIX}${queueName}`
   const entries = await redis.lrange(dlqKey, 0, limit - 1)
   
   return entries.map(entry => {
-    try {
-      return typeof entry === 'string' ? JSON.parse(entry) : entry as QueueJob<T>
-    } catch {
-      return null
-    }
+    return typeof entry === "string" ? parseQueueJob<T>(entry) : null
   }).filter((e): e is QueueJob<T> => e !== null)
 }
 
 // ✅ Retry from DLQ
-export async function retryFromDLQ<T>(queueName: string, jobId: string): Promise<boolean> {
+export async function retryFromDLQ<T extends JobData>(queueName: string, jobId: string): Promise<boolean> {
   const dlqKey = `${DLQ_PREFIX}${queueName}`
   const queueKey = `${QUEUE_PREFIX}${queueName}`
   
   const entries = await redis.lrange(dlqKey, 0, -1)
   
   for (let i = 0; i < entries.length; i++) {
-    try {
-      const entry = entries[i]
-      const job: QueueJob<T> = typeof entry === 'string' ? JSON.parse(entry) : entry as unknown as QueueJob<T>
-      
-      if (job.id === jobId) {
-        // Reset job for retry
-        job.attempts = 0
-        job.status = 'pending'
-        job.error = undefined
-        
-        // Remove from DLQ
-        const entryStr = typeof entry === 'string' ? entry : JSON.stringify(entry)
-        await redis.lrem(dlqKey, 1, entryStr)
-        
-        // Add back to queue
-        await redis.lpush(queueKey, JSON.stringify(job))
-        
-        logger.info({ queue: queueName, jobId }, "Job retried from DLQ")
-        return true
-      }
-    } catch {
+    const entry = entries[i]
+    if (typeof entry !== "string") {
       continue
     }
+
+    const job = parseQueueJob<T>(entry)
+    if (!job || job.id !== jobId) {
+      continue
+    }
+
+    // Reset job for retry
+    job.attempts = 0
+    job.status = 'pending'
+    job.processingStartedAt = undefined
+    job.error = undefined
+    
+    // Remove from DLQ
+    await redis.lrem(dlqKey, 1, entry)
+    
+    // Add back to queue
+    await redis.lpush(queueKey, JSON.stringify(job))
+    
+    logger.info({ queue: queueName, jobId }, "Job retried from DLQ")
+    return true
   }
   
   return false

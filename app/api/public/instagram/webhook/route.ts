@@ -10,7 +10,7 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
-import { resolveUniqueConnectedAccount } from "@/lib/server/channel-account-resolution"
+import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -67,6 +67,91 @@ function placeholderFromAttachmentType(type: string | undefined): string {
   if (normalized === "sticker") return "[Sticker]"
   if (normalized === "file") return "[File]"
   return "[Media]"
+}
+
+async function ensureInstagramContactIdentity(params: {
+  workspaceId: string
+  senderId: string
+  ownerId: string | null
+}): Promise<{ contactId: string }> {
+  const existingIdentity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId: params.workspaceId,
+        provider: Provider.instagram,
+        externalId: params.senderId,
+      },
+    },
+    select: { contactId: true },
+  })
+
+  if (existingIdentity?.contactId) {
+    return { contactId: existingIdentity.contactId }
+  }
+
+  const leadSource = await ensureLeadSource(params.workspaceId, "instagram", "Instagram")
+
+  try {
+    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const identityInTransaction = await tx.contactIdentity.findUnique({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId: params.workspaceId,
+            provider: Provider.instagram,
+            externalId: params.senderId,
+          },
+        },
+        select: { contactId: true },
+      })
+
+      if (identityInTransaction?.contactId) {
+        return { contactId: identityInTransaction.contactId }
+      }
+
+      const contact = await tx.contact.create({
+        data: {
+          workspaceId: params.workspaceId,
+          ownerId: params.ownerId ?? undefined,
+          name: `Instagram User ${params.senderId.slice(-6)}`,
+          leadSourceId: leadSource.id,
+        },
+        select: { id: true },
+      })
+
+      const identity = await tx.contactIdentity.create({
+        data: {
+          workspaceId: params.workspaceId,
+          contactId: contact.id,
+          provider: Provider.instagram,
+          externalId: params.senderId,
+        },
+        select: { contactId: true },
+      })
+
+      return { contactId: identity.contactId }
+    })
+  } catch (error) {
+    if (!isDuplicateError(error)) {
+      throw error
+    }
+
+    const concurrentIdentity = await prisma.contactIdentity.findUnique({
+      where: {
+        workspaceId_provider_externalId: {
+          workspaceId: params.workspaceId,
+          provider: Provider.instagram,
+          externalId: params.senderId,
+        },
+      },
+      select: { contactId: true },
+    })
+
+    if (!concurrentIdentity?.contactId) {
+      throw error
+    }
+
+    return { contactId: concurrentIdentity.contactId }
+  }
 }
 
 async function recordWebhookLog(params: {
@@ -155,10 +240,11 @@ export async function POST(req: NextRequest) {
 
     for (const entry of webhookData.entry) {
       const igPageId = entry.id
-      const account = await resolveUniqueConnectedAccount({
+      const resolution = await resolveConnectedAccountResolution({
         provider: Provider.instagram,
         externalIds: [igPageId],
       })
+      const account = resolution.account
 
       if (!account) {
         const count = await prisma.channelAccount.count({
@@ -168,8 +254,26 @@ export async function POST(req: NextRequest) {
             externalId: igPageId,
           },
         })
-        logger.warn({ igPageId, count }, "[instagram webhook] no unique connected channel account for id")
+        logger.warn(
+          {
+            igPageId,
+            count,
+            matchedWorkspaces: resolution.workspaceCount,
+          },
+          "[instagram webhook] no resolvable connected channel account for id"
+        )
         continue
+      }
+
+      if (resolution.duplicateInWorkspace) {
+        logger.warn(
+          {
+            igPageId,
+            workspaceId: account.workspaceId,
+            duplicateCount: resolution.matchCount,
+          },
+          "[instagram webhook] duplicate active channel accounts detected; using newest match"
+        )
       }
 
       const workspaceId = account.workspaceId
@@ -253,37 +357,11 @@ export async function POST(req: NextRequest) {
         if (!text && !mediaUrl) continue
 
         try {
-          let contactIdentity = await prisma.contactIdentity.findUnique({
-            where: {
-              workspaceId_provider_externalId: {
-                workspaceId,
-                provider: Provider.instagram,
-                externalId: senderId,
-              },
-            },
+          const { contactId } = await ensureInstagramContactIdentity({
+            workspaceId,
+            senderId,
+            ownerId: account.userId ?? null,
           })
-
-            let contactId = contactIdentity?.contactId
-            if (!contactId) {
-              const leadSource = await ensureLeadSource(workspaceId, "instagram", "Instagram")
-              const contact = await prisma.contact.create({
-                data: {
-                  workspaceId,
-                  name: `Instagram User ${senderId.slice(-6)}`,
-                  leadSourceId: leadSource.id,
-                },
-              })
-            contactId = contact.id
-
-            contactIdentity = await prisma.contactIdentity.create({
-              data: {
-                workspaceId,
-                contactId,
-                provider: Provider.instagram,
-                externalId: senderId,
-              },
-            })
-          }
 
           const conversation = await prisma.conversation.upsert({
             where: {

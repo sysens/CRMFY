@@ -88,6 +88,7 @@ export const POST = withAuth(async (req, auth) => {
       await enqueuePdfProcessingJob({
         workspaceId: auth.workspace.id,
         fileUrl: url,
+        storageKey: filename,
         fileName: file.name,
         entityType,
         entityId,

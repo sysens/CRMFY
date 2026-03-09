@@ -3,11 +3,11 @@ import crypto from "crypto"
 import { Prisma, Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
-import { resolveUniqueConnectedAccount } from "@/lib/server/channel-account-resolution"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { processTikTokWebhook } from "@/lib/server/tiktok-client"
 import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
+import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
 
 function isDuplicateError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
@@ -155,10 +155,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No openId found" }, { status: 400 })
     }
 
-    const channelAccount = await resolveUniqueConnectedAccount({
+    const resolution = await resolveConnectedAccountResolution({
       provider: Provider.tiktok,
       externalIds: candidateIds,
     })
+    const channelAccount = resolution.account
 
     if (!channelAccount) {
       const count = await prisma.channelAccount.count({
@@ -169,10 +170,25 @@ export async function POST(req: NextRequest) {
         },
       })
       logger.warn(
-        { candidateIds, count },
-        "[tiktok webhook] no unique connected channel account for openId candidates"
+        {
+          candidateIds,
+          count,
+          matchedWorkspaces: resolution.workspaceCount,
+        },
+        "[tiktok webhook] no resolvable connected channel account for openId candidates"
       )
       return NextResponse.json({ error: "Channel not found" }, { status: 404 })
+    }
+
+    if (resolution.duplicateInWorkspace) {
+      logger.warn(
+        {
+          candidateIds,
+          workspaceId: channelAccount.workspaceId,
+          duplicateCount: resolution.matchCount,
+        },
+        "[tiktok webhook] duplicate active channel accounts detected; using newest match"
+      )
     }
 
     const externalEventId = buildExternalEventId(payload, rawBody)
