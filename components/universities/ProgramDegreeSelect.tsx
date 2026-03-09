@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 
 import type { ProgramDegreeOption } from './types'
@@ -193,166 +194,173 @@ export function ProgramDegreeSelect({
       <PopoverContent align="start" className="w-[300px] overflow-hidden p-0 sm:w-[320px]">
         <Command>
           <CommandInput className="h-9" placeholder="Darajalarni qidirish..." />
-          <CommandList className="max-h-[260px] overflow-y-auto overscroll-contain">
-            <CommandEmpty>Daraja topilmadi.</CommandEmpty>
-            {multiple ? (
-              <CommandGroup>
-                <CommandItem
-                  value="select-all"
-                  className="px-2 py-1.5 text-sm"
-                  onSelect={() => {
-                    if (allSelected) {
-                      onChange([])
-                    } else {
-                      onChange(options.map((option) => option.name))
-                    }
-                  }}
-                >
-                  <Check
-                    className={cn(
-                      'mr-2 h-4 w-4',
-                      allSelected ? 'opacity-100' : 'opacity-0'
-                    )}
-                  />
-                  <span>Barchasini tanlash</span>
-                </CommandItem>
-              </CommandGroup>
-            ) : null}
-            {multiple ? <CommandSeparator /> : null}
-            <CommandGroup heading="Darajalar" className="px-1.5 py-1">
-              {options.map((option) => {
-                const isSelected = selectedNames.some(
-                  (item) => normalizeOptionName(item) === normalizeOptionName(option.name)
-                )
-                const isEditing = editingOptionId === option.id
-
-                if (isEditing) {
-                  return (
-                    <div key={option.id} className="mb-1 rounded-md border border-border p-1.5">
-                      <div className="flex items-center gap-2">
-                        <Input
-                          className="h-8"
-                          value={editingOptionName}
-                          onChange={(event) => setEditingOptionName(event.target.value)}
-                          placeholder="Daraja nomi"
-                          disabled={savingOptionId === option.id}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={savingOptionId === option.id}
-                          onClick={() => void handleRename(option)}
-                        >
-                          {savingOptionId === option.id ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            'Saqlash'
-                          )}
-                        </Button>
-                        <Button type="button" size="icon" variant="ghost" onClick={resetEditState}>
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  )
-                }
-
-                return (
+          <ScrollArea
+            className="max-h-[260px]"
+            onWheelCapture={(event) => {
+              event.stopPropagation()
+            }}
+          >
+            <CommandList className="max-h-none overflow-visible">
+              <CommandEmpty>Daraja topilmadi.</CommandEmpty>
+              {multiple ? (
+                <CommandGroup>
                   <CommandItem
-                    key={option.id}
-                    value={option.name}
-                    onSelect={() => toggleSelection(option.name)}
-                    className="rounded-md px-2 py-1.5 text-sm"
+                    value="select-all"
+                    className="px-2 py-1.5 text-sm"
+                    onSelect={() => {
+                      if (allSelected) {
+                        onChange([])
+                      } else {
+                        onChange(options.map((option) => option.name))
+                      }
+                    }}
                   >
                     <Check
                       className={cn(
-                        'mr-2 h-4 w-4 shrink-0',
-                        isSelected ? 'opacity-100' : 'opacity-0'
+                        'mr-2 h-4 w-4',
+                        allSelected ? 'opacity-100' : 'opacity-0'
                       )}
                     />
-                    <span className="min-w-0 flex-1 truncate">{option.name}</span>
-
-                    {canManage ? (
-                      <div className="ml-2 flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            setEditingOptionId(option.id)
-                            setEditingOptionName(option.name)
-                            setCreating(false)
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6 text-destructive hover:text-destructive"
-                          disabled={deletingOptionId === option.id}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            void handleDelete(option)
-                          }}
-                        >
-                          {deletingOptionId === option.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
-                      </div>
-                    ) : null}
+                    <span>Barchasini tanlash</span>
                   </CommandItem>
-                )
-              })}
-            </CommandGroup>
+                </CommandGroup>
+              ) : null}
+              {multiple ? <CommandSeparator /> : null}
+              <CommandGroup heading="Darajalar" className="px-1.5 py-1">
+                {options.map((option) => {
+                  const isSelected = selectedNames.some(
+                    (item) => normalizeOptionName(item) === normalizeOptionName(option.name)
+                  )
+                  const isEditing = editingOptionId === option.id
 
-            {canManage ? (
-              <>
-                <CommandSeparator />
-                <div className="p-1.5">
-                  {creating ? (
-                    <div className="space-y-2 rounded-md border border-border p-1.5">
-                      <Input
-                        className="h-8"
-                        value={newOptionName}
-                        onChange={(event) => setNewOptionName(event.target.value)}
-                        placeholder="Yangi daraja nomi"
-                      />
-                      <div className="flex items-center justify-end gap-2">
-                        <Button type="button" size="sm" variant="ghost" onClick={resetCreateState}>
-                          Bekor
-                        </Button>
-                        <Button type="button" size="sm" onClick={() => void handleCreate()}>
-                          Saqlash
-                        </Button>
+                  if (isEditing) {
+                    return (
+                      <div key={option.id} className="mb-1 rounded-md border border-border p-1.5">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            className="h-8"
+                            value={editingOptionName}
+                            onChange={(event) => setEditingOptionName(event.target.value)}
+                            placeholder="Daraja nomi"
+                            disabled={savingOptionId === option.id}
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={savingOptionId === option.id}
+                            onClick={() => void handleRename(option)}
+                          >
+                            {savingOptionId === option.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              'Saqlash'
+                            )}
+                          </Button>
+                          <Button type="button" size="icon" variant="ghost" onClick={resetEditState}>
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-8 w-full justify-start px-2 text-sm"
-                      onClick={() => {
-                        setCreating(true)
-                        resetEditState()
-                      }}
+                    )
+                  }
+
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={option.name}
+                      onSelect={() => toggleSelection(option.name)}
+                      className="rounded-md px-2 py-1.5 text-sm"
                     >
-                      <Plus className="mr-2 h-4 w-4" />
-                      Yangi +
-                    </Button>
-                  )}
-                </div>
-              </>
-            ) : null}
-          </CommandList>
+                      <Check
+                        className={cn(
+                          'mr-2 h-4 w-4 shrink-0',
+                          isSelected ? 'opacity-100' : 'opacity-0'
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{option.name}</span>
+
+                      {canManage ? (
+                        <div className="ml-2 flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setEditingOptionId(option.id)
+                              setEditingOptionName(option.name)
+                              setCreating(false)
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6 text-destructive hover:text-destructive"
+                            disabled={deletingOptionId === option.id}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void handleDelete(option)
+                            }}
+                          >
+                            {deletingOptionId === option.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </CommandItem>
+                  )
+                })}
+              </CommandGroup>
+
+              {canManage ? (
+                <>
+                  <CommandSeparator />
+                  <div className="p-1.5">
+                    {creating ? (
+                      <div className="space-y-2 rounded-md border border-border p-1.5">
+                        <Input
+                          className="h-8"
+                          value={newOptionName}
+                          onChange={(event) => setNewOptionName(event.target.value)}
+                          placeholder="Yangi daraja nomi"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <Button type="button" size="sm" variant="ghost" onClick={resetCreateState}>
+                            Bekor
+                          </Button>
+                          <Button type="button" size="sm" onClick={() => void handleCreate()}>
+                            Saqlash
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-8 w-full justify-start px-2 text-sm"
+                        onClick={() => {
+                          setCreating(true)
+                          resetEditState()
+                        }}
+                      >
+                        <Plus className="mr-2 h-4 w-4" />
+                        Yangi +
+                      </Button>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </CommandList>
+          </ScrollArea>
         </Command>
       </PopoverContent>
     </Popover>

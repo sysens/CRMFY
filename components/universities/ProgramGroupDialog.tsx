@@ -150,7 +150,7 @@ export function ProgramGroupDialog({
     })
     setSubmitting(false)
 
-    if (isSuccessful) {
+    if (isSuccessful && !initialValue?.id) {
       onOpenChange(false)
     }
   }
