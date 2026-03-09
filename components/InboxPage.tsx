@@ -103,6 +103,7 @@ export function InboxPage() {
 
   const selectedIdRef = useRef<string | null>(null)
   const conversationsRef = useRef<Conversation[]>([])
+  const unknownConversationRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const { data: meData } = useSWR<MeResponse>(ME_KEY, meFetcher, {
     revalidateOnFocus: false,
@@ -203,6 +204,15 @@ export function InboxPage() {
   }, [conversations])
 
   useEffect(() => {
+    return () => {
+      if (unknownConversationRefreshRef.current) {
+        clearTimeout(unknownConversationRefreshRef.current)
+        unknownConversationRefreshRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     if (!selectedId) return
     if (conversations.some((conversation) => conversation.id === selectedId)) return
     if (conversationsLoading || manualRefreshing) return
@@ -272,8 +282,12 @@ export function InboxPage() {
       })
 
       if (!existsInList) {
-        // Unknown conversation eventlar listni "sakratmasligi" uchun
-        // bu yerda avtomatik full refetch qilmaymiz.
+        if (!unknownConversationRefreshRef.current) {
+          unknownConversationRefreshRef.current = setTimeout(() => {
+            unknownConversationRefreshRef.current = null
+            void fetchConversations({ silent: true })
+          }, 250)
+        }
       }
 
       if (currentSelected && currentSelected === event.conversationId) {

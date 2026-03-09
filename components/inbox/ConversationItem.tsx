@@ -16,7 +16,11 @@ import { cn } from '@/lib/utils';
 import { formatDistanceToNowStrict, formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
 import type { Conversation } from '@/lib/types/inbox';
-import { PlatformIcon, getMediaUrl } from './shared';
+import {
+  PlatformIcon,
+  getConversationAvatarUrl,
+  getConversationDisplayName,
+} from './shared';
 
 interface ConversationItemProps {
   conversation: Conversation;
@@ -37,7 +41,7 @@ function formatLastSeenShort(lastSeenAt: string): string {
 }
 
 export function ConversationItem({ conversation, isActive, onClick, onAction, contactStatusOverride }: ConversationItemProps) {
-  const displayName = conversation.contact?.name || conversation.externalChatId;
+  const displayName = getConversationDisplayName(conversation);
   const status = contactStatusOverride ?? conversation.contactStatus;
   const isOnline = status?.isOnline ?? false;
   const lastSeenAt = status?.lastSeenAt;
@@ -75,7 +79,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     >
       <div className="relative shrink-0">
         <Avatar className="h-12 w-12 border border-border shadow-sm">
-          <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
+          <AvatarImage src={getConversationAvatarUrl(conversation)} />
           <AvatarFallback className="bg-primary/5 text-primary text-xs font-bold">
             {displayName.substring(0, 2).toUpperCase()}
           </AvatarFallback>

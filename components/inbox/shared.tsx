@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
+import type { Conversation } from '@/lib/types/inbox';
 
 const PROVIDER_META: Record<string, { label: string; shortLabel: string; className: string }> = {
   telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-sky-500' },
@@ -14,6 +15,100 @@ const PROVIDER_META: Record<string, { label: string; shortLabel: string; classNa
 export function getProviderLabel(provider: string): string {
   const normalized = provider.trim().toLowerCase();
   return PROVIDER_META[normalized]?.label ?? provider;
+}
+
+type ConversationIdentity = NonNullable<
+  NonNullable<Conversation['contact']>['identities']
+>[number]
+
+function normalizeConversationText(value?: string | null): string {
+  return value?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') ?? '';
+}
+
+function isGenericConversationName(name: string, externalChatId: string): boolean {
+  const normalizedName = normalizeConversationText(name);
+  const normalizedChatId = normalizeConversationText(externalChatId);
+
+  if (!normalizedName) return true;
+  if (normalizedName === normalizedChatId) return true;
+  if (normalizedName === 'unknown') return true;
+
+  return (
+    normalizedName.startsWith('telegram ') ||
+    normalizedName.startsWith('whatsapp ') ||
+    normalizedName.startsWith('instagram user ') ||
+    normalizedName.startsWith('facebook user ') ||
+    normalizedName.startsWith('tiktok ')
+  );
+}
+
+function getConversationIdentity(conversation: Conversation): ConversationIdentity | null {
+  const provider = conversation.channel?.provider?.trim().toLowerCase();
+  if (!provider) return null;
+
+  return (
+    conversation.contact?.identities?.find(
+      (identity) => identity.provider.trim().toLowerCase() === provider
+    ) ?? null
+  );
+}
+
+function getConversationIdentityName(identity: ConversationIdentity | null): string | null {
+  if (!identity) return null;
+
+  const fullName = [identity.firstName, identity.lastName].filter(Boolean).join(' ').trim();
+  if (fullName) return fullName;
+  if (identity.username) return `@${identity.username}`;
+  if (identity.phone) return identity.phone;
+  return null;
+}
+
+function shouldPreferIdentityName(
+  conversation: Conversation,
+  identityName: string | null
+): boolean {
+  if (!identityName) return false;
+
+  const contactName = conversation.contact?.name?.trim();
+  const channelName = conversation.channel?.name?.trim();
+
+  if (!contactName) return true;
+  if (isGenericConversationName(contactName, conversation.externalChatId)) return true;
+
+  return Boolean(
+    channelName &&
+      normalizeConversationText(contactName) === normalizeConversationText(channelName) &&
+      normalizeConversationText(contactName) !== normalizeConversationText(identityName)
+  );
+}
+
+export function getConversationDisplayName(conversation: Conversation): string {
+  const identityName = getConversationIdentityName(getConversationIdentity(conversation));
+  if (shouldPreferIdentityName(conversation, identityName)) {
+    return identityName ?? conversation.externalChatId;
+  }
+
+  return conversation.contact?.name?.trim() || identityName || conversation.externalChatId;
+}
+
+export function getConversationAvatarUrl(conversation: Conversation): string | undefined {
+  const contactName = conversation.contact?.name?.trim();
+  const channelName = conversation.channel?.name?.trim();
+  const identityName = getConversationIdentityName(getConversationIdentity(conversation));
+
+  const shouldHidePotentialSelfAvatar = Boolean(
+    contactName &&
+      channelName &&
+      identityName &&
+      normalizeConversationText(contactName) === normalizeConversationText(channelName) &&
+      normalizeConversationText(contactName) !== normalizeConversationText(identityName)
+  );
+
+  if (shouldHidePotentialSelfAvatar) {
+    return undefined;
+  }
+
+  return getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl);
 }
 
 export const getMediaUrl = (url: string | undefined | null) => {

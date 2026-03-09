@@ -63,6 +63,9 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
   const { data, error, isLoading, mutate } = useSWR<ConversationsResponse>(key, conversationsFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 2000,
+    refreshInterval: 7000,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
   })
   const [hasInitialized, setHasInitialized] = useState(false)
   const [statusHydrated, setStatusHydrated] = useState(false)

@@ -17,7 +17,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { Conversation } from '@/lib/types/inbox';
-import { getMediaUrl } from './shared';
+import { getConversationAvatarUrl, getConversationDisplayName } from './shared';
 
 interface ChatDetailsPanelProps {
   conversation: Conversation;
@@ -38,7 +38,7 @@ export function ChatDetailsPanel({
   onArchive,
   onBlock,
 }: ChatDetailsPanelProps) {
-  const displayName = conversation.contact?.name || conversation.externalChatId;
+  const displayName = getConversationDisplayName(conversation);
 
   return (
     <aside className="flex h-full w-[360px] shrink-0 animate-in slide-in-from-right duration-500 flex-col border-l border-border/70 bg-background/95 backdrop-blur">
@@ -58,7 +58,7 @@ export function ChatDetailsPanel({
               <div className="flex flex-col items-center space-y-4 text-center">
                 <div className="relative">
                   <Avatar className="h-24 w-24 border border-border/60 ring-4 ring-background shadow-xl">
-                    <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} className="rounded-full object-cover" />
+                    <AvatarImage src={getConversationAvatarUrl(conversation)} className="rounded-full object-cover" />
                     <AvatarFallback className="text-2xl font-semibold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
                   </Avatar>
                   <div className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full border-4 border-background bg-emerald-500 shadow-sm" />

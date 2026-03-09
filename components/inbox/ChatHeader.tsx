@@ -31,7 +31,12 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
-import { PlatformIcon, getMediaUrl, getProviderLabel } from './shared';
+import {
+  PlatformIcon,
+  getConversationAvatarUrl,
+  getConversationDisplayName,
+  getProviderLabel,
+} from './shared';
 
 function formatLastSeen(lastSeenAt: string): string {
   try {
@@ -171,7 +176,7 @@ interface ChatHeaderProps {
 }
 
 export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatusOverride }: ChatHeaderProps) {
-  const displayName = conversation.contact?.name || conversation.externalChatId;
+  const displayName = getConversationDisplayName(conversation);
   const status = contactStatusOverride ?? conversation.contactStatus;
   const isOnline = status?.isOnline ?? false;
   const lastSeenAt = status?.lastSeenAt;
@@ -185,7 +190,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
     <div className="relative z-20 flex h-14 items-center justify-between border-b bg-background px-4">
       <div className="flex items-center gap-3">
         <Avatar className="h-8 w-8 border border-border shadow-sm">
-          <AvatarImage src={getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl)} />
+          <AvatarImage src={getConversationAvatarUrl(conversation)} />
           <AvatarFallback className="font-bold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
         <div className="flex flex-col">

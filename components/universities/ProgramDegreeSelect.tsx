@@ -181,7 +181,7 @@ export function ProgramDegreeSelect({
           variant="outline"
           disabled={disabled}
           className={cn(
-            'h-10 w-full justify-between font-normal',
+            'h-9 w-full justify-between px-3 text-sm font-normal shadow-none',
             selectedNames.length === 0 && 'text-muted-foreground',
             className
           )}
@@ -190,15 +190,16 @@ export function ProgramDegreeSelect({
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[360px] p-0">
+      <PopoverContent align="start" className="w-[300px] p-0 sm:w-[320px]">
         <Command>
-          <CommandInput placeholder="Darajalarni qidirish..." />
-          <CommandList className="max-h-[320px]">
+          <CommandInput className="h-9" placeholder="Darajalarni qidirish..." />
+          <CommandList className="max-h-[260px]">
             <CommandEmpty>Daraja topilmadi.</CommandEmpty>
             {multiple ? (
               <CommandGroup>
                 <CommandItem
                   value="select-all"
+                  className="px-2 py-1.5 text-sm"
                   onSelect={() => {
                     if (allSelected) {
                       onChange([])
@@ -213,12 +214,12 @@ export function ProgramDegreeSelect({
                       allSelected ? 'opacity-100' : 'opacity-0'
                     )}
                   />
-                  <span className="font-medium">Barchasini tanlash</span>
+                  <span>Barchasini tanlash</span>
                 </CommandItem>
               </CommandGroup>
             ) : null}
             {multiple ? <CommandSeparator /> : null}
-            <CommandGroup heading="Darajalar" className="p-2">
+            <CommandGroup heading="Darajalar" className="px-1.5 py-1">
               {options.map((option) => {
                 const isSelected = selectedNames.some(
                   (item) => normalizeOptionName(item) === normalizeOptionName(option.name)
@@ -227,9 +228,10 @@ export function ProgramDegreeSelect({
 
                 if (isEditing) {
                   return (
-                    <div key={option.id} className="mb-2 rounded-md border border-border p-2">
+                    <div key={option.id} className="mb-1 rounded-md border border-border p-1.5">
                       <div className="flex items-center gap-2">
                         <Input
+                          className="h-8"
                           value={editingOptionName}
                           onChange={(event) => setEditingOptionName(event.target.value)}
                           placeholder="Daraja nomi"
@@ -260,7 +262,7 @@ export function ProgramDegreeSelect({
                     key={option.id}
                     value={option.name}
                     onSelect={() => toggleSelection(option.name)}
-                    className="mb-1 rounded-md px-2 py-2"
+                    className="rounded-md px-2 py-1.5 text-sm"
                   >
                     <Check
                       className={cn(
@@ -276,7 +278,7 @@ export function ProgramDegreeSelect({
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="h-7 w-7"
+                          className="h-6 w-6"
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={(event) => {
                             event.stopPropagation()
@@ -291,7 +293,7 @@ export function ProgramDegreeSelect({
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          className="h-6 w-6 text-destructive hover:text-destructive"
                           disabled={deletingOptionId === option.id}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={(event) => {
@@ -315,10 +317,11 @@ export function ProgramDegreeSelect({
             {canManage ? (
               <>
                 <CommandSeparator />
-                <div className="p-2">
+                <div className="p-1.5">
                   {creating ? (
-                    <div className="space-y-2 rounded-md border border-border p-2">
+                    <div className="space-y-2 rounded-md border border-border p-1.5">
                       <Input
+                        className="h-8"
                         value={newOptionName}
                         onChange={(event) => setNewOptionName(event.target.value)}
                         placeholder="Yangi daraja nomi"
@@ -336,7 +339,7 @@ export function ProgramDegreeSelect({
                     <Button
                       type="button"
                       variant="ghost"
-                      className="w-full justify-start"
+                      className="h-8 w-full justify-start px-2 text-sm"
                       onClick={() => {
                         setCreating(true)
                         resetEditState()

@@ -20,6 +20,7 @@ import { LOCK, SLA } from '../config/constants'
 import { downloadProfilePhoto } from '../client/profile-photo'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
+import type { TelegramCredentials } from '../types'
 
 type ContactPayload = {
   firstName?: string
@@ -33,6 +34,64 @@ function normalizePhone(value?: string): string | undefined {
   if (!value) return undefined
   const digits = value.replace(/\D/g, '')
   return digits.length > 0 ? digits : undefined
+}
+
+function normalizeTelegramText(value?: string | null): string {
+  return value?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') ?? ''
+}
+
+function buildTelegramSelfProfileNames(credentials?: TelegramCredentials | null): Set<string> {
+  const values = new Set<string>()
+  if (!credentials) return values
+
+  const firstName = credentials.firstName?.trim()
+  const lastName = credentials.lastName?.trim()
+  const fullName = [firstName, lastName].filter(Boolean).join(' ').trim()
+  const username = credentials.username?.trim()
+
+  if (firstName) values.add(normalizeTelegramText(firstName))
+  if (fullName) values.add(normalizeTelegramText(fullName))
+  if (username) {
+    values.add(normalizeTelegramText(username))
+    values.add(normalizeTelegramText(`@${username}`))
+  }
+
+  return values
+}
+
+function doesTelegramPayloadLookLikeSelfProfile(
+  info: ContactPayload,
+  credentials?: TelegramCredentials | null
+): boolean {
+  if (!credentials) return false
+
+  const selfProfileNames = buildTelegramSelfProfileNames(credentials)
+  const payloadFullName = [info.firstName, info.lastName].filter(Boolean).join(' ').trim()
+  const normalizedPhone = normalizePhone(info.phone)
+
+  if (info.username) {
+    const normalizedUsername = normalizeTelegramText(info.username)
+    if (
+      selfProfileNames.has(normalizedUsername) ||
+      selfProfileNames.has(normalizeTelegramText(`@${info.username}`))
+    ) {
+      return true
+    }
+  }
+
+  if (payloadFullName && selfProfileNames.has(normalizeTelegramText(payloadFullName))) {
+    return true
+  }
+
+  if (info.firstName && !info.lastName && selfProfileNames.has(normalizeTelegramText(info.firstName))) {
+    return true
+  }
+
+  return Boolean(
+    normalizePhone(credentials.phone) &&
+      normalizedPhone &&
+      normalizePhone(credentials.phone) === normalizedPhone
+  )
 }
 
 /**
@@ -123,11 +182,9 @@ export async function handleIncomingTelegramMessage(
     const likelySelfProfilePayload =
       isOutgoing &&
       Boolean(myUserId && chatId !== myUserId) &&
-      Boolean(
-        (credentials?.username && username && credentials.username.toLowerCase() === username.toLowerCase()) ||
-        (normalizePhone(credentials?.phone) &&
-          normalizePhone(phone) &&
-          normalizePhone(credentials?.phone) === normalizePhone(phone))
+      doesTelegramPayloadLookLikeSelfProfile(
+        { firstName, lastName, username, phone, avatarUrl },
+        credentials
       )
 
     const outgoingContactPayload: ContactPayload = likelySelfProfilePayload
@@ -173,7 +230,8 @@ export async function handleIncomingTelegramMessage(
           chatId,
           outgoingContactPayload,
           isHistory,
-          accountUserId
+          accountUserId,
+          credentials
         )
         const existingByContact = await prisma.conversation.findFirst({
           where: {
@@ -310,7 +368,8 @@ export async function handleIncomingTelegramMessage(
         avatarUrl,
       },
       isHistory,
-      accountUserId
+      accountUserId,
+      credentials
     )
 
     const messageAt = new Date(timestamp)
@@ -641,7 +700,8 @@ async function getOrCreateContact(
   chatId: string,
   info: TelegramContactInfo,
   isHistory?: boolean,
-  ownerId?: string
+  ownerId?: string,
+  credentials?: TelegramCredentials | null
 ): Promise<string> {
   // Check if contact identity exists
   const existingIdentity = await prisma.contactIdentity.findUnique({
@@ -668,12 +728,22 @@ async function getOrCreateContact(
 
     const nextName = buildTelegramContactName(chatId, info)
     const updateData: { name?: string; avatarUrl?: string; phone?: string } = {}
+    const currentName = contact?.name?.trim()
+    const shouldReplaceSelfProfileName = Boolean(
+      currentName &&
+        doesTelegramPayloadLookLikeSelfProfile(
+          { firstName: currentName },
+          credentials
+        ) &&
+        normalizeTelegramText(nextName) !== normalizeTelegramText(currentName)
+    )
 
     if (contact?.name) {
       const shouldReplaceName =
         contact.name.includes(chatId) ||
         contact.name.startsWith('Telegram ') ||
-        contact.name === 'Unknown'
+        contact.name === 'Unknown' ||
+        shouldReplaceSelfProfileName
       if (shouldReplaceName && nextName !== contact.name) {
         updateData.name = nextName
         console.log('✏️ [CRM] Contact name yangilanadi:', { old: contact.name, new: nextName })
@@ -683,14 +753,14 @@ async function getOrCreateContact(
       console.log('✏️ [CRM] Contact name o\'rnatiladi:', nextName)
     }
 
-    if (contact && !contact.avatarUrl) {
+    if (contact && (!contact.avatarUrl || shouldReplaceSelfProfileName)) {
       const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
         channelAccountId,
         chatId,
         info,
         isHistory
       )
-      if (resolvedAvatarUrl) {
+      if (resolvedAvatarUrl && resolvedAvatarUrl !== contact.avatarUrl) {
         updateData.avatarUrl = resolvedAvatarUrl
         console.log('📷 [CRM] Avatar yangilanadi:', resolvedAvatarUrl)
       }
