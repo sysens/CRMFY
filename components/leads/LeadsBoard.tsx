@@ -496,14 +496,14 @@ const LeadsBoardInner = () => {
               {filteredColumns.map((col) => (
                   <div
                     key={col.id}
-                    className="flex h-[calc(100vh-14rem)] min-h-128 w-[348px] flex-col overflow-hidden border border-border/70 bg-card/80"
+                    className="flex  h-[calc(100vh-14rem)] min-h-128  w-[348px] flex-col overflow-hidden border border-border/70 bg-card/80"
                   >
-                    <div className={`px-4 py-0.5 backdrop-blur`}
+                    <div className={`px-4 py-0.5 backdrop-blur `}
                     style={{ backgroundColor: `${col.color}` }}
                     >
                     <div className="flex w-full items-center justify-between gap-2">
                       <div className="min-w-0">
-                          <div className="flex">
+                          <div className="flex ">
                             <h3 className="truncate text-sm font-semibold text-foreground">
                               {col.title}
                             </h3>
@@ -546,6 +546,7 @@ const LeadsBoardInner = () => {
                       </DropdownMenu>
                     </div>
                   </div>
+
                   <DroppableColumnBody column={col}>
                     <SortableContext items={col.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
                         <div className="flex flex-col gap-3">

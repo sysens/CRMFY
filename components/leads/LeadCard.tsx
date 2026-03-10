@@ -4,6 +4,7 @@ import React from 'react'
 import { Calendar, Phone, Mail, User, Clock, BadgeCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { divide } from 'mathjs'
 
 interface LeadCardProps {
   lead: {
@@ -28,7 +29,7 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
 
   return (
     <div className="group relative overflow-hidden rounded-2xl border border-border/70 bg-background/95 p-4 text-card-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-md">
-      <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary/70 via-primary/20 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+      <div className="absolute inset-x-0 top-0 h-1 group-hover:opacity-100" />
 
       <div className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3">
@@ -43,9 +44,12 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
         </div>
 
         {lead.name ? (
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <User size={12} className="text-muted-foreground/70" />
-            <span className="truncate">{lead.name}</span>
+          <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
+            <div className='flex items-center'>
+              <User size={12} className="text-muted-foreground/70" />
+              <span className="truncate">{lead.name}</span>
+            </div>
+            {ownerLabel && <span className="truncate">Mas&apos;ul: <span className='font-bold'>{ownerLabel}</span></span>}
           </div>
         ) : null}
 
@@ -63,17 +67,6 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
                 <span className="truncate">{lead.email}</span>
               </div>
             ) : null}
-          </div>
-        ) : null}
-
-        {ownerLabel ? (
-          <div
-            className={cn(
-              'flex items-center gap-1.5 rounded-xl border border-primary/15 bg-primary/5 px-2.5 py-1.5 text-[11px] text-muted-foreground'
-            )}
-          >
-            <BadgeCheck size={12} className="text-primary/80" />
-            <span className="truncate">Mas&apos;ul: {ownerLabel}</span>
           </div>
         ) : null}
 
