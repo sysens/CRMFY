@@ -257,9 +257,10 @@ export const KanbanColumn = React.memo(function KanbanColumn({
 
       <DroppableColumnBody column={column}>
         <SortableContext items={column.deals.map((d: Deal) => d.id)} strategy={verticalListSortingStrategy}>
-          <div className="flex flex-col gap-3 p-3">
+          <div className="flex flex-col  gap-3 p-3">
             {column.deals.map((deal: Deal) => (
               <div
+                
                 key={deal.id}
                 onClick={(event) => {
                   const target = event.target as HTMLElement | null

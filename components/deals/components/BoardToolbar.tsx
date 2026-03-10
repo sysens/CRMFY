@@ -14,7 +14,6 @@ import {
   LABEL_EXPORT,
   LABEL_NEW_DEAL,
   MESSAGE_NO_PIPELINE,
-  TEXT_PIPELINE_DEFAULT,
   TEXT_SHOW_CLOSED,
   TEXT_HIDE_CLOSED,
   PLACEHOLDER_SEARCH,
@@ -59,7 +58,6 @@ export function BoardToolbar({
   const compactValueLabel = 'Qiymat'
   const router = useRouter()
 
-  const currentPipelineName = pipelines.find(p => p.id === activePipelineId)?.name || TEXT_PIPELINE_DEFAULT
   const formattedTotalValue = formatCurrencyValue(totalValue / 100, currency, {
     locale: 'en-US',
     minimumFractionDigits: 0,
@@ -77,9 +75,20 @@ export function BoardToolbar({
   return (
     <div className="border-b border-border bg-card px-3 py-3 md:px-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
-          {currentPipelineName}
-        </h2>
+        {pipelines.length > 1 && (
+          <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
+            <SelectTrigger className="h-8 min-w-48 rounded-md border-border bg-background shadow-none">
+              <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
+            </SelectTrigger>
+            <SelectContent>
+              {pipelines.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         <div className="relative min-w-[220px] flex-1 xl:min-w-[280px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
@@ -121,21 +130,6 @@ export function BoardToolbar({
           >
             {showClosedDeals ? TEXT_HIDE_CLOSED : TEXT_SHOW_CLOSED}
           </Button>
-
-          {pipelines.length > 1 && (
-            <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-              <SelectTrigger className="h-8 min-w-48 rounded-md border-border bg-background shadow-none">
-                <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
-              </SelectTrigger>
-              <SelectContent>
-                {pipelines.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
 
           <Button
             variant="outline"

@@ -57,7 +57,7 @@ export const DealCard = ({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        'mb-2 shadow-sm hover:shadow-md transition-shadow group relative cursor-pointer border-border bg-card',
+        'mb-2 shadow-sm  hover:shadow-md transition-shadow group relative cursor-pointer border-border bg-card py-2',
         isSelected && 'ring-2 ring-primary border-primary'
       )}
     >
