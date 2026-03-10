@@ -133,16 +133,30 @@ export async function ensureWorkspaceAdminRole(
   })
 
   const adminPermissions = getTemplatePermissions("admin")
-  await db.permission.createMany({
-    data: adminPermissions.map((entry) => ({
-      workspaceId,
-      roleId: adminRole.id,
-      resource: entry.resource,
-      action: entry.action,
-      allowed: true,
-    })),
-    skipDuplicates: true,
-  })
+  await Promise.all(
+    adminPermissions.map((entry) =>
+      db.permission.upsert({
+        where: {
+          workspaceId_roleId_resource_action: {
+            workspaceId,
+            roleId: adminRole.id,
+            resource: entry.resource,
+            action: entry.action,
+          },
+        },
+        update: {
+          allowed: true,
+        },
+        create: {
+          workspaceId,
+          roleId: adminRole.id,
+          resource: entry.resource,
+          action: entry.action,
+          allowed: true,
+        },
+      })
+    )
+  )
 
   return adminRole
 }

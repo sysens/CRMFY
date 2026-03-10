@@ -71,6 +71,7 @@ vi.mock('@/lib/server/cache', () => ({
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
+  canViewAnalyticsForAuth: vi.fn(() => Promise.resolve(true)),
   hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
   hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))

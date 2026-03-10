@@ -22,7 +22,23 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
-const fetcher = (url: string) => fetch(url).then(res => res.json())
+interface DeadlineTrackerResponse {
+  deadlines: Deadline[]
+}
+
+interface ErrorPayload {
+  error?: string
+}
+
+async function fetchDeadlines(url: string): Promise<DeadlineTrackerResponse> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({ error: "Muddatlar yuklanmadi" }))) as ErrorPayload
+    throw new Error(payload.error || "Muddatlar yuklanmadi")
+  }
+
+  return (await response.json()) as DeadlineTrackerResponse
+}
 
 const TYPE_CONFIG: Record<DeadlineType, { label: string; color: string }> = {
   APPLICATION_DEADLINE: { label: 'Ariza muddati', color: 'bg-blue-500' },
@@ -49,7 +65,12 @@ interface Props {
 
 export default function DeadlineTracker({ applicationId }: Props) {
   const { confirmAsync } = useConfirmDialog()
-  const { data, isLoading } = useSWR(`/api/applications/${applicationId}/deadlines`, fetcher)
+  const {
+    data,
+    error,
+    isLoading,
+    mutate: refreshDeadlines,
+  } = useSWR<DeadlineTrackerResponse, Error>(`/api/applications/${applicationId}/deadlines`, fetchDeadlines)
   
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -134,6 +155,23 @@ export default function DeadlineTracker({ applicationId }: Props) {
       <Card>
         <CardContent className="flex items-center justify-center py-8">
           <Loader2 className="w-6 h-6 animate-spin" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+          <AlertTriangle className="h-10 w-10 text-destructive" />
+          <div className="space-y-1">
+            <h3 className="font-medium">Muddatlar yuklanmadi</h3>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void refreshDeadlines()}>
+            Qayta urinish
+          </Button>
         </CardContent>
       </Card>
     )

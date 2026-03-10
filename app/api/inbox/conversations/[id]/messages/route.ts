@@ -83,6 +83,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     where: { conversationId: id, workspaceId, deletedAt: null },
     take: limit + 1,
     cursor: cursor ? { id: cursor } : undefined,
+    skip: cursor ? 1 : 0,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,

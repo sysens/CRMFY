@@ -1,7 +1,7 @@
 export interface ConversationChannel {
   id: string;
   name: string;
-  provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | string;
+  provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | 'tiktok' | string;
 }
 
 export interface ConversationContact {
@@ -12,7 +12,7 @@ export interface ConversationContact {
   avatarUrl?: string | null;
   photoUrl?: string | null;
   identities?: {
-    provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | string;
+    provider: 'telegram' | 'instagram' | 'facebook' | 'whatsapp' | 'tiktok' | string;
     username: string | null;
     phone: string | null;
     firstName: string | null;
@@ -54,6 +54,7 @@ export interface Conversation {
 export interface ConversationsResponse {
   conversations: Conversation[];
   nextCursor: string | null;
+  availableProviders: string[];
 }
 
 /** Telegram qo'ng'iroq turi */

@@ -34,6 +34,7 @@ vi.mock('@/lib/server/auth', () => ({
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
+  canViewAnalyticsForAuth: vi.fn(() => Promise.resolve(true)),
   hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
   hasPermissionForAuth: vi.fn((_auth: { user?: { id?: string } }, permission: string) =>
     Promise.resolve(permission === 'deals:view_all' ? false : permission === 'leads:view_all' ? false : false)

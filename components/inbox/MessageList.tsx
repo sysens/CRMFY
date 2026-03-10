@@ -3,26 +3,50 @@
 import React, { useRef, useLayoutEffect } from 'react';
 import { Loader2, MessageCircle } from 'lucide-react';
 import type { Message } from '@/lib/types/inbox';
+import { Button } from '@/components/ui/button';
 import { MessageBubble } from './MessageBubble';
 
 interface MessageListProps {
   messages: Message[];
   loading: boolean;
+  hasMoreMessages: boolean;
+  loadingOlderMessages: boolean;
+  onLoadOlderMessages: () => void;
 }
 
-export function MessageList({ messages, loading }: MessageListProps) {
+export function MessageList({
+  messages,
+  loading,
+  hasMoreMessages,
+  loadingOlderMessages,
+  onLoadOlderMessages,
+}: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const previousStateRef = useRef<{ length: number; lastId: string | null }>({
+    length: 0,
+    lastId: null,
+  });
 
   useLayoutEffect(() => {
     if (loading) return;
     const nextLength = messages.length;
     if (nextLength === 0) {
+      previousStateRef.current = { length: 0, lastId: null };
       return;
     }
 
-    // Chat ochilganda (0 -> N) ham, yangi xabar kelganda ham instant pastga tushamiz
-    // va foydalanuvchi topdan pastga "animatsiya"ni ko'rmaydi.
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    const nextLastId = messages[nextLength - 1]?.id ?? null;
+    const previous = previousStateRef.current;
+    const shouldScrollToBottom = previous.length === 0 || previous.lastId !== nextLastId;
+
+    if (shouldScrollToBottom) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    }
+
+    previousStateRef.current = {
+      length: nextLength,
+      lastId: nextLastId,
+    };
   }, [messages]);
 
   const groupedMessages = React.useMemo(() => {
@@ -68,6 +92,20 @@ export function MessageList({ messages, loading }: MessageListProps) {
 
   return (
     <div className="flex flex-col py-4">
+      {hasMoreMessages ? (
+        <div className="mb-4 flex justify-center">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onLoadOlderMessages}
+            disabled={loadingOlderMessages}
+            className="h-8 rounded-md px-3 text-xs"
+          >
+            {loadingOlderMessages ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Eski xabarlarni yuklash
+          </Button>
+        </div>
+      ) : null}
       {groupedMessages.map((msg) => (
         <MessageBubble key={msg.id} message={msg} />
       ))}

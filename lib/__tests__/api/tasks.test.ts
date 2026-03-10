@@ -1,197 +1,193 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import type { Prisma, Role, Task } from '@prisma/client'
+import type { Prisma, Role } from '@prisma/client'
 
-type TaskFromRepository = Awaited<ReturnType<typeof import('@/lib/server/services/task/task.repository').findTasks>>[0]
+type TaskFromRepository =
+  Awaited<ReturnType<typeof import('@/lib/server/services/task/task.repository').findTasks>>[0]
 type WorkspaceMember = Prisma.WorkspaceMemberGetPayload<{}>
 
 interface MockAuthContext {
   user: { id: string }
   workspace: { id: string }
-  membership: { role: Role | string }
+  membership: { role: Role }
   session: { id: string }
 }
 
-interface MockTask {
-  id: string
-  type: 'call' | 'meet' | 'message' | 'email'
-  title: string
-  dueAt: Date
-  isDone: boolean
-  doneAt: Date | null
-  contactId: string | null
-  dealId: string | null
-  ownerId: string
-  createdAt: Date
-  description: string | null
-  reminderAt: Date | null
-  reminderSent: boolean
-  contact: { id: string; name: string } | null
-  deal: { id: string; title: string } | null
-  owner: { id: string; name: string; email?: string; avatarUrl: string | null }
-  assignees?: unknown[]
-}
+const getAuthMock = vi.fn()
+const validateCsrfTokenMock = vi.fn()
+const hasResourceActionForAuthMock = vi.fn()
+const hasPermissionForAuthMock = vi.fn()
+const getIsolatedPrismaMock = vi.fn()
+const rateLimitMock = vi.fn()
+const getIPMock = vi.fn()
+const recordTimelineEventMock = vi.fn()
+const createAuditLogMock = vi.fn()
 
-vi.mock('@/lib/server/db', () => ({
-  prisma: {
-    task: {
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-      count: vi.fn(),
-    },
-  },
-}))
+const findManyMock = vi.fn()
+const findAllBucketsMock = vi.fn()
+const createMock = vi.fn()
+const validateOwnerMock = vi.fn()
+const findByIdMock = vi.fn()
+const completeMock = vi.fn()
 
 vi.mock('@/lib/server/auth', () => ({
-  getAuth: vi.fn(),
+  getAuth: getAuthMock,
+}))
+
+vi.mock('@/lib/server/db', () => ({
+  getIsolatedPrisma: getIsolatedPrismaMock,
+  prisma: {},
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => Promise.resolve({ valid: true })),
-  isMutatingMethod: vi.fn((method) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
+  validateCsrfToken: validateCsrfTokenMock,
+  isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
-  hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
-  hasPermissionForAuth: vi.fn(() => Promise.resolve(true)),
+  hasResourceActionForAuth: hasResourceActionForAuthMock,
+  hasPermissionForAuth: hasPermissionForAuthMock,
 }))
 
-vi.mock('@/lib/server/api-handler', () => ({
-  withAuth: vi.fn((handler) => async (req: NextRequest) => {
-    const { getAuth } = await import('@/lib/server/auth')
-    const auth = await getAuth(req)
-    const params = {}
-    return handler(req, auth as MockAuthContext, params)
-  }),
+vi.mock('@/lib/server/rate-limit', () => ({
+  rateLimit: rateLimitMock,
+  getIP: getIPMock,
+}))
+
+vi.mock('@/lib/server/events', () => ({
+  recordTimelineEvent: recordTimelineEventMock,
+}))
+
+vi.mock('@/lib/server/audit-logger', () => ({
+  AuditAction: {
+    UPDATE: 'UPDATE',
+    DELETE: 'DELETE',
+  },
+  createAuditLog: createAuditLogMock,
 }))
 
 vi.mock('@/lib/server/services/task/task.service', () => ({
   taskService: {
-    findMany: vi.fn(),
-    findAllBuckets: vi.fn(),
-    create: vi.fn(),
-    validateOwner: vi.fn(),
-    findById: vi.fn(),
-    complete: vi.fn(),
+    findMany: findManyMock,
+    findAllBuckets: findAllBucketsMock,
+    create: createMock,
+    validateOwner: validateOwnerMock,
+    findById: findByIdMock,
+    complete: completeMock,
   },
 }))
+
+function createMockAuth(overrides?: Partial<MockAuthContext>): MockAuthContext {
+  return {
+    user: { id: 'user-1' },
+    workspace: { id: 'ws-1' },
+    membership: { role: 'admin' as Role },
+    session: { id: 'sess-1' },
+    ...overrides,
+  }
+}
+
+function createTask(overrides?: Partial<TaskFromRepository>): TaskFromRepository {
+  return {
+    id: 'task-1',
+    type: 'call',
+    title: 'Task 1',
+    dueAt: new Date('2026-03-10T10:00:00.000Z'),
+    contactId: null,
+    dealId: null,
+    ownerId: 'user-1',
+    isDone: false,
+    doneAt: null,
+    contact: null,
+    deal: null,
+    owner: {
+      id: 'user-1',
+      name: 'User 1',
+      avatarUrl: null,
+    },
+    ...overrides,
+  }
+}
 
 describe('Tasks API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.resetModules()
+
+    getAuthMock.mockResolvedValue(createMockAuth())
+    validateCsrfTokenMock.mockResolvedValue({ valid: true })
+    hasResourceActionForAuthMock.mockResolvedValue(true)
+    hasPermissionForAuthMock.mockResolvedValue(true)
+    getIsolatedPrismaMock.mockReturnValue({})
+    rateLimitMock.mockResolvedValue({ isAllowed: true, retryAfter: 0 })
+    getIPMock.mockReturnValue('127.0.0.1')
+    recordTimelineEventMock.mockResolvedValue(undefined)
+    createAuditLogMock.mockResolvedValue(undefined)
+    findManyMock.mockResolvedValue({ data: [createTask(), createTask({ id: 'task-2', isDone: true, doneAt: new Date('2026-03-10T12:00:00.000Z') })] })
+    findAllBucketsMock.mockResolvedValue({ buckets: [] })
+    createMock.mockResolvedValue(createTask({ id: 'task-new', title: 'New Task' }))
+    validateOwnerMock.mockResolvedValue({
+      id: 'member-1',
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+      role: 'admin',
+      branchId: null,
+      departmentId: null,
+      customRoleId: null,
+      lastAssignedAt: null,
+      createdAt: new Date('2026-03-09T10:00:00.000Z'),
+    } satisfies WorkspaceMember)
+    findByIdMock.mockResolvedValue(createTask())
+    completeMock.mockResolvedValue(createTask({ isDone: true, doneAt: new Date('2026-03-10T12:00:00.000Z') }))
   })
 
-    describe('GET /api/tasks', () => {
-      it('should return tasks for workspace', async () => {
-        const { getAuth } = await import('@/lib/server/auth')
-        const { prisma } = await import('@/lib/server/db')
-
-        const mockAuth: MockAuthContext = {
-          user: { id: 'user-1' },
-          workspace: { id: 'ws-1' },
-          membership: { role: 'admin' },
-          session: { id: 'sess-1' },
-        }
-        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
-
-      const { taskService } = await import('@/lib/server/services/task/task.service')
-
-      vi.mocked(taskService.findMany).mockResolvedValue({
-        data: [
-          { id: 't1', title: 'Task 1', dueAt: new Date(), isDone: false, type: 'call' as const, contactId: null, dealId: null, ownerId: 'user-1', contact: null, deal: null, owner: { id: 'user-1', name: 'User 1', avatarUrl: null }, doneAt: null } satisfies TaskFromRepository,
-          { id: 't2', title: 'Task 2', dueAt: new Date(), isDone: true, type: 'call' as const, contactId: null, dealId: null, ownerId: 'user-1', contact: null, deal: null, owner: { id: 'user-1', name: 'User 1', avatarUrl: null }, doneAt: new Date() } satisfies TaskFromRepository,
-        ],
-      })
-
+  describe('GET /api/tasks', () => {
+    it('should return tasks for workspace', async () => {
       const req = new NextRequest('http://localhost:3000/api/tasks')
       const { GET } = await import('@/app/api/tasks/route')
+
       const response = await GET(req)
 
       expect(response.status).toBe(200)
+      expect(findManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          ownerId: undefined,
+          limit: 200,
+        })
+      )
     })
 
-      it('should filter tasks by assignee', async () => {
-        const { getAuth } = await import('@/lib/server/auth')
-        const { prisma } = await import('@/lib/server/db')
+    it('should scope tasks to the current owner when tasks:view_all is missing', async () => {
+      hasPermissionForAuthMock.mockImplementation(async (_auth: MockAuthContext, permission: string) => permission !== 'tasks:view_all')
 
-        const mockAuth: MockAuthContext = {
-          user: { id: 'user-1' },
-          workspace: { id: 'ws-1' },
-          membership: { role: 'MANAGER' },
-          session: { id: 'sess-1' },
-        }
-        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
-
-      const { taskService } = await import('@/lib/server/services/task/task.service')
-
-      vi.mocked(taskService.findMany).mockResolvedValue({
-        data: [],
-      })
-
-      const req = new NextRequest('http://localhost:3000/api/tasks?assigneeId=user-1')
+      const req = new NextRequest('http://localhost:3000/api/tasks?ownerId=user-2')
       const { GET } = await import('@/app/api/tasks/route')
+
       const response = await GET(req)
 
       expect(response.status).toBe(200)
+      expect(findManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          ownerId: 'user-1',
+        })
+      )
     })
   })
 
-    describe('POST /api/tasks', () => {
-      it('should create task with valid data', async () => {
-        const { getAuth } = await import('@/lib/server/auth')
-        const { taskService } = await import('@/lib/server/services/task/task.service')
-
-        const mockAuth: MockAuthContext = {
-          user: { id: 'user-1' },
-          workspace: { id: 'ws-1' },
-          membership: { role: 'admin' },
-          session: { id: 'sess-1' },
-        }
-        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
-
-      vi.mocked(taskService.validateOwner).mockResolvedValue({
-        id: 'member-1',
-        userId: 'user-1',
-        workspaceId: 'ws-1',
-        role: 'admin',
-        branchId: null,
-        departmentId: null,
-        customRoleId: null,
-        lastAssignedAt: null,
-        createdAt: new Date(),
-      } satisfies WorkspaceMember)
-
-        const newTask: MockTask = {
-          id: 'new-task',
-          type: 'call',
-          title: 'New Task',
-          dueAt: new Date(),
-          isDone: false,
-          doneAt: null,
-          contactId: null,
-          dealId: null,
-          ownerId: 'user-1',
-          createdAt: new Date(),
-          description: null,
-          reminderAt: null,
-          reminderSent: false,
-          contact: null,
-          deal: null,
-          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-          assignees: [],
-        }
-        vi.mocked(taskService.create).mockResolvedValue(newTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
-
+  describe('POST /api/tasks', () => {
+    it('should create task with valid data', async () => {
       const req = new NextRequest('http://localhost:3000/api/tasks', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': 'token',
+        },
         body: JSON.stringify({
           type: 'call',
           title: 'New Task',
-          dueAt: new Date().toISOString(),
+          dueAt: new Date('2026-03-11T10:00:00.000Z').toISOString(),
         }),
       })
 
@@ -199,77 +195,38 @@ describe('Tasks API', () => {
       const response = await POST(req)
 
       expect([200, 201]).toContain(response.status)
+      expect(createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          ownerId: 'user-1',
+          title: 'New Task',
+        })
+      )
+      expect(recordTimelineEventMock).toHaveBeenCalled()
     })
   })
 
-    describe('POST /api/tasks/[id]/complete', () => {
-      it('should mark task as complete', async () => {
-        const { getAuth } = await import('@/lib/server/auth')
-        const { prisma } = await import('@/lib/server/db')
-
-        const mockAuth: MockAuthContext = {
-          user: { id: 'user-1' },
-          workspace: { id: 'ws-1' },
-          membership: { role: 'admin' },
-          session: { id: 'sess-1' },
-        }
-        vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
-
-        const { taskService } = await import('@/lib/server/services/task/task.service')
-
-        const foundTask: MockTask = {
-          id: 't1',
-          type: 'call',
-          title: 'Test Task',
-          dueAt: new Date(),
-          isDone: false,
-          doneAt: null,
-          contactId: null,
-          dealId: null,
-          ownerId: 'user-1',
-          createdAt: new Date(),
-          description: null,
-          reminderAt: null,
-          reminderSent: false,
-          contact: null,
-          deal: null,
-          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-          assignees: [],
-        }
-        vi.mocked(taskService.findById).mockResolvedValue(foundTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
-
-        const completedTask: MockTask = {
-          id: 't1',
-          type: 'call',
-          title: 'Test Task',
-          dueAt: new Date(),
-          isDone: true,
-          doneAt: new Date(),
-          contactId: null,
-          dealId: null,
-          ownerId: 'user-1',
-          createdAt: new Date(),
-          description: null,
-          reminderAt: null,
-          reminderSent: false,
-          contact: null,
-          deal: null,
-          owner: { id: 'user-1', name: 'Test User', email: 'test@example.com', avatarUrl: null },
-          assignees: [],
-        }
-        vi.mocked(taskService.complete).mockResolvedValue(completedTask as Task & { contact: null; deal: null; owner: { id: string; name: string; email: string; avatarUrl: string | null }; assignees: never[] })
-
-        vi.mocked(prisma.task.update).mockResolvedValue(completedTask as unknown as Task)
-
-      const req = new NextRequest('http://localhost:3000/api/tasks/t1/complete', {
+  describe('POST /api/tasks/[id]/complete', () => {
+    it('should mark task as complete', async () => {
+      const req = new NextRequest('http://localhost:3000/api/tasks/task-1/complete', {
         method: 'POST',
-        headers: { 'X-CSRF-Token': 'token' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': 'token',
+        },
+        body: JSON.stringify({
+          done: true,
+        }),
       })
 
       const { POST } = await import('@/app/api/tasks/[id]/complete/route')
-      const response = await POST(req, { params: Promise.resolve({ id: 't1' }) })
+      const response = await POST(req, { params: Promise.resolve({ id: 'task-1' }) })
 
       expect(response.status).toBe(200)
+      expect(findByIdMock).toHaveBeenCalledWith('task-1', 'ws-1')
+      expect(completeMock).toHaveBeenCalledWith('task-1', 'ws-1', true)
+      expect(createAuditLogMock).toHaveBeenCalled()
+      expect(recordTimelineEventMock).toHaveBeenCalled()
     })
   })
 })

@@ -1,13 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateCsrfToken, setCsrfCookieOnResponse } from '@/lib/server/csrf'
+import {
+  CSRF_TOKEN_NAME,
+  generateCsrfToken,
+  isValidCsrfTokenFormat,
+  setCsrfCookieOnResponse,
+} from '@/lib/server/csrf'
 import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
 
 export async function GET(req: NextRequest) {
+  const existingToken = req.cookies.get(CSRF_TOKEN_NAME)?.value
+  if (existingToken && isValidCsrfTokenFormat(existingToken)) {
+    return NextResponse.json(
+      { csrfToken: existingToken },
+      {
+        headers: {
+          'Cache-Control': 'no-store, max-age=0',
+        },
+      },
+    )
+  }
+
   const ip = getIP(req)
-  const rateLimitResult = await checkRateLimit(`csrf:${ip}`, {
+  const userAgent = req.headers.get('user-agent')?.trim() || 'unknown-agent'
+  const identifier = ip === 'unknown' ? `unknown:${userAgent}` : ip
+  const maxRequests = process.env.NODE_ENV === 'production' ? 120 : 1000
+  const rateLimitResult = await checkRateLimit(`csrf:${identifier}`, {
     windowMs: 60 * 1000, // 1 minute
-    maxRequests: 10,
-    keyPrefix: 'ratelimit:csrf'
+    maxRequests,
+    keyPrefix: 'ratelimit:csrf',
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)
@@ -20,7 +40,15 @@ export async function GET(req: NextRequest) {
   }
 
   const token = generateCsrfToken()
-  const res = NextResponse.json({ csrfToken: token }, { headers })
+  const res = NextResponse.json(
+    { csrfToken: token },
+    {
+      headers: {
+        ...headers,
+        'Cache-Control': 'no-store, max-age=0',
+      },
+    },
+  )
   setCsrfCookieOnResponse(res, token, req)
   return res
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions"
 import { withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import {
@@ -60,9 +60,7 @@ async function fetchDashboardStatsWithInFlightDedup(
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const canViewAnalytics = auth.member.role === "admin"
-    ? true
-    : await hasResourceActionForAuth(auth, "analytics", "view")
+  const canViewAnalytics = await canViewAnalyticsForAuth(auth)
   if (!canViewAnalytics) {
     return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
   }

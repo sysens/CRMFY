@@ -41,7 +41,23 @@ import { cn } from '@/lib/utils'
 import { api } from '@/lib/client/api'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
-const fetcher = (url: string) => fetch(url).then(res => res.json())
+interface WorkflowListResponse {
+  workflows: Workflow[]
+}
+
+interface ErrorPayload {
+  error?: string
+}
+
+async function fetchWorkflowList(url: string): Promise<WorkflowListResponse> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({ error: "Workflow'lar yuklanmadi" }))) as ErrorPayload
+    throw new Error(payload.error || "Workflow'lar yuklanmadi")
+  }
+
+  return (await response.json()) as WorkflowListResponse
+}
 
 const triggerTypeValues = [
   'deal_created',
@@ -183,7 +199,12 @@ function getNodeFlowLabel(node: WorkflowNode, nodes: WorkflowNode[]): string {
 
 export default function WorkflowBuilder() {
   const { confirmAsync } = useConfirmDialog()
-  const { data, isLoading } = useSWR('/api/workflows', fetcher)
+  const {
+    data,
+    error,
+    isLoading,
+    mutate: refreshWorkflows,
+  } = useSWR<WorkflowListResponse, Error>('/api/workflows', fetchWorkflowList)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null>(null)
   const [saving, setSaving] = useState(false)
@@ -355,6 +376,14 @@ export default function WorkflowBuilder() {
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 className="w-6 h-6 animate-spin" />
+          </div>
+        ) : error ? (
+          <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4">
+            <p className="font-medium text-foreground">Workflow&apos;lar yuklanmadi</p>
+            <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshWorkflows()}>
+              Qayta urinish
+            </Button>
           </div>
         ) : workflows.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">

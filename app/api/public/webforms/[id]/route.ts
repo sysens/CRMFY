@@ -3,6 +3,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 
+function getRequestOrigin(req: NextRequest): string | null {
+  const directOrigin = req.headers.get("origin")
+  if (directOrigin) return directOrigin
+
+  const referer = req.headers.get("referer")
+  if (!referer) return null
+
+  try {
+    return new URL(referer).origin
+  } catch {
+    return null
+  }
+}
+
 const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
   const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
   const allowed = raw
@@ -11,17 +25,25 @@ const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistC
     .filter(Boolean)
   const appUrl = getAppUrlBase()
   const fallback = appUrl ? new URL(appUrl).origin : null
-  const origin = req.headers.get("origin")
+  const origin = getRequestOrigin(req)
   const allowlistConfigured = allowed.length > 0 || !!fallback
 
-  if (origin) {
-    if (allowed.length > 0 && !allowed.includes(origin)) {
+  if (!origin) {
+    return { origin: null, allowlistConfigured }
+  }
+
+  if (allowed.length > 0) {
+    if (!allowed.includes(origin)) {
       return { origin: null, allowlistConfigured }
     }
     return { origin, allowlistConfigured }
   }
-  if (allowed.length > 0) return { origin: allowed[0], allowlistConfigured }
-  return { origin: fallback, allowlistConfigured }
+
+  if (fallback && origin !== fallback) {
+    return { origin: null, allowlistConfigured }
+  }
+
+  return { origin, allowlistConfigured }
 }
 
 export async function OPTIONS(req: NextRequest) {

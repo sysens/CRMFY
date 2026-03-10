@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useCallback, useMemo } from "react"
 import {
   Bar,
   BarChart,
@@ -19,6 +19,7 @@ import {
 } from "recharts"
 import { Download, RefreshCcw, TrendingUp, DollarSign, Zap, Activity } from "lucide-react"
 import useSWR from "swr"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -112,6 +113,12 @@ function formatUsd(value: number): string {
   return usdFormatter.format(Number.isFinite(value) ? value : 0)
 }
 
+function escapeCsvValue(value: number | string | null): string {
+  if (value === null) return '""'
+  const normalized = String(value).replace(/"/g, '""')
+  return `"${normalized}"`
+}
+
 function StageTooltip({
   active,
   payload,
@@ -200,6 +207,32 @@ export default function AnalyticsPage() {
     await Promise.all([refreshRoi(), refreshVelocity(), refreshHeatmap()])
   }
 
+  const handleExport = useCallback(() => {
+    const rows: Array<Array<number | string | null>> = [
+      ['Bo\'lim', 'Nomi', 'Qiymat', 'Qo\'shimcha'],
+      ['Umumiy', 'Jami daromad', totalRevenue, formatUsd(totalRevenue)],
+      ['Umumiy', 'Jami xarajat', totalSpend, formatUsd(totalSpend)],
+      ['Umumiy', 'Jami foyda', totalProfit, formatUsd(totalProfit)],
+      ['Umumiy', 'Yutilgan bitimlar', totalWonDeals, null],
+      ['Umumiy', 'ROI', overallRoi === null ? null : Number(overallRoi.toFixed(2)), overallRoi === null ? 'Hisoblanmadi' : `${overallRoi.toFixed(2)}%`],
+      ...roiData.map((item) => ['ROI', item.source, item.roi, `${formatUsd(item.revenue)} / ${formatUsd(item.spend)}`]),
+      ...leadSourceData.map((item) => ['Manba', item.source, item[leadValueKey], `${item.percentage.toFixed(1)}%`]),
+      ...((velocityData?.stageStats ?? []).map((item) => ['Bosqich', item.stageName, Number(item.avgDaysInStage.toFixed(2)), item.dealCount])),
+      ...heatmapData.map((item) => ['Faollik', `${WEEKDAYS[item.day - 1] ?? item.day} ${item.hour}:00`, item.count, null]),
+    ]
+
+    const csv = rows.map((row) => row.map((cell) => escapeCsvValue(cell)).join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const dateStamp = new Date().toISOString().slice(0, 10)
+    link.href = url
+    link.download = `analytics-${dateStamp}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    toast.success('Analitika eksport qilindi')
+  }, [heatmapData, leadSourceData, leadValueKey, overallRoi, roiData, totalProfit, totalRevenue, totalSpend, totalWonDeals, velocityData?.stageStats])
+
   if (isInitialLoading) {
     return (
       <div className="space-y-8 p-8">
@@ -272,7 +305,7 @@ export default function AnalyticsPage() {
               <Button variant="outline" size="sm" className="h-8 rounded-md px-3" onClick={refreshAll} disabled={isRefreshing}>
                 <RefreshCcw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Yangilash
               </Button>
-              <Button size="sm" className="h-8 rounded-md px-3">
+              <Button size="sm" className="h-8 rounded-md px-3" onClick={handleExport}>
                 <Download className="mr-2 h-4 w-4" /> Eksport
               </Button>
             </div>

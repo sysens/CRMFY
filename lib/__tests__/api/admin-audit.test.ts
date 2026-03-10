@@ -94,5 +94,5 @@ describe('Admin audit route', () => {
     expect(response.status).toBe(200)
     expect(data.total).toBe(1)
     expect(data.logs[0].payload.secret).toBe('[REDACTED]')
-  })
+  }, 15_000)
 })

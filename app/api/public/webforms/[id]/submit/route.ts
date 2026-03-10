@@ -17,6 +17,20 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 
+function getRequestOrigin(req: NextRequest): string | null {
+  const directOrigin = req.headers.get("origin")
+  if (directOrigin) return directOrigin
+
+  const referer = req.headers.get("referer")
+  if (!referer) return null
+
+  try {
+    return new URL(referer).origin
+  } catch {
+    return null
+  }
+}
+
 const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
   const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
   const allowed = raw
@@ -25,17 +39,25 @@ const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistC
     .filter(Boolean)
   const appUrl = getAppUrlBase()
   const fallback = appUrl ? new URL(appUrl).origin : null
-  const origin = req.headers.get("origin")
+  const origin = getRequestOrigin(req)
   const allowlistConfigured = allowed.length > 0 || !!fallback
 
-  if (origin) {
-    if (allowed.length > 0 && !allowed.includes(origin)) {
+  if (!origin) {
+    return { origin: null, allowlistConfigured }
+  }
+
+  if (allowed.length > 0) {
+    if (!allowed.includes(origin)) {
       return { origin: null, allowlistConfigured }
     }
     return { origin, allowlistConfigured }
   }
-  if (allowed.length > 0) return { origin: allowed[0], allowlistConfigured }
-  return { origin: fallback, allowlistConfigured }
+
+  if (fallback && origin !== fallback) {
+    return { origin: null, allowlistConfigured }
+  }
+
+  return { origin, allowlistConfigured }
 }
 
 export async function OPTIONS(req: NextRequest) {
@@ -188,6 +210,18 @@ export async function POST(
           },
         })
 
+        const deal = await tx.deal.create({
+          data: {
+            workspaceId: webform.workspaceId,
+            pipelineId: webform.pipelineId,
+            stageId: webform.stageId,
+            contactId,
+            leadId: lead.id,
+            title: `Web-form: ${name}`,
+            leadSourceId: leadSource.id,
+          },
+        })
+
         await tx.webformSubmission.create({
           data: {
             workspaceId: webform.workspaceId,
@@ -206,13 +240,14 @@ export async function POST(
               webformId: webform.id,
               webformName: webform.name,
               contactId,
+              dealId: deal.id,
               payload: body,
               priority,
             },
           },
         })
 
-        return { contactId, leadId: lead.id, priority }
+        return { contactId, leadId: lead.id, dealId: deal.id, priority }
       })
 
       broadcastRealtime(webform.workspaceId, {
@@ -225,11 +260,22 @@ export async function POST(
         },
       })
 
+      broadcastRealtime(webform.workspaceId, {
+        type: "deal.created",
+        payload: {
+          dealId: result.dealId,
+          title: `Web-form: ${name}`,
+          stageId: webform.stageId,
+          pipelineId: webform.pipelineId,
+        },
+      })
+
       return NextResponse.json(
         {
           success: true,
           contactId: result.contactId,
           leadId: result.leadId,
+          dealId: result.dealId,
         },
         { headers: corsHeaders }
       )

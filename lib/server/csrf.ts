@@ -4,12 +4,17 @@ import { NextRequest } from 'next/server'
 import { logger } from './logger'
 import { shouldUseSecureCookies } from './auth/cookies'
 
-const CSRF_TOKEN_NAME = 'csrf_token'
-const CSRF_HEADER_NAME = 'x-csrf-token'
+export const CSRF_TOKEN_NAME = 'csrf_token'
+export const CSRF_HEADER_NAME = 'x-csrf-token'
 const CSRF_TOKEN_TTL = 60 * 60 * 24
+const CSRF_TOKEN_PATTERN = /^[a-f0-9]{64}$/i
 
 export function generateCsrfToken(): string {
   return crypto.randomBytes(32).toString('hex')
+}
+
+export function isValidCsrfTokenFormat(token: string): boolean {
+  return CSRF_TOKEN_PATTERN.test(token)
 }
 
 export async function getCsrfToken(): Promise<string> {

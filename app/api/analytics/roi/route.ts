@@ -3,7 +3,7 @@ import { type Provider } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions"
 
 const DIRECT_SOURCE_KEY = "direct"
 const DIRECT_SOURCE_LABEL = "To'g'ridan-to'g'ri"
@@ -132,7 +132,7 @@ export async function GET(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 })
   if (!auth.workspace) return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 })
   if (!auth.membership) return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 })
-  if (!(await hasResourceActionForAuth(auth, "analytics", "view"))) {
+  if (!(await canViewAnalyticsForAuth(auth))) {
     return NextResponse.json({ error: "Sizda analitikani ko'rish huquqi yo'q" }, { status: 403 })
   }
 

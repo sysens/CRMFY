@@ -280,6 +280,7 @@ async function fetchConversations(
     where,
     take: limit + 1,
     cursor: cursor ? { id: cursor } : undefined,
+    skip: cursor ? 1 : 0,
     orderBy: { lastMessageAt: "desc" },
     include: {
       contact: {

@@ -15,7 +15,13 @@ export async function fetchCsrfTokenWithRetry(
   attempt: number = 0
 ): Promise<CsrfTokenResult> {
   try {
-    const res = await fetch('/api/auth/csrf')
+    const res = await fetch('/api/auth/csrf', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: {
+        'cache-control': 'no-store',
+      },
+    })
     
     if (res.ok) {
       const data = await res.json()

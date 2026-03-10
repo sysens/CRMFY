@@ -49,7 +49,7 @@ export function UniversitiesTable({ rows, onUniversityClick, actions }: Universi
               <TableHead>Universitet nomi</TableHead>
               <TableHead>Talabalar soni</TableHead>
               <TableHead>Arizalar</TableHead>
-              <TableHead>Qabul</TableHead>
+              <TableHead>Holat</TableHead>
               <TableHead>Fakultetlar</TableHead>
               <TableHead>Dasturlar</TableHead>
               {hasActions ? <TableHead className="text-right">Amallar</TableHead> : null}

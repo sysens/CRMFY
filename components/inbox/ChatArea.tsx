@@ -14,6 +14,8 @@ export interface ChatAreaProps {
   conversation: Conversation | undefined
   messages: Message[]
   messagesLoading: boolean
+  hasMoreMessages: boolean
+  loadingOlderMessages: boolean
   replyText: string
   sending: boolean
   showInfo: boolean
@@ -22,6 +24,7 @@ export interface ChatAreaProps {
   attachments: MessageAttachmentDraft[]
   onReplyChange: (text: string) => void
   onSend: () => void
+  onLoadOlderMessages: () => void
   onToggleInfo: () => void
   onLinkClick: () => void
   onCreateLead: () => void
@@ -40,6 +43,8 @@ export function ChatArea({
   conversation,
   messages,
   messagesLoading,
+  hasMoreMessages,
+  loadingOlderMessages,
   replyText,
   sending,
   showInfo,
@@ -48,6 +53,7 @@ export function ChatArea({
   attachments,
   onReplyChange,
   onSend,
+  onLoadOlderMessages,
   onToggleInfo,
   onLinkClick,
   onCreateLead,
@@ -75,7 +81,13 @@ export function ChatArea({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
           <div className="min-h-0 flex-1 overflow-y-auto px-2">
-            <MessageList messages={messages} loading={messagesLoading} />
+            <MessageList
+              messages={messages}
+              loading={messagesLoading}
+              hasMoreMessages={hasMoreMessages}
+              loadingOlderMessages={loadingOlderMessages}
+              onLoadOlderMessages={onLoadOlderMessages}
+            />
           </div>
 
           <MessageInput

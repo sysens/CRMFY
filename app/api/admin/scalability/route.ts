@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canViewAnalyticsForAuth } from "@/lib/server/permissions"
 import { getScalabilityMetrics, getQueryStats } from "@/lib/server/scalability"
 import { healthCheck as dbHealthCheck } from "@/lib/server/db"
 import { healthCheck as redisHealthCheck, getLocalCacheStats } from "@/lib/server/redis"
@@ -11,7 +11,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (!auth.user.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 })
   }
-  const canViewScalability = await hasResourceActionForAuth(auth, "analytics", "view")
+  const canViewScalability = await canViewAnalyticsForAuth(auth)
   if (!canViewScalability) {
     return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
   }

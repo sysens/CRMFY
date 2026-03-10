@@ -24,6 +24,8 @@ interface ApplyRealtimeMessageInput {
   selectedConversationId: string | null
 }
 
+const CONVERSATION_PAGE_LIMIT = 100
+
 function buildConversationsKey(
   unreadOnly: boolean,
   includeArchived: boolean,
@@ -36,12 +38,53 @@ function buildConversationsKey(
   return `/api/inbox/conversations?${params.toString()}`
 }
 
-async function conversationsFetcher(url: string): Promise<ConversationsResponse> {
+function buildPaginatedConversationsUrl(url: string, cursor: string | null): string {
+  const nextUrl = new URL(url, 'http://localhost')
+  nextUrl.searchParams.set('limit', String(CONVERSATION_PAGE_LIMIT))
+  if (cursor) {
+    nextUrl.searchParams.set('cursor', cursor)
+  } else {
+    nextUrl.searchParams.delete('cursor')
+  }
+  return `${nextUrl.pathname}${nextUrl.search}`
+}
+
+async function fetchConversationPage(url: string): Promise<ConversationsResponse> {
   const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
   if (!res.ok) {
     throw new Error('Failed to fetch conversations')
   }
   return res.json() as Promise<ConversationsResponse>
+}
+
+async function conversationsFetcher(url: string): Promise<ConversationsResponse> {
+  const mergedConversations: Conversation[] = []
+  const seenConversationIds = new Set<string>()
+  let availableProviders: string[] = []
+  let cursor: string | null = null
+
+  for (;;) {
+    const page = await fetchConversationPage(buildPaginatedConversationsUrl(url, cursor))
+    if (availableProviders.length === 0) {
+      availableProviders = page.availableProviders
+    }
+
+    for (const conversation of page.conversations) {
+      if (seenConversationIds.has(conversation.id)) continue
+      seenConversationIds.add(conversation.id)
+      mergedConversations.push(conversation)
+    }
+
+    if (!page.nextCursor) {
+      return {
+        conversations: mergedConversations,
+        nextCursor: null,
+        availableProviders,
+      }
+    }
+
+    cursor = page.nextCursor
+  }
 }
 
 function reorderWithConversationOnTop(
@@ -82,6 +125,7 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
   }, [data, error, hasInitialized])
 
   const conversations = data?.conversations ?? []
+  const availableProviders = data?.availableProviders ?? []
 
   const fetchConversations = useCallback(
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
@@ -211,6 +255,7 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
 
   return {
     conversations,
+    availableProviders,
     // Loader faqat birinchi ochilganda ko'rinadi, background sync paytida emas.
     loading: !hasInitialized && isLoading,
     fetchConversations,

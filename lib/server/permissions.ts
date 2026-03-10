@@ -233,6 +233,12 @@ export async function hasResourceActionForAuth(
   return effectiveMembership.role === Role.admin
 }
 
+export async function canViewAnalyticsForAuth(auth: AuthContext): Promise<boolean> {
+  if (!auth.workspace || !auth.membership) return false
+  if (auth.membership.role === Role.admin || auth.user.isAdmin) return true
+  return hasResourceActionForAuth(auth, "analytics", "view")
+}
+
 export async function hasPermissionForAuth(auth: AuthContext, permission: Permission): Promise<boolean> {
   if (!auth.workspace || !auth.membership) return false
 

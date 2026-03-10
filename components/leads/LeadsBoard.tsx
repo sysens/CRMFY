@@ -51,7 +51,6 @@ import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
-import styles from 'yet-another-react-lightbox/styles.css'
 
 interface Lead {
   id: string

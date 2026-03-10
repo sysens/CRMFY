@@ -123,11 +123,6 @@ export function ContactsList() {
     contactsData.fetchContacts(true)
   }
 
-  const handleContactUpdated = (updated: Contact) => {
-    contactsData.updateContact(updated)
-    setViewingContact(updated)
-  }
-
   const hasContacts = contactsData.contacts.length > 0
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
@@ -522,7 +517,6 @@ export function ContactsList() {
             actions.handleArchive(viewingContact, () => contactsData.fetchContacts(true))
             setViewingContact(null)
           }}
-          onUpdated={handleContactUpdated}
         />
       )}
     </Card>

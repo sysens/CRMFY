@@ -285,8 +285,8 @@ export function getIP(req: any): string {
  * Bitta umumiy API rate limit kaliti — barcha API route larda shu ID ishlatilsa
  * bir IP uchun bitta Redis kalit (ratelimit:api:api:IP) bo‘ladi, GET+INCR kamayadi.
  */
-export function getApiRateLimitId(ip: string): string {
-  return `api:${ip}`
+export function getApiRateLimitId(identifier: string, bucket: string = 'default'): string {
+  return `api:${bucket}:${identifier}`
 }
 
 // ✅ Legacy API wrapper for backward compatibility

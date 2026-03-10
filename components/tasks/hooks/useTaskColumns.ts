@@ -4,7 +4,7 @@
  * Vazifalar ustunlarini boshqarish uchun custom hook
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CustomTaskStage, Task, TaskColumn, TaskView } from '../types'
 import { logger } from '@/lib/utils/logger'
 import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
@@ -98,6 +98,8 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
   )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const activeAbortRef = useRef<AbortController | null>(null)
+  const latestRequestIdRef = useRef(0)
 
   const tasksById = useMemo(() => {
     const map = new Map<string, Task>()
@@ -115,7 +117,11 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
   }, [columns])
 
   const loadColumns = useCallback(async () => {
-    let abortController: AbortController | null = new AbortController()
+    const requestId = latestRequestIdRef.current + 1
+    latestRequestIdRef.current = requestId
+    activeAbortRef.current?.abort()
+    const abortController = new AbortController()
+    activeAbortRef.current = abortController
     setLoading(true)
     setError(null)
     
@@ -134,6 +140,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         }
         
         const data = await res.json() as { buckets?: Record<string, Task[]> }
+        if (latestRequestIdRef.current !== requestId) return
         const buckets = data.buckets || {}
 
         const dayColumns: TaskColumn[] = DEFAULT_DAY_COLUMNS.map((col) => ({
@@ -175,6 +182,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         }
 
         const customData = await customRes.json() as { tasks?: Task[] }
+        if (latestRequestIdRef.current !== requestId) return
         const customTasks = customData.tasks || []
         const customTaskIds = new Set<string>()
 
@@ -214,6 +222,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         }
         
         const data = await res.json() as { tasks?: Task[] }
+        if (latestRequestIdRef.current !== requestId) return
         const allTasks = (data.tasks || []) as Task[]
 
         const weekCols: TaskColumn[] = []
@@ -255,6 +264,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         }
 
         const data = await res.json() as { tasks?: Task[] }
+        if (latestRequestIdRef.current !== requestId) return
         const allTasks = data.tasks || []
         const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
 
@@ -277,20 +287,31 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         setColumns(monthColumns)
       }
     } catch (err) {
-      if ((err as Error).name === 'AbortError') {
+      if (err instanceof Error && err.name === 'AbortError') {
         return // Request was cancelled, ignore
       }
       logger.error('Vazifalarni yuklashda xatolik', err, { view, tzOffsetMinutes })
       setError(err instanceof Error ? err.message : 'Vazifalarni yuklashda xatolik')
     } finally {
-      setLoading(false)
-      abortController = null
+      if (activeAbortRef.current === abortController) {
+        activeAbortRef.current = null
+      }
+      if (latestRequestIdRef.current === requestId) {
+        setLoading(false)
+      }
     }
   }, [customStages, tzOffsetMinutes, view])
 
   useEffect(() => {
     loadColumns()
   }, [loadColumns])
+
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort()
+      activeAbortRef.current = null
+    }
+  }, [])
 
   return {
     columns,

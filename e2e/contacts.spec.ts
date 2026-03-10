@@ -1,76 +1,89 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from '@playwright/test'
 
-// Note: These tests require authentication
-// You should set up a test user and auth fixtures for real E2E testing
+import { AUTH_STATE_PATH } from './auth-state'
 
 test.describe('Contacts Page', () => {
   test('should redirect to login when not authenticated', async ({ page }) => {
-    await page.goto('/contacts');
+    await page.goto('/contacts')
+    await expect(page).toHaveURL(/login/)
+  })
+})
 
-    // Should redirect to login
-    await expect(page).toHaveURL(/login/);
-  });
-});
+test.describe('Contacts Authenticated Flow', () => {
+  test.use({ storageState: AUTH_STATE_PATH })
 
-test.describe('Contacts CRUD Operations', () => {
-  // These tests are skipped as they require authentication
-  // Set up playwright fixtures with auth cookies for production testing
+  test('should display contacts page for authenticated users', async ({ page }) => {
+    await page.goto('/contacts')
 
-  test.skip('should display contacts list', async ({ page }) => {
-    await page.goto('/contacts');
+    await expect(page).toHaveURL(/\/contacts(?:\?|$)/)
+    await expect(page.getByText('Kontaktlar').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /kontakt qo'shish/i })).toBeVisible()
+    await expect(page.getByPlaceholder(/kontaktlarni qidirish/i)).toBeVisible()
+  })
 
-    await expect(page.getByRole('heading', { name: /kontaktlar/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /yangi/i })).toBeVisible();
-  });
+  test('should open create contact modal', async ({ page }) => {
+    await page.goto('/contacts')
 
-  test.skip('should open create contact modal', async ({ page }) => {
-    await page.goto('/contacts');
+    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
 
-    await page.getByRole('button', { name: /yangi/i }).click();
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('Yangi kontakt')).toBeVisible()
+    await expect(dialog.getByPlaceholder(/^John$/)).toBeVisible()
+    await expect(dialog.getByPlaceholder(/^Doe$/)).toBeVisible()
+    await expect(dialog.getByPlaceholder(/^\+1234567890$/)).toBeVisible()
+  })
 
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByLabel(/ism/i)).toBeVisible();
-    await expect(page.getByLabel(/telefon/i)).toBeVisible();
-    await expect(page.getByLabel(/email/i)).toBeVisible();
-  });
+  test('should create a new contact', async ({ page }) => {
+    await page.goto('/contacts')
 
-  test.skip('should create a new contact', async ({ page }) => {
-    await page.goto('/contacts');
+    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
 
-    await page.getByRole('button', { name: /yangi/i }).click();
+    const uniqueSuffix = Date.now().toString()
+    const firstName = `Playwright${uniqueSuffix}`
+    const lastName = 'Contact'
+    const email = `playwright-${uniqueSuffix}@example.com`
+    const dialog = page.getByRole('dialog')
 
-    const testName = `Test Contact ${Date.now()}`;
-    await page.getByLabel(/ism/i).fill(testName);
-    await page.getByLabel(/telefon/i).fill('+998901234567');
-    await page.getByLabel(/email/i).fill(`test${Date.now()}@example.com`);
+    await dialog.getByPlaceholder(/^John$/).fill(firstName)
+    await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
+    await dialog.getByPlaceholder(/^john@example\.com$/).fill(email)
+    await dialog.getByPlaceholder(/^\+1234567890$/).fill('+998901234567')
 
-    await page.getByRole('button', { name: /saqlash/i }).click();
+    await dialog.getByRole('button', { name: /^yaratish$/i }).click()
 
-    // Should show success message
-    await expect(page.getByText(/yaratildi/i)).toBeVisible({ timeout: 10000 });
-  });
+    await expect(dialog).not.toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
+  })
 
-  test.skip('should search contacts', async ({ page }) => {
-    await page.goto('/contacts');
+  test('should search contacts', async ({ page }) => {
+    await page.goto('/contacts')
 
-    await page.getByPlaceholder(/qidiring/i).fill('test');
+    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
+    await searchInput.fill('playwright')
 
-    // Wait for search results
-    await page.waitForTimeout(500);
+    await expect(searchInput).toHaveValue('playwright')
+  })
 
-    // Should filter results
-    await expect(page.locator('[data-testid="contact-row"]')).toBeVisible();
-  });
+  test('should open contact details from the list', async ({ page }) => {
+    await page.goto('/contacts')
 
-  test.skip('should edit a contact', async ({ page }) => {
-    await page.goto('/contacts');
+    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
 
-    // Click on first contact
-    await page.locator('[data-testid="contact-row"]').first().click();
+    const uniqueSuffix = `${Date.now()}-detail`
+    const firstName = `Detail${uniqueSuffix}`
+    const lastName = 'Contact'
+    const dialog = page.getByRole('dialog')
 
-    // Edit button
-    await page.getByRole('button', { name: /tahrirlash/i }).click();
+    await dialog.getByPlaceholder(/^John$/).fill(firstName)
+    await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
+    await dialog.getByRole('button', { name: /^yaratish$/i }).click()
 
-    await expect(page.getByRole('dialog')).toBeVisible();
-  });
-});
+    await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
+    await page.getByText(`${firstName} ${lastName}`).click()
+
+    const detailDialog = page.getByRole('dialog', { name: new RegExp(`${firstName} ${lastName}`) })
+    await expect(detailDialog).toBeVisible()
+    await expect(detailDialog.getByText('Kontakt ma\'lumotlari')).toBeVisible()
+  })
+})

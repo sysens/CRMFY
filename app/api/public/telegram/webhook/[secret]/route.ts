@@ -191,11 +191,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
-  const rl = await rateLimit({ key: `tg_webhook:${secret}`, limit: 60, windowSeconds: 60 })
-  if (!rl.isAllowed) {
-    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
-  }
-
   const rawPayload = (await req.json().catch((): null => null)) as JsonObject | null
   const parsed = telegramUpdateSchema.safeParse(rawPayload)
   if (!parsed.success || !parsed.data.message) {
@@ -210,6 +205,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     return NextResponse.json({ ok: true })
   }
   const chatId = String(rawChatId)
+  const rl = await rateLimit({ key: `tg_webhook:${secret}:${chatId}`, limit: 60, windowSeconds: 60 })
+  if (!rl.isAllowed) {
+    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
+  }
   const hintedChannelAccountId =
     pickString(rawPayload, "channelAccountId", "accountId") ??
     pickString(

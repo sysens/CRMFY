@@ -47,6 +47,68 @@ interface KanbanColumnProps {
   onAutomation: (stageId: string, name: string) => void
 }
 
+type RgbColor = {
+  r: number
+  g: number
+  b: number
+}
+
+function parseColorToken(color: string): RgbColor | null {
+  const value = color.trim()
+
+  if (value.startsWith('#')) {
+    const hex = value.slice(1)
+
+    if (hex.length === 3) {
+      return {
+        r: Number.parseInt(hex[0] + hex[0], 16),
+        g: Number.parseInt(hex[1] + hex[1], 16),
+        b: Number.parseInt(hex[2] + hex[2], 16),
+      }
+    }
+
+    if (hex.length === 6) {
+      return {
+        r: Number.parseInt(hex.slice(0, 2), 16),
+        g: Number.parseInt(hex.slice(2, 4), 16),
+        b: Number.parseInt(hex.slice(4, 6), 16),
+      }
+    }
+  }
+
+  const rgbMatch = value.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/)
+  if (!rgbMatch) {
+    return null
+  }
+
+  return {
+    r: Number.parseInt(rgbMatch[1], 10),
+    g: Number.parseInt(rgbMatch[2], 10),
+    b: Number.parseInt(rgbMatch[3], 10),
+  }
+}
+
+function normalizeChannel(value: number): number {
+  const normalized = value / 255
+  return normalized <= 0.03928
+    ? normalized / 12.92
+    : ((normalized + 0.055) / 1.055) ** 2.4
+}
+
+function hasLightBackground(color: string): boolean {
+  const parsed = parseColorToken(color)
+  if (!parsed) {
+    return false
+  }
+
+  const luminance =
+    0.2126 * normalizeChannel(parsed.r) +
+    0.7152 * normalizeChannel(parsed.g) +
+    0.0722 * normalizeChannel(parsed.b)
+
+  return luminance > 0.55
+}
+
 export const KanbanColumn = React.memo(function KanbanColumn({
   column,
   selectedDeals,
@@ -73,6 +135,12 @@ export const KanbanColumn = React.memo(function KanbanColumn({
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   })
+  const lightBackground = hasLightBackground(column.color)
+  const headerTextClass = lightBackground ? 'text-slate-950' : 'text-white'
+  const headerMetaClass = lightBackground ? 'text-slate-900/80' : 'text-white/90'
+  const headerActionClass = lightBackground
+    ? 'text-slate-700 hover:bg-black/10 hover:text-slate-950'
+    : 'text-white/75 hover:bg-white/10 hover:text-white'
 
   return (
     <div className="flex h-full w-[340px] flex-col overflow-hidden border backdrop-blur">
@@ -130,8 +198,12 @@ export const KanbanColumn = React.memo(function KanbanColumn({
               <div className="min-w-0 flex items-center justify-center">
                 <h3 
                   className={cn(
-                    "truncate text-sm font-semibold tracking-tight text-foreground pr-2.5",
-                    canEditStage && "cursor-pointer transition-colors hover:text-primary"
+                    'truncate pr-2.5 text-sm font-semibold tracking-tight',
+                    headerTextClass,
+                    canEditStage &&
+                      (lightBackground
+                        ? 'cursor-pointer transition-colors hover:text-slate-950/80'
+                        : 'cursor-pointer transition-colors hover:text-white/85')
                   )}
                   onClick={() => {
                     if (canEditStage) {
@@ -142,10 +214,10 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                 >
                   {column.title}
                 </h3>
-                <div className="flex items-center gap-2 text-[11px] text-white">
+                <div className={cn('flex items-center gap-2 text-[11px]', headerMetaClass)}>
                   <span>{count}</span>
-                  <span className="text-white">•</span>
-                  <span className="font-medium text-white">{formattedColumnValue}</span>
+                  <span aria-hidden="true">•</span>
+                  <span className={cn('font-medium', headerTextClass)}>{formattedColumnValue}</span>
                 </div>
               </div>
               {(canEditStage || canDeleteStage) && (
@@ -156,7 +228,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                         e.stopPropagation()
                         onAutomation(column.id, column.title)
                       }}
-                      className="rounded-lg p-2 text-yellow-200 hover:bg-muted/70 hover:text-primary"
+                      className={cn('rounded-lg p-2 transition-colors', headerActionClass)}
                       title={ARIA_AUTOMATION}
                       aria-label={ARIA_AUTOMATION}
                     >
@@ -169,7 +241,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                         e.stopPropagation()
                         onDeleteStage(column.id, column.title)
                       }}
-                      className="rounded-lg p-2 text-red-400 hover:bg-muted/70 hover:text-destructive"
+                      className={cn('rounded-lg p-2 transition-colors', headerActionClass)}
                       title={ARIA_DELETE_STAGE_BTN}
                       aria-label={ARIA_DELETE_STAGE_BTN}
                     >

@@ -121,7 +121,7 @@ describe('Verify Email API', () => {
       mockHashToken.mockReturnValue('hashed-token-456')
     })
 
-    it('should successfully verify email and redirect to settings', async () => {
+    it('should successfully verify email and redirect to login success state', async () => {
       const mockRequest = createMockRequest('https://example.com/api/auth/verify-email?token=valid-token')
       const mockUser = {
         id: 'user-123',
@@ -141,7 +141,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://example.com/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://example.com/login?verified=success')
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-123' },
@@ -174,7 +174,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://example.com/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://example.com/login?verified=success')
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-456' },
@@ -309,7 +309,7 @@ describe('Verify Email API', () => {
       const result = await GET(mockRequest)
 
       expect(result.status).toBe(307)
-      expect(result.headers.get('location')).toBe('https://test.example.com/settings?success=Email%20tasdiqlandi')
+      expect(result.headers.get('location')).toBe('https://test.example.com/login?verified=success')
     })
   })
 })

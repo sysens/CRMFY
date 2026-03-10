@@ -6,10 +6,10 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: 1,
   reporter: 'html',
 
   use: {
@@ -20,20 +20,32 @@ export default defineConfig({
 
   projects: [
     {
+      name: 'setup',
+      testMatch: /.*\.setup\.ts/,
+    },
+    {
       name: 'chromium',
+      dependencies: ['setup'],
+      testIgnore: /.*\.setup\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'firefox',
+      dependencies: ['setup'],
+      testIgnore: /.*\.setup\.ts/,
       use: { ...devices['Desktop Firefox'] },
     },
   ],
 
   /* Run local dev server before starting tests */
   webServer: {
-    command: 'bun run dev',
+    command: 'bun run build && bun run start -- --port 3000',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
-    timeout: 180 * 1000,
+    timeout: 300 * 1000,
+    env: {
+      ...process.env,
+      NEXT_DIST_DIR: '.next-e2e',
+    },
   },
 });

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/server/db";
 import { getAuth } from "@/lib/server/auth";
 import { logger } from "@/lib/server/logger";
-import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions";
+import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions";
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
       if (!auth.membership) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
-      if (!(await hasResourceActionForAuth(auth, "analytics", "view"))) {
+      if (!(await canViewAnalyticsForAuth(auth))) {
         return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 });
       }
       const workspaceId = auth.workspace.id;

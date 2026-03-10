@@ -1,7 +1,9 @@
+import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
+import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 
@@ -28,6 +30,74 @@ function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
   return Array.from(candidates)
 }
 
+interface ConversationWhereOptions {
+  workspaceId: string
+  contactId?: string
+  dealId?: string
+  unreadOnly: boolean
+  includeArchived: boolean
+  restrictToCurrentUser: boolean
+  userId?: string
+}
+
+function buildConversationWhere({
+  workspaceId,
+  contactId,
+  dealId,
+  unreadOnly,
+  includeArchived,
+  restrictToCurrentUser,
+  userId,
+}: ConversationWhereOptions): Prisma.ConversationWhereInput {
+  const where: Prisma.ConversationWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    blockedAt: null,
+    ...(includeArchived ? {} : { archivedAt: null }),
+    ...(contactId ? { contactId } : {}),
+    ...(dealId ? { dealId } : {}),
+    ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
+  }
+
+  if (restrictToCurrentUser && userId) {
+    where.OR = [
+      { assignedUserId: userId },
+      {
+        AND: [
+          { assignedUserId: null },
+          { channelAccount: { userId } },
+        ],
+      },
+    ]
+  }
+
+  return where
+}
+
+async function fetchAvailableProviders(where: Prisma.ConversationWhereInput): Promise<string[]> {
+  const providerRows = await prisma.conversation.findMany({
+    where,
+    distinct: ['channelAccountId'],
+    select: {
+      channelAccount: {
+        select: {
+          provider: true,
+        },
+      },
+    },
+  })
+
+  const providers = new Set<string>()
+  for (const row of providerRows) {
+    const provider = row.channelAccount?.provider?.trim().toLowerCase()
+    if (provider) {
+      providers.add(provider)
+    }
+  }
+
+  return Array.from(providers).sort((left, right) => left.localeCompare(right))
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -52,20 +122,32 @@ export async function GET(req: NextRequest) {
 
   const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
   const restrictToCurrentUser = !canViewAllConversations
-
-  const { conversations, nextCursor } = await getCachedConversations(
+  const conversationWhere = buildConversationWhere({
     workspaceId,
-    {
-      contactId,
-      dealId,
-      unreadOnly,
-      includeArchived,
-      userId: restrictToCurrentUser ? auth.user.id : undefined,
-      restrictToCurrentUser: restrictToCurrentUser || undefined,
-    },
-    cursor,
-    limit
-  )
+    contactId,
+    dealId,
+    unreadOnly,
+    includeArchived,
+    restrictToCurrentUser,
+    userId: restrictToCurrentUser ? auth.user.id : undefined,
+  })
+
+  const [{ conversations, nextCursor }, availableProviders] = await Promise.all([
+    getCachedConversations(
+      workspaceId,
+      {
+        contactId,
+        dealId,
+        unreadOnly,
+        includeArchived,
+        userId: restrictToCurrentUser ? auth.user.id : undefined,
+        restrictToCurrentUser: restrictToCurrentUser || undefined,
+      },
+      cursor,
+      limit
+    ),
+    fetchAvailableProviders(conversationWhere),
+  ])
 
   const withStatus = await Promise.all(
     conversations.map(async (c) => {
@@ -99,5 +181,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     conversations: withStatus,
     nextCursor,
+    availableProviders,
   })
 }

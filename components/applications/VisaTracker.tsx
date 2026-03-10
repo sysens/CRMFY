@@ -20,7 +20,23 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
-const fetcher = (url: string) => fetch(url).then(res => res.json())
+interface VisaTrackerResponse {
+  visaApplication: VisaApplication | null
+}
+
+interface ErrorPayload {
+  error?: string
+}
+
+async function fetchVisaApplication(url: string): Promise<VisaTrackerResponse> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({ error: "Viza ma'lumotlari yuklanmadi" }))) as ErrorPayload
+    throw new Error(payload.error || "Viza ma'lumotlari yuklanmadi")
+  }
+
+  return (await response.json()) as VisaTrackerResponse
+}
 
 const STATUS_CONFIG: Record<VisaAppStatus, { label: string; color: string }> = {
   NOT_STARTED: { label: 'Boshlanmagan', color: 'bg-gray-500' },
@@ -62,7 +78,12 @@ interface Props {
 }
 
 export default function VisaTracker({ applicationId }: Props) {
-  const { data, isLoading } = useSWR(`/api/applications/${applicationId}/visa`, fetcher)
+  const {
+    data,
+    error,
+    isLoading,
+    mutate: refreshVisa,
+  } = useSWR<VisaTrackerResponse, Error>(`/api/applications/${applicationId}/visa`, fetchVisaApplication)
   
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
@@ -81,7 +102,7 @@ export default function VisaTracker({ applicationId }: Props) {
     description: '',
   })
 
-  const visaApplication: VisaApplication | null = data?.visaApplication
+  const visaApplication: VisaApplication | null = data?.visaApplication ?? null
 
   const handleCreateVisa = async () => {
     setSaving(true)
@@ -143,6 +164,23 @@ export default function VisaTracker({ applicationId }: Props) {
       <Card>
         <CardContent className="flex items-center justify-center py-8">
           <Loader2 className="w-6 h-6 animate-spin" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (error) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+          <AlertCircle className="h-10 w-10 text-destructive" />
+          <div className="space-y-1">
+            <h3 className="font-medium">Viza ma&apos;lumotlari yuklanmadi</h3>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void refreshVisa()}>
+            Qayta urinish
+          </Button>
         </CardContent>
       </Card>
     )

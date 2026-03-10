@@ -112,6 +112,7 @@ export function InboxPage() {
 
   const {
     conversations,
+    availableProviders,
     loading: conversationsLoading,
     fetchConversations,
     updateConversation,
@@ -122,7 +123,10 @@ export function InboxPage() {
   const {
     messages,
     messagesLoading,
+    hasMoreMessages,
+    loadingOlderMessages,
     fetchMessages,
+    loadOlderMessages,
     addMessage,
     updateMessage,
     replaceMessage,
@@ -163,17 +167,10 @@ export function InboxPage() {
     [filterTemplates, replyText]
   )
 
-  const availableSourceOptions = useMemo(() => {
-    const providers = new Set<string>()
-    for (const conversation of conversations) {
-      const provider = conversation.channel?.provider?.trim().toLowerCase()
-      if (provider) {
-        providers.add(provider)
-      }
-    }
-
-    return Array.from(providers).sort((left, right) => left.localeCompare(right))
-  }, [conversations])
+  const availableSourceOptions = useMemo(
+    () => availableProviders,
+    [availableProviders]
+  )
 
   useEffect(() => {
     if (sourceFilter === 'all') return
@@ -211,24 +208,6 @@ export function InboxPage() {
       }
     }
   }, [])
-
-  useEffect(() => {
-    if (!selectedId) return
-    if (conversations.some((conversation) => conversation.id === selectedId)) return
-    if (conversationsLoading || manualRefreshing) return
-    if (selectedConversationSnapshot?.id === selectedId) return
-
-    selectedIdRef.current = null
-    setSelectedId(null)
-    clearMessages()
-  }, [
-    clearMessages,
-    conversations,
-    conversationsLoading,
-    manualRefreshing,
-    selectedConversationSnapshot,
-    selectedId,
-  ])
 
   useEffect(() => {
     fetchMessagesRef.current = fetchMessages
@@ -736,6 +715,8 @@ export function InboxPage() {
                   conversation={activeConversation}
                   messages={messages}
                   messagesLoading={messagesLoading}
+                  hasMoreMessages={hasMoreMessages}
+                  loadingOlderMessages={loadingOlderMessages}
                   replyText={replyText}
                   sending={sending}
                   showInfo={showInfo}
@@ -744,6 +725,9 @@ export function InboxPage() {
                   attachments={attachments}
                   onReplyChange={setReplyText}
                   onSend={handleSendMessage}
+                  onLoadOlderMessages={() => {
+                    void loadOlderMessages()
+                  }}
                   onToggleInfo={() => setShowInfo(!showInfo)}
                   onLinkClick={() => setShowLinkModal(true)}
                   onCreateLead={() => setShowCreateLeadModal(true)}

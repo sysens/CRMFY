@@ -49,7 +49,6 @@ interface ContactDetailModalProps {
   onClose: () => void;
   onEdit: () => void;
   onArchive: () => void;
-  onUpdated: (contact: Contact) => void;
 }
 
 export function ContactDetailModal({

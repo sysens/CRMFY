@@ -16,23 +16,92 @@ function getClientIp(request: NextRequest): string {
 }
 
 function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
-  if (pathname === '/api/dashboard/stats' || pathname === '/api/me/dashboard-config') {
+  if (
+    pathname === '/api/dashboard/stats' ||
+    pathname === '/api/me/dashboard-config' ||
+    pathname.startsWith('/api/analytics') ||
+    pathname.startsWith('/api/inbox')
+  ) {
     return { limit: 300, windowSeconds: 60 }
   }
   return { limit: 120, windowSeconds: 60 }
+}
+
+function getApiRateLimitBucket(pathname: string): string {
+  if (pathname.startsWith('/api/analytics')) return 'analytics'
+  if (pathname.startsWith('/api/dashboard') || pathname.startsWith('/api/me/dashboard-config')) return 'dashboard'
+  if (pathname.startsWith('/api/inbox')) return 'inbox'
+  if (pathname.startsWith('/api/contacts')) return 'contacts'
+  if (pathname.startsWith('/api/tasks')) return 'tasks'
+  if (pathname.startsWith('/api/deals')) return 'deals'
+  if (pathname.startsWith('/api/leads')) return 'leads'
+  return 'default'
+}
+
+function normalizeOrigin(value: string | undefined): string | null {
+  if (!value) return null
+
+  try {
+    return new URL(value).origin
+  } catch {
+    return null
+  }
+}
+
+function getAllowedApiOrigin(request: NextRequest): string | null {
+  const requestOrigin = request.headers.get('origin')
+  const normalizedRequestOrigin = normalizeOrigin(requestOrigin ?? undefined)
+
+  if (!normalizedRequestOrigin) {
+    return null
+  }
+
+  const allowedOrigins = new Set<string>([
+    request.nextUrl.origin,
+  ])
+
+  const configuredOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => normalizeOrigin(origin.trim()))
+    .filter((origin): origin is string => origin !== null)
+
+  for (const origin of configuredOrigins) {
+    allowedOrigins.add(origin)
+  }
+
+  for (const envName of ['APP_URL', 'NEXT_PUBLIC_APP_URL', 'PUBLIC_APP_URL']) {
+    const origin = normalizeOrigin(process.env[envName])
+    if (origin) {
+      allowedOrigins.add(origin)
+    }
+  }
+
+  if (process.env.NODE_ENV !== 'production') {
+    for (const devOrigin of ['http://localhost:3000', 'http://127.0.0.1:3000']) {
+      allowedOrigins.add(devOrigin)
+    }
+  }
+
+  return allowedOrigins.has(normalizedRequestOrigin) ? normalizedRequestOrigin : null
 }
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
   const method = request.method
+  const isCsrfTokenRoute = pathname === '/api/auth/csrf'
 
   // Handle preflight requests for API routes
   if (method === 'OPTIONS' && pathname.startsWith('/api')) {
+    const allowedOrigin = getAllowedApiOrigin(request)
+    if (!allowedOrigin) {
+      return NextResponse.json({ error: 'Origin not allowed' }, { status: 403 })
+    }
+
     return new NextResponse(null, {
       status: 200,
       headers: {
-        'Access-Control-Allow-Origin': request.headers.get('origin') || '*',
+        'Access-Control-Allow-Origin': allowedOrigin,
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token',
         'Access-Control-Allow-Credentials': 'true',
@@ -52,12 +121,13 @@ export async function proxy(request: NextRequest) {
   
   // CORS headers for API routes
   if (pathname.startsWith('/api')) {
-    const origin = request.headers.get('origin')
-    if (origin) {
-      response.headers.set('Access-Control-Allow-Origin', origin)
+    const allowedOrigin = getAllowedApiOrigin(request)
+    if (allowedOrigin) {
+      response.headers.set('Access-Control-Allow-Origin', allowedOrigin)
       response.headers.set('Access-Control-Allow-Credentials', 'true')
       response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
       response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token')
+      response.headers.set('Vary', 'Origin')
     }
   }
   
@@ -65,11 +135,12 @@ export async function proxy(request: NextRequest) {
   // response.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:;")
 
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
-  if (pathname.startsWith('/api')) {
+  if (pathname.startsWith('/api') && !isCsrfTokenRoute) {
     const ip = getClientIp(request)
     const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
+    const bucket = getApiRateLimitBucket(pathname)
     const { limit, windowSeconds } = getApiRateLimitConfig(pathname)
-    const rl = await checkApiRateLimit(getApiRateLimitId(identifier), limit, windowSeconds)
+    const rl = await checkApiRateLimit(getApiRateLimitId(identifier, bucket), limit, windowSeconds)
     if (!rl.allowed) {
       return NextResponse.json(
         { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
@@ -92,11 +163,9 @@ export async function proxy(request: NextRequest) {
     pathname === '/' || 
     pathname === '/login' || 
     pathname === '/register' ||
-    pathname === '/docs' ||
     pathname === '/privacy-policy' ||
     pathname === '/terms-of-service' ||
     pathname.startsWith('/webforms/') ||
-    pathname === '/api/docs' ||
     pathname.startsWith('/api/integrations/tiktok/callback') ||
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/forgot-password') ||

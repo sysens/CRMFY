@@ -18,6 +18,7 @@ interface RealtimeMessageInput {
 
 const STORAGE_PREFIX = 'inbox:messages:'
 const REALTIME_MESSAGE_MATCH_WINDOW_MS = 2 * 60 * 1000
+const MESSAGE_PAGE_LIMIT = 50
 
 function parseTimestampMs(value: string): number | null {
   const timestamp = Date.parse(value)
@@ -94,16 +95,28 @@ async function messagesFetcher(url: string): Promise<MessagesResponse> {
   return res.json() as Promise<MessagesResponse>
 }
 
+function buildMessagesUrl(conversationId: string, cursor: string | null): string {
+  const nextUrl = new URL(`/api/inbox/conversations/${conversationId}/messages`, 'http://localhost')
+  nextUrl.searchParams.set('limit', String(MESSAGE_PAGE_LIMIT))
+  if (cursor) {
+    nextUrl.searchParams.set('cursor', cursor)
+  }
+  return `${nextUrl.pathname}${nextUrl.search}`
+}
+
 export function useInboxMessages() {
   const [messages, setMessages] = useState<Message[]>([])
   const [messagesLoading, setMessagesLoading] = useState(false)
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const cacheRef = useRef<Record<string, Message[]>>({})
   const messagesRef = useRef<Message[]>([])
   const activeConvIdRef = useRef<string | null>(null)
+  const nextCursorRef = useRef<string | null>(null)
 
   const key = useMemo(
-    () => (activeConvId ? `/api/inbox/conversations/${activeConvId}/messages` : null),
+    () => (activeConvId ? buildMessagesUrl(activeConvId, null) : null),
     [activeConvId]
   )
 
@@ -140,15 +153,17 @@ export function useInboxMessages() {
   }, [])
 
   const syncRemoteCache = useCallback(
-    (convId: string | null, nextMessages: Message[]) => {
+    (convId: string | null, nextMessages: Message[], cursorValue: string | null = nextCursorRef.current) => {
       if (!convId) return
 
       saveCache(convId, nextMessages)
+      nextCursorRef.current = cursorValue
+      setNextCursor(cursorValue)
       void mutate(
         (prev) =>
           prev
-            ? { ...prev, messages: nextMessages }
-            : { messages: nextMessages, nextCursor: null },
+            ? { ...prev, messages: nextMessages, nextCursor: cursorValue }
+            : { messages: nextMessages, nextCursor: cursorValue },
         false
       )
     },
@@ -171,10 +186,12 @@ export function useInboxMessages() {
   useEffect(() => {
     if (!activeConvId || !data?.messages) return
     messagesRef.current = data.messages
+    nextCursorRef.current = data.nextCursor
+    setNextCursor(data.nextCursor)
     saveCache(activeConvId, data.messages)
     setMessages(data.messages)
     setMessagesLoading(false)
-  }, [activeConvId, data?.messages, saveCache])
+  }, [activeConvId, data?.messages, data?.nextCursor, saveCache])
 
   useEffect(() => {
     if (!error) return
@@ -203,6 +220,8 @@ export function useInboxMessages() {
 
       activeConvIdRef.current = convId
       setActiveConvId(convId)
+      nextCursorRef.current = null
+      setNextCursor(null)
       if (hasCachedData && cached) {
         messagesRef.current = cached
         setMessages(cached)
@@ -212,14 +231,22 @@ export function useInboxMessages() {
       if (!opts?.silent && !hasCachedData) setMessagesLoading(true)
 
       try {
-        // Bir xil chatda qolgan bo'lsak, darhol revalidate qilamiz.
         if (currentActiveConvId === convId) {
           const next = await mutate()
           if (next?.messages) {
             messagesRef.current = next.messages
+            nextCursorRef.current = next.nextCursor
+            setNextCursor(next.nextCursor)
             saveCache(convId, next.messages)
             setMessages(next.messages)
           }
+        } else {
+          const next = await messagesFetcher(buildMessagesUrl(convId, null))
+          messagesRef.current = next.messages
+          nextCursorRef.current = next.nextCursor
+          setNextCursor(next.nextCursor)
+          saveCache(convId, next.messages)
+          setMessages(next.messages)
         }
         return { success: true }
       } catch (err) {
@@ -232,6 +259,30 @@ export function useInboxMessages() {
     },
     [loadCache, mutate, saveCache]
   )
+
+  const loadOlderMessages = useCallback(async () => {
+    const convId = activeConvIdRef.current
+    const cursor = nextCursorRef.current
+    if (!convId || !cursor || loadingOlderMessages) {
+      return { success: false }
+    }
+
+    setLoadingOlderMessages(true)
+    try {
+      const page = await messagesFetcher(buildMessagesUrl(convId, cursor))
+      const nextMessages = [...page.messages, ...messagesRef.current]
+      messagesRef.current = nextMessages
+      setMessages(nextMessages)
+      syncRemoteCache(convId, nextMessages, page.nextCursor)
+      return { success: true }
+    } catch (err) {
+      console.warn('[InboxPage] Eski xabarlarni yuklashda xatolik:', err)
+      toast.error("Eski xabarlarni yuklashda xatolik")
+      return { success: false }
+    } finally {
+      setLoadingOlderMessages(false)
+    }
+  }, [loadingOlderMessages, syncRemoteCache])
 
   const addMessage = useCallback(
     (message: Message) => {
@@ -334,16 +385,22 @@ export function useInboxMessages() {
 
   const clearMessages = useCallback(() => {
     activeConvIdRef.current = null
+    nextCursorRef.current = null
     messagesRef.current = []
     setMessages([])
     setActiveConvId(null)
+    setNextCursor(null)
+    setLoadingOlderMessages(false)
     setMessagesLoading(false)
   }, [])
 
   return {
     messages,
     messagesLoading,
+    hasMoreMessages: nextCursor !== null,
+    loadingOlderMessages,
     fetchMessages,
+    loadOlderMessages,
     addMessage,
     addMessages,
     updateMessage,
