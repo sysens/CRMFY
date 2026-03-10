@@ -6,7 +6,6 @@ import { useDealsKanban } from '../hooks/useDealsKanban'
 import { useBulkActions } from '../hooks/useBulkActions'
 import { useStageManagement } from '../hooks/useStageManagement'
 import { useDealDragDrop } from '../hooks/useDealDragDrop'
-import type { DealColumn } from '../types'
 
 interface DealsContextType {
   kanban: ReturnType<typeof useDealsKanban>

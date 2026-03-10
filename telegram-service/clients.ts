@@ -503,7 +503,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 username = user.username || undefined
                 phone = user.phone || undefined
                 statusSnapshot = user.status
-                console.log('✅ [Telegram] User ma\'lumotlari olindi:', { firstName, lastName, username, phone })
+                logger.debug('User info resolved from getEntity', { firstName, lastName, username, phone })
 
                 // Faqat cache'dan avatar – tez yetkazish uchun xabar avval Redis'ga, avatar keyin
                 const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
@@ -584,7 +584,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               username = fallbackUser.username || undefined
               phone = (fallbackUser as Api.User).phone || undefined
               statusSnapshot = (fallbackUser as Api.User).status
-              console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
+              logger.debug('User info resolved from chat fallback', { firstName, lastName, username, phone })
             }
           } else if (fallbackUser) {
             if ((fallbackUser as Api.User).bot) {
@@ -596,7 +596,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             username = fallbackUser.username || undefined
             phone = (fallbackUser as Api.User).phone || undefined
             statusSnapshot = (fallbackUser as Api.User).status
-            console.log('✅ [Telegram] User ma\'lumotlari chat’dan olindi:', { firstName, lastName, username, phone })
+            logger.debug('User info resolved from chat fallback', { firstName, lastName, username, phone })
           }
 
           // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender.
@@ -657,7 +657,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             isOutgoing: out,
           }
           
-          console.log('📤 [Telegram] Redis\'ga xabar jo\'natilmoqda:', {
+          logger.debug('Publishing telegram message to Redis', {
             chatId: effectiveChatId,
             messageId: message.id,
             text: text?.substring(0, 50),

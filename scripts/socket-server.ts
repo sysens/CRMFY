@@ -21,7 +21,6 @@ const redisOptions = redisUrl.startsWith('rediss://') ? {
   }
 } : {}
 
-const redis = new Redis(redisUrl, redisOptions)
 const subRedis = new Redis(redisUrl, redisOptions)
 
 subRedis.subscribe("realtime:events")

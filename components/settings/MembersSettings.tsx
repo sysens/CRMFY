@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
 import { Role } from '@prisma/client'
 import { toast } from 'sonner'
@@ -109,14 +109,126 @@ const MembersSettings = () => {
     [customRoles]
   )
 
-  const showForbiddenToast = (message?: string) => {
+  const showForbiddenToast = useCallback((message?: string) => {
     toast.warning(message || "Sizda bu amalni bajarish huquqi yo'q")
-  }
+  }, [])
 
   const canViewMembers = !!membersPermissions.view || currentUserRole === Role.admin
   const canCreateMembers = !!membersPermissions.create || currentUserRole === Role.admin
   const canEditMembers = !!membersPermissions.edit || currentUserRole === Role.admin
   const canDeleteMembers = !!membersPermissions.delete || currentUserRole === Role.admin
+
+  const loadPermissions = useCallback(async () => {
+    try {
+      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        setMembersPermissions({})
+        return
+      }
+      setMembersPermissions(data.permissions?.members || {})
+    } catch {
+      setMembersPermissions({})
+    }
+  }, [showForbiddenToast])
+
+  const loadCurrentUser = useCallback(async () => {
+    try {
+      const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        setCurrentUserRole(null)
+        return
+      }
+      if (typeof data.workspace?.hasBranches === 'boolean') {
+        setWorkspaceHasBranches(data.workspace.hasBranches)
+      }
+      if (data.membership?.role) {
+        setCurrentUserRole(data.membership.role as Role)
+      }
+    } catch {
+      setCurrentUserRole(null)
+    }
+  }, [showForbiddenToast])
+
+  const loadCustomRoles = useCallback(async () => {
+    try {
+      const res = await fetch('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        return
+      }
+      setCustomRoles(Array.isArray(data.roles) ? data.roles : [])
+    } catch {
+      setCustomRoles([])
+    }
+  }, [showForbiddenToast])
+
+  const loadBranches = useCallback(async () => {
+    if (!workspaceHasBranches) return
+    try {
+      const bRes = await fetch('/api/branches', { credentials: 'include', cache: 'no-store' })
+      const bData = await bRes.json().catch(() => ({}))
+      if (!bRes.ok) {
+        if (bRes.status === 401 || bRes.status === 403) {
+          showForbiddenToast(typeof bData.error === 'string' ? bData.error : undefined)
+        }
+        return
+      }
+      if (bData.branches) setBranches(bData.branches)
+    } catch {
+      setBranches([])
+    }
+  }, [showForbiddenToast, workspaceHasBranches])
+
+  const fetchDeptsForBranch = useCallback(async (branchId: string) => {
+    if (!workspaceHasBranches || branchId === 'none') {
+      setDepartments([])
+      return
+    }
+    try {
+      const res = await fetch(`/api/departments?branchId=${branchId}`, { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        return
+      }
+      if (data.departments) setDepartments(data.departments)
+    } catch {
+      setDepartments([])
+    }
+  }, [showForbiddenToast, workspaceHasBranches])
+
+  const loadMembers = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
+        }
+        throw new Error(data.error || 'Failed to load members')
+      }
+      setMembers(data.members)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load members')
+    } finally {
+      setLoading(false)
+    }
+  }, [showForbiddenToast])
 
   useEffect(() => {
     void Promise.all([loadMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions()])
@@ -147,24 +259,7 @@ const MembersSettings = () => {
       window.removeEventListener('crm:branches-updated', handleUpdate)
       window.removeEventListener('crm:profile-updated', handleProfileUpdate)
     }
-  }, [workspaceHasBranches])
-
-  const loadPermissions = async () => {
-    try {
-      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        setMembersPermissions({})
-        return
-      }
-      setMembersPermissions(data.permissions?.members || {})
-    } catch {
-      setMembersPermissions({})
-    }
-  }
+  }, [fetchDeptsForBranch, loadBranches, loadCurrentUser, loadCustomRoles, loadMembers, loadPermissions, workspaceHasBranches])
 
   useEffect(() => {
     if (workspaceHasBranches) {
@@ -176,102 +271,7 @@ const MembersSettings = () => {
     setDepartments([])
     setInviteBranchId('none')
     setInviteDeptId('none')
-  }, [workspaceHasBranches])
-
-  const loadCurrentUser = async () => {
-    try {
-      const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        setCurrentUserRole(null)
-        return
-      }
-      if (typeof data.workspace?.hasBranches === 'boolean') {
-        setWorkspaceHasBranches(data.workspace.hasBranches)
-      }
-      if (data.membership?.role) {
-        setCurrentUserRole(data.membership.role as Role)
-      }
-    } catch {
-      setCurrentUserRole(null)
-    }
-  }
-
-  const loadCustomRoles = async () => {
-    try {
-      const res = await fetch('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        return
-      }
-      setCustomRoles(Array.isArray(data.roles) ? data.roles : [])
-    } catch {
-      setCustomRoles([])
-    }
-  }
-
-  const loadBranches = async () => {
-    if (!workspaceHasBranches) return
-    try {
-      const bRes = await fetch('/api/branches', { credentials: 'include', cache: 'no-store' })
-      const bData = await bRes.json().catch(() => ({}))
-      if (!bRes.ok) {
-        if (bRes.status === 401 || bRes.status === 403) {
-          showForbiddenToast(typeof bData.error === 'string' ? bData.error : undefined)
-        }
-        return
-      }
-      if (bData.branches) setBranches(bData.branches)
-    } catch {
-      setBranches([])
-    }
-  }
-
-  const fetchDeptsForBranch = async (branchId: string) => {
-    if (!workspaceHasBranches || branchId === 'none') {
-      setDepartments([])
-      return
-    }
-    try {
-      const res = await fetch(`/api/departments?branchId=${branchId}`, { credentials: 'include', cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        return
-      }
-      if (data.departments) setDepartments(data.departments)
-    } catch {
-      setDepartments([])
-    }
-  }
-
-  const loadMembers = async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await fetch('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
-        }
-        throw new Error(data.error || 'Failed to load members')
-      }
-      setMembers(data.members)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load members')
-    } finally {
-      setLoading(false)
-    }
-  }
+  }, [loadBranches, workspaceHasBranches])
 
   const buildRolePayload = (selection: string, newRoleName?: string) => {
     if (selection === 'admin') {

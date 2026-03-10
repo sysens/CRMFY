@@ -1,7 +1,7 @@
 'use client'
 
 import { Loader2 } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { usePipelinesSettings } from './pipelines/usePipelinesSettings'
 import { PipelinesSettingsToolbar } from './pipelines/PipelinesSettingsToolbar'
 import { PipelineSelect } from './pipelines/PipelineSelect'

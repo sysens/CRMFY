@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/server/db"
-import { Prisma } from "@prisma/client"
 import { ManagerStats, SourceStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
 export async function fetchManagerStats(filters: DashboardFilters): Promise<ManagerStats[]> {

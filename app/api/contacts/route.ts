@@ -1,4 +1,5 @@
-import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
+import { TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
+import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -29,21 +30,12 @@ import {
 } from "@/lib/server/entity-preferences"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactService } from "@/lib/server/services/contact/contact.service"
-import { serializeEntityWithCustomFields, serializeEntitiesWithCustomFields } from "@/lib/server/serialization"
+import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
 import { logger } from "@/lib/server/logger"
-import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
-
-type ContactWithRelations = Prisma.ContactGetPayload<{
-  include: {
-    owner: { select: { id: true; name: true; email: true } }
-    leadSource: { select: { id: true; name: true; slug: true } }
-    identities: true
-  }
-}>
 
 async function serializeContact(workspaceId: string, contactId: string) {
   return serializeEntityWithCustomFields(
@@ -83,14 +75,6 @@ async function serializeContact(workspaceId: string, contactId: string) {
         },
       },
     })
-  )
-}
-
-async function serializeContacts(workspaceId: string, contacts: ContactWithRelations[]) {
-  return serializeEntitiesWithCustomFields(
-    CustomFieldEntityType.contact,
-    workspaceId,
-    contacts
   )
 }
 

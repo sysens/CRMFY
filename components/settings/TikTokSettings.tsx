@@ -101,7 +101,7 @@ export function TikTokSettings() {
       }
 
       setStatusData({ accounts: [] })
-    } catch (error) {
+    } catch {
       setErrorMessage("TikTok uzishda xatolik")
     } finally {
       setDisconnecting(false)

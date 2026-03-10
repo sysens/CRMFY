@@ -45,8 +45,14 @@ export function useCreateDealForm() {
   )
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
-  const faculties = selectedUniversityDetails?.faculties ?? []
-  const programs = selectedUniversityDetails?.programs ?? []
+  const faculties = useMemo(
+    () => selectedUniversityDetails?.faculties ?? [],
+    [selectedUniversityDetails?.faculties]
+  )
+  const programs = useMemo(
+    () => selectedUniversityDetails?.programs ?? [],
+    [selectedUniversityDetails?.programs]
+  )
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true

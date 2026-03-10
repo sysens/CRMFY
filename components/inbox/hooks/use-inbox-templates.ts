@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import useSWR from 'swr'
 
 import type { Template } from '@/lib/types/inbox'
@@ -21,7 +21,7 @@ export function useInboxTemplates() {
     dedupingInterval: 10_000,
   })
 
-  const templates = data?.templates ?? []
+  const templates = useMemo(() => data?.templates ?? [], [data?.templates])
 
   const fetchTemplates = useCallback(() => {
     void mutate()

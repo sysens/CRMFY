@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 
 import {
@@ -105,17 +105,16 @@ export function CreateUniversityDialog({
     () => facultyOptions.map((faculty) => ({ value: faculty, label: faculty })),
     [facultyOptions]
   )
-  const editingProgram =
-    editingProgramIndex === null ? null : (programs[editingProgramIndex] ?? null)
-
-  useEffect(() => {
-    setPrograms((current) =>
-      current.map((program) => ({
+  const normalizedPrograms = useMemo(
+    () =>
+      programs.map((program) => ({
         ...program,
         degrees: normalizeDegreeSelection(program.degrees, fallbackDegreeName),
-      }))
-    )
-  }, [fallbackDegreeName])
+      })),
+    [fallbackDegreeName, programs]
+  )
+  const editingProgram =
+    editingProgramIndex === null ? null : (normalizedPrograms[editingProgramIndex] ?? null)
 
   const resetForm = () => {
     setName('')
@@ -195,7 +194,7 @@ export function CreateUniversityDialog({
       description: description.trim() || null,
       isActive,
       faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
-      programs: flattenProgramGroupsForCreate(programs).map((program) => ({
+      programs: flattenProgramGroupsForCreate(normalizedPrograms).map((program) => ({
         ...program,
         currency: normalizeCurrencyForStorage(program.currency),
       })),
@@ -398,13 +397,13 @@ export function CreateUniversityDialog({
                   </div>
                 </CardHeader>
                 <CardContent className="pt-6">
-                  {programs.length === 0 ? (
+                  {normalizedPrograms.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
                       Hozircha dastur qo&apos;shilmagan. Yuqoridagi tugma orqali dastur qo&apos;shing.
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {programs.map((program, index) => (
+                      {normalizedPrograms.map((program, index) => (
                         <ProgramGroupCard
                           key={`${program.name}-${program.degrees.join('-')}-${index}`}
                           program={program}

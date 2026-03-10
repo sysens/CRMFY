@@ -58,12 +58,13 @@ interface CreateDealModalProps {
 
 export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: CreateDealModalProps) {
   const form = useCreateDealForm()
+  const { stageId, setStageId } = form
 
   useEffect(() => {
-    if (stages[0]?.id && !form.stageId) {
-      form.setStageId(stages[0].id)
+    if (stages[0]?.id && !stageId) {
+      setStageId(stages[0].id)
     }
-  }, [stages, form.stageId, form.setStageId])
+  }, [setStageId, stageId, stages])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

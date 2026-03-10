@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 
@@ -110,22 +110,10 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
     refreshWhenHidden: false,
     refreshWhenOffline: false,
   })
-  const [hasInitialized, setHasInitialized] = useState(false)
-  const [statusHydrated, setStatusHydrated] = useState(false)
+  const hydratedStatusKeyRef = useRef<string | null>(null)
 
-  useEffect(() => {
-    setStatusHydrated(false)
-  }, [key])
-
-  useEffect(() => {
-    if (hasInitialized) return
-    if (data || error) {
-      setHasInitialized(true)
-    }
-  }, [data, error, hasInitialized])
-
-  const conversations = data?.conversations ?? []
-  const availableProviders = data?.availableProviders ?? []
+  const conversations = useMemo(() => data?.conversations ?? [], [data?.conversations])
+  const availableProviders = useMemo(() => data?.availableProviders ?? [], [data?.availableProviders])
 
   const fetchConversations = useCallback(
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
@@ -145,12 +133,12 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
   )
 
   useEffect(() => {
-    if (statusHydrated) return
     if (!data) return
+    if (hydratedStatusKeyRef.current === key) return
 
-    setStatusHydrated(true)
+    hydratedStatusKeyRef.current = key
     void fetchConversations({ silent: true, includeStatus: true })
-  }, [data, fetchConversations, statusHydrated])
+  }, [data, fetchConversations, key])
 
   const updateConversation = useCallback(
     (id: string, update: Partial<Conversation>) => {
@@ -257,7 +245,7 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
     conversations,
     availableProviders,
     // Loader faqat birinchi ochilganda ko'rinadi, background sync paytida emas.
-    loading: !hasInitialized && isLoading,
+    loading: !data && !error && isLoading,
     fetchConversations,
     updateConversation,
     applyRealtimeMessage,

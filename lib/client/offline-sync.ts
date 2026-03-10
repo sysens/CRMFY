@@ -5,6 +5,8 @@
  * Tracks pending updates when the browser is offline and syncs them when online.
  */
 
+import { logger } from '@/lib/utils/logger';
+
 interface PendingUpdate {
   id: string;
   url: string;
@@ -40,7 +42,7 @@ export async function syncPendingUpdates() {
   const updates = getPendingUpdates();
   if (updates.length === 0) return;
 
-  console.log(`Syncing ${updates.length} pending updates...`);
+  logger.info(`Syncing ${updates.length} pending updates...`);
 
   const remainingUpdates: PendingUpdate[] = [];
 
@@ -58,7 +60,7 @@ export async function syncPendingUpdates() {
         throw new Error(`Failed to sync update: ${response.statusText}`);
       }
     } catch (error) {
-      console.error('Error syncing update:', error);
+      logger.error('Error syncing update', error);
       remainingUpdates.push(update);
     }
   }

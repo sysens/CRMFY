@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Copy, Loader2, Plus, RefreshCw, Save, Trash, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -109,37 +109,7 @@ const WebformsSettings = () => {
     return pipeline?.stages ?? []
   }, [pipelines, builder.pipelineId])
 
-  useEffect(() => {
-    void loadInitial()
-  }, [])
-
-  useEffect(() => {
-    if (!builder.pipelineId && pipelines.length > 0) {
-      const first = pipelines[0]
-      setBuilder((prev) => ({ ...prev, pipelineId: first.id, stageId: first.stages[0]?.id || "" }))
-    }
-  }, [pipelines])
-
-  useEffect(() => {
-    const pipeline = pipelines.find((p) => p.id === builder.pipelineId)
-    if (!pipeline) return
-    const hasStage = pipeline.stages.some((s) => s.id === builder.stageId)
-    if (!hasStage) {
-      setBuilder((prev) => ({ ...prev, stageId: pipeline.stages[0]?.id || "" }))
-    }
-  }, [builder.pipelineId, pipelines])
-
-  const loadInitial = async () => {
-    setLoading(true)
-    setEnvError(null)
-    try {
-      await Promise.all([loadPipelines(), loadWebforms()])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loadPipelines = async () => {
+  const loadPipelines = useCallback(async () => {
     try {
       const res = await fetch("/api/pipelines")
       const body = await res.json().catch(() => ({}))
@@ -148,9 +118,9 @@ const WebformsSettings = () => {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load pipelines")
     }
-  }
+  }, [])
 
-  const loadWebforms = async () => {
+  const loadWebforms = useCallback(async () => {
     setRefreshing(true)
     setError(null)
     setEnvError(null)
@@ -164,7 +134,37 @@ const WebformsSettings = () => {
     } finally {
       setRefreshing(false)
     }
-  }
+  }, [])
+
+  const loadInitial = useCallback(async () => {
+    setLoading(true)
+    setEnvError(null)
+    try {
+      await Promise.all([loadPipelines(), loadWebforms()])
+    } finally {
+      setLoading(false)
+    }
+  }, [loadPipelines, loadWebforms])
+
+  useEffect(() => {
+    void loadInitial()
+  }, [loadInitial])
+
+  useEffect(() => {
+    if (!builder.pipelineId && pipelines.length > 0) {
+      const first = pipelines[0]
+      setBuilder((prev) => ({ ...prev, pipelineId: first.id, stageId: first.stages[0]?.id || "" }))
+    }
+  }, [builder.pipelineId, pipelines])
+
+  useEffect(() => {
+    const pipeline = pipelines.find((p) => p.id === builder.pipelineId)
+    if (!pipeline) return
+    const hasStage = pipeline.stages.some((s) => s.id === builder.stageId)
+    if (!hasStage) {
+      setBuilder((prev) => ({ ...prev, stageId: pipeline.stages[0]?.id || "" }))
+    }
+  }, [builder.pipelineId, builder.stageId, pipelines])
 
   const fetchDetail = async (id: string) => {
     setLoadingDetailId(id)

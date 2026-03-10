@@ -16,9 +16,7 @@ import {
   MIN_LOADING_DURATION_MS,
   SUCCESS_REDIRECT_DELAY_MS,
   DEFAULT_RETRY_AFTER_SECONDS,
-  DEFAULT_RETURN_URL,
-  ADMIN_RETURN_URL,
-  ERROR_AUTO_DISMISS_TIME_MS
+  DEFAULT_RETURN_URL
 } from '../constants'
 
 const loginSchema = z.object({
@@ -86,7 +84,7 @@ export function useLoginSubmit({
     if (error) {
       try {
         await navigator.clipboard.writeText(error)
-      } catch (err) {
+      } catch {
         // Silently fail
       }
     }
@@ -97,7 +95,7 @@ export function useLoginSubmit({
     if (error) {
       errorDismissTimer.current = setTimeout(() => {
         setError(null)
-      }, 15000) // 15 seconds for screen readers (not using constant to avoid import)
+      }, 15000)
     }
 
     return () => {

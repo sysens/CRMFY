@@ -64,7 +64,6 @@ const SENTRY_MAX_EVENTS_PER_WINDOW = 10
 function shouldSendToSentry(queueName: string): boolean {
   const now = Date.now()
   const key = `dlq:${queueName}`
-  const lastCount = sentryRateLimiter.get(key) || 0
   
   // Reset counter if window expired
   const windowStart = Math.floor(now / SENTRY_RATE_LIMIT_WINDOW) * SENTRY_RATE_LIMIT_WINDOW

@@ -270,7 +270,7 @@ export function BulkActionsBar({
   onClearSelection,
   actions = [],
 }: BulkActionsBarProps) {
-  const { confirm, showUndo } = useConfirm()
+  const { confirm } = useConfirm()
   const [isLoading, setIsLoading] = useState(false)
 
   if (selectedCount === 0) return null

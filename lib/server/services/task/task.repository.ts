@@ -1,6 +1,5 @@
-import { Prisma, Task } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { TaskFilters } from "./task.types"
 
 const TASK_LIST_SELECT = {
   id: true,

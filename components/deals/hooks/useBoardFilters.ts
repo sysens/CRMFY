@@ -1,7 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useMemo, useState } from 'react'
 import type { Deal, DealColumn } from '../types'
 
 interface UseBoardFiltersOptions {

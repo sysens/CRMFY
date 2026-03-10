@@ -1,7 +1,6 @@
 'use client'
 
 import { useMemo } from 'react'
-import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 
 export type StudentCountTier = 'trivial' | 'easy' | 'moderate' | 'complex'

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,17 +31,35 @@ export function EditProgramDialog({
   onSubmit,
   onDelete,
 }: EditProgramDialogProps) {
-  const [degree, setDegree] = useState(program?.degree ?? (DEGREE_OPTIONS[0]?.label ?? 'Bakalavr'))
-  const [currency, setCurrency] = useState(currencyToSelectValue(program?.currency ?? 'USD'))
-
-  useEffect(() => {
-    if (program) {
-      setDegree(program.degree)
-      setCurrency(currencyToSelectValue(program.currency))
-    }
-  }, [program])
-
   if (!university || !program) return null
+
+  return (
+    <EditProgramDialogContent
+      key={`${university.id}:${program.id}:${program.degree}:${program.currency}`}
+      university={university}
+      program={program}
+      onOpenChange={onOpenChange}
+      onSubmit={onSubmit}
+      onDelete={onDelete}
+    />
+  )
+}
+
+function EditProgramDialogContent({
+  university,
+  program,
+  onOpenChange,
+  onSubmit,
+  onDelete,
+}: {
+  university: University
+  program: Program
+  onOpenChange: (open: boolean) => void
+  onSubmit: (universityId: string, programId: string, formData: FormData) => Promise<boolean>
+  onDelete: (universityId: string, programId: string, onSuccess?: () => void) => void
+}) {
+  const [degree, setDegree] = useState(program.degree ?? (DEGREE_OPTIONS[0]?.label ?? 'Bakalavr'))
+  const [currency, setCurrency] = useState(currencyToSelectValue(program.currency ?? 'USD'))
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()

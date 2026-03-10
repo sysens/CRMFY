@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { usePusher } from './use-pusher'
 import type {
   MessageReceivedEvent,
@@ -43,7 +43,6 @@ export function useRealtime(workspaceId: string | undefined, options: UseRealtim
     onNotification,
     onConversationUpdated,
     onDealUpdated,
-    onContactUpdated,
     enabled = true
   } = options
 
@@ -89,7 +88,7 @@ export function useRealtime(workspaceId: string | undefined, options: UseRealtim
     onConversationUpdated?.(event)
   }, [onConversationUpdated])
 
-  const { isConnected, reconnect, state, error } = usePusher({
+  const { isConnected, reconnect } = usePusher({
     workspaceId: workspaceId || null,
     onMessage: handlePusherMessage,
     onDealUpdate: handlePusherDealUpdate,

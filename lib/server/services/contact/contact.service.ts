@@ -145,8 +145,11 @@ export class ContactService {
 
   async update(id: string, workspaceId: string, data: Partial<ContactCreateInput>) {
     const { customFields, identities, ...updateData } = data
+    void customFields
+    void identities
+    const contactUpdateData: Prisma.ContactUpdateInput = { ...updateData }
 
-    const contact = await repo.updateContact(id, workspaceId, updateData)
+    const contact = await repo.updateContact(id, workspaceId, contactUpdateData)
 
     await cache.del(`contact:${id}`)
     await invalidateEntityCache("contacts", workspaceId)

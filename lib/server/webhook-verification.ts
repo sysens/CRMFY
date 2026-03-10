@@ -11,7 +11,7 @@ export function verifyMetaSignature(payload: string, signature: string, secret: 
   
   try {
     return crypto.timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(digest, "hex"))
-  } catch (e) {
+  } catch {
     return false
   }
 }

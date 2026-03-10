@@ -12,8 +12,6 @@ import { Upload, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import {
-  FileTypeSelector,
-  CheckTypeSelector,
   FileUploadZone,
   ErrorAlert,
   SuccessResult,

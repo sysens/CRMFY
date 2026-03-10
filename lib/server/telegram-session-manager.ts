@@ -168,7 +168,7 @@ export class SessionManager {
     }
   }
   
-  private async refreshSession(channelAccountId: string, workspaceId: string) {
+  private async refreshSession(channelAccountId: string, _workspaceId: string) {
     try {
       // Get session from database
       const session = await prisma.telegramSession.findUnique({

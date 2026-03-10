@@ -1,4 +1,4 @@
-import { Stage, StageType } from "@prisma/client"
+import { StageType } from "@prisma/client"
 
 export interface StageFilters {
   workspaceId: string

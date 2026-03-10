@@ -59,27 +59,8 @@ async function fetchWorkflowList(url: string): Promise<WorkflowListResponse> {
   return (await response.json()) as WorkflowListResponse
 }
 
-const triggerTypeValues = [
-  'deal_created',
-  'deal_stage_changed',
-  'lead_created',
-  'application_status_changed',
-  'visa_status_changed',
-  'deadline_approaching',
-] as const
-
-const nodeTypeValues = [
-  'send_email',
-  'send_notification',
-  'send_telegram',
-  'wait',
-  'condition',
-  'assign_user',
-  'update_status',
-] as const
-
-type TriggerType = (typeof triggerTypeValues)[number]
-type WorkflowNodeType = (typeof nodeTypeValues)[number]
+type TriggerType = (typeof TRIGGER_TYPES)[number]['value']
+type WorkflowNodeType = (typeof NODE_TYPES)[number]['value']
 
 interface WorkflowNode {
   id: string

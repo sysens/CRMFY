@@ -5,14 +5,11 @@ import {
   History, 
   PlusCircle, 
   MessageSquare, 
-  UserPlus, 
   ArrowRight, 
   Clock, 
   Loader2,
-  CheckCircle2,
-  AlertCircle
+  CheckCircle2
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
 interface TimelinePayload {
   body?: string

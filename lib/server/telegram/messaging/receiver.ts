@@ -128,17 +128,20 @@ export async function handleIncomingTelegramMessage(
   } = data
   const processingStartedAt = Date.now()
 
-  console.log('📥 [CRM] Telegram xabar qabul qilindi:', {
-    chatId,
-    messageId,
-    text: text?.substring(0, 50),
-    fromId,
-    firstName,
-    lastName,
-    username,
-    phone,
-    avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
-  })
+  logger.info(
+    {
+      chatId,
+      messageId,
+      text: text?.substring(0, 50),
+      fromId,
+      firstName,
+      lastName,
+      username,
+      phone,
+      avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
+    },
+    'Telegram xabar qabul qilindi'
+  )
 
   // Acquire distributed lock to prevent duplicate processing
   const lockKey = withTelegramPrefix(`lock:telegram:message:${workspaceId}:${messageId}`)
@@ -347,14 +350,17 @@ export async function handleIncomingTelegramMessage(
     }
 
     // Kiruvchi xabar – contact = yuboruvchi (Nazokat), direction 'in'
-    console.log('👤 [CRM] Contact yaratish/yangilash:', {
-      chatId,
-      firstName,
-      lastName,
-      username,
-      phone,
-      avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
-    })
+    logger.debug(
+      {
+        chatId,
+        firstName,
+        lastName,
+        username,
+        phone,
+        avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
+      },
+      'Telegram contact yaratish yoki yangilash boshlandi'
+    )
 
     const contactId = await getOrCreateContact(
       workspaceId,
@@ -720,11 +726,14 @@ async function getOrCreateContact(
       select: { name: true, avatarUrl: true, phone: true },
     })
 
-    console.log('🔄 [CRM] Mavjud contact topildi:', {
-      contactId: existingIdentity.contactId,
-      currentName: contact?.name,
-      currentAvatar: contact?.avatarUrl ? 'mavjud' : 'yo\'q',
-    })
+    logger.debug(
+      {
+        contactId: existingIdentity.contactId,
+        currentName: contact?.name,
+        currentAvatar: contact?.avatarUrl ? 'mavjud' : 'yo\'q',
+      },
+      'Mavjud Telegram contact topildi'
+    )
 
     const nextName = buildTelegramContactName(chatId, info)
     const updateData: { name?: string; avatarUrl?: string; phone?: string } = {}
@@ -746,11 +755,11 @@ async function getOrCreateContact(
         shouldReplaceSelfProfileName
       if (shouldReplaceName && nextName !== contact.name) {
         updateData.name = nextName
-        console.log('✏️ [CRM] Contact name yangilanadi:', { old: contact.name, new: nextName })
+        logger.debug({ old: contact.name, new: nextName }, 'Telegram contact name yangilanadi')
       }
     } else if (contact && nextName) {
       updateData.name = nextName
-      console.log('✏️ [CRM] Contact name o\'rnatiladi:', nextName)
+      logger.debug({ nextName }, 'Telegram contact name o‘rnatiladi')
     }
 
     if (contact && (!contact.avatarUrl || shouldReplaceSelfProfileName)) {
@@ -762,7 +771,7 @@ async function getOrCreateContact(
       )
       if (resolvedAvatarUrl && resolvedAvatarUrl !== contact.avatarUrl) {
         updateData.avatarUrl = resolvedAvatarUrl
-        console.log('📷 [CRM] Avatar yangilanadi:', resolvedAvatarUrl)
+        logger.debug({ resolvedAvatarUrl }, 'Telegram avatar yangilanadi')
       }
     }
 
@@ -777,14 +786,14 @@ async function getOrCreateContact(
     }
 
     if (Object.keys(updateData).length > 0) {
-      console.log('💾 [CRM] Contact yangilanmoqda:', updateData)
+      logger.debug({ updateData }, 'Telegram contact yangilanmoqda')
       await prisma.contact.update({
         where: { id: existingIdentity.contactId },
         data: updateData,
       })
-      console.log('✅ [CRM] Contact yangilandi')
+      logger.debug({ contactId: existingIdentity.contactId }, 'Telegram contact yangilandi')
     } else {
-      console.log('ℹ️ [CRM] Contact yangilash kerak emas')
+      logger.debug({ contactId: existingIdentity.contactId }, 'Telegram contactni yangilash shart emas')
     }
 
     const identityUpdate: { username?: string; phone?: string; firstName?: string; lastName?: string } = {}
@@ -834,15 +843,18 @@ async function getOrCreateContact(
     isHistory
   )
   
-  console.log('🆕 [CRM] Yangi contact yaratilmoqda:', {
-    chatId,
-    name: contactName,
-    firstName: info.firstName,
-    lastName: info.lastName,
-    username: info.username,
-    phone: info.phone,
-    avatarUrl: resolvedAvatarUrl ? 'mavjud' : 'yo\'q',
-  })
+  logger.debug(
+    {
+      chatId,
+      name: contactName,
+      firstName: info.firstName,
+      lastName: info.lastName,
+      username: info.username,
+      phone: info.phone,
+      avatarUrl: resolvedAvatarUrl ? 'mavjud' : 'yo\'q',
+    },
+    'Yangi Telegram contact yaratilmoqda'
+  )
 
   const phoneOwner = info.phone
     ? await prisma.contact.findFirst({
@@ -864,11 +876,14 @@ async function getOrCreateContact(
     },
   })
   
-  console.log('✅ [CRM] Contact yaratildi:', {
-    contactId: contact.id,
-    name: contact.name,
-    avatarUrl: contact.avatarUrl ? 'mavjud' : 'yo\'q',
-  })
+  logger.debug(
+    {
+      contactId: contact.id,
+      name: contact.name,
+      avatarUrl: contact.avatarUrl ? 'mavjud' : 'yo\'q',
+    },
+    'Telegram contact yaratildi'
+  )
 
   // Create contact identity
   const identityPhone = info.phone

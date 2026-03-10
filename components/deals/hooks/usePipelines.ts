@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import useSWR from 'swr'
 import { useSearchParams, useRouter, usePathname } from 'next/navigation'
 import { api } from '@/lib/client/api'
@@ -30,26 +30,28 @@ export function usePipelines(): UsePipelinesReturn {
     shouldRetryOnError: false,
   })
 
-  const pipelines = data?.pipelines ?? []
-  const [activePipelineId, setActivePipelineIdState] = useState<string | null>(null)
+  const pipelines = useMemo(() => data?.pipelines ?? [], [data?.pipelines])
+  const [preferredPipelineId, setPreferredPipelineId] = useState<string | null>(null)
 
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
   const urlPipelineId = searchParams?.get('pipelineId')
 
-  useEffect(() => {
-    if (!pipelines.length) return
-    setActivePipelineIdState((prev) => {
-      if (urlPipelineId && pipelines.some((p) => p.id === urlPipelineId)) return urlPipelineId
-      if (prev && pipelines.some((p) => p.id === prev)) return prev
-      return pipelines[0].id
-    })
-  }, [pipelines, urlPipelineId])
+  const activePipelineId = useMemo(() => {
+    if (!pipelines.length) return null
+    if (urlPipelineId && pipelines.some((pipeline) => pipeline.id === urlPipelineId)) {
+      return urlPipelineId
+    }
+    if (preferredPipelineId && pipelines.some((pipeline) => pipeline.id === preferredPipelineId)) {
+      return preferredPipelineId
+    }
+    return pipelines[0].id
+  }, [pipelines, preferredPipelineId, urlPipelineId])
 
   const setActivePipelineId = useCallback(
     (id: string) => {
-      setActivePipelineIdState(id)
+      setPreferredPipelineId(id)
       const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.set('pipelineId', id)
       router.replace(`${pathname ?? '/deals'}?${params.toString()}`)

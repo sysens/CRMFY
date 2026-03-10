@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from './ui/textarea';
-import { cn } from '@/lib/utils';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
 interface Note {

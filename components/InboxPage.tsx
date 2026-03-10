@@ -189,7 +189,7 @@ export function InboxPage() {
       const query = searchQuery.toLowerCase()
       return name.includes(query) || deal.includes(query)
     })
-  }, [conversations, searchQuery, sourceFilter, unreadOnly])
+  }, [conversations, searchQuery, sourceFilter])
 
   const unreadConversationCount = useMemo(
     () => searchableConversations.filter((item) => item.unreadCount > 0).length,

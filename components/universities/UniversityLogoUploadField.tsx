@@ -15,11 +15,6 @@ interface UniversityLogoUploadFieldProps {
   onChange: (value: string) => void
 }
 
-function getLogoFileLabel(url: string) {
-  const lastSegment = url.split('/').pop()
-  return lastSegment && lastSegment.trim() ? decodeURIComponent(lastSegment) : 'logo'
-}
-
 export function UniversityLogoUploadField({
   id,
   value,

@@ -6,7 +6,6 @@
 
 import { getPublisher } from '../redis/publisher'
 import { redis } from '../../redis'
-import { telegramChannels } from '../config/channels'
 import { TIMEOUT, CACHE_TTL } from '../config/constants'
 import { TelegramConnectionError, TelegramTimeoutError } from '../errors/telegram-errors'
 import { logger } from '../../logger'

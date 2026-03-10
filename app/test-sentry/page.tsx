@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 export default function TestSentryPage() {
   const handleClick = () => {
-    console.log("Sending test error to Sentry...")
     Sentry.captureException(new Error("Manual test error from button"))
     toast.success("Xato Sentry'ga yuborildi")
   }

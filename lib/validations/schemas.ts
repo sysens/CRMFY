@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { Provider, CustomFieldEntityType, Role } from "@prisma/client"
+import { Provider } from "@prisma/client"
 
 const Priority = {
   LOW: "LOW",

@@ -1,4 +1,3 @@
-import { Provider, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAppUrlBase } from "@/lib/server/app-url"

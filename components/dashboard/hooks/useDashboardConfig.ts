@@ -69,7 +69,7 @@ export function useDashboardConfig() {
         if (!options?.silent) {
           toast.success('Dashboard ko\'rinishi saqlandi')
         }
-      } catch (error) {
+      } catch {
         if (!options?.silent) {
           toast.error('Dashboard ko\'rinishini saqlashda xatolik')
         }

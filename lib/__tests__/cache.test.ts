@@ -55,7 +55,6 @@ const mockRedisGet = redis.get as unknown as MockFunction<string | null>
 const mockRedisSet = redis.set as unknown as MockFunction<string | 'OK' | null>
 const mockRedisDel = redis.del as unknown as MockFunction<number>
 const mockRedisScan = redis.scan as unknown as MockFunction<[string, string[]]>
-const mockRedisSadd = redis.sadd as unknown as MockFunction<number>
 const mockRedisSmembers = redis.smembers as unknown as MockFunction<string[]>
 
 describe('Cache', () => {

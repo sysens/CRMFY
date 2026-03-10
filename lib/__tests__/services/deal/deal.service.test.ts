@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { prisma } from "@/lib/server/db"
-import type { Deal, Stage, Pipeline } from "@prisma/client"
+import type { Deal, Stage } from "@prisma/client"
 
 interface MockDeal {
   id: string
@@ -70,8 +70,6 @@ const mockPrismaDealUpdate = vi.mocked(prisma.deal.update)
 const mockPrismaDealCount = vi.mocked(prisma.deal.count)
 const mockPrismaDealGroupBy = vi.mocked(prisma.deal.groupBy)
 const mockPrismaStageFindFirst = vi.mocked(prisma.stage.findFirst)
-const mockPrismaPipelineFindFirst = vi.mocked(prisma.pipeline.findFirst)
-
 describe("Deal Service", () => {
   beforeEach(() => {
     vi.clearAllMocks()

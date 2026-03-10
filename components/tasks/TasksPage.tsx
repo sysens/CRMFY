@@ -7,7 +7,7 @@
 
 'use client'
 
-import React, { useEffect, useMemo, useState, useCallback } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -87,11 +87,6 @@ const TasksPageInner = () => {
     setColumns
   })
 
-  // Clear selection when view changes
-  useEffect(() => {
-    setSelectedTaskIds([])
-  }, [view]) // Fixed: Removed setSelectedTaskIds from dependencies to prevent memory leak
-
   // Keyboard shortcuts
   useEffect(() => {
     // SSR safe check
@@ -142,6 +137,11 @@ const TasksPageInner = () => {
   const totalTasks = filteredColumns.reduce((sum, c) => sum + c.tasks.length, 0)
 
   // Handlers
+  const handleViewChange = useCallback((nextView: TaskView) => {
+    setSelectedTaskIds([])
+    setView(nextView)
+  }, [setSelectedTaskIds])
+
   const handleCreateSubmit = useCallback(async (e: React.FormEvent) => {
     await handleCreate(e, async () => {
       setShowCreate(false)
@@ -158,7 +158,7 @@ const TasksPageInner = () => {
     >
       <TaskHeader
         view={view}
-        setView={setView}
+        setView={handleViewChange}
         filterText={filterText}
         setFilterText={setFilterText}
         totalTasks={totalTasks}
@@ -241,20 +241,6 @@ const TasksPageInner = () => {
 }
 
 export const TasksPage = () => {
-  const [isMounted, setIsMounted] = useState(false)
-
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
-
-  if (!isMounted) {
-    return (
-      <Card className="h-full flex flex-col overflow-visible border-border">
-        <TaskColumnsSkeletonLoader view="day" />
-      </Card>
-    )
-  }
-
   return (
     <React.Suspense fallback={<Card className="h-full flex flex-col overflow-visible border-border"><TaskColumnsSkeletonLoader view="day" /></Card>}>
       <TaskErrorBoundary>

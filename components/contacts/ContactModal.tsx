@@ -129,7 +129,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
   const isUniversityServiceType = selectedServiceTypeKey === 'university';
   const faculties = selectedUniversityDetails?.faculties ?? [];
-  const programs = selectedUniversityDetails?.programs ?? [];
+  const programs = useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails]);
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs]);
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true;

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState, useCallback } from "react"
-import { Loader2, Phone, Key, Send, Check, X } from "lucide-react"
+import { Loader2, Send, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
@@ -96,80 +96,18 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [channelAccountId, setChannelAccountId] = useState<string | null>(null)
 
   const [phone, setPhone] = useState("")
-  const [name, setName] = useState("Telegram Account")
+  const name = "Telegram Account"
   const [code, setCode] = useState("")
   const [password, setPassword] = useState("")
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
-
-  const handleSessionTerminated = useCallback((accountId?: string | null) => {
-    setAccount(null)
-    setTelegramSession(null)
-    setConnectedUser(null)
-    setIsOnline(false)
-    setStep("idle")
-    setChannelAccountId(null)
-    const resolvedAccountId = accountId ?? channelAccountId ?? account?.id ?? "active"
-    showSessionNotification({
-      key: `telegram-session-terminated:${resolvedAccountId}`,
-      type: "error",
-      title: "Telegram uzildi",
-      description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
-    })
-  }, [account?.id, channelAccountId])
-
-  usePusher({
-    workspaceId: workspaceId || null,
-    enabled: !!workspaceId,
-  })
-
-  useEffect(() => {
-    if (!workspaceId) return
-
-    const handlePusherEvent = (event: CustomEvent<{ channelAccountId: string; reason: string }>) => {
-      const currentAccountId = channelAccountId ?? account?.id ?? null
-      if (!event.detail?.channelAccountId || !currentAccountId) return
-      if (event.detail.channelAccountId !== currentAccountId) return
-      if (event.detail?.reason === "session_revoked") {
-        handleSessionTerminated(event.detail.channelAccountId)
-      }
-    }
-
-    window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
-    return () => {
-      window.removeEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
-    }
-  }, [workspaceId, handleSessionTerminated, channelAccountId, account?.id])
-
-  useEffect(() => {
-    void loadStatus()
-  }, [workspaceId])
-
-  useEffect(() => {
-    if (!waitSeconds || waitSeconds <= 0) return
-    const interval = setInterval(() => {
-      setWaitSeconds((current) => (current && current > 1 ? current - 1 : null))
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [waitSeconds])
-
-  useEffect(() => {
-    if (!suppressRealtimeWarningUntil) return
-    const remainingMs = suppressRealtimeWarningUntil - Date.now()
-    if (remainingMs <= 0) {
-      setSuppressRealtimeWarningUntil(null)
-      return
-    }
-
-    const timeoutId = setTimeout(() => setSuppressRealtimeWarningUntil(null), remainingMs)
-    return () => clearTimeout(timeoutId)
-  }, [suppressRealtimeWarningUntil])
-
   const isRealtimeWarningSuppressed =
     suppressRealtimeWarningUntil !== null && suppressRealtimeWarningUntil > Date.now()
 
-  const loadStatus = async () => {
+  const loadStatus = useCallback(async () => {
+    if (!workspaceId) return
+
     setError(null)
     setLoading(true)
     try {
@@ -229,7 +167,70 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     } finally {
       setLoading(false)
     }
-  }
+  }, [isRealtimeWarningSuppressed, workspaceId])
+
+  const handleSessionTerminated = useCallback((accountId?: string | null) => {
+    setAccount(null)
+    setTelegramSession(null)
+    setConnectedUser(null)
+    setIsOnline(false)
+    setStep("idle")
+    setChannelAccountId(null)
+    const resolvedAccountId = accountId ?? channelAccountId ?? account?.id ?? "active"
+    showSessionNotification({
+      key: `telegram-session-terminated:${resolvedAccountId}`,
+      type: "error",
+      title: "Telegram uzildi",
+      description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
+    })
+  }, [account?.id, channelAccountId])
+
+  usePusher({
+    workspaceId: workspaceId || null,
+    enabled: !!workspaceId,
+  })
+
+  useEffect(() => {
+    if (!workspaceId) return
+
+    const handlePusherEvent = (event: CustomEvent<{ channelAccountId: string; reason: string }>) => {
+      const currentAccountId = channelAccountId ?? account?.id ?? null
+      if (!event.detail?.channelAccountId || !currentAccountId) return
+      if (event.detail.channelAccountId !== currentAccountId) return
+      if (event.detail?.reason === "session_revoked") {
+        handleSessionTerminated(event.detail.channelAccountId)
+      }
+    }
+
+    window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+    return () => {
+      window.removeEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
+    }
+  }, [workspaceId, handleSessionTerminated, channelAccountId, account?.id])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus])
+
+  useEffect(() => {
+    if (!waitSeconds || waitSeconds <= 0) return
+    const interval = setInterval(() => {
+      setWaitSeconds((current) => (current && current > 1 ? current - 1 : null))
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [waitSeconds])
+
+  useEffect(() => {
+    if (!suppressRealtimeWarningUntil) return
+    const remainingMs = suppressRealtimeWarningUntil - Date.now()
+    if (remainingMs <= 0) {
+      setSuppressRealtimeWarningUntil(null)
+      return
+    }
+
+    const timeoutId = setTimeout(() => setSuppressRealtimeWarningUntil(null), remainingMs)
+    return () => clearTimeout(timeoutId)
+  }, [suppressRealtimeWarningUntil])
 
   const handleSendCode = async () => {
     if (!phone.trim()) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -31,12 +31,6 @@ export function ProgramDegreesManager({
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    setDrafts(
-      Object.fromEntries(degrees.map((degree) => [degree.id, degree.name]))
-    )
-  }, [degrees])
-
   const handleCreate = async () => {
     const nextName = newDegreeName.trim()
     if (!nextName) return
@@ -55,8 +49,15 @@ export function ProgramDegreesManager({
     if (!nextName || nextName === degree.name) return
 
     setSavingId(degree.id)
-    await onUpdate(degree.id, nextName)
+    const isSuccessful = await onUpdate(degree.id, nextName)
     setSavingId(null)
+    if (isSuccessful) {
+      setDrafts((current) => {
+        const nextDrafts = { ...current }
+        delete nextDrafts[degree.id]
+        return nextDrafts
+      })
+    }
   }
 
   const handleDelete = async (degreeId: string) => {

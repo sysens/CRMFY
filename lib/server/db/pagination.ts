@@ -1,5 +1,3 @@
-import { Prisma } from "@prisma/client"
-
 export interface CursorPaginationParams {
   cursor?: string | null
   limit?: number
@@ -43,7 +41,7 @@ export interface HybridPaginationResult<T> {
   }
 }
 
-export function buildCursorQuery<T extends { id: string }>(
+export function buildCursorQuery(
   params: CursorPaginationParams,
   orderBy: { field: string; direction: "asc" | "desc" } = { field: "createdAt", direction: "desc" }
 ): {

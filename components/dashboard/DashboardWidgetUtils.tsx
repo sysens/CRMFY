@@ -4,7 +4,6 @@ import React, { useCallback, useRef } from 'react';
 import { Briefcase, AlertCircle, RefreshCw, Target } from 'lucide-react';
 import { SimpleStatCard } from '@/components/DashboardWidgets';
 import { Card, CardContent } from '@/components/ui/card';
-import { cn } from '@/lib/utils';
 
 interface StageStats {
   stageId: string;
@@ -228,7 +227,7 @@ export function AutomationHealthWidget({ stats }: { stats: DashboardStatsRespons
 
 export function BranchPerformanceWidget({ 
   stats, 
-  navigateToDeals 
+  navigateToDeals: _navigateToDeals 
 }: { 
   stats: DashboardStatsResponse | null;
   navigateToDeals: (filters: Record<string, string>) => void;

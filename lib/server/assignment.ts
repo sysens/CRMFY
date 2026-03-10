@@ -24,10 +24,6 @@ export async function getNextAgentForAssignment(workspaceId: string): Promise<st
 
   // 2. Ish vaqtini tekshirish (Masalan: 09:00 - 20:00 GMT+5)
   // Haqiqiy loyihada bu har bir user uchun alohida sozlamadan olinadi.
-  const now = new Date()
-  const hour = now.getUTCHours() + 5 // GMT+5
-  const isWorkingTime = hour >= 9 && hour < 20
-
   // 3. Agentlarning joriy ish hajmini (ochiq bitimlar soni) hisoblash
   const memberWorkloads = await Promise.all(
     members.map(async (m) => {

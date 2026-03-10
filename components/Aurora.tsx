@@ -118,7 +118,6 @@ interface AuroraProps {
 }
 
 export default function Aurora(props: AuroraProps) {
-  const { colorStops = ['#5227FF', '#7cff67', '#5227FF'], amplitude = 1.0, blend = 0.5 } = props;
   const propsRef = useRef<AuroraProps>(props);
   propsRef.current = props;
 
@@ -155,20 +154,22 @@ export default function Aurora(props: AuroraProps) {
       delete geometry.attributes.uv;
     }
 
-    const colorStopsArray = colorStops.map(hex => {
+    const initialColorStops = propsRef.current.colorStops ?? ['#5227FF', '#7cff67', '#5227FF'];
+    const colorStopsArray = initialColorStops.map(hex => {
       const c = new Color(hex);
       return [c.r, c.g, c.b];
     });
+    const initialBlend = propsRef.current.blend ?? 0.5;
 
     const program = new Program(gl, {
       vertex: VERT,
       fragment: FRAG,
       uniforms: {
         uTime: { value: 0 },
-        uAmplitude: { value: amplitude },
+        uAmplitude: { value: propsRef.current.amplitude ?? 1.0 },
         uColorStops: { value: colorStopsArray },
         uResolution: { value: resolutionUniform },
-        uBlend: { value: blend }
+        uBlend: { value: initialBlend }
       }
     });
 
@@ -182,9 +183,9 @@ export default function Aurora(props: AuroraProps) {
       if (program) {
         program.uniforms.uTime.value = time * speed * 0.1;
         program.uniforms.uAmplitude.value = propsRef.current.amplitude ?? 1.0;
-        program.uniforms.uBlend.value = propsRef.current.blend ?? blend;
+        program.uniforms.uBlend.value = propsRef.current.blend ?? 0.5;
         program.uniforms.uResolution.value = resolutionUniform;
-        const stops = propsRef.current.colorStops ?? colorStops;
+        const stops = propsRef.current.colorStops ?? initialColorStops;
         program.uniforms.uColorStops.value = stops.map((hex: string) => {
           const c = new Color(hex);
           return [c.r, c.g, c.b];
@@ -204,7 +205,7 @@ export default function Aurora(props: AuroraProps) {
       }
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [amplitude]);
+  }, []);
 
   return <div ref={ctnDom} className="w-full h-full" />;
 }

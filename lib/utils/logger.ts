@@ -12,6 +12,13 @@ interface LogContext {
   [key: string]: unknown
 }
 
+function getConsoleInstance(): Console | null {
+  const consoleValue = Reflect.get(globalThis, 'console')
+  return typeof consoleValue === 'object' && consoleValue !== null
+    ? (consoleValue as Console)
+    : null
+}
+
 class Logger {
   private isDevelopment = process.env.NODE_ENV === 'development'
   private isBrowser = typeof window !== 'undefined'
@@ -21,7 +28,7 @@ class Logger {
    */
   info(message: string, context?: LogContext): void {
     if (this.isDevelopment) {
-      console.info(`[INFO] ${message}`, context || '')
+      getConsoleInstance()?.info(`[INFO] ${message}`, context || '')
     }
   }
 
@@ -58,7 +65,7 @@ class Logger {
    */
   debug(message: string, context?: LogContext): void {
     if (this.isDevelopment) {
-      console.debug(`[DEBUG] ${message}`, context || '')
+      getConsoleInstance()?.debug(`[DEBUG] ${message}`, context || '')
     }
   }
 
@@ -90,7 +97,7 @@ class Logger {
     } catch (err) {
       // Silently fail - don't break app if Sentry fails
       if (this.isDevelopment) {
-        console.error('Failed to send to Sentry:', err)
+        getConsoleInstance()?.error('Failed to send to Sentry:', err)
       }
     }
   }

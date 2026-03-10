@@ -1,7 +1,6 @@
 'use client'
 
-import React, { useEffect, useState, Suspense } from 'react'
-import * as Sentry from '@sentry/nextjs'
+import React, { Suspense, useEffect, useState } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -27,12 +26,6 @@ import { BulkActionsBar } from './BulkActionsBar'
 import { BoardToolbar } from './components/BoardToolbar'
 import { BoardLoadingSkeleton } from './components/BoardLoadingSkeleton'
 import { AddStageDialog, type StageType } from './components/AddStageDialog'
-import { 
-  useDealsKanban, 
-  useBulkActions, 
-  useStageManagement, 
-  useDealDragDrop 
-} from './hooks/useDealsBoard'
 import { DealsProvider, useDealsContext } from './context/DealsContext'
 
 function DealsBoardInner() {
@@ -218,16 +211,6 @@ function DealsBoardInner() {
 }
 
 export function DealsBoard() {
-  const [isMounted, setIsMounted] = useState(false)
-
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
-
-  if (!isMounted) {
-    return <BoardLoadingSkeleton />
-  }
-
   return (
     <Suspense fallback={<BoardLoadingSkeleton showSpinner />}>
       <DealsProvider>

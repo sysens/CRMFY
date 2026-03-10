@@ -1,7 +1,7 @@
 import { Api } from 'telegram'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
-import { activeClients, healthCheckIntervals } from '../state'
+import { activeClients } from '../state'
 import { GetMeData } from '../utils/types'
 import { handleSessionTerminated } from '../utils/session-handler'
 import { prisma } from '../config'

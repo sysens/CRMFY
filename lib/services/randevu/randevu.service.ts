@@ -43,11 +43,6 @@ export class RandevuService {
    * Randevu holatini tekshirish (caching bilan)
    */
   async checkStatus(data: RandevuCheckData, userId?: string): Promise<RandevuStatus> {
-    const spanContext = {
-      name: 'randevu.checkStatus',
-      op: 'randevu.check'
-    };
-
     let attempt = 0;
     const maxAttempts = RANDEVU_CONFIG.MAX_ATTEMPTS;
 

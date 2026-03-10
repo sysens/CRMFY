@@ -6,7 +6,6 @@ import {
   Search,
   Users,
   Briefcase,
-  CheckSquare,
   LayoutDashboard,
   Settings,
   Mail,

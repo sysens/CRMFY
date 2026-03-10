@@ -6,7 +6,7 @@
 
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import type { CustomTaskStage } from "../types"
 
@@ -22,6 +22,50 @@ interface UseTaskCustomStagesReturn {
   customStages: CustomTaskStage[]
   addCustomStage: (input: AddCustomStageInput) => void
   removeCustomStage: (stageId: string) => void
+}
+
+const subscribers = new Set<() => void>()
+
+function emitStageChange() {
+  subscribers.forEach((listener) => listener())
+}
+
+function subscribe(listener: () => void): () => void {
+  subscribers.add(listener)
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY) {
+      listener()
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", handleStorage)
+  }
+
+  return () => {
+    subscribers.delete(listener)
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", handleStorage)
+    }
+  }
+}
+
+function getStagesSnapshot(): CustomTaskStage[] {
+  if (typeof window === "undefined") {
+    return []
+  }
+
+  return parseFromStorage(window.localStorage.getItem(STORAGE_KEY))
+}
+
+function saveStages(stages: CustomTaskStage[]): void {
+  if (typeof window === "undefined") {
+    return
+  }
+
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sortStages(stages)))
+  emitStageChange()
 }
 
 function isValidDateInput(value: string): boolean {
@@ -99,25 +143,7 @@ function parseFromStorage(raw: string | null): CustomTaskStage[] {
 }
 
 export function useTaskCustomStages(): UseTaskCustomStagesReturn {
-  const [customStages, setCustomStages] = useState<CustomTaskStage[]>([])
-  const [hydrated, setHydrated] = useState(false)
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return
-    }
-
-    setCustomStages(parseFromStorage(window.localStorage.getItem(STORAGE_KEY)))
-    setHydrated(true)
-  }, [])
-
-  useEffect(() => {
-    if (!hydrated || typeof window === "undefined") {
-      return
-    }
-
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(customStages))
-  }, [customStages, hydrated])
+  const customStages = useSyncExternalStore(subscribe, getStagesSnapshot, () => [])
 
   const addCustomStage = useCallback((input: AddCustomStageInput) => {
     const normalizedTitle = normalizeTitle(input.title)
@@ -136,7 +162,7 @@ export function useTaskCustomStages(): UseTaskCustomStagesReturn {
     if (existingIndex >= 0) {
       const updated = [...customStages]
       updated[existingIndex] = { ...updated[existingIndex], title: normalizedTitle }
-      setCustomStages(sortStages(updated))
+      saveStages(updated)
       toast.success("Custom bosqich yangilandi")
       return
     }
@@ -146,22 +172,20 @@ export function useTaskCustomStages(): UseTaskCustomStagesReturn {
       return
     }
 
-    setCustomStages(
-      sortStages([
-        ...customStages,
-        {
-          id: stageId,
-          title: normalizedTitle,
-          date: input.date,
-        },
-      ]),
-    )
+    saveStages([
+      ...customStages,
+      {
+        id: stageId,
+        title: normalizedTitle,
+        date: input.date,
+      },
+    ])
     toast.success("Custom bosqich qo'shildi")
   }, [customStages])
 
   const removeCustomStage = useCallback((stageId: string) => {
-    setCustomStages((prev) => prev.filter((stage) => stage.id !== stageId))
-  }, [])
+    saveStages(customStages.filter((stage) => stage.id !== stageId))
+  }, [customStages])
 
   return useMemo(
     () => ({

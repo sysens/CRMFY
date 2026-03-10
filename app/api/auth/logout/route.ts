@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   if (sessionId) {
     try {
       await deleteSession(sessionId)
-    } catch (error) {
+    } catch {
       // Continue despite session deletion error
     }
   }
@@ -30,14 +30,14 @@ export async function POST(req: NextRequest) {
         userId: auth.user.id,
         workspaceId: auth.workspace?.id || "",
       })
-    } catch (error) {
+    } catch {
       // Continue despite audit log error
     }
   }
 
   try {
     await clearCsrfToken()
-  } catch (error) {
+  } catch {
     // Continue despite CSRF clearing error
   }
 

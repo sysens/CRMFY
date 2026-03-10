@@ -1,9 +1,7 @@
 import { request } from 'undici';
 import { parse } from 'node-html-parser';
 import sharp from 'sharp';
-import { LRUCache } from 'lru-cache';
-import pRetry, { AbortError } from 'p-retry';
-import Piscina from 'piscina';
+import pRetry from 'p-retry';
 
 // Types
 interface ApplicationData {
@@ -67,12 +65,6 @@ interface SessionData {
   captchaSrc: string;
 }
 
-interface CaptchaSolveResult {
-  text: string;
-  sessionIndex: number;
-  time: number;
-}
-
 // OpenRouter API keys - bir nechta token qo'shish mumkin
 const OPENROUTER_API_KEYS = [
   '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',
@@ -104,15 +96,6 @@ const DATA: ApplicationData = {
   yabanciKimlikNo: '',
   pasaportBelgeNo: 'FA9081227'
 };
-
-// LRU Cache - session va token'larni saqlash
-const cache = new LRUCache<string, SessionData>({
-  max: 100,
-  ttl: 1000 * 60 * 5, // 5 daqiqa
-});
-
-// Parallel sessions soni (1 ta - API limit tejash uchun)
-const PARALLEL_SESSIONS = 1;
 
 // Cookie parsing
 function parseCookies(setCookieHeaders: string[] | undefined): CookieStore {
@@ -269,41 +252,6 @@ async function solveCaptchaWithAI(gifBuffer: Buffer, retryCount = 0): Promise<st
     
     throw error;
   }
-}
-
-// Parallel captcha yechish
-async function solveParallelCaptchas(sessions: SessionData[]): Promise<CaptchaSolveResult | null> {
-  console.log(`\n🔄 ${sessions.length} ta parallel captcha yechilmoqda...`);
-  
-  const promises = sessions.map(async (session, index) => {
-    const startTime = performance.now();
-    try {
-      const captchaBuffer = await loadCaptcha(session);
-      const captchaText = await solveCaptchaWithAI(captchaBuffer);
-      
-      // Agar API limit tugagan bo'lsa (null qaytsa)
-      if (captchaText === null) {
-        return null;
-      }
-      
-      const time = performance.now() - startTime;
-      
-      console.log(`✅ Session ${index + 1}: ${captchaText} (${time.toFixed(0)}ms)`);
-      
-      return {
-        text: captchaText,
-        sessionIndex: index,
-        time
-      };
-    } catch (error) {
-      console.log(`❌ Session ${index + 1} xato:`, (error as Error).message);
-      throw error;
-    }
-  });
-  
-  // Birinchi muvaffaqiyatli natijani qaytarish
-  const result = await Promise.race(promises);
-  return result;
 }
 
 // Login qilish

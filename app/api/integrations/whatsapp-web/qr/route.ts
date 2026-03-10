@@ -1,4 +1,4 @@
-import { Provider, Role } from "@prisma/client"
+import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"

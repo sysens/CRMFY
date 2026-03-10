@@ -18,7 +18,7 @@ async function testRandevuIntegration() {
   try {
     // Test 1: DI Container
     console.log('1️⃣ Testing DI Container...');
-    const randevuService = container.resolve(RandevuService);
+    container.resolve(RandevuService);
     console.log('✅ RandevuService resolved from container\n');
 
     // Test 2: Repository

@@ -71,7 +71,7 @@ export async function getCached<T>(key: string): Promise<T | null> {
       }
       try {
         return JSON.parse(data) as T
-      } catch (parseErr) {
+      } catch {
         logger.warn({ key, data: data.substring(0, 100) }, "Failed to parse cached value, removing")
         await redis.del(key)
         return null

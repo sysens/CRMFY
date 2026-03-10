@@ -82,6 +82,10 @@ class AnalyticsFetchError extends Error {
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"]
 const WEEKDAYS = ["Dush", "Sesh", "Chor", "Pay", "Jum", "Shan", "Yak"]
+const EMPTY_ROI_DATA: RoiDataItem[] = []
+const EMPTY_LEAD_SOURCE_DATA: LeadSourceDataItem[] = []
+const EMPTY_HEATMAP_DATA: HeatmapDataItem[] = []
+const EMPTY_STAGE_STATS: StageStats[] = []
 
 const usdFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -171,7 +175,7 @@ export default function AnalyticsPage() {
   })
 
   const {
-    data: heatmapData = [],
+    data: heatmapData = EMPTY_HEATMAP_DATA,
     isLoading: heatmapLoading,
     isValidating: heatmapValidating,
     error: heatmapError,
@@ -180,8 +184,11 @@ export default function AnalyticsPage() {
     revalidateOnFocus: false,
   })
 
-  const roiData = roiResponse?.roiData ?? []
-  const leadSourceData = roiResponse?.leadSourceData ?? []
+  const roiData = useMemo(() => roiResponse?.roiData ?? EMPTY_ROI_DATA, [roiResponse?.roiData])
+  const leadSourceData = useMemo(
+    () => roiResponse?.leadSourceData ?? EMPTY_LEAD_SOURCE_DATA,
+    [roiResponse?.leadSourceData]
+  )
   const leadSourceMode = roiResponse?.leadSourceMode ?? "lead"
   const leadValueKey: "leadCount" | "dealCount" = leadSourceMode === "lead" ? "leadCount" : "dealCount"
 
@@ -217,7 +224,7 @@ export default function AnalyticsPage() {
       ['Umumiy', 'ROI', overallRoi === null ? null : Number(overallRoi.toFixed(2)), overallRoi === null ? 'Hisoblanmadi' : `${overallRoi.toFixed(2)}%`],
       ...roiData.map((item) => ['ROI', item.source, item.roi, `${formatUsd(item.revenue)} / ${formatUsd(item.spend)}`]),
       ...leadSourceData.map((item) => ['Manba', item.source, item[leadValueKey], `${item.percentage.toFixed(1)}%`]),
-      ...((velocityData?.stageStats ?? []).map((item) => ['Bosqich', item.stageName, Number(item.avgDaysInStage.toFixed(2)), item.dealCount])),
+      ...(velocityData?.stageStats ?? EMPTY_STAGE_STATS).map((item) => ['Bosqich', item.stageName, Number(item.avgDaysInStage.toFixed(2)), item.dealCount]),
       ...heatmapData.map((item) => ['Faollik', `${WEEKDAYS[item.day - 1] ?? item.day} ${item.hour}:00`, item.count, null]),
     ]
 
@@ -402,7 +409,7 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={velocityData?.stageStats || []}>
+                <LineChart data={velocityData?.stageStats ?? EMPTY_STAGE_STATS}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="stageName" />
                 <YAxis />

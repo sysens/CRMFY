@@ -27,7 +27,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [, setError] = useState<string | null>(null)
 
   const normalizedUserRole = userRole?.trim().toLowerCase() || ''
   const roleLabel =

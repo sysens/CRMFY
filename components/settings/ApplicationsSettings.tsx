@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Search, Filter, FileText, Building2, User, Calendar, Eye } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -76,7 +76,7 @@ export default function ApplicationsSettings() {
   const [selectedApp, setSelectedApp] = useState<Application | null>(null)
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 })
 
-  const fetchApplications = async () => {
+  const fetchApplications = useCallback(async () => {
     try {
       const params = new URLSearchParams({ page: String(pagination.page), limit: '20' })
       if (statusFilter !== 'all') params.set('status', statusFilter)
@@ -90,11 +90,11 @@ export default function ApplicationsSettings() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [pagination.page, statusFilter])
 
   useEffect(() => {
-    fetchApplications()
-  }, [pagination.page, statusFilter])
+    void fetchApplications()
+  }, [fetchApplications])
 
   const handleStatusUpdate = async (id: string, status: string) => {
     const res = await fetchWithCsrf(`/api/applications/${id}`, {
@@ -105,7 +105,7 @@ export default function ApplicationsSettings() {
 
     if (res.ok) {
       toast.success('Status yangilandi')
-      fetchApplications()
+      void fetchApplications()
       if (selectedApp?.id === id) {
         const updated = await res.json()
         setSelectedApp(updated.application)

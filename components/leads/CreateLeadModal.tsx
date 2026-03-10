@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useMemo, useState, useEffect } from 'react'
+import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -79,7 +79,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
-  const programs = selectedUniversityDetails?.programs ?? []
+  const programs = useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails])
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true
@@ -200,25 +200,27 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     setProgramId('')
   }, [programDegree])
 
-  const loadLeadStages = async () => {
+  const loadLeadStages = useCallback(async () => {
     try {
       const data = await api.request<{ stages?: LeadStage[] }>('/api/leads/stages')
       const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
       setLeadStages(stages)
-      if (stages.length > 0 && !stages.some((stage) => stage.id === formData.status)) {
-        setFormData((prev) => ({ ...prev, status: stages[0].id }))
-      }
+      setFormData((prev) =>
+        stages.length > 0 && !stages.some((stage) => stage.id === prev.status)
+          ? { ...prev, status: stages[0].id }
+          : prev
+      )
     } catch (error) {
       if (!(error instanceof ApiError)) {
         toast.error("Bosqichlar ro'yxatini yuklashda xatolik")
       }
       setLeadStages([])
     }
-  }
+  }, [])
 
   useEffect(() => {
     void loadLeadStages()
-  }, [])
+  }, [loadLeadStages])
 
   const handleCreateStage = async () => {
     const stageName = newStageName.trim()
@@ -291,7 +293,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       toast.success('Yangi lid yaratildi')
       onCreated()
       onClose()
-    } catch (err) {
+    } catch {
       toast.error('Xatolik yuz berdi')
     } finally {
       setIsSaving(false)

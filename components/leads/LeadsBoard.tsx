@@ -648,13 +648,8 @@ const LeadsBoardInner = () => {
   )
 }
 
-export const LeadsBoard = () => {
-  const [isMounted, setIsMounted] = useState(false)
-  useEffect(() => { setIsMounted(true) }, [])
-  if (!isMounted) return <BoardLoadingSkeleton title="Lidlar" />
-  return (
-    <Suspense fallback={<BoardLoadingSkeleton title="Lidlar" showSpinner />}>
-      <LeadsBoardInner />
-    </Suspense>
-  )
-}
+export const LeadsBoard = () => (
+  <Suspense fallback={<BoardLoadingSkeleton title="Lidlar" showSpinner />}>
+    <LeadsBoardInner />
+  </Suspense>
+)

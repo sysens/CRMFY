@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 
 import {
@@ -137,12 +137,59 @@ export function EditUniversityDialog({
   onUpdateProgramGroup,
   onDeleteProgramGroup,
 }: EditUniversityDialogProps) {
+  if (!university) {
+    return null
+  }
+
+  return (
+    <EditUniversityDialogContent
+      key={university.id}
+      university={university}
+      canEdit={canEdit}
+      canDelete={canDelete}
+      degreeOptions={degreeOptions}
+      customFieldDefinitions={customFieldDefinitions}
+      onCreateProgramDegree={onCreateProgramDegree}
+      onUpdateProgramDegree={onUpdateProgramDegree}
+      onDeleteProgramDegree={onDeleteProgramDegree}
+      onOpenChange={onOpenChange}
+      onSubmit={onSubmit}
+      onAddFaculty={onAddFaculty}
+      onUpdateFaculty={onUpdateFaculty}
+      onDeleteFaculty={onDeleteFaculty}
+      onCreateProgramGroup={onCreateProgramGroup}
+      onUpdateProgramGroup={onUpdateProgramGroup}
+      onDeleteProgramGroup={onDeleteProgramGroup}
+    />
+  )
+}
+
+function EditUniversityDialogContent({
+  university,
+  canEdit,
+  canDelete,
+  degreeOptions,
+  customFieldDefinitions,
+  onCreateProgramDegree,
+  onUpdateProgramDegree,
+  onDeleteProgramDegree,
+  onOpenChange,
+  onSubmit,
+  onAddFaculty,
+  onUpdateFaculty,
+  onDeleteFaculty,
+  onCreateProgramGroup,
+  onUpdateProgramGroup,
+  onDeleteProgramGroup,
+}: EditUniversityDialogProps & { university: University }) {
   const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
   const [formState, setFormState] = useState<UniversityFormState>(getInitialFormState(university))
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
-    {}
+    () => parseCustomFieldFormValues(university.customFields)
   )
-  const [facultyEdits, setFacultyEdits] = useState<Record<string, string>>({})
+  const [facultyEdits, setFacultyEdits] = useState<Record<string, string>>(
+    () => Object.fromEntries(university.faculties.map((faculty) => [faculty.id, faculty.name]))
+  )
   const [newFacultyName, setNewFacultyName] = useState('')
   const [savingUniversity, setSavingUniversity] = useState(false)
   const [savingFacultyId, setSavingFacultyId] = useState<string | null>(null)
@@ -151,47 +198,20 @@ export function EditUniversityDialog({
   const [formError, setFormError] = useState<string | null>(null)
   const [programDialogOpen, setProgramDialogOpen] = useState(false)
   const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
-  const [savingProgramGroup, setSavingProgramGroup] = useState(false)
   const [deletingProgramGroupId, setDeletingProgramGroupId] = useState<string | null>(null)
-  const initializedUniversityIdRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    const currentUniversityId = university?.id ?? null
-    const shouldResetNestedProgramDialog =
-      initializedUniversityIdRef.current !== currentUniversityId
-
-    initializedUniversityIdRef.current = currentUniversityId
-    setFormState(getInitialFormState(university))
-    setCustomFieldValues(parseCustomFieldFormValues(university?.customFields))
-    setFacultyEdits(
-      Object.fromEntries((university?.faculties ?? []).map((faculty) => [faculty.id, faculty.name]))
-    )
-    setNewFacultyName('')
-    setFormError(null)
-
-    if (shouldResetNestedProgramDialog) {
-      setProgramDialogOpen(false)
-      setEditingProgramId(null)
-    }
-  }, [university])
-
-  const faculties = university?.faculties ?? []
+  const faculties = university.faculties
   const facultyOptions = useMemo<FacultySelectOption[]>(
     () => faculties.map((faculty) => ({ value: faculty.id, label: faculty.name })),
     [faculties]
   )
   const groupedPrograms = useMemo(
-    () => groupUniversityPrograms(university?.programs ?? []),
-    [university?.programs]
+    () => groupUniversityPrograms(university.programs),
+    [university.programs]
   )
   const editingProgram =
     editingProgramId === null
       ? null
       : (groupedPrograms.find((program) => program.id === editingProgramId) ?? null)
-
-  if (!university) {
-    return null
-  }
 
   const handleUniversitySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -259,16 +279,12 @@ export function EditUniversityDialog({
   }
 
   const handleProgramGroupSubmit = async (draft: ProgramGroupDraft) => {
-    setSavingProgramGroup(true)
-
     const isSuccessful = editingProgram
       ? await onUpdateProgramGroup(university.id, editingProgram.id, {
           ...toProgramGroupPayload(draft),
           sourceProgramIds: editingProgram.sourcePrograms.map((program) => program.id),
         })
       : await onCreateProgramGroup(university.id, toProgramGroupPayload(draft))
-
-    setSavingProgramGroup(false)
 
     return isSuccessful
   }

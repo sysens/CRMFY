@@ -1,7 +1,7 @@
-import { redis, mget, mset, invalidateLocalCache } from "./redis"
+import { redis, mget, invalidateLocalCache } from "./redis"
 import { prisma, getReadReplica, cachedQuery, invalidateCacheByTag } from "./db"
 import { logger } from "./logger"
-import { Prisma, PrismaClient } from "@prisma/client"
+import { PrismaClient } from "@prisma/client"
 
 const DISTRIBUTED_LOCK_PREFIX = "lock:"
 const TELEGRAM_SESSION_PREFIX = "tg:session:"
@@ -384,8 +384,6 @@ export function resetQueryStats(): void {
 }
 
 export async function preloadWorkspaceData(workspaceId: string): Promise<void> {
-  const cacheInvalidator = createCacheInvalidator(workspaceId)
-
     await Promise.all([
       cachedQuery(
         `pipelines:${workspaceId}`,

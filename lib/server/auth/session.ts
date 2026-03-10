@@ -411,7 +411,7 @@ export async function createSession(
   req?: NextRequest,
   options: CreateSessionOptions = {}
 ) {
-  const { invalidateExisting = true, maxConcurrentSessions = 5 } = options
+  const { invalidateExisting = true } = options
 
   const { ipAddress, userAgent } = extractRequestContext(req)
 

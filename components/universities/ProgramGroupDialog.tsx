@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
 import { ProgramDegreeSelect } from './ProgramDegreeSelect'
@@ -104,20 +104,62 @@ export function ProgramGroupDialog({
           })),
     [degreeOptions]
   )
+  return (
+    <ProgramGroupDialogContent
+      key={`${open ? 'open' : 'closed'}:${initialValue?.id ?? 'new'}:${fallbackDegreeName}`}
+      open={open}
+      title={title}
+      description={description}
+      submitLabel={submitLabel}
+      degreeOptions={resolvedDegreeOptions}
+      facultyOptions={facultyOptions}
+      fallbackDegreeName={fallbackDegreeName}
+      initialValue={initialValue}
+      onCreateProgramDegree={onCreateProgramDegree}
+      onUpdateProgramDegree={onUpdateProgramDegree}
+      onDeleteProgramDegree={onDeleteProgramDegree}
+      onOpenChange={onOpenChange}
+      onSubmit={onSubmit}
+    />
+  )
+}
+
+interface ProgramGroupDialogContentProps {
+  open: boolean
+  title: string
+  description: string
+  submitLabel: string
+  degreeOptions: ProgramDegreeOption[]
+  facultyOptions: FacultySelectOption[]
+  fallbackDegreeName: string
+  initialValue?: ProgramGroupDraft | null
+  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onOpenChange: (open: boolean) => void
+  onSubmit: (value: ProgramGroupDraft) => Promise<boolean>
+}
+
+function ProgramGroupDialogContent({
+  open,
+  title,
+  description,
+  submitLabel,
+  degreeOptions,
+  facultyOptions,
+  fallbackDegreeName,
+  initialValue,
+  onCreateProgramDegree,
+  onUpdateProgramDegree,
+  onDeleteProgramDegree,
+  onOpenChange,
+  onSubmit,
+}: ProgramGroupDialogContentProps) {
   const [formState, setFormState] = useState<ProgramGroupFormState>(() =>
     createFormState(initialValue, fallbackDegreeName)
   )
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-
-    setFormState(createFormState(initialValue, fallbackDegreeName))
-    setFormError(null)
-  }, [fallbackDegreeName, initialValue, open])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -218,7 +260,7 @@ export function ProgramGroupDialog({
                     <Label>Darajalar</Label>
                     <ProgramDegreeSelect
                       multiple
-                      options={resolvedDegreeOptions}
+                      options={degreeOptions}
                       value={formState.degrees}
                       onChange={(value) =>
                         setFormState((current) => ({

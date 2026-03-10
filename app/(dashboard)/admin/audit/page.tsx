@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { 
   History, 
   ChevronLeft, 
@@ -64,7 +64,7 @@ export default function AuditLogPage() {
     return value
   }
 
-    const fetchLogs = async () => {
+    const fetchLogs = useCallback(async () => {
       setLoading(true);
       try {
         const params = new URLSearchParams();
@@ -87,11 +87,11 @@ export default function AuditLogPage() {
       } finally {
         setLoading(false);
       }
-    };
+    }, [action, entityType, limit, offset]);
 
   useEffect(() => {
     fetchLogs();
-  }, [offset, entityType, action]);
+  }, [fetchLogs]);
 
     const getActionColor = (action: string) => {
       switch (action) {

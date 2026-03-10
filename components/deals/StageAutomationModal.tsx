@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -44,13 +44,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
   const [rules, setRules] = useState<AutomationRule[]>([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    if (isOpen) {
-      fetchRules()
-    }
-  }, [isOpen, stageId])
-
-  const fetchRules = async () => {
+  const fetchRules = useCallback(async () => {
     setLoading(true)
     try {
       const res = await fetch(`/api/automations/rules?stageId=${stageId}`)
@@ -74,7 +68,13 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
     } finally {
       setLoading(false)
     }
-  }
+  }, [stageId])
+
+  useEffect(() => {
+    if (isOpen) {
+      void fetchRules()
+    }
+  }, [fetchRules, isOpen])
 
   const handleDelete = async (id: string) => {
       try {
@@ -83,7 +83,7 @@ export function StageAutomationModal({ stageId, stageName, isOpen, onClose }: St
           toast.success(TEXT_RULE_DELETED)
           setRules(prev => prev.filter(r => r.id !== id))
         }
-      } catch (err) {
+      } catch {
         toast.error(TEXT_RULE_DELETE_ERROR)
       }
     }

@@ -40,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
 
     return NextResponse.json(updated)
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: "Update failed" }, { status: 500 })
   }
 }

@@ -3,14 +3,8 @@
 import React, { useEffect, useState } from 'react'
 import { 
   X, 
-  User, 
-  Phone, 
-  Mail, 
-  Calendar, 
   Trash2, 
   CheckCircle2, 
-  Clock, 
-  MoreVertical,
   Zap,
   Loader2,
   MessageSquare,
@@ -24,7 +18,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
@@ -178,7 +171,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
-  const programs = selectedUniversityDetails?.programs ?? []
+  const programs = React.useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails])
   const programDegreeOptions = React.useMemo(() => deriveProgramDegreeOptions(programs), [programs])
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true
@@ -207,28 +200,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     ? formatIdentityValue(sourceIdentity.provider, sourceIdentity.username?.trim() || sourceIdentity.externalId)
     : ''
 
-  useEffect(() => {
-    fetchLead()
-    fetchPipelines()
-    fetchLeadStages()
-    fetchPermissions()
-    void fetchServiceTypes()
-      .then((types) => {
-        setServiceTypes(types)
-        if (types.length === 0) {
-          setServiceTypeId('')
-          return
-        }
-        const general = types.find((serviceType) => serviceType.key === 'general')
-        setServiceTypeId((current) => {
-          if (current && types.some((serviceType) => serviceType.id === current)) return current
-          return general?.id || types[0].id
-        })
-      })
-      .catch(() => setServiceTypes([]))
-  }, [leadId])
-
-  const applyLeadSnapshot = (leadData: Lead) => {
+  const applyLeadSnapshot = React.useCallback((leadData: Lead) => {
     const trimmedFirstName = leadData.firstName?.trim() || ''
     const trimmedLastName = leadData.lastName?.trim() || ''
 
@@ -248,9 +220,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     setFacultyId(leadData.facultyId || '')
     setProgramId(leadData.programId || '')
     setProgramDegree(leadData.program?.degree || '')
-  }
+  }, [])
 
-  const fetchLead = async () => {
+  const fetchLead = React.useCallback(async () => {
     setIsLoading(true)
     try {
       const res = await fetch(`/api/leads/${leadId}`)
@@ -258,13 +230,73 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       const data = await res.json()
       const leadData = (data?.lead ?? data) as Lead
       applyLeadSnapshot(leadData)
-    } catch (err) {
+    } catch {
       toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
       onClose()
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [applyLeadSnapshot, leadId, onClose])
+
+  const fetchPipelines = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/pipelines')
+      const data = await res.json()
+      setPipelines(data.pipelines || [])
+      if (data.pipelines?.length > 0) {
+        setSelectedPipelineId(data.pipelines[0].id)
+        if (data.pipelines[0].stages?.length > 0) {
+          setSelectedStageId(data.pipelines[0].stages[0].id)
+        }
+      }
+    } catch {
+      setPipelines([])
+    }
+  }, [])
+
+  const fetchLeadStages = React.useCallback(async () => {
+    try {
+      const data = await api.request<{ stages?: LeadStageOption[] }>('/api/leads/stages')
+      setLeadStages(Array.isArray(data.stages) ? data.stages : [])
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        toast.error("Lid bosqichlarini yuklab bo'lmadi")
+      }
+      setLeadStages([])
+    }
+  }, [])
+
+  const fetchPermissions = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json().catch(() => ({ permissions: {} }))
+      setCanDeleteLead(Boolean(data.permissions?.leads?.delete))
+    } catch {
+      setCanDeleteLead(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void fetchLead()
+    void fetchPipelines()
+    void fetchLeadStages()
+    void fetchPermissions()
+    void fetchServiceTypes()
+      .then((types) => {
+        setServiceTypes(types)
+        if (types.length === 0) {
+          setServiceTypeId('')
+          return
+        }
+        const general = types.find((serviceType) => serviceType.key === 'general')
+        setServiceTypeId((current) => {
+          if (current && types.some((serviceType) => serviceType.id === current)) return current
+          return general?.id || types[0].id
+        })
+      })
+      .catch(() => setServiceTypes([]))
+  }, [fetchLead, fetchLeadStages, fetchPermissions, fetchPipelines, leadId])
 
   const fetchCustomFieldDefinitions = async (serviceTypeKey: string) => {
     try {
@@ -317,45 +349,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     }
   }, [programId, selectedUniversityDetails])
 
-  const fetchPipelines = async () => {
-    try {
-      const res = await fetch('/api/pipelines')
-      const data = await res.json()
-      setPipelines(data.pipelines || [])
-      if (data.pipelines?.length > 0) {
-        setSelectedPipelineId(data.pipelines[0].id)
-        if (data.pipelines[0].stages?.length > 0) {
-          setSelectedStageId(data.pipelines[0].stages[0].id)
-        }
-      }
-    } catch {
-      setPipelines([])
-    }
-  }
-
-  const fetchLeadStages = async () => {
-    try {
-      const data = await api.request<{ stages?: LeadStageOption[] }>('/api/leads/stages')
-      setLeadStages(Array.isArray(data.stages) ? data.stages : [])
-    } catch (error) {
-      if (!(error instanceof ApiError)) {
-        toast.error("Lid bosqichlarini yuklab bo'lmadi")
-      }
-      setLeadStages([])
-    }
-  }
-
-  const fetchPermissions = async () => {
-    try {
-      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
-      if (!res.ok) return
-      const data = await res.json().catch(() => ({ permissions: {} }))
-      setCanDeleteLead(Boolean(data.permissions?.leads?.delete))
-    } catch {
-      setCanDeleteLead(false)
-    }
-  }
-
   const handleSaveLead = async (options?: { silent?: boolean }) => {
     if (!lead) return null
 
@@ -390,9 +383,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         toast.success("Ma'lumotlar saqlandi")
       }
       return updated
-    } catch (err) {
+    } catch {
       toast.error('Xatolik yuz berdi')
-      console.error('[LeadDetailModal] Lead yangilashda xatolik:', err)
       return null
     } finally {
       setIsSaving(false)
@@ -414,9 +406,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       toast.success('Lid muvaffaqiyatli bitimga aylantirildi')
       onUpdated()
       onClose()
-    } catch (err) {
+    } catch {
       toast.error('Konvertatsiya qilishda xatolik')
-      console.error('[LeadDetailModal] Konvertatsiya xatolik:', err)
     } finally {
       setIsConverting(false)
     }
@@ -432,9 +423,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       setNewNote('')
       fetchLead()
       toast.success('Eslatma qoʻshildi')
-    } catch (err) {
+    } catch {
       toast.error('Eslatma qoʻshishda xatolik')
-      console.error('[LeadDetailModal] Eslatma qo\'shishda xatolik:', err)
     }
   }
 

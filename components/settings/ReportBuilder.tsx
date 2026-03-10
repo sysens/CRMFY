@@ -417,9 +417,9 @@ export default function ReportBuilder() {
 
   const reports = data?.reports || []
   const availableColumns = ENTITY_COLUMNS[form.entity] || []
-  const serviceTypes = metadata?.serviceTypes || []
+  const serviceTypes = useMemo(() => metadata?.serviceTypes || [], [metadata?.serviceTypes])
   const universities = metadata?.universities || []
-  const pipelines = metadata?.pipelines || []
+  const pipelines = useMemo(() => metadata?.pipelines || [], [metadata?.pipelines])
 
   const selectedServiceType = useMemo(
     () => serviceTypes.find((item) => item.id === filters.serviceTypeId) || null,

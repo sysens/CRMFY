@@ -1,4 +1,4 @@
-import { Prisma, Deal, CustomFieldEntityType, TimelineEntityType } from "@prisma/client"
+import { Prisma, CustomFieldEntityType, TimelineEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
@@ -118,7 +118,8 @@ export class DealService {
   }
 
   async update(id: string, workspaceId: string, data: Partial<DealCreateInput>) {
-    const { customFields, ...updateData } = data
+    const updateData: Partial<DealCreateInput> = { ...data }
+    delete updateData.customFields
 
     const deal = await repo.updateDeal(id, workspaceId, updateData)
 
@@ -135,7 +136,7 @@ export class DealService {
     return deal
   }
 
-  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, position?: number) {
+  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, _position?: number) {
     const deal = await this.findById(id, workspaceId)
 
     if (!deal) {

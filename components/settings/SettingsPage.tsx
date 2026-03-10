@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { 
   Building2, 
   GitFork, 
@@ -84,37 +84,37 @@ function SettingsPageSkeleton() {
 type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'workflows' | 'reports' | 'others'
 type PermissionMatrix = Record<string, Record<string, boolean>>
 
+const ALLOWED_TABS: TabType[] = [
+  'workspace',
+  'pipelines',
+  'reminders',
+  'branches',
+  'departments',
+  'members',
+  'integrations',
+  'roles',
+  'workflows',
+  'reports',
+  'others',
+]
+
+function getInitialTab(): TabType {
+  if (typeof window === 'undefined') {
+    return 'workspace'
+  }
+
+  const tab = new URLSearchParams(window.location.search).get('tab')
+  return tab && ALLOWED_TABS.includes(tab as TabType) ? (tab as TabType) : 'workspace'
+}
+
 const SettingsPage = () => {
-  const [activeTab, setActiveTab] = useState<TabType>('workspace')
+  const [activeTab, setActiveTab] = useState<TabType>(getInitialTab)
   const [hasBranches, setHasBranches] = useState<boolean | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
   const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get('tab')
-    if (!tab) return
-
-    const allowedTabs: TabType[] = [
-      'workspace',
-      'pipelines',
-      'reminders',
-      'branches',
-      'departments',
-      'members',
-      'integrations',
-      'roles',
-      'workflows',
-      'reports',
-      'others',
-    ]
-
-    if (allowedTabs.includes(tab as TabType)) {
-      setActiveTab(tab as TabType)
-    }
-  }, [])
 
   useEffect(() => {
     Promise.all([
@@ -146,7 +146,7 @@ const SettingsPage = () => {
   const can = (resource: string, action: string = 'view') =>
     isAdmin || !!permissions?.[resource]?.[action]
 
-  const tabs = [
+  const tabs = useMemo(() => [
     { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
     { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
     { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
@@ -160,7 +160,7 @@ const SettingsPage = () => {
     { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
     { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
     { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
-  ] as const
+  ] as const, [hasBranches])
 
   const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
   const effectiveActiveTab: TabType = visibleTabs.length

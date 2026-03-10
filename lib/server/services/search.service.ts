@@ -1,5 +1,4 @@
 import { prisma } from "../db"
-import { Prisma } from "@prisma/client"
 
 interface SearchResult<T> {
   items: T[]

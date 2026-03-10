@@ -4,7 +4,6 @@ import React from 'react'
 import { MessageCircle } from 'lucide-react'
 import { ConversationItem, ConversationListHeader, ConversationSearchBar, ConversationFilterTabs } from '@/components/inbox'
 import type { Conversation } from '@/lib/types/inbox'
-import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 

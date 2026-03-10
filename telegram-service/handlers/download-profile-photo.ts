@@ -1,9 +1,8 @@
-import { Api } from 'telegram'
 import { logger } from '../utils/logger'
 import { activeClients } from '../state'
-import { withTelegramPrefix, telegramChannels } from '../utils/redis'
+import { telegramChannels } from '../utils/redis'
 import { DownloadProfilePhotoData } from '../utils/types'
-import { isAuthError, toSafeError } from '../utils/error-handler'
+import { toSafeError } from '../utils/error-handler'
 import type { Redis } from 'ioredis'
 
 /**

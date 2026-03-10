@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/server/db"
-import { Prisma } from "@prisma/client"
 import { PipelineStats, StageStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"

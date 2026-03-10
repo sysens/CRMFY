@@ -44,10 +44,6 @@ const mockPrismaMessageCreate = vi.mocked(prisma.message.create)
 const mockPrismaMessageUpdateMany = vi.mocked(prisma.message.updateMany)
 const mockPrismaMessageCount = vi.mocked(prisma.message.count)
 
-// Helper type for Prisma return types
-type ConversationWithRelations = Awaited<ReturnType<typeof prisma.conversation.findFirst>>
-type MessageWithRelations = Awaited<ReturnType<typeof prisma.message.findFirst>>
-
 describe("Inbox Service", () => {
   beforeEach(() => {
     vi.clearAllMocks()

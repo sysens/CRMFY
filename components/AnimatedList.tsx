@@ -158,6 +158,7 @@ function AnimatedList<T = string>({
       delay={0.1}
       index={index}
       wrapper={wrapperElement}
+      rowClassName={getRowClassName?.(item, index)}
       onMouseEnter={() => handleItemMouseEnter(index)}
       onClick={() => handleItemClick(item, index)}
     >

@@ -5,7 +5,7 @@
  */
 
 import 'reflect-metadata';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { withAuth } from '@/lib/server/api-handler';
 import { container } from '@/lib/server/di/container';
 import { PDFParserService } from '@/lib/services/pdf/pdf-parser.service';
@@ -14,7 +14,7 @@ import { RandevuRepository } from '@/lib/server/repositories/randevu.repository'
 import { rateLimit, getIP } from '@/lib/server/rate-limit';
 import { scanFile } from '@/lib/server/scanner';
 import { logger } from '@/lib/server/logger';
-import { RANDEVU_CONFIG, RANDEVU_MESSAGES } from '@/lib/services/randevu/constants';
+import { RANDEVU_CONFIG } from '@/lib/services/randevu/constants';
 
 const MAX_FILE_SIZE = RANDEVU_CONFIG.MAX_FILE_SIZE;
 

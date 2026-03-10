@@ -62,7 +62,7 @@ export async function callTelegramAuthService(
   let data: TelegramServiceAuthResponse
   try {
     data = (await response.json()) as TelegramServiceAuthResponse
-  } catch (error) {
+  } catch {
     throw new TelegramConnectionError('Invalid response from Telegram service')
   }
 

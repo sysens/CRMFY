@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { usePipelines, Pipeline } from './usePipelines'
 import { useKanbanData } from './useKanbanData'
@@ -31,16 +31,9 @@ interface UseDealsKanbanReturn {
 }
 
 export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKanbanReturn {
-  const [showClosedDeals, setShowClosedDeals] = useState(false)
-  
   const searchParams = useSearchParams()
   const urlShowClosed = searchParams?.get('showClosed') === 'true'
-
-  useEffect(() => {
-    if (urlShowClosed) {
-      setShowClosedDeals(true)
-    }
-  }, [urlShowClosed])
+  const [showClosedDeals, setShowClosedDeals] = useState(urlShowClosed)
 
   const { 
     pipelines, 

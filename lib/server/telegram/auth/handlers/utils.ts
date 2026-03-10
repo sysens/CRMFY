@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
-import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 

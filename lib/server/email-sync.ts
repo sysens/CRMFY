@@ -44,7 +44,7 @@ export async function syncEmail(channelAccountId: string) {
 
   return new Promise((resolve, reject) => {
     imap.once("ready", () => {
-      imap.openBox("INBOX", false, (err, box) => {
+      imap.openBox("INBOX", false, (err, _box) => {
         if (err) {
           imap.end()
           return reject(err)

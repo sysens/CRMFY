@@ -2,14 +2,12 @@
 
 import React from 'react';
 import {
-  Send,
   Phone,
   Video,
   Info,
   RefreshCw,
   Archive,
   Search,
-  X,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';

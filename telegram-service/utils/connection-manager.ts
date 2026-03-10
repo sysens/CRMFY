@@ -1,4 +1,3 @@
-import { TelegramClient } from 'telegram'
 import { logger } from './logger'
 import { activeClients, healthCheckIntervals } from '../state'
 import { setActiveConnections, setIdleConnections } from './metrics'

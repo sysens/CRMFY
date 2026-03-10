@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     })
 
     // Create default pipeline with stages
-    const defaultPipeline = await prisma.pipeline.create({
+    await prisma.pipeline.create({
       data: {
         name: "Sotuv voronkasi",
         workspaceId: workspace.id,

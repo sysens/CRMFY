@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Briefcase, Target } from 'lucide-react'
+import { Target } from 'lucide-react'
 import { StatCard, SimpleStatCard } from '@/components/DashboardWidgets'
 import { DashboardStatsResponse, PERIOD_LABEL_MAP } from './types'
 

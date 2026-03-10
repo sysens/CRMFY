@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton'
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 
 import { Prisma } from '@prisma/client';
 
@@ -33,7 +34,7 @@ export default function WebhookLogsPage() {
   const [status, setStatus] = useState<string>('all');
   const limit = 20;
 
-  const fetchLogs = async () => {
+  const fetchLogs = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -48,17 +49,19 @@ export default function WebhookLogsPage() {
         const data = await res.json();
         setLogs(data.logs);
         setTotal(data.total);
+      } else {
+        toast.error('Webhook loglarni yuklashda xatolik');
       }
-    } catch (error) {
-      console.error('Failed to fetch webhook logs:', error);
+    } catch {
+      toast.error('Webhook loglarni yuklashda xatolik');
     } finally {
       setLoading(false);
     }
-  };
+  }, [limit, page, provider, status]);
 
   useEffect(() => {
     fetchLogs();
-  }, [page, provider, status]);
+  }, [fetchLogs]);
 
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {

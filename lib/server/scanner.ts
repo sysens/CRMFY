@@ -1,11 +1,10 @@
-import { NextResponse } from "next/server"
 import { logger } from "./logger"
 
 /**
  * Placeholder for virus scanning. 
  * In production, you would connect this to a ClamAV REST API or a similar service.
  */
-export async function scanFile(buffer: Buffer, filename: string): Promise<{ safe: boolean; error?: string }> {
+export async function scanFile(buffer: Buffer, _filename: string): Promise<{ safe: boolean; error?: string }> {
   // 1. Basic check: File size (CRM limit 20MB)
   if (buffer.length > 20 * 1024 * 1024) {
     return { safe: false, error: "Fayl hajmi juda katta (maksimum 20MB)" }

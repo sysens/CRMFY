@@ -1,6 +1,3 @@
-import { prisma } from "./db"
-import { Prisma } from "@prisma/client"
-
 export type WorkspaceScoped = {
   workspaceId: string
   deletedAt?: Date | null
@@ -109,7 +106,7 @@ export async function findManyWithCount<T, W extends Record<string, unknown>>(
   return { items, total }
 }
 
-export class WorkspaceQueryBuilder<T> {
+export class WorkspaceQueryBuilder {
   private workspaceId: string
   private whereClause: Record<string, unknown> = {}
   private includeClause: Record<string, unknown> = {}
@@ -211,7 +208,7 @@ export class WorkspaceQueryBuilder<T> {
   }
 }
 
-export function createWorkspaceQuery(workspaceId: string): WorkspaceQueryBuilder<unknown> {
+export function createWorkspaceQuery(workspaceId: string): WorkspaceQueryBuilder {
   return new WorkspaceQueryBuilder(workspaceId)
 }
 

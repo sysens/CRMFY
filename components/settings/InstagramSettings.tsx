@@ -141,8 +141,8 @@ export function InstagramSettings() {
       if (!res.ok) return
       const data = (await res.json()) as InstagramStatusResponse
       setStatusData(data)
-    } catch (error) {
-      console.error("Failed to fetch Instagram status:", error)
+    } catch {
+      console.error("Failed to fetch Instagram status")
     } finally {
       setLoading(false)
     }
@@ -180,7 +180,7 @@ export function InstagramSettings() {
         setSelectionTicket(null)
         cleanInstagramOAuthParams()
         await fetchStatus()
-      } catch (error) {
+      } catch {
         setErrorMessage("Instagram ulashda xatolik")
       } finally {
         setConnecting(false)
@@ -241,7 +241,7 @@ export function InstagramSettings() {
           setAccountOptions(accounts)
           setAccountPickerOpen(true)
         }
-      } catch (error) {
+      } catch {
         setErrorMessage("Instagram callback xatoligi")
         cleanInstagramOAuthParams()
       } finally {
@@ -296,7 +296,7 @@ export function InstagramSettings() {
       }
 
       setErrorMessage("Instagram ulashni boshlashda xatolik")
-    } catch (error) {
+    } catch {
       setErrorMessage("Instagram ulashni boshlashda xatolik")
     } finally {
       setConnecting(false)
@@ -316,7 +316,7 @@ export function InstagramSettings() {
         return
       }
       setStatusData({ account: null })
-    } catch (error) {
+    } catch {
       setErrorMessage("Instagram uzishda xatolik")
     } finally {
       setDisconnecting(false)

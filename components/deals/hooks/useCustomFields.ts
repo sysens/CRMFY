@@ -53,31 +53,6 @@ export function useCustomFields({
     }
   }, [deal])
 
-  const saveCustomFieldValue = useCallback(
-    async (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => {
-      if (!deal) return
-
-      // Clear existing timeout for this field
-      const existingTimeout = saveQueueRef.current.get(fieldId)
-      if (existingTimeout) {
-        clearTimeout(existingTimeout)
-      }
-
-      // Debounce save for text fields
-      if (fieldType === 'text' || fieldType === 'phone' || fieldType === 'email' || fieldType === 'number') {
-        const timeout = setTimeout(() => {
-          performSave(fieldId, fieldType, value)
-        }, DEBOUNCE_DELAY_MS)
-        
-        saveQueueRef.current.set(fieldId, timeout)
-      } else {
-        // Immediate save for other field types
-        await performSave(fieldId, fieldType, value)
-      }
-    },
-    [deal]
-  )
-
   const performSave = useCallback(async (
     fieldId: string,
     fieldType: CustomFieldType,
@@ -143,16 +118,39 @@ export function useCustomFields({
     }
   }, [deal, onRefetch])
 
+  const saveCustomFieldValue = useCallback(
+    async (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => {
+      if (!deal) return
+
+      const existingTimeout = saveQueueRef.current.get(fieldId)
+      if (existingTimeout) {
+        clearTimeout(existingTimeout)
+      }
+
+      if (fieldType === 'text' || fieldType === 'phone' || fieldType === 'email' || fieldType === 'number') {
+        const timeout = setTimeout(() => {
+          void performSave(fieldId, fieldType, value)
+        }, DEBOUNCE_DELAY_MS)
+
+        saveQueueRef.current.set(fieldId, timeout)
+      } else {
+        await performSave(fieldId, fieldType, value)
+      }
+    },
+    [deal, performSave]
+  )
+
   // Cleanup on unmount
   useEffect(() => {
+    const abortControllers = abortControllersRef.current
+    const saveQueue = saveQueueRef.current
+
     return () => {
-      // Cancel all pending requests
-      abortControllersRef.current.forEach(controller => controller.abort())
-      abortControllersRef.current.clear()
-      
-      // Clear all timeouts
-      saveQueueRef.current.forEach(timeout => clearTimeout(timeout))
-      saveQueueRef.current.clear()
+      abortControllers.forEach(controller => controller.abort())
+      abortControllers.clear()
+
+      saveQueue.forEach(timeout => clearTimeout(timeout))
+      saveQueue.clear()
     }
   }, [])
 

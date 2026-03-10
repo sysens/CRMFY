@@ -1,9 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Search, X, Check, Users } from 'lucide-react'
-import { Input } from './input'
-import { Button } from './button'
+import { X, Check, Users } from 'lucide-react'
 import { Badge } from './badge'
 
 interface Member {

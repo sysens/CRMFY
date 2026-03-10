@@ -16,7 +16,7 @@ import {
   AutomationHealthWidget,
   BottomStatsWidget
 } from './widgets'
-import { DashboardStatsResponse, PERIOD_LABEL_MAP, PipelineStats, SourceStats } from './types'
+import { DashboardStatsResponse, PipelineStats, SourceStats } from './types'
 
 // Chart color palette
 const CHART_COLORS = ['var(--primary)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']

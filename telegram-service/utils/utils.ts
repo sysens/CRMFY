@@ -1,5 +1,5 @@
 import { Api } from 'telegram'
-import { MediaInfo, TelegramError } from './types'
+import { MediaInfo } from './types'
 import { isAuthError as isAuthErrorFromHandler } from './error-handler'
 
 export { isAuthErrorFromHandler as isAuthError }

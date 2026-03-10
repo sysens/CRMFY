@@ -1,6 +1,6 @@
-import { Prisma, Deal, CustomFieldEntityType } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { DealFilters, DealCreateInput, DealKanbanFilters } from "./deal.types"
+import { DealFilters, DealKanbanFilters } from "./deal.types"
 import { DealStatus } from "./deal.enums"
 import { buildClosedStageWhere } from "./stage-status"
 
@@ -17,7 +17,7 @@ const DEAL_INCLUDE = {
 }
 
 export async function findDeals(filters: DealFilters) {
-  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, page = 1, limit = 50, cursor } = filters
+  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, limit = 50, cursor } = filters
 
   const where: Prisma.DealWhereInput = {
     workspaceId,
@@ -44,7 +44,7 @@ export async function findDeals(filters: DealFilters) {
       where,
       include: DEAL_INCLUDE,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take,
     }),
     prisma.deal.count({ where }),

@@ -43,7 +43,7 @@ export async function fetchCsrfTokenWithRetry(
       error: 'Server xatosi. Sahifani yangilang.',
       retryCount: attempt
     }
-  } catch (error) {
+  } catch {
     // Network error, retry if attempts remaining
     if (attempt < MAX_RETRY_ATTEMPTS - 1) {
       await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS[attempt]))

@@ -1,6 +1,5 @@
 import bigInt from 'big-integer'
 import { Api } from 'telegram'
-import { Readable } from 'stream'
 import { logger } from '../utils/logger'
 import { activeClients } from '../state'
 import { withTelegramPrefix } from '../utils/redis'

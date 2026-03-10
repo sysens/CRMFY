@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { verifyCronAuth } from '../server/cron-auth'
 import { NextRequest } from 'next/server'
 

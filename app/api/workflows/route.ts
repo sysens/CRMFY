@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 import { Prisma } from "@prisma/client"
 
-import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
@@ -34,7 +34,6 @@ const WORKFLOW_NODE_TYPES = [
   "update_status",
 ] as const
 
-type WorkflowTriggerType = (typeof WORKFLOW_TRIGGER_TYPES)[number]
 type WorkflowNodeType = (typeof WORKFLOW_NODE_TYPES)[number]
 
 const workflowJsonValueSchema: z.ZodType<WorkflowJsonValue> = z.lazy(() =>

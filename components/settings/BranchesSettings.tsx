@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -41,26 +41,7 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
   const [expandedBranch, setExpandedBranch] = useState<string | null>(null)
   const [newDeptName, setNewDeptName] = useState("")
 
-  const fetchBranches = async () => {
-    try {
-      const res = await fetch("/api/branches")
-      const data = await res.json()
-      if (data.branches) {
-        setBranches(data.branches)
-        if (defaultView === 'departments' && data.branches.length > 0) {
-          // Auto-expand first branch if in departments view
-          setExpandedBranch(data.branches[0].id)
-          fetchDepartments(data.branches[0].id)
-        }
-      }
-    } catch (error) {
-      toast.error("Filiallarni yuklashda xatolik")
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const fetchDepartments = async (branchId: string) => {
+  const fetchDepartments = useCallback(async (branchId: string) => {
     try {
       const res = await fetch(`/api/departments?branchId=${branchId}`)
       const data = await res.json()
@@ -69,14 +50,33 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
           b.id === branchId ? { ...b, departments: data.departments } : b
         ))
       }
-    } catch (error) {
+    } catch {
       toast.error("Bo'limlarni yuklashda xatolik")
     }
-  }
+  }, [])
+
+  const fetchBranches = useCallback(async () => {
+    try {
+      const res = await fetch("/api/branches")
+      const data = await res.json()
+      if (data.branches) {
+        setBranches(data.branches)
+        if (defaultView === 'departments' && data.branches.length > 0) {
+          // Auto-expand first branch if in departments view
+          setExpandedBranch(data.branches[0].id)
+          void fetchDepartments(data.branches[0].id)
+        }
+      }
+    } catch {
+      toast.error("Filiallarni yuklashda xatolik")
+    } finally {
+      setIsLoading(false)
+    }
+  }, [defaultView, fetchDepartments])
 
   useEffect(() => {
-    fetchBranches()
-  }, [])
+    void fetchBranches()
+  }, [fetchBranches])
 
   const handleCreateBranch = async () => {
     if (!newBranchName) return
@@ -148,7 +148,7 @@ export default function BranchesSettings({ defaultView = 'branches' }: BranchesS
       setExpandedBranch(null)
     } else {
       setExpandedBranch(branchId)
-      fetchDepartments(branchId)
+      void fetchDepartments(branchId)
     }
   }
 

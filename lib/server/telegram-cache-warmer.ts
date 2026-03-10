@@ -1,7 +1,7 @@
 import { logger } from "./logger"
 import { prisma } from "./db"
 import { getMe } from "./telegram"
-import { userInfoCache, chatCache } from "./multi-level-cache"
+import { chatCache } from "./multi-level-cache"
 
 /**
  * Cache Warmer

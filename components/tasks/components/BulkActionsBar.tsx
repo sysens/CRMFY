@@ -8,7 +8,6 @@
 
 import { CheckCircle2, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 interface BulkActionsBarProps {
@@ -26,15 +25,7 @@ export function BulkActionsBar({
   onBulkDelete,
   onClearSelection,
 }: BulkActionsBarProps) {
-  const [isVisible, setIsVisible] = useState(false)
-
-  useEffect(() => {
-    if (selectedCount > 0) {
-      setIsVisible(true)
-    } else {
-      setIsVisible(false)
-    }
-  }, [selectedCount])
+  const isVisible = selectedCount > 0
 
   if (!isVisible) return null
 

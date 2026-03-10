@@ -145,7 +145,7 @@ describe('Automations Actions', () => {
           data: {},
         })
 
-        const result = validateActionConfig(actionType as unknown as Parameters<typeof validateActionConfig>[0], config)
+        validateActionConfig(actionType as unknown as Parameters<typeof validateActionConfig>[0], config)
 
         expect(schemasModule.actionConfigSchemas.unknown_action.safeParse).toHaveBeenCalledWith(config)
       })

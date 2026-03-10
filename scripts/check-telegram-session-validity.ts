@@ -64,7 +64,7 @@ async function main() {
               subscriber.quit()
               resolve(data)
             }
-          } catch (error) {
+          } catch {
             // Ignore
           }
         }

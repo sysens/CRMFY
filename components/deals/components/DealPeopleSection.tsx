@@ -31,7 +31,6 @@ interface DealPeopleSectionProps {
 }
 
 export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps) {
-  const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const contactId = deal.contact?.id
 
@@ -41,7 +40,6 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
       return
     }
 
-    setSaving(true)
     const toastId = toast.loading('Ma\'lumotlar saqlanmoqda...')
 
     try {
@@ -65,8 +63,6 @@ export function DealPeopleSection({ deal, onDealUpdate }: DealPeopleSectionProps
       onDealUpdate?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi', { id: toastId })
-    } finally {
-      setSaving(false)
     }
   }
 

@@ -95,11 +95,35 @@ function ImageWithExpiredFallback({
   fallbackClassName?: string;
   onClick?: () => void;
 }) {
-  const [failed, setFailed] = useState(false);
+  return (
+    <ImageWithExpiredFallbackBody
+      key={src ?? '__missing-image-src__'}
+      src={src}
+      alt={alt}
+      className={className}
+      buttonClassName={buttonClassName}
+      fallbackClassName={fallbackClassName}
+      onClick={onClick}
+    />
+  );
+}
 
-  useEffect(() => {
-    setFailed(false);
-  }, [src]);
+function ImageWithExpiredFallbackBody({
+  src,
+  alt,
+  className,
+  buttonClassName,
+  fallbackClassName,
+  onClick,
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+  buttonClassName?: string;
+  fallbackClassName?: string;
+  onClick?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
 
   if (failed || !src) {
     return (
@@ -203,7 +227,7 @@ function PendingMediaPlaceholder({
 }
 
 /** Telegram uslubidagi dumaloq video note pleer */
-function VideoNotePlayer({ src, time, isOutgoing }: { src: string; time: string; isOutgoing: boolean }) {
+function VideoNotePlayer({ src, time }: { src: string; time: string }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -333,7 +357,7 @@ function AudioMessagePlayer({ msg, isOutgoing }: { msg: Message; isOutgoing: boo
     if (isPlaying) {
       el.pause();
     } else {
-      el.play().catch(() => {});
+      void el.play().catch(() => {});
     }
     setIsPlaying(!isPlaying);
   };
@@ -575,7 +599,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       const videoSrc = resolvedMediaUrl;
       if (isVideoNote) {
         return (
-          <VideoNotePlayer key={msg.id} src={videoSrc} time={time} isOutgoing={isOutgoing} />
+          <VideoNotePlayer key={msg.id} src={videoSrc} time={time} />
         );
       }
       return (

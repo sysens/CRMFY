@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as Sentry from '@sentry/nextjs'
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR from 'swr'
 import { useSearchParams } from 'next/navigation'
 import { api } from '@/lib/client/api'
 import type { DealColumn } from '../types'
@@ -86,7 +86,10 @@ function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: st
 
 export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataReturn {
   const { pipelineId, showClosedDeals, onBoardUpdate } = options
-  const [columns, setColumns] = useState<DealColumn[]>([])
+  const [columnsOverride, setColumnsOverride] = useState<{
+    key: string | null
+    columns: DealColumn[]
+  } | null>(null)
 
   const searchParams = useSearchParams()
   const urlBranchId = searchParams?.get('branchId')
@@ -121,19 +124,49 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     shouldRetryOnError: false,
   })
 
+  const baseColumns = useMemo(
+    () => (data && pipelineId ? mapResponseToColumns(data, pipelineId) : []),
+    [data, pipelineId]
+  )
+
+  const columns = useMemo(() => {
+    if (columnsOverride?.key === key) {
+      return columnsOverride.columns
+    }
+
+    return baseColumns
+  }, [baseColumns, columnsOverride, key])
+
+  const setColumns = useCallback<React.Dispatch<React.SetStateAction<DealColumn[]>>>(
+    (nextColumns) => {
+      setColumnsOverride((current) => {
+        const previousColumns =
+          current?.key === key ? current.columns : baseColumns
+        const resolvedColumns =
+          typeof nextColumns === 'function'
+            ? nextColumns(previousColumns)
+            : nextColumns
+
+        return {
+          key,
+          columns: resolvedColumns,
+        }
+      })
+    },
+    [baseColumns, key]
+  )
+
   useEffect(() => {
     if (data && pipelineId) {
-      setColumns(mapResponseToColumns(data, pipelineId))
       onBoardUpdate?.()
-    } else if (!key) {
-      setColumns([])
     }
-  }, [data, pipelineId, key, onBoardUpdate])
+  }, [data, onBoardUpdate, pipelineId])
 
   const fetchBoard = useCallback(async () => {
     if (key) {
       try {
-        await globalMutate(key)
+        setColumnsOverride(null)
+        await mutate()
       } catch (err) {
         Sentry.captureException(err, {
           tags: { component: 'useKanbanData', action: 'mutate' },
@@ -141,11 +174,11 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
         })
       }
     }
-  }, [key, pipelineId, showClosedDeals])
+  }, [key, mutate, pipelineId, showClosedDeals])
 
   return {
     columns,
-    setColumns,
+      setColumns,
     isLoading: !!key && isLoading,
     fetchBoard,
   }

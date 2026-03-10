@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 import { withAuth } from "@/lib/server/api-handler"
 import { uploadFile } from "@/lib/server/storage"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"

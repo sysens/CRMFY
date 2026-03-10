@@ -47,7 +47,7 @@ export function MessageList({
       length: nextLength,
       lastId: nextLastId,
     };
-  }, [messages]);
+  }, [loading, messages]);
 
   const groupedMessages = React.useMemo(() => {
     const result: (Message & { items?: Message[] })[] = [];

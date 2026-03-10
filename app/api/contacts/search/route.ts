@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
     ],
   }
 
-  const [total, contacts] = await Promise.all([
+  const [, contacts] = await Promise.all([
     prisma.contact.count({ where: whereWithSearch }),
     prisma.contact.findMany({
       where: whereWithSearch,

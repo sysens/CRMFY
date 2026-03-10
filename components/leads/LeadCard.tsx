@@ -2,9 +2,7 @@
 
 import React from 'react'
 import { Calendar, Phone, Mail, User, Clock, BadgeCheck } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import { divide } from 'mathjs'
 
 interface LeadCardProps {
   lead: {

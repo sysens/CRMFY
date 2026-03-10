@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from "next/server"
-import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { NextResponse } from "next/server"
+import { withAuth } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"

@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { StageFilters, StageCreateInput, StageUpdateInput } from "./stage.types"
+import { StageFilters, StageCreateInput } from "./stage.types"
 
 const stageMigrationSelect = {
   id: true,

@@ -13,7 +13,7 @@
 
 import { Prisma, Contact, ContactIdentity, CustomFieldEntityType, Provider } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { ContactIdentityInput, ContactFilters, ContactCreateInput } from "./contact.types"
+import { ContactIdentityInput, ContactFilters } from "./contact.types"
 
 // --- Read Operations ---
 
@@ -24,7 +24,6 @@ export async function findContacts(filters: ContactFilters) {
     ownerId,
     leadSourceId,
     includeArchived,
-    page = 1,
     limit = 50,
     cursor,
     canViewAll = true,
@@ -84,7 +83,7 @@ export async function findContacts(filters: ContactFilters) {
   return { contacts, total, take }
 }
 
-export async function findContactIds(filters: ContactFilters) {
+export async function findContactIds(_filters: ContactFilters) {
   // Simplified version just to get IDs if needed for some logic, 
   // but main logic uses findContacts which returns details.
   // Integrating into findMany for custom fields logic.

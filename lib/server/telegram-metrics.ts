@@ -90,7 +90,7 @@ class TelegramMetrics {
     histogram.count++
     
     // Update buckets
-    for (const [bucket, _] of histogram.buckets) {
+    for (const [bucket] of histogram.buckets) {
       if (value <= bucket) {
         histogram.buckets.set(bucket, (histogram.buckets.get(bucket) || 0) + 1)
       }

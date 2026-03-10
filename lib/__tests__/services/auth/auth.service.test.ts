@@ -407,14 +407,13 @@ describe("Auth Service", () => {
 
   describe("Role-Based Access Control", () => {
     it("should check admin role permissions", () => {
-      const adminPermissions = {
-        canManageUsers: true,
-        canManageWorkspace: true,
-        canViewAllDeals: true,
-        canDeleteDeals: true,
-      }
+      type AdminPermission =
+        | "canManageUsers"
+        | "canManageWorkspace"
+        | "canViewAllDeals"
+        | "canDeleteDeals"
 
-      const checkPermission = (role: Role, permission: keyof typeof adminPermissions) => {
+      const checkPermission = (role: Role, permission: AdminPermission) => {
         if (role === Role.admin) return true
         if (role === Role.custom && permission === "canViewAllDeals") return true
         return false

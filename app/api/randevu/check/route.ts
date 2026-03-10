@@ -5,7 +5,7 @@
  */
 
 import 'reflect-metadata';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withAuth } from '@/lib/server/api-handler';
 import { container } from '@/lib/server/di/container';

@@ -11,6 +11,7 @@ import type {
   NotificationEvent,
   UserStatusEvent,
 } from "@/lib/types/pusher"
+import { logger } from "@/lib/utils/logger"
 
 type PusherEventData = Record<string, unknown>
 
@@ -122,11 +123,11 @@ function observeRealtimeLatency(eventName: string, data: PusherEventData): void 
   }
 
   if (serverToClientMs >= VERY_SLOW_REALTIME_EVENT_MS) {
-    console.warn("[realtime] slow event", logData)
+    logger.warn("[realtime] slow event", logData)
     return
   }
 
-  console.info("[realtime] event", logData)
+  logger.info("[realtime] event", logData)
 }
 
 function notifyStateListeners() {
@@ -512,12 +513,11 @@ export function usePusherMessages(
 }
 
 export function useRealtimeConnection() {
-  const [state, setState] = useState<ConnectionState>(connectionState)
+  const [state, setState] = useState<ConnectionState>(() => connectionState)
 
   useEffect(() => {
     const listener = (newState: ConnectionState) => setState(newState)
     stateListeners.add(listener)
-    setState(connectionState)
     return () => {
       stateListeners.delete(listener)
     }

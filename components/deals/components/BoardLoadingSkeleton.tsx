@@ -9,6 +9,7 @@ interface BoardLoadingSkeletonProps {
 }
 
 export function BoardLoadingSkeleton({ showSpinner = false, title = 'Yuklanmoqda' }: BoardLoadingSkeletonProps) {
+  void title
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-b from-background via-background to-muted/20 shadow-xs">
       <div className="border-b border-border/60 bg-card/90 px-4 py-4 md:px-5">

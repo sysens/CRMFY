@@ -38,6 +38,9 @@ export function TaskDoneList({
 }: TaskDoneListProps) {
   const parentRef = useRef<HTMLDivElement>(null)
 
+  // TanStack Virtual bu hookni intentionally function-returning API bilan beradi;
+  // bu yerda lint false-positive bo'lgani uchun lokal disable ishlatiladi.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: tasks.length,
     getScrollElement: () => parentRef.current,
