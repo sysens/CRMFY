@@ -70,7 +70,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     <div 
       onClick={onClick}
       className={cn(
-        "group relative mx-2 mb-1 flex cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-all",
+        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-all",
         isActive
           ? "border-primary/20 bg-primary/8 shadow-sm"
           : "border-transparent bg-transparent hover:border-border/70 hover:bg-background/80",

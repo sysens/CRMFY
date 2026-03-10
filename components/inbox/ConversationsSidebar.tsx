@@ -82,8 +82,8 @@ export function ConversationsSidebar({
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
-        <ScrollArea className="h-full">
-          <div className="px-1.5 py-2 pb-4">
+        <ScrollArea className="h-full [&>[data-radix-scroll-area-viewport]]:w-full [&>[data-radix-scroll-area-viewport]]:overflow-x-hidden [&>[data-radix-scroll-area-viewport]>div]:!block [&>[data-radix-scroll-area-viewport]>div]:!w-full">
+          <div className="space-y-1 px-2 py-2 pb-4">
             {loading && conversations.length === 0 ? (
               <ConversationListSkeleton />
             ) : conversations.length === 0 ? (
@@ -109,11 +109,11 @@ export function ConversationsSidebar({
 
 function ConversationListSkeleton() {
   return (
-    <div className="space-y-2 px-1 py-1">
+    <div className="space-y-2">
       {Array.from({ length: 8 }).map((_, index) => (
         <div
           key={`conversation-skeleton-${index}`}
-          className="mx-0.5 flex items-center gap-3 rounded-lg border border-border/50 bg-background/75 p-2.5 shadow-sm"
+          className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border/50 bg-background/75 p-2.5 shadow-sm"
         >
           <div className="relative shrink-0">
             <Skeleton className="h-12 w-12 rounded-full" />

@@ -696,7 +696,7 @@ export function InboxPage() {
   return (
     <div className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-hidden bg-background lg:inset-y-0 lg:left-16 lg:right-0">
       <TooltipProvider delayDuration={0}>
-        <div className="flex h-full w-full p-2 lg:p-3">
+        <div className="flex h-full w-full p-2 lg:p-3 pl-0 lg:pl-0">
           <div className="relative flex min-h-0 w-full overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
