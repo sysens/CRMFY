@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { RefreshCw, Search } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,13 +14,13 @@ import {
   UniversitiesTable,
   useUniversities,
 } from '@/components/universities'
-import type { University, UniversityTableRow } from '@/components/universities'
+import type { UniversityTableRow } from '@/components/universities'
 
 export default function UniversitiesPage() {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [editingUniversity, setEditingUniversity] = useState<University | null>(null)
+  const [editingUniversityId, setEditingUniversityId] = useState<string | null>(null)
 
   const {
     universities,
@@ -45,14 +45,13 @@ export default function UniversitiesPage() {
     handleDeleteProgramGroup,
   } = useUniversities()
 
-  useEffect(() => {
-    if (!editingUniversity) return
-
-    const nextUniversity = universities.find((university) => university.id === editingUniversity.id)
-    if (nextUniversity) {
-      setEditingUniversity(nextUniversity)
-    }
-  }, [editingUniversity, universities])
+  const editingUniversity = useMemo(
+    () =>
+      editingUniversityId
+        ? universities.find((university) => university.id === editingUniversityId) ?? null
+        : null,
+    [editingUniversityId, universities]
+  )
 
   const filteredUniversities: UniversityTableRow[] = useMemo(
     () =>
@@ -164,7 +163,7 @@ export default function UniversitiesPage() {
         actions={
           permissions.canEdit || permissions.canDelete
             ? {
-                onEdit: permissions.canEdit ? setEditingUniversity : undefined,
+                onEdit: permissions.canEdit ? (university) => setEditingUniversityId(university.id) : undefined,
                 onDelete: permissions.canDelete ? (id) => void handleDelete(id) : undefined,
               }
             : undefined
@@ -185,7 +184,7 @@ export default function UniversitiesPage() {
         canDelete={permissions.canDelete}
         degreeOptions={programDegrees}
         customFieldDefinitions={customFieldDefinitions}
-        onOpenChange={(open) => !open && setEditingUniversity(null)}
+        onOpenChange={(open) => !open && setEditingUniversityId(null)}
         onSubmit={handleUpdate}
         onAddFaculty={handleAddFaculty}
         onUpdateFaculty={handleUpdateFaculty}

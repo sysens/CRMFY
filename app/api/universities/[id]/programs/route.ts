@@ -29,14 +29,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
     return forbidden("Missing permission: universities:view")
   }
+  const universityId = params?.id
+  if (!universityId) return badRequest("University ID required")
 
   const university = await prisma.university.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: universityId, workspaceId: auth.workspace.id },
   })
   if (!university) return notFound("University not found")
 
   const programs = await prisma.program.findMany({
-    where: { universityId: params?.id },
+    where: { universityId },
     include: { faculty: true },
     orderBy: { name: "asc" },
   })
@@ -48,6 +50,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
     return forbidden("Missing permission: universities:edit")
   }
+
+  const universityId = params?.id
+  if (!universityId) return badRequest("University ID required")
 
   const parsed = programCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -68,7 +73,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const university = await prisma.university.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: universityId, workspaceId: auth.workspace.id },
   })
   if (!university) return notFound("University not found")
 
@@ -76,7 +81,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const faculty = await prisma.faculty.findFirst({
       where: {
         id: parsed.data.facultyId,
-        universityId: params?.id,
+        universityId,
       },
       select: { id: true },
     })
@@ -87,7 +92,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const existingProgram = await prisma.program.findFirst({
     where: {
-      universityId: params?.id,
+      universityId,
       degree: canonicalDegree,
       name: {
         equals: parsed.data.name,
@@ -104,7 +109,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   try {
     program = await prisma.program.create({
       data: {
-        universityId: params?.id!,
+        universityId,
         facultyId: parsed.data.facultyId ?? null,
         name: parsed.data.name,
         degree: canonicalDegree,

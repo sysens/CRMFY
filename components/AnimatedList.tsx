@@ -84,8 +84,8 @@ function AnimatedList<T = string>({
   getRowClassName,
 }: AnimatedListProps<T>) {
   const listRef = useRef<HTMLDivElement>(null);
+  const keyboardNavRef = useRef<boolean>(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(initialSelectedIndex);
-  const [keyboardNav, setKeyboardNav] = useState<boolean>(false);
   const [topGradientOpacity, setTopGradientOpacity] = useState<number>(0);
   const [bottomGradientOpacity, setBottomGradientOpacity] = useState<number>(1);
 
@@ -101,8 +101,8 @@ function AnimatedList<T = string>({
     [onItemSelect]
   );
 
-  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
-    const { scrollTop, scrollHeight, clientHeight } = e.target as HTMLDivElement;
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
     setTopGradientOpacity(Math.min(scrollTop / 50, 1));
     const bottomDistance = scrollHeight - (scrollTop + clientHeight);
     setBottomGradientOpacity(scrollHeight <= clientHeight ? 0 : Math.min(bottomDistance / 50, 1));
@@ -113,11 +113,11 @@ function AnimatedList<T = string>({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
-        setKeyboardNav(true);
+        keyboardNavRef.current = true;
         setSelectedIndex(prev => Math.min(prev + 1, items.length - 1));
       } else if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
         e.preventDefault();
-        setKeyboardNav(true);
+        keyboardNavRef.current = true;
         setSelectedIndex(prev => Math.max(prev - 1, 0));
       } else if (e.key === 'Enter') {
         if (selectedIndex >= 0 && selectedIndex < items.length) {
@@ -131,7 +131,7 @@ function AnimatedList<T = string>({
   }, [items, selectedIndex, onItemSelect, enableArrowNavigation]);
 
   useEffect(() => {
-    if (!keyboardNav || selectedIndex < 0 || !listRef.current) return;
+    if (!keyboardNavRef.current || selectedIndex < 0 || !listRef.current) return;
     const container = listRef.current;
     const selectedItem = container.querySelector(`[data-index="${selectedIndex}"]`) as HTMLElement | null;
     if (selectedItem) {
@@ -149,8 +149,8 @@ function AnimatedList<T = string>({
         });
       }
     }
-    setKeyboardNav(false);
-  }, [selectedIndex, keyboardNav]);
+    keyboardNavRef.current = false;
+  }, [selectedIndex]);
 
   const content = items.map((item, index) => (
     <AnimatedItem

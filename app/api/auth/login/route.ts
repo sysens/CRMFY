@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { createSession, setSessionCookie, verifyPassword, createRefreshToken, setRefreshCookie } from "@/lib/server/auth"
-import { rateLimit, getIP } from "@/lib/server/rate-limit"
+import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
 
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     key: `login:${ip}`,
     limit: 5,
     windowSeconds: 900,
-    onError: "deny",
+    onError: resolveRateLimitOnError("deny"),
   })
 
   if (!limiter.isAllowed) {

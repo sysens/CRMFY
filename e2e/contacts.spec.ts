@@ -50,9 +50,17 @@ test.describe('Contacts Authenticated Flow', () => {
     await dialog.getByPlaceholder(/^john@example\.com$/).fill(email)
     await dialog.getByPlaceholder(/^\+1234567890$/).fill('+998901234567')
 
+    const createResponsePromise = page.waitForResponse((response) => {
+      return response.url().includes('/api/contacts') && response.request().method() === 'POST'
+    })
     await dialog.getByRole('button', { name: /^yaratish$/i }).click()
+    const createResponse = await createResponsePromise
+    expect(createResponse.ok()).toBeTruthy()
 
     await expect(dialog).not.toBeVisible({ timeout: 15_000 })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
+    await searchInput.fill(firstName)
     await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
   })
 
@@ -77,8 +85,16 @@ test.describe('Contacts Authenticated Flow', () => {
 
     await dialog.getByPlaceholder(/^John$/).fill(firstName)
     await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
+    const createResponsePromise = page.waitForResponse((response) => {
+      return response.url().includes('/api/contacts') && response.request().method() === 'POST'
+    })
     await dialog.getByRole('button', { name: /^yaratish$/i }).click()
+    const createResponse = await createResponsePromise
+    expect(createResponse.ok()).toBeTruthy()
 
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
+    await searchInput.fill(firstName)
     await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
     await page.getByText(`${firstName} ${lastName}`).click()
 

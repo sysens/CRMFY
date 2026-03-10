@@ -48,6 +48,17 @@ RUN --mount=type=secret,id=sentry_auth_token,required=false \
     bun run build
 RUN cd telegram-service && bun run build
 
+FROM base AS prod-deps
+
+COPY package.json bun.lock ./
+COPY prisma ./prisma
+COPY telegram-service/package.json ./telegram-service/package.json
+COPY telegram-service/bun.lock ./telegram-service/bun.lock
+COPY telegram-service/prisma ./telegram-service/prisma
+
+RUN bun install --frozen-lockfile --production
+RUN cd telegram-service && bun install --frozen-lockfile --production
+
 FROM base AS runtime
 
 ENV NODE_ENV=production
@@ -61,13 +72,15 @@ COPY --from=builder /app/next.config.ts ./next.config.ts
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/scripts/validate-runtime-env.ts ./scripts/validate-runtime-env.ts
+COPY --from=builder /app/scripts/run-worker.ts ./scripts/run-worker.ts
+COPY --from=builder /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-service.ts
 COPY --from=builder /app/workers ./workers
 COPY --from=builder /app/lib ./lib
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
-COPY --from=builder /app/node_modules ./node_modules
-
-COPY --from=builder /app/telegram-service ./telegram-service
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=builder /app/telegram-service/dist ./telegram-service/dist
+COPY --from=prod-deps /app/telegram-service/node_modules ./telegram-service/node_modules
 
 RUN chown -R bun:bun /app
 USER bun

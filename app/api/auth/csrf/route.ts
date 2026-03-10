@@ -5,7 +5,7 @@ import {
   isValidCsrfTokenFormat,
   setCsrfCookieOnResponse,
 } from '@/lib/server/csrf'
-import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
+import { checkRateLimit, getIP, getRateLimitHeaders, resolveRateLimitOnError } from '@/lib/server/rate-limit'
 
 export async function GET(req: NextRequest) {
   const existingToken = req.cookies.get(CSRF_TOKEN_NAME)?.value
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     windowMs: 60 * 1000, // 1 minute
     maxRequests,
     keyPrefix: 'ratelimit:csrf',
-    onError: 'deny',
+    onError: resolveRateLimitOnError('deny'),
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)

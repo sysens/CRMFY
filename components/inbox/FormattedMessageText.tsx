@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { cn } from '@/lib/utils';
 
 const MARKDOWN_LINK_REGEX = /\[([^\]]+)\]\(([^)]+)\)/g;
-const URL_REGEX = /(?:https?:\/\/|t\.me\/)[^\s\]\)]+/gi;
+const URL_REGEX = /(?:https?:\/\/|t\.me\/)[^\s\])]+/gi;
 const CODE_BLOCK_REGEX = /```([\s\S]*?)```/g;
 const INLINE_CODE_REGEX = /`([^`]+)`/g;
 const BOLD_REGEX = /\*\*([^*]+)\*\*/g;
@@ -72,7 +72,7 @@ function parseSegments(text: string): Segment[] {
     }
 
     const urlRe = new RegExp(URL_REGEX.source, URL_REGEX.flags);
-    let urlMatch = urlRe.exec(str);
+    const urlMatch = urlRe.exec(str);
     if (urlMatch && (best === null || urlMatch.index < best.index)) {
       best = {
         type: 'link',
@@ -115,7 +115,7 @@ function segmentToNode(
   switch (segment.type) {
     case 'text':
       return <span key={key}>{segment.content}</span>;
-    case 'link':
+    case 'link': {
       const href = segment.url?.startsWith('http') || segment.url?.startsWith('mailto:') ? segment.url : `https://${segment.url ?? ''}`;
       return (
         <a
@@ -128,6 +128,7 @@ function segmentToNode(
           {segment.content}
         </a>
       );
+    }
     case 'bold':
       return <strong key={key} className={cn('font-bold', className)}>{segment.content}</strong>;
     case 'italic':
@@ -179,34 +180,32 @@ export function FormattedMessageText({
   className?: string;
   linkClassName?: string;
 }) {
-  const nodes = useMemo(() => {
-    const lines = text.split(/\n/);
-    const result: React.ReactNode[] = [];
-    lines.forEach((line, lineIdx) => {
-      const isQuote = line.startsWith('> ');
-      const content = isQuote ? line.slice(2) : line;
-      const segments = parseSegments(content);
-      const lineNodes = segments.map((seg, i) =>
-        segmentToNode(seg, lineIdx * 1000 + i, className, linkClassName)
+  const lines = text.split(/\n/);
+  const nodes: React.ReactNode[] = [];
+
+  lines.forEach((line, lineIdx) => {
+    const isQuote = line.startsWith('> ');
+    const content = isQuote ? line.slice(2) : line;
+    const segments = parseSegments(content);
+    const lineNodes = segments.map((seg, index) =>
+      segmentToNode(seg, lineIdx * 1000 + index, className, linkClassName)
+    );
+    if (isQuote) {
+      nodes.push(
+        <blockquote
+          key={lineIdx}
+          className={cn('border-l-2 border-muted-foreground/50 pl-2 my-0.5 text-muted-foreground', className)}
+        >
+          {lineNodes}
+        </blockquote>
       );
-      if (isQuote) {
-        result.push(
-          <blockquote
-            key={lineIdx}
-            className={cn('border-l-2 border-muted-foreground/50 pl-2 my-0.5 text-muted-foreground', className)}
-          >
-            {lineNodes}
-          </blockquote>
-        );
-      } else {
-        result.push(<React.Fragment key={lineIdx}>{lineNodes}</React.Fragment>);
-      }
-      if (lineIdx < lines.length - 1) {
-        result.push(<br key={`br-${lineIdx}`} />);
-      }
-    });
-    return result;
-  }, [text, className]);
+    } else {
+      nodes.push(<React.Fragment key={lineIdx}>{lineNodes}</React.Fragment>);
+    }
+    if (lineIdx < lines.length - 1) {
+      nodes.push(<br key={`br-${lineIdx}`} />);
+    }
+  });
 
   return <span className={cn('whitespace-pre-wrap wrap-break-word', className)}>{nodes}</span>;
 }

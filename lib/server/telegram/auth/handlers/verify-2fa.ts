@@ -101,7 +101,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
       }
     }
 
-    let user = await signInWith2FA(client, password)
+    const user = await signInWith2FA(client, password)
 
     const finalSessionString = getSessionString(client)
 

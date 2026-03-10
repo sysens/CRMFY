@@ -52,6 +52,7 @@ vi.mock('@/lib/server/permissions', () => ({
 vi.mock('@/lib/server/rate-limit', () => ({
   rateLimit: rateLimitMock,
   getIP: getIPMock,
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 vi.mock('@/lib/server/events', () => ({

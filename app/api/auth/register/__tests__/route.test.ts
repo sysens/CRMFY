@@ -36,6 +36,7 @@ vi.mock('@/lib/server/password-policy', () => ({
 vi.mock('@/lib/server/rate-limit', () => ({
   rateLimit: vi.fn(),
   getIP: vi.fn(),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 vi.mock('@/lib/server/audit-logger', () => ({

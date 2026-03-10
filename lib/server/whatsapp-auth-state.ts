@@ -12,7 +12,7 @@ import { logger } from "./logger"
 
 type SignalKeyStore = Record<string, Record<string, unknown>>
 
-export async function usePrismaAuthState(channelAccountId: string): Promise<{
+export async function getPrismaAuthState(channelAccountId: string): Promise<{
   state: AuthenticationState
   saveCreds: () => Promise<void>
 }> {

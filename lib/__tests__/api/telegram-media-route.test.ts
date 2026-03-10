@@ -43,6 +43,7 @@ vi.mock("@/lib/server/logger", () => ({
 vi.mock("@/lib/server/rate-limit", () => ({
   mediaRateLimiter,
   getRateLimitHeaders: vi.fn(() => ({})),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 describe("GET /api/media/telegram", () => {

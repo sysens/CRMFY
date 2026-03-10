@@ -32,6 +32,8 @@
   "rules": {
     "react/react-in-jsx-scope": "off",
     "react/prop-types": "off",
+    "react/no-unescaped-entities": "off",
+    "react-hooks/set-state-in-effect": "warn",
     "@typescript-eslint/no-unused-vars": [
       "warn",
       {
@@ -50,6 +52,25 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": [
+        "components/GradualBlur.tsx",
+        "components/LogoLoop.tsx",
+        "components/MagicBento.tsx",
+        "components/ScrollStack.tsx",
+        "lib/services/pdf/pdf-parser.service.ts",
+        "lib/server/logger.ts",
+        "lib/server/multi-level-cache.ts",
+        "lib/server/telegram-chat-validator.ts",
+        "lib/server/telegram-retry.ts"
+      ],
+      "rules": {
+        "@typescript-eslint/no-explicit-any": "off",
+        "@typescript-eslint/no-require-imports": "off"
+      }
+    }
+  ],
   "ignorePatterns": [
     "node_modules",
     ".next",

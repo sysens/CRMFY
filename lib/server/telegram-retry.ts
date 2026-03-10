@@ -86,7 +86,9 @@ export async function retryWithBackoff<T>(
 }
 
 export async function publishWithRetry(
-  publisher: any,
+  publisher: {
+    publish: (channel: string, message: string) => Promise<number | void>
+  } | null | undefined,
   channel: string,
   message: string,
   options?: RetryOptions

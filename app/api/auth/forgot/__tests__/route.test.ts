@@ -1,3 +1,4 @@
+import { type Prisma, type User } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -5,6 +6,32 @@ import { POST } from '../route'
 
 const txUpdateMany = vi.fn()
 const txCreate = vi.fn()
+
+type ForgotTransactionClient = Pick<Prisma.TransactionClient, 'passwordResetToken'>
+
+const forgotTransactionClient: ForgotTransactionClient = {
+  passwordResetToken: {
+    updateMany: txUpdateMany,
+    create: txCreate,
+  } as Pick<Prisma.TransactionClient['passwordResetToken'], 'updateMany' | 'create'> as Prisma.TransactionClient['passwordResetToken'],
+}
+
+function createMockForgotUser(email: string): User {
+  return {
+    id: 'user-1',
+    email,
+    passwordHash: 'hashed-password',
+    name: 'Test User',
+    avatarUrl: null,
+    createdAt: new Date(),
+    isAdmin: false,
+    pendingEmail: null,
+    dashboardConfig: null,
+    kanbanSettings: null,
+    emailVerificationToken: null,
+    emailVerificationExpires: null,
+  }
+}
 
 vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(async () => ({ valid: true })),
@@ -14,6 +41,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
   getIP: vi.fn(() => '127.0.0.1'),
   checkRateLimit: vi.fn(),
   getRateLimitHeaders: vi.fn(() => ({ 'X-RateLimit-Limit': '5', 'X-RateLimit-Remaining': '4' })),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 vi.mock('@/lib/server/db', () => ({
@@ -67,14 +95,9 @@ describe('POST /api/auth/forgot', () => {
       .mockResolvedValueOnce({ allowed: true, remaining: 4, resetAt: new Date(Date.now() + 10000) })
       .mockResolvedValueOnce({ allowed: true, remaining: 2, resetAt: new Date(Date.now() + 10000) })
 
-    vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => {
-      return callback({
-        passwordResetToken: {
-          updateMany: txUpdateMany,
-          create: txCreate,
-        },
-      } as any)
-    })
+    vi.mocked(prisma.$transaction).mockImplementation(async <TResult>(
+      callback: (tx: Prisma.TransactionClient) => Promise<TResult>
+    ) => callback(forgotTransactionClient as Prisma.TransactionClient))
 
     env.NODE_ENV = originalNodeEnv
     env.DEV_RETURN_RESET_TOKEN = originalDevReturnResetToken
@@ -134,10 +157,7 @@ describe('POST /api/auth/forgot', () => {
     const { prisma } = await import('@/lib/server/db')
     const { sendEmail } = await import('@/lib/server/email')
 
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
-      id: 'user-1',
-      email: 'test@example.com',
-    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(createMockForgotUser('test@example.com'))
 
     const req = new NextRequest('http://localhost:3000/api/auth/forgot', {
       method: 'POST',
@@ -159,10 +179,7 @@ describe('POST /api/auth/forgot', () => {
     env.DEV_RETURN_RESET_TOKEN = 'true'
 
     const { prisma } = await import('@/lib/server/db')
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
-      id: 'user-1',
-      email: 'test@example.com',
-    } as any)
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(createMockForgotUser('test@example.com'))
 
     const req = new NextRequest('http://localhost:3000/api/auth/forgot', {
       method: 'POST',

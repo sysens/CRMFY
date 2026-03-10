@@ -7,7 +7,9 @@ describe('cn (className utility)', () => {
   })
 
   it('should handle conditional classes', () => {
-    expect(cn('class1', true && 'class2', false && 'class3')).toBe('class1 class2')
+    const includeClass2 = true
+    const includeClass3 = false
+    expect(cn('class1', includeClass2 ? 'class2' : undefined, includeClass3 ? 'class3' : undefined)).toBe('class1 class2')
   })
 
   it('should merge conflicting Tailwind classes', () => {

@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 .next
+.next-e2e
 dist
 dist-ssr
 *.local

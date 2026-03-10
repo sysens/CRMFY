@@ -1,10 +1,49 @@
+import { loadEnvConfig } from '@next/env';
 import { defineConfig, devices } from '@playwright/test';
+
+loadEnvConfig(process.cwd());
 
 /**
  * CRMFY E2E Test Configuration
  * @see https://playwright.dev/docs/test-configuration
  */
 const isSmokeRun = process.env.PLAYWRIGHT_SMOKE === '1';
+const runCrossBrowser = process.env.CI === 'true' && process.env.PLAYWRIGHT_CROSS_BROWSER === '1';
+const defaultDatabaseUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public';
+const defaultRedisUrl = 'redis://127.0.0.1:6379';
+const defaultSecrets = {
+  APP_URL: 'http://127.0.0.1:3000',
+  NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3000',
+  DATABASE_URL: defaultDatabaseUrl,
+  DIRECT_URL: defaultDatabaseUrl,
+  REDIS_URL: defaultRedisUrl,
+  SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+  INTERNAL_SECRET: 'test_internal_secret',
+  CRON_SECRET: 'test_cron_secret',
+  TELEGRAM_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  NEXT_PUBLIC_PUSHER_KEY: 'test-pusher-key',
+  NEXT_PUBLIC_PUSHER_CLUSTER: 'mt1',
+  PUSHER_APP_ID: 'test-app-id',
+  PUSHER_SECRET: 'test-pusher-secret',
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'Anonymed1@',
+  E2E_TEST_MODE: '1',
+  DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
+  NEXT_DIST_DIR: '.next-e2e',
+};
+
+const webServerEnv = {
+  ...defaultSecrets,
+  ...process.env,
+  SENTRY_DSN: '',
+  NEXT_PUBLIC_SENTRY_DSN: '',
+  SENTRY_AUTH_TOKEN: '',
+  SENTRY_ORG: '',
+  SENTRY_PROJECT: '',
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || defaultSecrets.ADMIN_PASSWORD,
+  DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
+  E2E_TEST_MODE: process.env.E2E_TEST_MODE || defaultSecrets.E2E_TEST_MODE,
+  NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || defaultSecrets.NEXT_DIST_DIR,
+};
 
 export default defineConfig({
   testDir: './e2e',
@@ -41,24 +80,24 @@ export default defineConfig({
           testIgnore: /.*\.setup\.ts/,
           use: { ...devices['Desktop Chrome'] },
         },
-        {
-          name: 'firefox',
-          dependencies: ['setup'],
-          testIgnore: /.*\.setup\.ts/,
-          use: { ...devices['Desktop Firefox'] },
-        },
+        ...(runCrossBrowser
+          ? [
+              {
+                name: 'firefox',
+                dependencies: ['setup'],
+                testIgnore: /.*\.setup\.ts/,
+                use: { ...devices['Desktop Firefox'] },
+              },
+            ]
+          : []),
       ],
 
   /* Run local dev server before starting tests */
   webServer: {
-    command: 'bun run build && bun run start -- --port 3000',
+    command: 'bun run scripts/run-e2e-web-server.ts',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
     timeout: 300 * 1000,
-    env: {
-      ...process.env,
-      NEXT_DIST_DIR: '.next-e2e',
-      DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
-    },
+    env: webServerEnv,
   },
 });

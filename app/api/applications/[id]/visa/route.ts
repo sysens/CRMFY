@@ -40,13 +40,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
     return forbidden("Missing permission: applications:view")
   }
 
+  const applicationId = params?.id
+  if (!applicationId) return badRequest("Application ID required")
+
   const application = await prisma.application.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
   const visaApplication = await prisma.visaApplication.findUnique({
-    where: { applicationId: params?.id },
+    where: { applicationId },
     include: {
       events: { orderBy: { createdAt: "desc" } },
     },
@@ -63,8 +66,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const url = new URL(req.url)
   const action = url.searchParams.get("action")
 
+  const applicationId = params?.id
+  if (!applicationId) return badRequest("Application ID required")
+
   const application = await prisma.application.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
@@ -75,7 +81,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     const visaApp = await prisma.visaApplication.findUnique({
-      where: { applicationId: params?.id },
+      where: { applicationId },
     })
     if (!visaApp) return notFound("Visa application not found")
 
@@ -97,13 +103,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const existing = await prisma.visaApplication.findUnique({
-    where: { applicationId: params?.id },
+    where: { applicationId },
   })
   if (existing) return badRequest("Visa application already exists")
 
   const visaApplication = await prisma.visaApplication.create({
     data: {
-      applicationId: params?.id!,
+      applicationId,
       status: parsed.data.status,
       appointmentDate: parsed.data.appointmentDate ? new Date(parsed.data.appointmentDate) : null,
       appointmentTime: parsed.data.appointmentTime,
@@ -126,13 +132,16 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
+  const applicationId = params?.id
+  if (!applicationId) return badRequest("Application ID required")
+
   const application = await prisma.application.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
   const existing = await prisma.visaApplication.findUnique({
-    where: { applicationId: params?.id },
+    where: { applicationId },
   })
   if (!existing) return notFound("Visa application not found")
 
@@ -164,7 +173,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   const visaApplication = await prisma.visaApplication.update({
-    where: { applicationId: params?.id },
+    where: { applicationId },
     data: updateData,
     include: { events: { orderBy: { createdAt: "desc" } } },
   })

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   DndContext, 
   closestCenter,
@@ -18,9 +18,8 @@ import {
   useSortable
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Settings, GripVertical, Eye, EyeOff, Save, X } from 'lucide-react';
+import { Settings, GripVertical, Eye, EyeOff, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -85,13 +84,6 @@ export function DashboardPersonalization({ config, onSave }: Props) {
   const [items, setItems] = useState<DashboardWidgetConfig[]>(config);
   const [open, setOpen] = useState(false);
 
-  // config asinxron yuklanganida (fetchConfig) yoki o'zgarganda modal ichidagi ro'yxatni yangilash
-  useEffect(() => {
-    if (config.length > 0) {
-      setItems(config);
-    }
-  }, [config]);
-
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -121,8 +113,13 @@ export function DashboardPersonalization({ config, onSave }: Props) {
     setOpen(false);
   };
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    setItems(config)
+    setOpen(nextOpen)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="font-bold">
           <Settings className="w-4 h-4 mr-2" />

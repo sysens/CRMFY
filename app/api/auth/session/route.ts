@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/server/auth'
-import { checkRateLimit, getIP, getRateLimitHeaders } from '@/lib/server/rate-limit'
+import { checkRateLimit, getIP, getRateLimitHeaders, resolveRateLimitOnError } from '@/lib/server/rate-limit'
 import { logger } from '@/lib/server/logger'
 
 export const runtime = 'nodejs'
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     windowMs: 60 * 1000, // 1 minute
     maxRequests: 30,
     keyPrefix: 'ratelimit:session',
-    onError: 'deny',
+    onError: resolveRateLimitOnError('deny'),
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)

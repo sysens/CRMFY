@@ -21,11 +21,11 @@ export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetPro
           <h3 className="font-bold text-xs uppercase tracking-wider">Filiallar samaradorligi</h3>
         </div>
         <div className="space-y-4">
-          {(branches ?? []).slice(0, 5).map((branch) => {
+          {(branches ?? []).slice(0, 5).map((branch, index) => {
             const wonValueCents = branch?.wonValueCents ?? 0
             const percentage = maxBranchWonValue > 0 ? (wonValueCents / maxBranchWonValue) * 100 : 0
             return (
-              <div key={branch?.id ?? Math.random()} className="space-y-1">
+              <div key={branch?.id ?? `branch-performance-${index}`} className="space-y-1">
                 <div className="flex justify-between text-xs font-bold">
                   <span>{branch?.name ?? 'Noma\'lum'}</span>
                   <span className="text-primary">${(wonValueCents / 100).toLocaleString()} yutildi</span>

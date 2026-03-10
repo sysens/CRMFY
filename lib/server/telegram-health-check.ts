@@ -146,9 +146,9 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
   const existing = activeHealthChecks.get(requestId)
   if (existing) return existing
 
-  const promise = new Promise<TelegramHealthResponse | null>(async (resolve) => {
+  const subscriber = await getHealthCheckSubscriber()
+  const promise = new Promise<TelegramHealthResponse | null>((resolve) => {
     let isResolved = false
-    const subscriber = await getHealthCheckSubscriber()
     let handler: ((channel: string, message: string) => void) | null = null
 
     const cleanup = () => {
@@ -191,4 +191,3 @@ async function waitForResponse(requestId: string, timeout: number): Promise<Tele
   activeHealthChecks.set(requestId, promise)
   return promise
 }
-

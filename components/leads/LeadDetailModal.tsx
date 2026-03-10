@@ -328,7 +328,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           setSelectedStageId(data.pipelines[0].stages[0].id)
         }
       }
-    } catch (err) {}
+    } catch {
+      setPipelines([])
+    }
   }
 
   const fetchLeadStages = async () => {

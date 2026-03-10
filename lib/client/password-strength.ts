@@ -93,7 +93,7 @@ export function checkPasswordStrength(password: string): PasswordStrengthResult 
   }
 
   // Special character check
-  if (/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+  if (/[!@#$%^&*()_+=[\]{};':"\\|,.<>/?-]/.test(password)) {
     score += 15
   } else {
     feedback.push('Maxsus belgi qo\'shing (!@#$...)')

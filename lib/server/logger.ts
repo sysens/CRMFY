@@ -61,7 +61,7 @@ if (isRailway) {
   });
 } else {
   // Local yoki boshqa VM'lar uchun transport bilan
-  const targets: pino.TransportTargetOptions<Record<string, any>>[] = [];
+  const targets: pino.TransportTargetOptions[] = [];
 
   if (isDev) {
     targets.push({

@@ -14,7 +14,7 @@ import { Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
 import { broadcastToWorkspace } from "./realtime"
-import { usePrismaAuthState } from "./whatsapp-auth-state"
+import { getPrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
 import { uploadMediaBufferToR2 } from "./media-storage"
@@ -70,7 +70,7 @@ export async function createWhatsAppClient(
   const existing = activeClients.get(channelAccountId) ?? pendingClients.get(channelAccountId)
   if (existing) return existing
 
-  const { state, saveCreds } = await usePrismaAuthState(channelAccountId)
+  const { state, saveCreds } = await getPrismaAuthState(channelAccountId)
   const waVersion = await getWhatsAppWebVersion()
 
   const sock = makeWASocket({
@@ -782,7 +782,9 @@ export async function disconnectClient(channelAccountId: string): Promise<void> 
       client.ev.removeAllListeners("connection.update")
       client.ev.removeAllListeners("creds.update")
       client.end(undefined)
-    } catch (e) {}
+    } catch (error) {
+      logger.debug({ err: error, channelAccountId }, "[whatsapp] failed to end client during disconnect")
+    }
     activeClients.delete(channelAccountId)
     pendingClients.delete(channelAccountId)
   }

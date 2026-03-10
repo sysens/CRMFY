@@ -467,8 +467,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       actionDisabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
       disconnectDisabled={deleting}
       footerNote={footerNote}
-      children={
-        <>
+    >
+      <>
           {error && (
             <div className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
               {error}
@@ -565,9 +565,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
               </Button>
             </div>
           )}
-        </>
-      }
-    />
+      </>
+    </TelegramCard>
   )
 }
 

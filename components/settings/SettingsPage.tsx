@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { 
   Building2, 
   GitFork, 
@@ -162,12 +162,10 @@ const SettingsPage = () => {
     { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
   ] as const
 
-  const visibleTabs = useMemo(() => tabs.filter((tab) => can(tab.resource, tab.action)), [tabs, systemRole, permissions])
-  const effectiveActiveTab: TabType = useMemo(() => {
-    if (!visibleTabs.length) return activeTab
-    const isActiveVisible = visibleTabs.some((tab) => tab.id === activeTab)
-    return isActiveVisible ? activeTab : (visibleTabs[0].id as TabType)
-  }, [activeTab, visibleTabs])
+  const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
+  const effectiveActiveTab: TabType = visibleTabs.length
+    ? (visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : (visibleTabs[0].id as TabType))
+    : activeTab
 
   if (loading) return <SettingsPageSkeleton />
 

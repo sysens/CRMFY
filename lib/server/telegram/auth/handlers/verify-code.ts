@@ -94,7 +94,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       sessionString,
     }
 
-    let user = await signInWithCode(client, telegramSession.phone, telegramSession.phoneCodeHash!, code)
+    const user = await signInWithCode(client, telegramSession.phone, telegramSession.phoneCodeHash!, code)
 
     const finalSessionString = getSessionString(client)
 

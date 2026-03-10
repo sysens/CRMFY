@@ -32,8 +32,8 @@ export function AutomationHealthWidget({ errorStats }: AutomationHealthWidgetPro
           )}
         </div>
         <div className="space-y-2">
-          {recentErrors.map(error => (
-            <div key={error?.id ?? Math.random()} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/30 text-[11px]">
+          {recentErrors.map((error, index) => (
+            <div key={error?.id ?? `automation-error-${index}`} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/30 text-[11px]">
               <span className="font-bold uppercase text-primary min-w-[60px]">{error?.provider ?? 'Noma\'lum'}</span>
               <span className="text-muted-foreground line-clamp-1 flex-1">{error?.message ?? ''}</span>
             </div>

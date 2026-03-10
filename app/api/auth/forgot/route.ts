@@ -8,7 +8,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
-import { checkRateLimit, getIP, getRateLimitHeaders } from "@/lib/server/rate-limit"
+import { checkRateLimit, getIP, getRateLimitHeaders, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 
 const requestSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
       windowMs: IP_WINDOW_MS,
       maxRequests: IP_MAX_REQUESTS,
       keyPrefix: "ratelimit:auth:forgot:ip",
-      onError: "deny",
+      onError: resolveRateLimitOnError("deny"),
     })
     const headers = getRateLimitHeaders(ipLimiter)
 
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
       windowMs: EMAIL_WINDOW_MS,
       maxRequests: EMAIL_MAX_REQUESTS,
       keyPrefix: "ratelimit:auth:forgot:email",
-      onError: "deny",
+      onError: resolveRateLimitOnError("deny"),
     })
 
     let resetToken: string | null = null

@@ -1,3 +1,4 @@
+import { type Prisma } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -7,6 +8,18 @@ const txUserUpdate = vi.fn()
 const txTokenUpdate = vi.fn()
 const txTokenDeleteMany = vi.fn()
 
+type ResetTransactionClient = Pick<Prisma.TransactionClient, 'user' | 'passwordResetToken'>
+
+const resetTransactionClient: ResetTransactionClient = {
+  user: {
+    update: txUserUpdate,
+  } as Pick<Prisma.TransactionClient['user'], 'update'> as Prisma.TransactionClient['user'],
+  passwordResetToken: {
+    update: txTokenUpdate,
+    deleteMany: txTokenDeleteMany,
+  } as Pick<Prisma.TransactionClient['passwordResetToken'], 'update' | 'deleteMany'> as Prisma.TransactionClient['passwordResetToken'],
+}
+
 vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(async () => ({ valid: true })),
 }))
@@ -15,6 +28,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
   getIP: vi.fn(() => '127.0.0.1'),
   checkRateLimit: vi.fn(),
   getRateLimitHeaders: vi.fn(() => ({ 'X-RateLimit-Limit': '10', 'X-RateLimit-Remaining': '9' })),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 vi.mock('@/lib/server/password-policy', () => ({
@@ -55,15 +69,9 @@ describe('POST /api/auth/reset', () => {
       .mockResolvedValueOnce({ allowed: true, remaining: 9, resetAt: new Date(Date.now() + 10000) })
       .mockResolvedValueOnce({ allowed: true, remaining: 4, resetAt: new Date(Date.now() + 10000) })
 
-    vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => {
-      return callback({
-        user: { update: txUserUpdate },
-        passwordResetToken: {
-          update: txTokenUpdate,
-          deleteMany: txTokenDeleteMany,
-        },
-      } as any)
-    })
+    vi.mocked(prisma.$transaction).mockImplementation(async <TResult>(
+      callback: (tx: Prisma.TransactionClient) => Promise<TResult>
+    ) => callback(resetTransactionClient as Prisma.TransactionClient))
   })
 
   it('returns 403 when csrf token is invalid', async () => {

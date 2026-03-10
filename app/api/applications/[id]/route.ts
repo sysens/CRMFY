@@ -31,8 +31,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
     return forbidden("Missing permission: applications:view")
   }
 
+  const applicationId = params?.id
+  if (!applicationId) return badRequest("Application ID required")
+
   const application = await prisma.application.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: applicationId, workspaceId: auth.workspace.id },
     include: {
       contact: true,
       university: true,
@@ -73,7 +76,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   const application = await prisma.application.update({
-    where: { id: params?.id },
+    where: { id: existing.id },
     data: updateData,
     include: {
       contact: { select: { id: true, name: true, email: true } },
@@ -91,12 +94,15 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
     return forbidden("Missing permission: applications:delete")
   }
 
+  const applicationId = params?.id
+  if (!applicationId) return badRequest("Application ID required")
+
   const application = await prisma.application.findFirst({
-    where: { id: params?.id, workspaceId: auth.workspace.id },
+    where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  await prisma.application.delete({ where: { id: params?.id } })
+  await prisma.application.delete({ where: { id: applicationId } })
   return jsonSuccess({ success: true })
 })
 
@@ -117,14 +123,17 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
     }
 
+    const applicationId = params?.id
+    if (!applicationId) return badRequest("Application ID required")
+
     const application = await prisma.application.findFirst({
-      where: { id: params?.id, workspaceId: auth.workspace.id },
+      where: { id: applicationId, workspaceId: auth.workspace.id },
     })
     if (!application) return notFound("Application not found")
 
     const payment = await prisma.applicationPayment.create({
       data: {
-        applicationId: params?.id!,
+        applicationId,
         amount: parsed.data.amount,
         currency: normalizeCurrencyForStorage(parsed.data.currency),
         paymentType: parsed.data.paymentType,

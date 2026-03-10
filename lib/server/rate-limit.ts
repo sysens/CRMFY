@@ -63,6 +63,16 @@ interface RateLimitResult {
   retryAfter?: number // Seconds until reset
 }
 
+type RateLimitErrorStrategy = "allow" | "deny" | "memory-fallback"
+
+export function resolveRateLimitOnError(strategy: RateLimitErrorStrategy): RateLimitErrorStrategy {
+  if (process.env.E2E_TEST_MODE === "1" && strategy === "deny") {
+    return "memory-fallback"
+  }
+
+  return strategy
+}
+
 function checkRateLimitInMemory(
   key: string,
   windowMs: number,

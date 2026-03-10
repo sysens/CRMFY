@@ -13,6 +13,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
   checkRateLimit: vi.fn(),
   getIP: vi.fn(),
   getRateLimitHeaders: vi.fn(),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 import {

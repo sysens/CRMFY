@@ -1,3 +1,4 @@
+import { StageType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
@@ -16,6 +17,7 @@ type WebformField = {
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
+import { normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { validateWebformSubmissionToken } from "@/lib/server/webforms/submission-token"
 
 function getRequestOrigin(req: NextRequest): string | null {
@@ -59,6 +61,36 @@ const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistC
   }
 
   return { origin, allowlistConfigured }
+}
+
+function deriveLeadStatusFromStage(
+  stage:
+    | {
+        id: string
+        name: string
+        stageType: StageType
+      }
+    | null
+    | undefined
+): string {
+  if (!stage) {
+    return "NEW"
+  }
+
+  const normalizedStageId = normalizeLeadStageId(stage.id)
+  if (normalizedStageId === "NEW" || normalizedStageId === "CONTACTED" || normalizedStageId === "CONVERTED" || normalizedStageId === "JUNK") {
+    return normalizedStageId
+  }
+
+  const normalizedStageName = stage.name.trim().toLowerCase()
+  if (normalizedStageName === "yangi") return "NEW"
+  if (normalizedStageName === "bog'lanildi") return "CONTACTED"
+  if (normalizedStageName === "bitimga o'tdi") return "CONVERTED"
+  if (normalizedStageName === "keraksiz") return "JUNK"
+  if (stage.stageType === StageType.won) return "CONVERTED"
+  if (stage.stageType === StageType.lost) return "JUNK"
+
+  return "NEW"
 }
 
 export async function OPTIONS(req: NextRequest) {
@@ -244,7 +276,7 @@ export async function POST(
             email,
             phone,
             leadSourceId: leadSource.id,
-            status: "NEW",
+            status: deriveLeadStatusFromStage(webform.stage),
           },
         })
 

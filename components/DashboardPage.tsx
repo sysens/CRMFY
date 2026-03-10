@@ -79,21 +79,11 @@ export default function DashboardPage() {
   const urlPeriod = searchParams?.get('period') ?? 'last7days';
   const urlStartDate = searchParams?.get('startDate') ?? '';
   const urlEndDate = searchParams?.get('endDate') ?? '';
-
-  // Filter state: URL dan o'qiladi (reload da saqlanadi)
-  const [pipelineId, setPipelineIdState] = React.useState<string>('all');
-  const [branchId, setBranchIdState] = React.useState<string>('all');
-  const [period, setPeriodState] = React.useState<string>('last7days');
-  const [startDate, setStartDate] = React.useState<string>('');
-  const [endDate, setEndDate] = React.useState<string>('');
-
-  useEffect(() => {
-    setPipelineIdState(urlPipelineId);
-    setBranchIdState(urlBranchId);
-    setPeriodState(urlPeriod);
-    setStartDate(urlStartDate);
-    setEndDate(urlEndDate);
-  }, [urlPipelineId, urlBranchId, urlPeriod, urlStartDate, urlEndDate]);
+  const pipelineId = urlPipelineId;
+  const branchId = urlBranchId;
+  const period = urlPeriod;
+  const startDate = urlStartDate;
+  const endDate = urlEndDate;
 
   const updateUrlParams = useCallback(
     (updater: (params: URLSearchParams) => void) => {
@@ -107,7 +97,6 @@ export default function DashboardPage() {
 
   const setPipelineId = useCallback(
     (id: string) => {
-      setPipelineIdState(id);
       updateUrlParams((params) => {
         if (id === 'all') params.delete('pipelineId');
         else params.set('pipelineId', id);
@@ -117,7 +106,6 @@ export default function DashboardPage() {
   );
   const setBranchId = useCallback(
     (id: string) => {
-      setBranchIdState(id);
       updateUrlParams((params) => {
         if (id === 'all') params.delete('branchId');
         else params.set('branchId', id);
@@ -127,11 +115,6 @@ export default function DashboardPage() {
   );
   const setPeriod = useCallback(
     (p: string) => {
-      setPeriodState(p);
-      if (p !== 'custom') {
-        setStartDate('');
-        setEndDate('');
-      }
       updateUrlParams((params) => {
         params.set('period', p);
         if (p !== 'custom') {
@@ -145,7 +128,6 @@ export default function DashboardPage() {
 
   const setCustomStartDate = useCallback(
     (value: string) => {
-      setStartDate(value);
       if (period !== 'custom') return;
       updateUrlParams((params) => {
         if (value) params.set('startDate', value);
@@ -157,7 +139,6 @@ export default function DashboardPage() {
 
   const setCustomEndDate = useCallback(
     (value: string) => {
-      setEndDate(value);
       if (period !== 'custom') return;
       updateUrlParams((params) => {
         if (value) params.set('endDate', value);

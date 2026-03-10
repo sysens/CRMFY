@@ -61,6 +61,7 @@
     "cache:warmup": "bun run scripts/cache-warmup.ts",
     "bench:dashboard": "bun run scripts/benchmark-dashboard.ts",
     "e2e": "playwright test",
+    "e2e:cross-browser": "PLAYWRIGHT_CROSS_BROWSER=1 playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:headed": "playwright test --headed",
     "push": "bun run scripts/push.ts",

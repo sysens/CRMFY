@@ -72,11 +72,44 @@ function getAllowedApiOrigin(request: NextRequest): string | null {
   return allowedOrigins.has(normalizedRequestOrigin) ? normalizedRequestOrigin : null
 }
 
+function generateNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  let binary = ''
+
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte)
+  }
+
+  return btoa(binary)
+}
+
+function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | undefined): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com${isProduction ? '' : " 'unsafe-eval'"}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "img-src 'self' data: https: blob:",
+    "media-src 'self' data: https: blob:",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com${pusherCluster ? ` https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ''} https://*.sentry.io${isProduction ? '' : ' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:* ws://192.168.111.10:* wss://192.168.111.10:*'}`,
+    "worker-src 'self' blob:",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ')
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
   const method = request.method
   const isCsrfTokenRoute = pathname === '/api/auth/csrf'
+  const isProduction = process.env.NODE_ENV === 'production'
+  const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
+  const nonce = generateNonce()
+  const requestHeaders = new Headers(request.headers)
+  requestHeaders.set('x-nonce', nonce)
 
   // Handle preflight requests for API routes
   if (method === 'OPTIONS' && pathname.startsWith('/api')) {
@@ -99,13 +132,19 @@ export async function proxy(request: NextRequest) {
   }
 
   // 1. Security Headers
-  const response = NextResponse.next()
+  const response = NextResponse.next({
+    request: {
+      headers: requestHeaders,
+    },
+  })
   
   // Basic security headers
   response.headers.set('X-Frame-Options', 'DENY')
   response.headers.set('X-Content-Type-Options', 'nosniff')
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
   response.headers.set('X-XSS-Protection', '1; mode=block')
+  response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
+  response.headers.set('x-nonce', nonce)
   
   // CORS headers for API routes
   if (pathname.startsWith('/api')) {
@@ -119,9 +158,6 @@ export async function proxy(request: NextRequest) {
     }
   }
   
-  // Strict CSP (Can be adjusted based on needs)
-  // response.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:;")
-
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api') && !isCsrfTokenRoute) {
     const ip = getIP(request)

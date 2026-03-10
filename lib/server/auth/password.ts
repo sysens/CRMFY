@@ -84,7 +84,7 @@ export function validatePasswordStrength(password: string): {
   }
 
   // Check for special character
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+  if (!/[!@#$%^&*()_+=[\]{};':"\\|,.<>/?-]/.test(password)) {
     errors.push('Parol kamida bitta maxsus belgi (!@#$%^&* va h.k.) bo\'lishi kerak')
   }
 

@@ -228,7 +228,9 @@ const MembersSettings = () => {
         return
       }
       if (bData.branches) setBranches(bData.branches)
-    } catch {}
+    } catch {
+      setBranches([])
+    }
   }
 
   const fetchDeptsForBranch = async (branchId: string) => {
@@ -246,7 +248,9 @@ const MembersSettings = () => {
         return
       }
       if (data.departments) setDepartments(data.departments)
-    } catch {}
+    } catch {
+      setDepartments([])
+    }
   }
 
   const loadMembers = async () => {

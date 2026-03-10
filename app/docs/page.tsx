@@ -1,5 +1,6 @@
 'use client'
 
+import './swagger-overrides.css'
 import SwaggerUI from 'swagger-ui-react'
 import 'swagger-ui-react/swagger-ui.css'
 
@@ -30,73 +31,6 @@ export default function DocsPage() {
           tryItOutEnabled={false}
         />
       </div>
-      <style jsx global>{`
-        .swagger-ui .topbar {
-          display: none;
-        }
-        .swagger-ui .info {
-          margin: 30px 0;
-        }
-        .swagger-ui .info .title {
-          font-size: 28px;
-          color: #1f2937;
-        }
-        .swagger-ui .info .description {
-          font-size: 14px;
-          color: #4b5563;
-        }
-        .swagger-ui .opblock-tag {
-          font-size: 16px;
-          font-weight: 600;
-          border-bottom: 1px solid #e5e7eb;
-        }
-        .swagger-ui .opblock {
-          margin: 0 0 15px 0;
-          border-radius: 8px;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-        .swagger-ui .opblock .opblock-summary {
-          padding: 12px 15px;
-        }
-        .swagger-ui .opblock.opblock-get {
-          background: rgba(97, 175, 254, 0.1);
-          border-color: #61affe;
-        }
-        .swagger-ui .opblock.opblock-post {
-          background: rgba(73, 204, 144, 0.1);
-          border-color: #49cc90;
-        }
-        .swagger-ui .opblock.opblock-put {
-          background: rgba(252, 161, 48, 0.1);
-          border-color: #fca130;
-        }
-        .swagger-ui .opblock.opblock-delete {
-          background: rgba(249, 62, 62, 0.1);
-          border-color: #f93e3e;
-        }
-        .swagger-ui .opblock.opblock-patch {
-          background: rgba(80, 227, 194, 0.1);
-          border-color: #50e3c2;
-        }
-        .swagger-ui .btn.execute {
-          background-color: #4f46e5;
-          border-color: #4f46e5;
-        }
-        .swagger-ui .btn.execute:hover {
-          background-color: #4338ca;
-        }
-        .swagger-ui table tbody tr td {
-          padding: 10px;
-        }
-        .swagger-ui .model-box {
-          background: #f9fafb;
-        }
-        .swagger-container {
-          max-width: 1400px;
-          margin: 0 auto;
-          padding: 20px;
-        }
-      `}</style>
     </div>
   )
 }

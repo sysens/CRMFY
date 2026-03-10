@@ -51,6 +51,7 @@ vi.mock('@/lib/server/csrf', () => ({
 vi.mock('@/lib/server/rate-limit', () => ({
   checkRateLimit: vi.fn(() => Promise.resolve({ allowed: true })),
   getIP: vi.fn(() => '127.0.0.1'),
+  resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
