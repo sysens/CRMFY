@@ -11,7 +11,7 @@ export interface AdminFixtureResult {
 }
 
 const ADMIN_EMAIL = "anonymed@duck.com"
-const ADMIN_PASSWORD = "anonymed"
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Anonymed1@"
 const DEFAULT_ADMIN_NAME = "Admin User"
 
 async function ensureColumns(prisma: PrismaClient, statements: readonly string[]): Promise<void> {

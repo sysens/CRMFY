@@ -5,6 +5,7 @@ import { Providers } from '@/components/Providers'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NewRelicBrowserAgent } from '@/components/NewRelicBrowserAgent'
 import ClickSpark from '@/components/ClickSpark'
+import { AppToasters } from '@/components/app-toasters'
 
 export const metadata: Metadata = {
   title: {
@@ -59,6 +60,7 @@ export default function RootLayout({
             disableTransitionOnChange
           >
             <ErrorBoundary>
+              <AppToasters />
               <ClickSpark sparkColor="#fff" sparkSize={10} sparkRadius={15} sparkCount={8} duration={400}>
                 {children}
               </ClickSpark>

@@ -4,13 +4,10 @@ import { useState, useEffect } from 'react'
 import { Sidebar, View } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { useRouter, usePathname } from 'next/navigation'
-import { Toaster as SileoToaster } from 'sileo'
 import { IntegrationStatusAlerts } from '@/components/IntegrationStatusAlerts'
 import { RealtimeProvider } from '@/components/realtime-provider'
-import { Toaster } from 'sonner'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ConfirmProvider } from '@/components/ui/confirm-dialog'
-import { useTheme } from 'next-themes'
 
 interface AuthUser {
   id: string
@@ -34,7 +31,6 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
-  const { resolvedTheme } = useTheme()
   const currentPath = pathname ?? '/'
 
   useEffect(() => {
@@ -116,29 +112,6 @@ return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
           <IntegrationStatusAlerts />
-          <SileoToaster
-            position="top-center"
-            offset={{ top: 20 }}
-            theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-            options={{
-              roundness: 12,
-              fill: 'var(--card)',
-            }}
-          />
-          <Toaster
-            position="top-right"
-            richColors
-            theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-            toastOptions={{
-              classNames: {
-                toast: 'border-border bg-card text-card-foreground',
-                title: 'text-card-foreground',
-                description: 'text-muted-foreground',
-                actionButton: 'bg-primary text-primary-foreground',
-                cancelButton: 'bg-muted text-muted-foreground',
-              },
-            }}
-          />
           <div className="h-screen overflow-hidden bg-background text-foreground font-sans">
             <Sidebar 
               isOpen={sidebarOpen} 

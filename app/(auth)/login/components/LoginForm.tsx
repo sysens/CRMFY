@@ -47,6 +47,7 @@ export function LoginForm() {
   const returnUrl = searchParams?.get('returnUrl')?.trim() || DEFAULT_RETURN_URL
   const submitAttempted = useRef<boolean>(false)
   const resetToastShown = useRef(false)
+  const lastErrorToast = useRef<string | null>(null)
 
   // CSRF Token
   const { csrfToken, csrfError, csrfLoading, fetchCsrfToken } = useCsrfToken()
@@ -133,6 +134,20 @@ export function LoginForm() {
     resetToastShown.current = true
     toast.success("Parol yangilandi. Endi yangi parol bilan kiring.")
   }, [searchParams])
+
+  useEffect(() => {
+    if (!error) {
+      lastErrorToast.current = null
+      return
+    }
+
+    if (lastErrorToast.current === error) {
+      return
+    }
+
+    lastErrorToast.current = error
+    toast.error(error)
+  }, [error])
 
   // Clear errors on input change
   useEffect(() => {

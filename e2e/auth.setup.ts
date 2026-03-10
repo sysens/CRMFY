@@ -7,7 +7,7 @@ import { AUTH_STATE_PATH } from './auth-state'
 import { ensureAdminFixture } from '../scripts/lib/create-admin-fixture'
 
 const ADMIN_EMAIL = 'anonymed@duck.com'
-const ADMIN_PASSWORD = 'anonymed'
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Anonymed1@'
 
 setup.setTimeout(90_000)
 
