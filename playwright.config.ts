@@ -4,6 +4,8 @@ import { defineConfig, devices } from '@playwright/test';
  * CRMFY E2E Test Configuration
  * @see https://playwright.dev/docs/test-configuration
  */
+const isSmokeRun = process.env.PLAYWRIGHT_SMOKE === '1';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -20,24 +22,32 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
 
-  projects: [
-    {
-      name: 'setup',
-      testMatch: /.*\.setup\.ts/,
-    },
-    {
-      name: 'chromium',
-      dependencies: ['setup'],
-      testIgnore: /.*\.setup\.ts/,
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      name: 'firefox',
-      dependencies: ['setup'],
-      testIgnore: /.*\.setup\.ts/,
-      use: { ...devices['Desktop Firefox'] },
-    },
-  ],
+  projects: isSmokeRun
+    ? [
+        {
+          name: 'chromium',
+          testIgnore: /.*\.setup\.ts/,
+          use: { ...devices['Desktop Chrome'] },
+        },
+      ]
+    : [
+        {
+          name: 'setup',
+          testMatch: /.*\.setup\.ts/,
+        },
+        {
+          name: 'chromium',
+          dependencies: ['setup'],
+          testIgnore: /.*\.setup\.ts/,
+          use: { ...devices['Desktop Chrome'] },
+        },
+        {
+          name: 'firefox',
+          dependencies: ['setup'],
+          testIgnore: /.*\.setup\.ts/,
+          use: { ...devices['Desktop Firefox'] },
+        },
+      ],
 
   /* Run local dev server before starting tests */
   webServer: {
@@ -48,6 +58,7 @@ export default defineConfig({
     env: {
       ...process.env,
       NEXT_DIST_DIR: '.next-e2e',
+      DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
     },
   },
 });

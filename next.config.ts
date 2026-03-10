@@ -7,6 +7,7 @@ const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, ""
 const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 const distDir = process.env.NEXT_DIST_DIR?.trim() || undefined;
 const isProduction = process.env.NODE_ENV === "production";
+const disableSentryBuild = process.env.DISABLE_SENTRY_BUILD === "1";
 
 const cspDirectives = [
   "default-src 'self'",
@@ -88,7 +89,7 @@ const nextConfig: NextConfig = {
   ],
 };
 
-export default withSentryConfig(nextConfig, {
+const sentryConfig = {
   org: process.env.SENTRY_ORG || "CRMFY",
 
   project: process.env.SENTRY_PROJECT || "crmfy",
@@ -110,4 +111,6 @@ export default withSentryConfig(nextConfig, {
       removeDebugLogging: true,
     },
   },
-});
+};
+
+export default disableSentryBuild ? nextConfig : withSentryConfig(nextConfig, sentryConfig);

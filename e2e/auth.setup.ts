@@ -4,7 +4,6 @@ import path from 'node:path'
 import { expect, test as setup } from '@playwright/test'
 
 import { AUTH_STATE_PATH } from './auth-state'
-import { ensureAdminFixture } from '../scripts/lib/create-admin-fixture'
 
 const ADMIN_EMAIL = 'anonymed@duck.com'
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Anonymed1@'
@@ -16,6 +15,7 @@ function ensureAuthDirectory() {
 }
 
 async function runCreateAdmin(): Promise<string> {
+  const { ensureAdminFixture } = await import('../scripts/lib/create-admin-fixture')
   const result = await ensureAdminFixture()
   process.stdout.write(`Creating/Updating admin user...\n`)
   process.stdout.write(`Admin user created/updated successfully!\n`)
