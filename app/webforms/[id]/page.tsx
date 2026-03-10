@@ -17,6 +17,7 @@ type WebformResponse = {
     fieldsJson: WebformField[]
     enabled: boolean
   }
+  submissionToken?: string
   error?: string
 }
 
@@ -29,6 +30,7 @@ export default function PublicWebformPage() {
   const params = useParams<{ id: string }>()
   const formId = typeof params?.id === 'string' ? params.id : ''
   const [webform, setWebform] = useState<WebformResponse['webform']>()
+  const [submissionToken, setSubmissionToken] = useState<string>("")
   const [values, setValues] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -55,6 +57,7 @@ export default function PublicWebformPage() {
         }
 
         setWebform(payload.webform)
+        setSubmissionToken(payload.submissionToken ?? "")
       } catch {
         if (active) {
           setError("Formani yuklashda xatolik yuz berdi")
@@ -98,6 +101,7 @@ export default function PublicWebformPage() {
         body: JSON.stringify({
           ...values,
           _hp_: '',
+          _wfToken: submissionToken,
         }),
       })
       const payload = (await response.json().catch(() => ({}))) as SubmissionResponse

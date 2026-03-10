@@ -24,17 +24,7 @@ export function LoginSubmitButton({
   disabled,
   retryAfter,
 }: LoginSubmitButtonProps) {
-  // Safe hook call with fallback
-  let prefersReducedMotion = false
-  try {
-    prefersReducedMotion = usePrefersReducedMotion()
-  } catch (error) {
-    // Fallback to false if hook fails
-    if (process.env.NODE_ENV === 'development') {
-      console.warn('usePrefersReducedMotion hook failed:', error)
-    }
-    prefersReducedMotion = false
-  }
+  const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
     <Button

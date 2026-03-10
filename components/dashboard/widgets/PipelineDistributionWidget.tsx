@@ -24,13 +24,17 @@ interface PipelineDistributionWidgetProps {
 }
 
 export function PipelineDistributionWidget({ data }: PipelineDistributionWidgetProps) {
+  const chartHeight =
+    data.length >= 5 ? 250 : data.length === 4 ? 220 : data.length === 3 ? 190 : 170
+  const minHeight = chartHeight + 56
+
   return (
-    <Card className="flex h-full min-h-[220px] flex-col border-border bg-card shadow-sm transition-all duration-200 hover:shadow-md sm:min-h-[240px]">
+    <Card className="flex h-full flex-col border-border bg-card shadow-sm transition-all duration-200 hover:shadow-md" style={{ minHeight }}>
       <CardContent className="flex h-full flex-col p-3 sm:p-4">
         <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:text-xs">
           Voronkalar bo'yicha taqsimot
         </h3>
-        <div className="relative h-[170px] flex-1 sm:h-[190px]">
+        <div className="relative flex-1" style={{ height: chartHeight }}>
           <SourcesChart data={data} />
         </div>
       </CardContent>

@@ -75,7 +75,7 @@ export function BoardToolbar({
   return (
     <div className="border-b border-border bg-card px-3 py-3 md:px-4">
       <div className="flex flex-wrap items-center gap-2">
-        {pipelines.length > 1 && (
+        {pipelines.length > 0 && (
           <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
             <SelectTrigger className="h-8 min-w-48 rounded-md border-border bg-background shadow-none">
               <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
@@ -89,17 +89,6 @@ export function BoardToolbar({
             </SelectContent>
           </Select>
         )}
-
-        <div className="relative min-w-[220px] flex-1 xl:min-w-[280px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-          <Input
-            type="text"
-            placeholder={PLACEHOLDER_SEARCH}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
-          />
-        </div>
 
         <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs">
           <span className="text-muted-foreground">{compactInProgressLabel}</span>
@@ -117,6 +106,17 @@ export function BoardToolbar({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="relative w-[200px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+            <Input
+              type="text"
+              placeholder={PLACEHOLDER_SEARCH}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
+            />
+          </div>
+
           <Button
             variant="outline"
             size="sm"

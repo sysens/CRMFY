@@ -4,60 +4,16 @@
  */
 import { vi } from 'vitest'
 
-// Mock Redis
-vi.mock('@/lib/server/redis', () => ({
-  redis: {
-    get: vi.fn(),
-    set: vi.fn(),
-    del: vi.fn(),
-    expire: vi.fn(),
-    incr: vi.fn(),
-    decr: vi.fn(),
-  },
-  getRedis: vi.fn(() => ({
-    get: vi.fn(),
-    set: vi.fn(),
-    del: vi.fn(),
-    expire: vi.fn(),
-  })),
-}))
-
-// Mock Rate Limiter
-vi.mock('@/lib/server/rate-limit', () => ({
-  rateLimit: vi.fn().mockResolvedValue({ isAllowed: true, retryAfter: 0 }),
-  rateLimitByKey: vi.fn().mockResolvedValue({ isAllowed: true }),
-  getIP: vi.fn(() => '127.0.0.1'),
-}))
-
-// Mock Logger
-vi.mock('@/lib/server/logger', () => ({
-  logger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-    child: vi.fn(() => ({
-      info: vi.fn(),
-      warn: vi.fn(),
-      error: vi.fn(),
-      debug: vi.fn(),
-    })),
-  },
-}))
-
-// Mock CSRF
-vi.mock('@/lib/server/csrf', () => ({
-  validateCsrfToken: vi.fn(() => true),
-  isMutatingMethod: vi.fn((method: string) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)),
-  generateCsrfToken: vi.fn(() => 'mock-csrf-token'),
-}))
-
 // Mock Session
-vi.mock('@/lib/server/auth/session', () => ({
-  getSession: vi.fn(),
-  createSession: vi.fn(),
-  deleteSession: vi.fn(),
-}))
+vi.mock('@/lib/server/auth/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/auth/session')>()
+  return {
+    ...actual,
+    getSession: vi.fn(),
+    createSession: vi.fn(),
+    deleteSession: vi.fn(),
+  }
+})
 
 vi.mock('@/lib/server/auth/redis-session', () => ({
   getRedisSession: vi.fn(),
@@ -65,13 +21,6 @@ vi.mock('@/lib/server/auth/redis-session', () => ({
   deleteRedisSession: vi.fn(),
   rotateSession: vi.fn(),
   needsSessionRotation: vi.fn(() => false),
-}))
-
-// Mock Cache
-vi.mock('@/lib/server/cache', () => ({
-  getCached: vi.fn((key: string, fn: () => Promise<unknown>) => fn()),
-  invalidateTag: vi.fn(),
-  invalidateCache: vi.fn(),
 }))
 
 // Mock Pusher
@@ -96,3 +45,29 @@ vi.mock('@sentry/nextjs', () => ({
 process.env.REDIS_URL = 'redis://localhost:6379'
 process.env.DATABASE_URL = 'postgresql://mock:mock@localhost:5432/mock'
 process.env.NEXTAUTH_SECRET = 'test-secret-key-for-testing'
+process.env.SESSION_SECRET = 'test-session-secret-key'
+process.env.WEBFORM_SUBMISSION_SECRET = 'test-webform-submission-secret'
+
+if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }),
+  })
+}
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+}

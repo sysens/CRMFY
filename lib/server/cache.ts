@@ -159,6 +159,7 @@ export async function invalidateWorkspaceCache(workspaceId: string): Promise<voi
     // Dashboard stats SWR cache keys use versioned prefixes.
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
     invalidateByPattern(`pipelines:${workspaceId}:*`),
     invalidateCache(`workspace:${workspaceId}`),
   ])
@@ -175,6 +176,7 @@ export async function invalidateDealCache(dealId: string, workspaceId: string): 
     // va boshqa kartalar darhol yangilansin.
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
   ])
 }
 

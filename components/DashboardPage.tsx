@@ -203,6 +203,17 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    if (!stats || pipelineId === 'all') {
+      return
+    }
+
+    const pipelineStillExists = stats.allPipelines.some((pipeline) => pipeline.id === pipelineId)
+    if (!pipelineStillExists) {
+      setPipelineId('all')
+    }
+  }, [pipelineId, setPipelineId, stats])
+
+  useEffect(() => {
     return () => {
       if (dragSaveTimeoutRef.current) {
         clearTimeout(dragSaveTimeoutRef.current);

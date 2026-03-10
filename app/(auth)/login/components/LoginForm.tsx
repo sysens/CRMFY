@@ -243,7 +243,7 @@ export function LoginForm() {
     <Card className="w-full max-w-md mx-auto" onKeyDown={handleKeyDown}>
       <CardHeader className="text-center">
         <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
-        <CardDescription>Ta'lim agentligingiz hisobiga kiring</CardDescription>
+        <CardDescription>Ta&apos;lim agentligingiz hisobiga kiring</CardDescription>
       </CardHeader>
 
       <form onSubmit={handleFormSubmit} name="login-form" autoComplete="on" noValidate>
@@ -305,7 +305,7 @@ export function LoginForm() {
 
       <CardFooter className="flex justify-center border-t py-6">
         <p className="text-muted-foreground text-sm">
-          Akkauntingiz yo'qmi? <span className="text-foreground font-semibold">Admin bilan bog'laning</span>
+          Akkauntingiz yo&apos;qmi? <span className="text-foreground font-semibold">Admin bilan bog&apos;laning</span>
         </p>
       </CardFooter>
     </Card>

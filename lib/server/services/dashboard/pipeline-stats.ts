@@ -2,6 +2,8 @@ import { prisma } from "@/lib/server/db"
 import { Prisma } from "@prisma/client"
 import { PipelineStats, StageStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
+const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+
 export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
   pipelines: PipelineStats[]
   allPipelines: { id: string; name: string }[]
@@ -21,17 +23,35 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
     filters.pipelineIdFilter
   )
 
-  const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId: filters.workspaceId }
+  const pipelinesWhere: {
+    workspaceId: string
+    deletedAt: null
+    name: { not: string }
+    id?: string
+  } = {
+    workspaceId: filters.workspaceId,
+    deletedAt: null,
+    name: { not: LEAD_STAGE_PIPELINE_NAME },
+  }
   if (filters.pipelineIdFilter) pipelinesWhere.id = filters.pipelineIdFilter
 
   const [pipelines, allPipelinesList, dealsGrouped] = await Promise.all([
     prisma.pipeline.findMany({
       where: pipelinesWhere,
-      include: { stages: { orderBy: { order: "asc" } } },
+      include: {
+        stages: {
+          where: { deletedAt: null },
+          orderBy: { order: "asc" },
+        },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.pipeline.findMany({
-      where: { workspaceId: filters.workspaceId },
+      where: {
+        workspaceId: filters.workspaceId,
+        deletedAt: null,
+        name: { not: LEAD_STAGE_PIPELINE_NAME },
+      },
       select: { id: true, name: true },
       orderBy: { createdAt: "asc" },
     }),

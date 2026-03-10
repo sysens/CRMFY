@@ -64,7 +64,8 @@ describe('CSRF API', () => {
       expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', {
         windowMs: 60 * 1000,
         maxRequests: 120,
-        keyPrefix: 'ratelimit:csrf'
+        keyPrefix: 'ratelimit:csrf',
+        onError: 'deny',
       })
     })
 
@@ -85,7 +86,8 @@ describe('CSRF API', () => {
       expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:127.0.0.1', {
         windowMs: 60 * 1000,
         maxRequests: 120,
-        keyPrefix: 'ratelimit:csrf'
+        keyPrefix: 'ratelimit:csrf',
+        onError: 'deny',
       })
       expect(mockGenerateCsrfToken).toHaveBeenCalled()
       expect(mockSetCsrfCookieOnResponse).toHaveBeenCalledWith(
@@ -230,7 +232,8 @@ describe('CSRF API', () => {
       expect(mockCheckRateLimit).toHaveBeenCalledWith('csrf:192.168.1.100', {
         windowMs: 60 * 1000,
         maxRequests: 120,
-        keyPrefix: 'ratelimit:csrf'
+        keyPrefix: 'ratelimit:csrf',
+        onError: 'deny',
       })
     })
 

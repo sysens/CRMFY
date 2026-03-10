@@ -11,7 +11,8 @@ export async function GET(req: NextRequest) {
   const rateLimitResult = await checkRateLimit(`session:${ip}`, {
     windowMs: 60 * 1000, // 1 minute
     maxRequests: 30,
-    keyPrefix: 'ratelimit:session'
+    keyPrefix: 'ratelimit:session',
+    onError: 'deny',
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)

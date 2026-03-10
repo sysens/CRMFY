@@ -9,6 +9,15 @@ interface SentryTarget {
   projectId: string
 }
 
+const MAX_ENVELOPE_BYTES = 1024 * 1024
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super("Sentry envelope too large")
+    this.name = "PayloadTooLargeError"
+  }
+}
+
 function getConfiguredSentryTarget(): SentryTarget | null {
   const dsn = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN
   if (!dsn) return null
@@ -23,9 +32,55 @@ function getConfiguredSentryTarget(): SentryTarget | null {
   }
 }
 
+async function readEnvelopeWithLimit(request: NextRequest, maxBytes: number): Promise<string> {
+  const contentLengthHeader = request.headers.get("content-length")
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader)
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new PayloadTooLargeError()
+    }
+  }
+
+  const stream = request.body
+  if (!stream) {
+    return ""
+  }
+
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let totalBytes = 0
+  let envelope = ""
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+
+    if (!value) {
+      continue
+    }
+
+    totalBytes += value.byteLength
+    if (totalBytes > maxBytes) {
+      throw new PayloadTooLargeError()
+    }
+
+    envelope += decoder.decode(value, { stream: true })
+  }
+
+  envelope += decoder.decode()
+  return envelope
+}
+
 export async function POST(request: NextRequest) {
   try {
-    const envelope = await request.text()
+    const configuredTarget = getConfiguredSentryTarget()
+    if (!configuredTarget) {
+      return NextResponse.json({ error: "Sentry tunnel is not configured" }, { status: 503 })
+    }
+
+    const envelope = await readEnvelopeWithLimit(request, MAX_ENVELOPE_BYTES)
     const pieces = envelope.split("\n")
     
     if (pieces.length === 0 || !pieces[0]) {
@@ -36,9 +91,9 @@ export async function POST(request: NextRequest) {
     let header: EnvelopeHeader
     try {
       header = JSON.parse(pieces[0]) as EnvelopeHeader
-    } catch (parseError) {
+    } catch {
       console.error("[Sentry Tunnel] Invalid JSON in envelope header:", pieces[0].substring(0, 200))
-      return NextResponse.json({ error: "Invalid JSON", received: pieces[0].substring(0, 100) }, { status: 400 })
+      return NextResponse.json({ error: "Invalid envelope header" }, { status: 400 })
     }
 
     if (!header?.dsn) {
@@ -48,20 +103,18 @@ export async function POST(request: NextRequest) {
 
     const dsn = new URL(header.dsn)
     const projectId = dsn.pathname.replace("/", "")
-    const configuredTarget = getConfiguredSentryTarget()
 
-    if (configuredTarget && dsn.hostname !== configuredTarget.host) {
+    if (dsn.hostname !== configuredTarget.host) {
       console.warn("[Sentry Tunnel] Invalid host:", dsn.hostname)
-      return NextResponse.json({ error: "Invalid Sentry host", host: dsn.hostname }, { status: 400 })
+      return NextResponse.json({ error: "Invalid Sentry target" }, { status: 400 })
     }
 
-    if (configuredTarget && projectId !== configuredTarget.projectId) {
+    if (projectId !== configuredTarget.projectId) {
       console.warn("[Sentry Tunnel] Invalid project ID:", projectId)
-      return NextResponse.json({ error: "Invalid project", projectId }, { status: 400 })
+      return NextResponse.json({ error: "Invalid Sentry target" }, { status: 400 })
     }
 
-    const sentryHost = configuredTarget?.host ?? dsn.hostname
-    const sentryUrl = `https://${sentryHost}/api/${projectId}/envelope/`
+    const sentryUrl = `https://${configuredTarget.host}/api/${configuredTarget.projectId}/envelope/`
 
     try {
       const response = await fetch(sentryUrl, {
@@ -72,12 +125,17 @@ export async function POST(request: NextRequest) {
         body: envelope,
       })
       return NextResponse.json({}, { status: response.status })
-      } catch (fetchError: unknown) {
-        console.warn("[Sentry Tunnel] Network error (expected in local dev):", (fetchError as Error)?.message)
-        return NextResponse.json({}, { status: 200 })
-      }
+    } catch (fetchError) {
+      const message = fetchError instanceof Error ? fetchError.message : "Unknown fetch error"
+      console.warn("[Sentry Tunnel] Network error:", message)
+      return NextResponse.json({ error: "Sentry upstream unavailable" }, { status: 502 })
+    }
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return NextResponse.json({ error: "Envelope too large" }, { status: 413 })
+    }
+
     console.error("[Sentry Tunnel] Unexpected error:", error)
-    return NextResponse.json({ error: "Tunnel error", message: String(error) }, { status: 500 })
+    return NextResponse.json({ error: "Tunnel error" }, { status: 500 })
   }
 }

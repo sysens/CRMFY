@@ -36,6 +36,7 @@ vi.mock("@/lib/server/db", () => ({
 
 vi.mock("@/lib/server/rate-limit", () => ({
   rateLimit,
+  getIP: vi.fn(() => "127.0.0.1"),
 }))
 
 vi.mock("@/lib/server/monitoring", () => ({

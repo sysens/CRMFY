@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server"
+import { timingSafeEqual } from "node:crypto"
+import { NextRequest, NextResponse } from "next/server"
 import { prisma, getCircuitBreakerStatus } from "@/lib/server/db/client"
 import { redis } from "@/lib/server/redis"
 import { logger } from "@/lib/server/logger"
@@ -6,6 +7,26 @@ import { getPusherInstance } from "@/lib/server/pusher"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
+
+function hasDetailedHealthAccess(request: NextRequest): boolean {
+  const expectedSecret = process.env.HEALTHCHECK_SECRET
+  if (!expectedSecret) {
+    return false
+  }
+
+  const providedSecret = request.headers.get("x-health-secret")
+  if (!providedSecret) {
+    return false
+  }
+
+  const expectedBuffer = Buffer.from(expectedSecret)
+  const providedBuffer = Buffer.from(providedSecret)
+  if (expectedBuffer.length !== providedBuffer.length) {
+    return false
+  }
+
+  return timingSafeEqual(expectedBuffer, providedBuffer)
+}
 
 interface HealthCheck {
   status: "healthy" | "degraded" | "unhealthy"
@@ -120,7 +141,7 @@ const dependencies: DependencyStatus[] = [
   { name: "pusher", check: checkPusher },
 ]
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const startTime = Date.now()
   const checks: Record<string, HealthCheck> = {}
 
@@ -153,13 +174,24 @@ export async function GET() {
 
   const statusCode = overallStatus === "unhealthy" ? 503 : 200
   
-  return NextResponse.json({
+  const basePayload = {
     status: overallStatus,
-    version: process.env.npm_package_version || "unknown",
-    environment: process.env.NODE_ENV,
     timestamp: new Date().toISOString(),
     responseTimeMs: Date.now() - startTime,
-    uptime: Math.round(process.uptime()),
-    checks,
-  }, { status: statusCode })
+  }
+
+  if (!hasDetailedHealthAccess(request)) {
+    return NextResponse.json(basePayload, { status: statusCode })
+  }
+
+  return NextResponse.json(
+    {
+      ...basePayload,
+      version: process.env.npm_package_version || "unknown",
+      environment: process.env.NODE_ENV,
+      uptime: Math.round(process.uptime()),
+      checks,
+    },
+    { status: statusCode }
+  )
 }

@@ -4,7 +4,7 @@ import crypto from "crypto"
 
 import { prisma } from "@/lib/server/db"
 import { captureError } from "@/lib/server/monitoring"
-import { rateLimit } from "@/lib/server/rate-limit"
+import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import {
   telegramUpdateSchema,
   isDuplicateError,
@@ -205,7 +205,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     return NextResponse.json({ ok: true })
   }
   const chatId = String(rawChatId)
-  const rl = await rateLimit({ key: `tg_webhook:${secret}:${chatId}`, limit: 60, windowSeconds: 60 })
+  const ip = getIP(req)
+  const rl = await rateLimit({
+    key: `tg_webhook:${secret}:${chatId}:${ip}`,
+    limit: 60,
+    windowSeconds: 60,
+    onError: "deny",
+  })
   if (!rl.isAllowed) {
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
   }

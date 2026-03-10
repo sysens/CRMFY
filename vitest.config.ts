@@ -5,7 +5,13 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'app/**/*.test.ts'],
+    setupFiles: ['./vitest.setup.ts'],
+    environmentMatchGlobs: [
+      ['components/**/*.test.ts', 'jsdom'],
+      ['components/**/*.test.tsx', 'jsdom'],
+      ['app/**/*.test.tsx', 'jsdom'],
+    ],
+    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx'],
     exclude: ['node_modules/**', '.next/**'],
     coverage: {
       provider: 'v8',

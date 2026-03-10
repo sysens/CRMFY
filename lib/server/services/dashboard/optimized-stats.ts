@@ -24,6 +24,8 @@ import {
 } from "./constants"
 import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
 
+const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+
 interface DateFilters {
   createdAtFilter: Prisma.DealWhereInput
   closedAtFilter: Prisma.DealWhereInput
@@ -346,7 +348,16 @@ async function fetchPipelineStatsFromGrouped(
   groupedStats: DealGroupStats,
   canViewAllDeals: boolean = true
 ): Promise<{ pipelineStats: PipelineStats[]; allPipelines: { id: string; name: string }[] }> {
-  const pipelinesWhere: { workspaceId: string; id?: string } = { workspaceId }
+  const pipelinesWhere: {
+    workspaceId: string
+    deletedAt: null
+    name: { not: string }
+    id?: string
+  } = {
+    workspaceId,
+    deletedAt: null,
+    name: { not: LEAD_STAGE_PIPELINE_NAME },
+  }
   if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
 
   const visiblePipelineIds = Array.from(
@@ -356,12 +367,19 @@ async function fetchPipelineStatsFromGrouped(
   const [pipelines, allPipelinesList] = await Promise.all([
     prisma.pipeline.findMany({
       where: pipelinesWhere,
-      include: { stages: { orderBy: { order: "asc" } } },
+      include: {
+        stages: {
+          where: { deletedAt: null },
+          orderBy: { order: "asc" },
+        },
+      },
       orderBy: { createdAt: "asc" },
     }),
     prisma.pipeline.findMany({
       where: {
         workspaceId,
+        deletedAt: null,
+        name: { not: LEAD_STAGE_PIPELINE_NAME },
         ...(canViewAllDeals ? {} : { id: { in: visiblePipelineIds } }),
       },
       select: { id: true, name: true },

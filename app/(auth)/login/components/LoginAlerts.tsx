@@ -73,7 +73,7 @@ export function LoginAlerts({
           aria-live="polite"
         >
           <WifiOff size={16} aria-hidden="true" />
-          <span>Internet aloqasi yo'q</span>
+          <span>Internet aloqasi yo&apos;q</span>
         </div>
       )}
 
@@ -85,7 +85,7 @@ export function LoginAlerts({
           aria-live="polite"
         >
           <CheckCircle2 size={16} aria-hidden="true" />
-          <span>Muvaffaqiyatli kirildi! Yo'naltirilmoqda...</span>
+          <span>Muvaffaqiyatli kirildi! Yo&apos;naltirilmoqda...</span>
         </div>
       )}
 

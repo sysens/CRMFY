@@ -17,7 +17,12 @@ import { cacheWarmer } from "@/lib/server/telegram-cache-warmer"
  */
 export async function GET(req: NextRequest) {
   // ✅ API Key authentication
-  const apiKey = req.headers.get("x-api-key") || req.nextUrl.searchParams.get("apiKey")
+  const authorization = req.headers.get("authorization")
+  const bearerToken =
+    typeof authorization === "string" && authorization.startsWith("Bearer ")
+      ? authorization.slice(7).trim()
+      : null
+  const apiKey = req.headers.get("x-api-key") || bearerToken
   const expectedApiKey = process.env.METRICS_API_KEY
   
   if (!expectedApiKey) {

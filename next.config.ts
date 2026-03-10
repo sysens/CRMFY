@@ -6,16 +6,17 @@ const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
 const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
 const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER;
 const distDir = process.env.NEXT_DIST_DIR?.trim() || undefined;
+const isProduction = process.env.NODE_ENV === "production";
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com",
+  `script-src 'self' 'unsafe-inline' ${isProduction ? "" : "'unsafe-eval'"} 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com`.replace(/\s+/g, " ").trim(),
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: https: blob:",
   "media-src 'self' data: https: blob:",
   "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com ${pusherCluster ? `https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ""} https://*.sentry.io ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*`,
+    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com ${pusherCluster ? `https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ""} https://*.sentry.io ${isProduction ? "" : "ws://localhost:* wss://localhost:* ws://192.168.111.10:* wss://192.168.111.10:*"}`.replace(/\s+/g, " ").trim(),
   "worker-src 'self' blob:",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -56,7 +57,7 @@ const nextConfig: NextConfig = {
     ],
   },
 
-  allowedDevOrigins: ['*', 'http://192.168.111.10:3000'],
+  allowedDevOrigins: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://192.168.111.10:3000'],
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
     root: path.join(__dirname)
@@ -82,13 +83,6 @@ const nextConfig: NextConfig = {
         { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, proxy-revalidate' },
         { key: 'Pragma', value: 'no-cache' },
         { key: 'Expires', value: '0' },
-      ],
-    },
-    {
-      source: '/api/public/(.*)',
-      headers: [
-        { key: 'Access-Control-Allow-Origin', value: '*' },
-        { key: 'Access-Control-Allow-Methods', value: 'GET, POST, OPTIONS' },
       ],
     },
   ],

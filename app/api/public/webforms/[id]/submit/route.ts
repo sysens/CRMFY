@@ -16,6 +16,7 @@ type WebformField = {
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
+import { validateWebformSubmissionToken } from "@/lib/server/webforms/submission-token"
 
 function getRequestOrigin(req: NextRequest): string | null {
   const directOrigin = req.headers.get("origin")
@@ -73,7 +74,7 @@ export async function OPTIONS(req: NextRequest) {
     headers: {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Webform-Submit-Token",
       "Vary": "Origin",
     },
   })
@@ -95,13 +96,18 @@ export async function POST(
     const corsHeaders = {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Webform-Submit-Token",
       "Vary": "Origin",
     }
 
     // Rate Limiting: 5 requests per 10 minutes per IP
     const ip = getIP(req)
-    const rl = await rateLimit({ key: `webform:${id}:${ip}`, limit: 5, windowSeconds: 600 })
+    const rl = await rateLimit({
+      key: `webform:${id}:${ip}`,
+      limit: 5,
+      windowSeconds: 600,
+      onError: "deny",
+    })
     if (!rl.isAllowed) {
       return NextResponse.json(
         { error: "Too many requests. Please try again later." },
@@ -135,8 +141,31 @@ export async function POST(
       )
     }
 
+    const payload = body as Record<string, string | number | boolean | null | undefined>
+    const sanitizedPayload = Object.fromEntries(
+      Object.entries(payload).filter(([, value]) => value !== undefined)
+    ) as Record<string, string | number | boolean | null>
+    const submissionToken =
+      req.headers.get("x-webform-submit-token") ??
+      (typeof payload._wfToken === "string" ? payload._wfToken : null)
+
+    if (
+      !submissionToken ||
+      !validateWebformSubmissionToken({
+        token: submissionToken,
+        webformId: id,
+        origin,
+        userAgent: req.headers.get("user-agent"),
+      })
+    ) {
+      return NextResponse.json(
+        { error: "Invalid submission token" },
+        { status: 403, headers: corsHeaders }
+      )
+    }
+
     // Xavfsizlik: Honeypot maydonini tekshirish (Spam himoyasi)
-    if (body["_hp_"] && body["_hp_"].length > 0) {
+    if (typeof payload["_hp_"] === "string" && payload["_hp_"].length > 0) {
       logger.warn({ webformId: id }, "Spam submission detected for webform")
       return NextResponse.json(
         { success: true, message: "Submission received" }, // Botni chalg'itish uchun "success" qaytaramiz
@@ -148,7 +177,7 @@ export async function POST(
     const errors: string[] = []
 
     for (const field of fields) {
-      if (field.required && !body[field.key]) {
+      if (!payload[field.key] && field.required) {
         errors.push(`${field.label} is required`)
       }
     }
@@ -160,9 +189,19 @@ export async function POST(
       )
     }
 
-    const name = (body as Record<string, string>)["name"] || (body as Record<string, string>)["full_name"] || (body as Record<string, string>)["firstName"] || "Unknown"
-    const email = normalizeEmail((body as Record<string, string>)["email"] ?? null)
-    const phone = normalizePhone((body as Record<string, string>)["phone"] ?? (body as Record<string, string>)["tel"] ?? null)
+    const name =
+      (typeof payload.name === "string" && payload.name) ||
+      (typeof payload.full_name === "string" && payload.full_name) ||
+      (typeof payload.firstName === "string" && payload.firstName) ||
+      "Unknown"
+    const email = normalizeEmail(typeof payload.email === "string" ? payload.email : null)
+    const phone = normalizePhone(
+      typeof payload.phone === "string"
+        ? payload.phone
+        : typeof payload.tel === "string"
+          ? payload.tel
+          : null
+    )
 
     const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform")
 
@@ -194,7 +233,6 @@ export async function POST(
         contactId = created.id
       }
 
-        const submissionText = JSON.stringify(body)
         const priority = calculateLeadPriority({ hasEmail: !!email, hasPhone: !!phone })
 
         const lead = await tx.lead.create({
@@ -226,7 +264,7 @@ export async function POST(
           data: {
             workspaceId: webform.workspaceId,
             webformId: webform.id,
-            payloadJson: body,
+            payloadJson: sanitizedPayload,
           },
         })
 
@@ -241,7 +279,7 @@ export async function POST(
               webformName: webform.name,
               contactId,
               dealId: deal.id,
-              payload: body,
+              payload: sanitizedPayload,
               priority,
             },
           },

@@ -185,7 +185,8 @@ function generateEmbedSnippet(webformId: string): string {
   fetch(baseUrl + "/api/public/webforms/" + formId)
     .then(function(r) { return r.json(); })
     .then(function(data) {
-      if (!data.webform) return;
+      if (!data.webform || !data.submissionToken) return;
+      var submissionToken = data.submissionToken;
       var form = document.createElement("form");
       form.style.cssText = "max-width:400px;font-family:system-ui;";
       var submitStatus = null;
@@ -245,7 +246,7 @@ function generateEmbedSnippet(webformId: string): string {
         fetch(baseUrl + "/api/public/webforms/" + formId + "/submit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(Object.assign({}, payload, { _wfToken: submissionToken }))
         })
         .then(function(r) { return r.json(); })
           .then(function(result) {

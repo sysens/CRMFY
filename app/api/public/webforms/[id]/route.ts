@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
+import { createWebformSubmissionToken } from "@/lib/server/webforms/submission-token"
 
 function getRequestOrigin(req: NextRequest): string | null {
   const directOrigin = req.headers.get("origin")
@@ -107,6 +108,11 @@ export async function GET(
         fieldsJson: webform.fieldsJson,
         enabled: webform.enabled,
       },
+      submissionToken: createWebformSubmissionToken({
+        webformId: webform.id,
+        origin,
+        userAgent: _req.headers.get("user-agent"),
+      }),
     },
     {
       headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }

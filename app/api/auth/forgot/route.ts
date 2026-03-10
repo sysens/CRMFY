@@ -111,6 +111,7 @@ export async function POST(req: NextRequest) {
       windowMs: IP_WINDOW_MS,
       maxRequests: IP_MAX_REQUESTS,
       keyPrefix: "ratelimit:auth:forgot:ip",
+      onError: "deny",
     })
     const headers = getRateLimitHeaders(ipLimiter)
 
@@ -125,6 +126,7 @@ export async function POST(req: NextRequest) {
       windowMs: EMAIL_WINDOW_MS,
       maxRequests: EMAIL_MAX_REQUESTS,
       keyPrefix: "ratelimit:auth:forgot:email",
+      onError: "deny",
     })
 
     let resetToken: string | null = null

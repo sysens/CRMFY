@@ -154,6 +154,7 @@ describe('Register API', () => {
         key: 'register:127.0.0.1',
         limit: 3,
         windowSeconds: 3600,
+        onError: 'deny',
       })
     })
   })

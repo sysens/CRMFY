@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     windowMs: 15 * 60 * 1000,
     maxRequests: 10,
     keyPrefix: "ratelimit:auth:reset:ip",
+    onError: "deny",
   })
   const headers = getRateLimitHeaders(ipLimiter)
 
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
     windowMs: 15 * 60 * 1000,
     maxRequests: 5,
     keyPrefix: "ratelimit:auth:reset:token",
+    onError: "deny",
   })
 
   if (!tokenLimiter.allowed) {

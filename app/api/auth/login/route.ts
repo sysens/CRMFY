@@ -42,7 +42,8 @@ export async function POST(req: NextRequest) {
   const limiter = await rateLimit({
     key: `login:${ip}`,
     limit: 5,
-    windowSeconds: 900
+    windowSeconds: 900,
+    onError: "deny",
   })
 
   if (!limiter.isAllowed) {

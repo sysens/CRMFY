@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client"
 import * as repo from "./pipeline.repository"
 import { PipelineFilters, PipelineCreateInput, PipelineUpdateInput, StageCreateInput } from "./pipeline.types"
-import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
+import { withCache, invalidateCache, invalidateWorkspaceCache, CACHE_TTL } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 
 const DEFAULT_STAGES = [
@@ -65,6 +65,7 @@ export class PipelineService {
     const pipeline = await repo.createPipeline(data)
     
     await invalidateCache(this.getCacheKey(data.workspaceId))
+    await invalidateWorkspaceCache(data.workspaceId)
     
     logger.info({
       type: "business_event",
@@ -83,6 +84,7 @@ export class PipelineService {
     const pipeline = await repo.updatePipeline(id, workspaceId, updateData)
     
     await invalidateCache(this.getCacheKey(workspaceId))
+    await invalidateWorkspaceCache(workspaceId)
 
     logger.info({
       type: "business_event",
@@ -98,6 +100,7 @@ export class PipelineService {
     await repo.softDeletePipeline(id, workspaceId)
     
     await invalidateCache(this.getCacheKey(workspaceId))
+    await invalidateWorkspaceCache(workspaceId)
 
     logger.info({
       type: "business_event",
@@ -115,6 +118,7 @@ export class PipelineService {
     const stage = await repo.createStage(data)
     
     await invalidateCache(this.getCacheKey(data.workspaceId))
+    await invalidateWorkspaceCache(data.workspaceId)
 
     logger.info({
       type: "business_event",

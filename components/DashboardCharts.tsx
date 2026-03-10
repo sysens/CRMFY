@@ -15,24 +15,115 @@ interface SourcesChartProps {
   data?: { name: string; value: number; fill: string }[];
 }
 
+interface SourcesChartLayout {
+  chartCenterX: string;
+  innerRadius: string;
+  outerRadius: string;
+  barSize: number;
+  startAngle: number;
+  endAngle: number;
+  wrapperHeightPx: number;
+  wrapperWidthPx: number;
+  labelLeftPx: number;
+  labelMaxWidthPx: number;
+  labelFontClassName: string;
+  labelGapClassName: string;
+}
+
+function getSourcesChartLayout(labelCount: number): SourcesChartLayout {
+  if (labelCount >= 5) {
+    return {
+      chartCenterX: '18%',
+      innerRadius: '26%',
+      outerRadius: '54%',
+      barSize: 4,
+      startAngle: 84,
+      endAngle: 276,
+      wrapperHeightPx: Math.min(248, 126 + labelCount * 18),
+      wrapperWidthPx: 300,
+      labelLeftPx: 70,
+      labelMaxWidthPx: 176,
+      labelFontClassName: 'text-[8px] sm:text-[9px]',
+      labelGapClassName: 'gap-1',
+    };
+  }
+
+  if (labelCount === 4) {
+    return {
+      chartCenterX: '20%',
+      innerRadius: '28%',
+      outerRadius: '58%',
+      barSize: 5,
+      startAngle: 80,
+      endAngle: 280,
+      wrapperHeightPx: 212,
+      wrapperWidthPx: 292,
+      labelLeftPx: 74,
+      labelMaxWidthPx: 170,
+      labelFontClassName: 'text-[8px] sm:text-[9px]',
+      labelGapClassName: 'gap-1.5',
+    };
+  }
+
+  if (labelCount === 3) {
+    return {
+      chartCenterX: '24%',
+      innerRadius: '30%',
+      outerRadius: '62%',
+      barSize: 5,
+      startAngle: 70,
+      endAngle: 290,
+      wrapperHeightPx: 186,
+      wrapperWidthPx: 284,
+      labelLeftPx: 88,
+      labelMaxWidthPx: 164,
+      labelFontClassName: 'text-[9px] sm:text-[10px]',
+      labelGapClassName: 'gap-1.5',
+    };
+  }
+
+    return {
+      chartCenterX: '34%',
+      innerRadius: '34%',
+      outerRadius: '76%',
+      barSize: 6,
+      startAngle: 45,
+      endAngle: 315,
+      wrapperHeightPx: 160,
+      wrapperWidthPx: 300,
+      labelLeftPx: 116,
+    labelMaxWidthPx: 178,
+    labelFontClassName: 'text-[9px] sm:text-[10px]',
+    labelGapClassName: 'gap-1.5 sm:gap-2',
+  };
+}
+
 export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
     const chartData = (data || []).filter(d => d && typeof d.value === 'number');
     if (chartData.length === 0) {
       return <div className="flex h-full min-h-[160px] w-full items-center justify-center text-sm text-muted-foreground">Ma'lumot yo'q</div>;
     }
+
+    const layout = getSourcesChartLayout(chartData.length)
     return (
       <div className="flex h-full w-full items-center justify-center">
-        <div className="relative h-[160px] w-full max-w-[300px] overflow-visible sm:h-[180px] sm:max-w-[330px]">
+        <div
+          className="relative w-full overflow-visible"
+          style={{
+            height: `${layout.wrapperHeightPx}px`,
+            maxWidth: `${layout.wrapperWidthPx}px`,
+          }}
+        >
           <ResponsiveContainer width="100%" height="100%">
               <RadialBarChart 
-                cx="34%" 
+                cx={layout.chartCenterX}
                 cy="50%" 
-                innerRadius="34%" 
-                outerRadius="76%" 
-                barSize={6} 
+                innerRadius={layout.innerRadius}
+                outerRadius={layout.outerRadius}
+                barSize={layout.barSize}
                 data={chartData}
-                startAngle={45} 
-                endAngle={315} 
+                startAngle={layout.startAngle} 
+                endAngle={layout.endAngle} 
               >
                 <RadialBar
                   background={{ fill: 'var(--muted)' }}
@@ -48,7 +139,13 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
               </RadialBarChart>
           </ResponsiveContainer>
 
-          <div className="pointer-events-none absolute left-[30%] top-1/2 z-10 flex -translate-y-1/2 flex-col gap-1.5 sm:left-[32%] sm:gap-2">
+          <div
+            className={cn(
+              'pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 flex-col',
+              layout.labelGapClassName
+            )}
+            style={{ left: `${layout.labelLeftPx}px` }}
+          >
             {chartData.map((item, index) => (
               <div key={`${item.name}-${index}`} className="flex items-center gap-1.5">
               <div
@@ -56,7 +153,11 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
                 style={{ background: item.fill || 'var(--primary)' }}
               />
               <span
-                className="max-w-[150px] whitespace-nowrap text-[9px] font-bold uppercase leading-tight text-muted-foreground sm:max-w-[170px] sm:text-[10px]"
+                className={cn(
+                  'whitespace-nowrap font-bold uppercase leading-tight text-muted-foreground',
+                  layout.labelFontClassName
+                )}
+                style={{ maxWidth: `${layout.labelMaxWidthPx}px` }}
                 title={item.name || ''}
               >
                 {item.name || "Noma'lum"}

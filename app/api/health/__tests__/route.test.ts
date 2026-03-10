@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { NextRequest } from 'next/server'
 import { GET } from '../route'
 import Pusher from 'pusher'
 
@@ -54,6 +55,14 @@ const mockRedis = vi.mocked(redis)
 const mockLogger = vi.mocked(logger)
 const mockGetPusherInstance = vi.mocked(getPusherInstance)
 
+function createHealthRequest() {
+  return new NextRequest('http://localhost:3000/api/health', {
+    headers: {
+      'x-health-secret': 'test-health-secret',
+    },
+  })
+}
+
 describe('Health Check API', () => {
   let getCircuitBreakerStatus: ReturnType<typeof vi.fn>
 
@@ -61,6 +70,7 @@ describe('Health Check API', () => {
     vi.clearAllMocks()
     delete process.env.npm_package_version
     vi.stubEnv('NODE_ENV', 'test')
+    vi.stubEnv('HEALTHCHECK_SECRET', 'test-health-secret')
 
     const mockClient = vi.mocked(await import('@/lib/server/db/client'))
     getCircuitBreakerStatus = mockClient.getCircuitBreakerStatus
@@ -75,7 +85,7 @@ describe('Health Check API', () => {
       getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockResolvedValue([{ '1': 1 }])
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -93,7 +103,7 @@ describe('Health Check API', () => {
         ) as ReturnType<typeof mockPrisma.$queryRaw>
       )
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -122,7 +132,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -147,7 +157,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -174,7 +184,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -206,7 +216,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -234,7 +244,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -260,7 +270,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -292,7 +302,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -319,7 +329,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -344,7 +354,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -370,7 +380,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -393,7 +403,7 @@ describe('Health Check API', () => {
         arrayBuffers: 0
       } as MemoryUsage)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -418,7 +428,7 @@ describe('Health Check API', () => {
         arrayBuffers: 0
       } as MemoryUsage)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -447,7 +457,7 @@ describe('Health Check API', () => {
         arrayBuffers: 0
       } as MemoryUsage)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -472,7 +482,7 @@ describe('Health Check API', () => {
         arrayBuffers: 0
       } as MemoryUsage)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -503,7 +513,7 @@ describe('Health Check API', () => {
       const mockPusherInstance: MockPusher = { get: vi.fn().mockResolvedValue({}) }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -533,7 +543,7 @@ describe('Health Check API', () => {
       const mockPusherInstance: MockPusher = { get: vi.fn().mockResolvedValue({}) }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(200)
       const data = await result.json()
@@ -544,7 +554,7 @@ describe('Health Check API', () => {
       getCircuitBreakerStatus.mockReturnValue({ canRetry: true, state: 'closed', failures: 0 } as CircuitBreakerStatus)
       mockPrisma.$queryRaw.mockRejectedValue(new Error('Database down'))
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -569,7 +579,7 @@ describe('Health Check API', () => {
       }
       mockGetPusherInstance.mockReturnValue(mockPusherInstance as unknown as Pusher)
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
 
       expect(result.status).toBe(503)
       const data = await result.json()
@@ -582,7 +592,7 @@ describe('Health Check API', () => {
 
   describe('Response Structure', () => {
     it('should include all required fields in response', async () => {
-      const result = await GET()
+      const result = await GET(createHealthRequest())
       const data = await result.json()
 
       expect(data).toHaveProperty('status')
@@ -602,7 +612,7 @@ describe('Health Check API', () => {
     it('should set version from environment variable', async () => {
       process.env.npm_package_version = '1.2.3'
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
       const data = await result.json()
 
       expect(data.version).toBe('1.2.3')
@@ -611,7 +621,7 @@ describe('Health Check API', () => {
     it('should default version to unknown when not set', async () => {
       delete process.env.npm_package_version
 
-      const result = await GET()
+      const result = await GET(createHealthRequest())
       const data = await result.json()
 
       expect(data.version).toBe('unknown')

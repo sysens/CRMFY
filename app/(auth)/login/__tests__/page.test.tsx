@@ -1,440 +1,259 @@
-import { describe, it, expect, vi, beforeEach, Mock } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import '@testing-library/jest-dom'
-import LoginPage from '../page'
-import { loginAction } from '@/lib/actions/auth'
-import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { render, screen } from "@testing-library/react"
+import "@testing-library/jest-dom"
 
-interface MockButtonProps {
-  children: React.ReactNode
-  type?: 'button' | 'submit' | 'reset'
-  disabled?: boolean
-  [key: string]: unknown
+import LoginPage from "../page"
+
+import type { LoginFormData, LoginFormErrors } from "../types"
+import type { PasswordStrengthResult } from "../types"
+
+const mockPush = vi.fn()
+const mockRefresh = vi.fn()
+const mockSetFormData = vi.fn()
+const mockSetShowPassword = vi.fn()
+const mockSetCapsLockOn = vi.fn()
+const mockSetEmailTouched = vi.fn()
+const mockFetchCsrfToken = vi.fn()
+const mockHandleSubmit = vi.fn()
+const mockDismissError = vi.fn()
+const mockCopyErrorToClipboard = vi.fn()
+
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({
+    push: mockPush,
+    refresh: mockRefresh,
+  })),
+  useSearchParams: vi.fn(() => ({
+    get: vi.fn(() => null),
+  })),
+}))
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: vi.fn(),
+    success: vi.fn(),
+  },
+}))
+
+vi.mock("../hooks/useCsrfToken", () => ({
+  useCsrfToken: vi.fn(),
+}))
+
+vi.mock("../hooks/useSessionCheck", () => ({
+  useSessionCheck: vi.fn(),
+}))
+
+vi.mock("../hooks/useOnlineStatus", () => ({
+  useOnlineStatus: vi.fn(),
+}))
+
+vi.mock("../hooks/useRetryTimer", () => ({
+  useRetryTimer: vi.fn(),
+}))
+
+vi.mock("../hooks/useLocalBruteForce", () => ({
+  useLocalBruteForce: vi.fn(),
+}))
+
+vi.mock("../hooks/useLoginForm", () => ({
+  useLoginForm: vi.fn(),
+}))
+
+vi.mock("../hooks/useEmailValidation", () => ({
+  useEmailValidation: vi.fn(),
+}))
+
+vi.mock("../hooks/usePasswordStrength", () => ({
+  usePasswordStrength: vi.fn(),
+}))
+
+vi.mock("../hooks/useLoginSubmit", () => ({
+  useLoginSubmit: vi.fn(),
+}))
+
+vi.mock("../hooks/useMultiTabSync", () => ({
+  useMultiTabSync: vi.fn(),
+}))
+
+import { useCsrfToken } from "../hooks/useCsrfToken"
+import { useSessionCheck } from "../hooks/useSessionCheck"
+import { useOnlineStatus } from "../hooks/useOnlineStatus"
+import { useRetryTimer } from "../hooks/useRetryTimer"
+import { useLocalBruteForce } from "../hooks/useLocalBruteForce"
+import { useLoginForm } from "../hooks/useLoginForm"
+import { useEmailValidation } from "../hooks/useEmailValidation"
+import { usePasswordStrength } from "../hooks/usePasswordStrength"
+import { useLoginSubmit } from "../hooks/useLoginSubmit"
+import { useMultiTabSync } from "../hooks/useMultiTabSync"
+
+function createDefaultFormData(): LoginFormData {
+  return {
+    email: "",
+    password: "",
+    rememberMe: false,
+  }
 }
 
-interface MockInputProps {
-  type?: string
-  value?: string
-  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void
-  [key: string]: unknown
+function createPasswordStrength(): PasswordStrengthResult {
+  return {
+    strength: "weak",
+    score: 0,
+    color: "text-muted-foreground",
+    feedback: [],
+  }
 }
 
-interface MockCheckboxProps {
-  checked?: boolean
-  onCheckedChange?: (checked: boolean) => void
-  [key: string]: unknown
+function setupHookMocks(overrides?: {
+  csrfToken?: string
+  csrfError?: boolean
+  csrfLoading?: boolean
+  checkingSession?: boolean
+  isOnline?: boolean
+  retryAfter?: number
+  localBlocked?: boolean
+  remainingTime?: number
+  formData?: LoginFormData
+  showPassword?: boolean
+  capsLockOn?: boolean
+  emailTouched?: boolean
+  emailValidation?: { valid: boolean; message?: string }
+  passwordStrength?: PasswordStrengthResult
+  showPasswordStrength?: boolean
+  loading?: boolean
+  success?: boolean
+  error?: string | null
+  fieldErrors?: LoginFormErrors
+}) {
+  vi.mocked(useCsrfToken).mockReturnValue({
+    csrfToken: overrides?.csrfToken ?? "csrf-token",
+    csrfError: overrides?.csrfError ?? false,
+    csrfLoading: overrides?.csrfLoading ?? false,
+    fetchCsrfToken: mockFetchCsrfToken,
+  })
+
+  vi.mocked(useSessionCheck).mockReturnValue({
+    checkingSession: overrides?.checkingSession ?? false,
+  })
+
+  vi.mocked(useOnlineStatus).mockReturnValue({
+    isOnline: overrides?.isOnline ?? true,
+  })
+
+  vi.mocked(useRetryTimer).mockReturnValue({
+    retryAfter: overrides?.retryAfter ?? 0,
+    setRetryAfter: vi.fn(),
+  })
+
+  vi.mocked(useLocalBruteForce).mockReturnValue({
+    localAttempts: [],
+    addAttempt: vi.fn(),
+    clearAttempts: vi.fn(),
+    localBlocked: overrides?.localBlocked ?? false,
+    remainingTime: overrides?.remainingTime ?? 0,
+  })
+
+  vi.mocked(useLoginForm).mockReturnValue({
+    formData: overrides?.formData ?? createDefaultFormData(),
+    setFormData: mockSetFormData,
+    showPassword: overrides?.showPassword ?? false,
+    setShowPassword: mockSetShowPassword,
+    capsLockOn: overrides?.capsLockOn ?? false,
+    setCapsLockOn: mockSetCapsLockOn,
+  })
+
+  vi.mocked(useEmailValidation).mockReturnValue({
+    emailTouched: overrides?.emailTouched ?? false,
+    setEmailTouched: mockSetEmailTouched,
+    emailValidation: overrides?.emailValidation ?? { valid: true },
+  })
+
+  vi.mocked(usePasswordStrength).mockReturnValue({
+    passwordStrength: overrides?.passwordStrength ?? createPasswordStrength(),
+    showPasswordStrength: overrides?.showPasswordStrength ?? false,
+  })
+
+  vi.mocked(useLoginSubmit).mockReturnValue({
+    loading: overrides?.loading ?? false,
+    success: overrides?.success ?? false,
+    error: overrides?.error ?? null,
+    fieldErrors: overrides?.fieldErrors ?? {},
+    handleSubmit: mockHandleSubmit,
+    dismissError: mockDismissError,
+    copyErrorToClipboard: mockCopyErrorToClipboard,
+  })
+
+  vi.mocked(useMultiTabSync).mockImplementation(() => {})
 }
 
-interface MockLabelProps {
-  children: React.ReactNode
-  htmlFor?: string
-  [key: string]: unknown
-}
-
-interface MockCardProps {
-  children: React.ReactNode
-  [key: string]: unknown
-}
-
-vi.mock('next/navigation', () => ({
-  useRouter: vi.fn(),
-}))
-
-vi.mock('@/lib/actions/auth', () => ({
-  loginAction: vi.fn(),
-}))
-
-vi.mock('@/lib/utils', () => ({
-  cn: vi.fn((...classes: unknown[]) => classes.filter(Boolean).join(' ')),
-}))
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({ children, type, disabled, ...props }: MockButtonProps) => (
-    <button type={type} disabled={disabled} {...props}>
-      {children}
-    </button>
-  ),
-}))
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({ type, value, onChange, ...props }: MockInputProps) => (
-    <input
-      type={type || 'text'}
-      value={value}
-      onChange={(e) => onChange?.(e)}
-      {...props}
-    />
-  ),
-}))
-
-vi.mock('@/components/ui/checkbox', () => ({
-  Checkbox: ({ checked, onCheckedChange, ...props }: MockCheckboxProps) => (
-    <input
-      type="checkbox"
-      checked={checked}
-      onChange={(e) => onCheckedChange?.(e.target.checked)}
-      {...props}
-    />
-  ),
-}))
-
-vi.mock('@/components/ui/label', () => ({
-  Label: ({ children, htmlFor, ...props }: MockLabelProps) => (
-    <label htmlFor={htmlFor} {...props}>
-      {children}
-    </label>
-  ),
-}))
-
-vi.mock('lucide-react', () => ({
-  Eye: () => <div data-testid="eye-icon" />,
-  EyeOff: () => <div data-testid="eye-off-icon" />,
-  Loader2: () => <div data-testid="loader-icon" />,
-  Mail: () => <div data-testid="mail-icon" />,
-  Lock: () => <div data-testid="lock-icon" />,
-}))
-
-vi.mock('@/components/ui/card', () => ({
-  Card: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
-  CardContent: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
-  CardDescription: ({ children, ...props }: MockCardProps) => <span {...props}>{children}</span>,
-  CardFooter: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
-  CardHeader: ({ children, ...props }: MockCardProps) => <div {...props}>{children}</div>,
-  CardTitle: ({ children, ...props }: MockCardProps) => <h1 {...props}>{children}</h1>,
-}))
-
-import { useRouter } from 'next/navigation'
-
-describe('LoginPage', () => {
-  let mockRouter: { push: Mock; refresh: Mock }
-
+describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockRouter = {
-      push: vi.fn(),
-      refresh: vi.fn(),
-    }
-    vi.mocked(useRouter).mockReturnValue(mockRouter as unknown as AppRouterInstance)
+    setupHookMocks()
   })
 
-  describe('Form Validation', () => {
-    it('should show email validation error for invalid email', async () => {
-      const user = userEvent.setup()
-      render(<LoginPage />)
+  it("session tekshiruv paytida skeleton ko'rsatadi", () => {
+    setupHookMocks({ checkingSession: true })
 
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
+    render(<LoginPage />)
 
-      await user.type(emailInput, 'invalid-email')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.getByText("Email noto'g'ri kiritildi")).toBeInTheDocument()
-      })
-    })
-
-    it('should show password validation error for empty password', async () => {
-      const user = userEvent.setup()
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('Parol kiritilishi shart')).toBeInTheDocument()
-      })
-    })
-
-    it('should not show validation errors for valid input', async () => {
-      const user = userEvent.setup()
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-
-      expect(screen.queryByText("Email noto'g'ri kiritildi")).not.toBeInTheDocument()
-      expect(screen.queryByText('Parol kiritilishi shart')).not.toBeInTheDocument()
-    })
+    expect(screen.getByText("CRMFY")).toBeInTheDocument()
+    expect(screen.getByText("Yuklanmoqda...")).toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "Login forma yuklanmoqda" })).toBeInTheDocument()
   })
 
-  describe('Form Submission', () => {
-    it('should show loading state during submission', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)))
+  it("asosiy login formani render qiladi", () => {
+    render(<LoginPage />)
 
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      expect(submitButton).toBeDisabled()
-      expect(screen.getByTestId('loader-icon')).toBeInTheDocument()
-    })
-
-    it('should show error message when login fails', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ error: 'Invalid credentials' })
-
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('Invalid credentials')).toBeInTheDocument()
-      })
-      expect(submitButton).not.toBeDisabled()
-    })
-
-    it('should redirect admin user to administrator page', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({
-        success: true,
-        isAdmin: true,
-        workspace: { id: 'ws-1', name: 'Test Workspace' }
-      })
-
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'admin@example.com')
-      await user.type(passwordInput, 'adminpass')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(mockRouter.push).toHaveBeenCalledWith('/administrator')
-        expect(mockRouter.refresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should redirect regular user to dashboard', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({
-        success: true,
-        isAdmin: false,
-        workspace: { id: 'ws-1', name: 'Test Workspace' }
-      })
-
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'user@example.com')
-      await user.type(passwordInput, 'userpass')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(mockRouter.push).toHaveBeenCalledWith('/dashboard')
-        expect(mockRouter.refresh).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle unexpected errors gracefully', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockRejectedValue(new Error('Network error'))
-
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.getByText("Tizimga kirishda xatolik yuz berdi. Iltimos, qaytadan urinib ko'ring.")).toBeInTheDocument()
-      })
-      expect(submitButton).not.toBeDisabled()
-    })
+    expect(screen.getByText("Ta'lim agentligingiz hisobiga kiring")).toBeInTheDocument()
+    expect(screen.getByLabelText("Email manzili")).toBeInTheDocument()
+    expect(screen.getByLabelText("Parol")).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Meni eslab qol" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Parolni unutdingizmi?" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeInTheDocument()
   })
 
-  describe('Password Visibility Toggle', () => {
-    it('should toggle password visibility', async () => {
-      const user = userEvent.setup()
-      render(<LoginPage />)
-
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const toggleButton = screen.getByRole('button', { name: /toggle password visibility/i })
-
-      expect(passwordInput).toHaveAttribute('type', 'password')
-
-      await user.click(toggleButton)
-      expect(passwordInput).toHaveAttribute('type', 'text')
-      expect(screen.getByTestId('eye-icon')).toBeInTheDocument()
-
-      await user.click(toggleButton)
-      expect(passwordInput).toHaveAttribute('type', 'password')
-      expect(screen.getByTestId('eye-off-icon')).toBeInTheDocument()
+  it("csrf xatosida xavfsizlik alertini ko'rsatadi", () => {
+    setupHookMocks({
+      csrfToken: "",
+      csrfError: true,
+      csrfLoading: false,
     })
+
+    render(<LoginPage />)
+
+    expect(screen.getByRole("alert", { name: "" })).toBeInTheDocument()
+    expect(screen.getByText("Xavfsizlik xatosi. Sahifani yangilang.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Qayta urinish" })).toBeInTheDocument()
   })
 
-  describe('Remember Me Checkbox', () => {
-    it('should include rememberMe in form data', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
+  it("offline bo'lsa submitni disabled qiladi va ogohlantirish chiqaradi", () => {
+    setupHookMocks({ isOnline: false })
 
-      render(<LoginPage />)
+    render(<LoginPage />)
 
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const rememberMeCheckbox = screen.getByRole('checkbox', { name: /meni eslab qol/i })
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(rememberMeCheckbox)
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(loginAction).toHaveBeenCalledWith({
-          email: 'test@example.com',
-          password: 'password123',
-          rememberMe: true,
-        })
-      })
-    })
-
-    it('should default rememberMe to false', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
-
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(loginAction).toHaveBeenCalledWith({
-          email: 'test@example.com',
-          password: 'password123',
-          rememberMe: false,
-        })
-      })
-    })
+    expect(screen.getByText("Internet aloqasi yo'q")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeDisabled()
   })
 
-  describe('UI Elements', () => {
-    it('should render all required form elements', () => {
-      render(<LoginPage />)
-
-      expect(screen.getByText('CRMFY')).toBeInTheDocument()
-      expect(screen.getByText("Ta'lim agentligingiz hisobiga kiring")).toBeInTheDocument()
-      expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
-      expect(screen.getByLabelText(/parol/i)).toBeInTheDocument()
-      expect(screen.getByRole('checkbox', { name: /meni eslab qol/i })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /kirish/i })).toBeInTheDocument()
-      expect(screen.getByText("Hisobingiz yo'qmi?")).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /ro'yxatdan o'tish/i })).toBeInTheDocument()
+  it("hookdan kelgan error matnini ko'rsatadi", () => {
+    setupHookMocks({
+      error: "Invalid credentials",
     })
 
-    it('should render error message styling correctly', async () => {
-      const user = userEvent.setup()
-      vi.mocked(loginAction).mockResolvedValue({ error: 'Login failed' })
+    render(<LoginPage />)
 
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        const errorDiv = screen.getByText('Login failed')
-        expect(errorDiv).toHaveClass('bg-destructive/10', 'border-destructive/20', 'text-destructive')
-      })
-    })
+    expect(screen.getByText("Invalid credentials")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Xatoni nusxalash" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Xabarni yopish" })).toBeInTheDocument()
   })
 
-  describe('Form State Management', () => {
-    it('should clear previous errors on new submission', async () => {
-      const user = userEvent.setup()
-
-      vi.mocked(loginAction).mockResolvedValueOnce({ error: 'First error' })
-      render(<LoginPage />)
-
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.getByText('First error')).toBeInTheDocument()
-      })
-
-      vi.mocked(loginAction).mockResolvedValueOnce({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
-      await user.clear(emailInput)
-      await user.clear(passwordInput)
-      await user.type(emailInput, 'user@example.com')
-      await user.type(passwordInput, 'password456')
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.queryByText('First error')).not.toBeInTheDocument()
-        expect(mockRouter.push).toHaveBeenCalledWith('/dashboard')
-      })
+  it("csrf token bo'lmasa submit disabled bo'ladi", () => {
+    setupHookMocks({
+      csrfToken: "",
     })
 
-    it('should clear field errors on successful validation', async () => {
-      const user = userEvent.setup()
-      render(<LoginPage />)
+    render(<LoginPage />)
 
-      const emailInput = screen.getByLabelText(/email/i)
-      const passwordInput = screen.getByLabelText(/parol/i)
-      const submitButton = screen.getByRole('button', { name: /kirish/i })
-
-      await user.click(submitButton)
-      await waitFor(() => {
-        expect(screen.getByText("Email noto'g'ri kiritildi")).toBeInTheDocument()
-        expect(screen.getByText('Parol kiritilishi shart')).toBeInTheDocument()
-      })
-
-      await user.type(emailInput, 'test@example.com')
-      await user.type(passwordInput, 'password123')
-      vi.mocked(loginAction).mockResolvedValue({ success: true, isAdmin: false, workspace: { id: 'ws-1', name: 'Test Workspace' } })
-
-      await user.click(submitButton)
-
-      await waitFor(() => {
-        expect(screen.queryByText("Email noto'g'ri kiritildi")).not.toBeInTheDocument()
-        expect(screen.queryByText('Parol kiritilishi shart')).not.toBeInTheDocument()
-      })
-    })
+    expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeDisabled()
   })
 })

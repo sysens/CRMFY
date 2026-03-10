@@ -119,6 +119,14 @@ export function useDashboardData(filters: DashboardFilters) {
     }
   }, [error])
 
+  useEffect(() => {
+    if (!key) {
+      return
+    }
+
+    void mutate()
+  }, [key, mutate])
+
   return {
     stats: data ?? null,
     isLoading: !data && (isLoading || isValidating),

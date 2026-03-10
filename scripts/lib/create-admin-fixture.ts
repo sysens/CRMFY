@@ -1,4 +1,4 @@
-import { PrismaClient, Role, StageType } from "@prisma/client"
+import { PrismaClient, Prisma, Role, StageType } from "@prisma/client"
 import bcrypt from "bcryptjs"
 
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles"
@@ -14,60 +14,12 @@ const ADMIN_EMAIL = "anonymed@duck.com"
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Anonymed1@"
 const DEFAULT_ADMIN_NAME = "Admin User"
 
-async function ensureColumns(prisma: PrismaClient, statements: readonly string[]): Promise<void> {
-  for (const sql of statements) {
-    try {
-      await prisma.$executeRawUnsafe(sql)
-    } catch {
-      // Drift-safe bootstrap: ignore already-existing columns/types.
-    }
-  }
-}
-
 export async function ensureAdminFixture(): Promise<AdminFixtureResult> {
   const prisma = new PrismaClient()
 
   try {
     const name = process.env.ADMIN_NAME || DEFAULT_ADMIN_NAME
     const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 10)
-
-    await ensureColumns(prisma, [
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isAdmin" BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "pendingEmail" TEXT`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "dashboardConfig" JSONB`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "kanbanSettings" JSONB`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerificationToken" TEXT`,
-      `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "emailVerificationExpires" TIMESTAMP(3)`,
-      `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP(3)`,
-      `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "isPaid" BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "hasBranches" BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "trialEndsAt" TIMESTAMP(3)`,
-      `ALTER TABLE "Workspace" ADD COLUMN IF NOT EXISTS "autoAssignLeads" BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "branchId" TEXT`,
-      `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "departmentId" TEXT`,
-      `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "customRoleId" TEXT`,
-      `ALTER TABLE "WorkspaceMember" ADD COLUMN IF NOT EXISTS "lastAssignedAt" TIMESTAMP(3)`,
-      `ALTER TABLE "Pipeline" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)`,
-    ])
-
-    try {
-      await prisma.$executeRawUnsafe(
-        `DO $$ BEGIN CREATE TYPE "StageType" AS ENUM ('normal', 'won', 'lost'); EXCEPTION WHEN duplicate_object THEN null; END $$`
-      )
-    } catch {
-      // Enum already exists.
-    }
-
-    await ensureColumns(prisma, [
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "creatorId" TEXT`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "workspaceName" TEXT`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "pipelineName" TEXT`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "creatorName" TEXT`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "stageType" "StageType" DEFAULT 'normal'::"StageType"`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "maxInactiveDays" INTEGER NOT NULL DEFAULT 3`,
-      `ALTER TABLE "Stage" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3)`,
-    ])
 
     const user = await prisma.user.upsert({
       where: { email: ADMIN_EMAIL },
@@ -118,7 +70,7 @@ export async function ensureAdminFixture(): Promise<AdminFixtureResult> {
     })
 
     let pipeline = await prisma.pipeline.findFirst({
-      where: { workspaceId: workspace.id },
+      where: { workspaceId: workspace.id, deletedAt: null },
     })
 
     if (!pipeline) {
@@ -160,6 +112,18 @@ export async function ensureAdminFixture(): Promise<AdminFixtureResult> {
       workspaceId: workspace.id,
       workspaceName: workspace.name,
     }
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError ||
+      error instanceof Prisma.PrismaClientInitializationError ||
+      error instanceof Prisma.PrismaClientValidationError
+    ) {
+      throw new Error(
+        "Database schema is not ready for admin bootstrap. Run bun run migrate:deploy before bun run create-admin."
+      )
+    }
+
+    throw error
   } finally {
     await prisma.$disconnect()
   }

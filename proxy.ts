@@ -1,18 +1,12 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { checkApiRateLimit, getApiRateLimitId } from '@/lib/server/rate-limit'
+import { checkApiRateLimit, getApiRateLimitId, getIP } from '@/lib/server/rate-limit'
 
 /**
  * Proxy middleware for Next.js 16.1.1+
  */
 export async function middleware(request: NextRequest) {
   return await proxy(request);
-}
-
-function getClientIp(request: NextRequest): string {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip') ||
-    'unknown'
 }
 
 function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
@@ -69,15 +63,8 @@ function getAllowedApiOrigin(request: NextRequest): string | null {
     allowedOrigins.add(origin)
   }
 
-  for (const envName of ['APP_URL', 'NEXT_PUBLIC_APP_URL', 'PUBLIC_APP_URL']) {
-    const origin = normalizeOrigin(process.env[envName])
-    if (origin) {
-      allowedOrigins.add(origin)
-    }
-  }
-
   if (process.env.NODE_ENV !== 'production') {
-    for (const devOrigin of ['http://localhost:3000', 'http://127.0.0.1:3000']) {
+    for (const devOrigin of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://192.168.111.10:3000']) {
       allowedOrigins.add(devOrigin)
     }
   }
@@ -103,9 +90,10 @@ export async function proxy(request: NextRequest) {
       headers: {
         'Access-Control-Allow-Origin': allowedOrigin,
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-API-Key, X-Webform-Submit-Token',
         'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Max-Age': '86400',
+        'Vary': 'Origin',
       },
     })
   }
@@ -126,7 +114,7 @@ export async function proxy(request: NextRequest) {
       response.headers.set('Access-Control-Allow-Origin', allowedOrigin)
       response.headers.set('Access-Control-Allow-Credentials', 'true')
       response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
-      response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token')
+      response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token, X-API-Key, X-Webform-Submit-Token')
       response.headers.set('Vary', 'Origin')
     }
   }
@@ -136,7 +124,7 @@ export async function proxy(request: NextRequest) {
 
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api') && !isCsrfTokenRoute) {
-    const ip = getClientIp(request)
+    const ip = getIP(request)
     const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
     const bucket = getApiRateLimitBucket(pathname)
     const { limit, windowSeconds } = getApiRateLimitConfig(pathname)
@@ -173,6 +161,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api/public') ||
     pathname.startsWith('/api/auth') ||
     pathname === '/api/health' ||
+    pathname === '/api/metrics/telegram' ||
     pathname.startsWith('/monitoring')
 
   const isPublicAsset =

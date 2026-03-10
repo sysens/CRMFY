@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
     windowMs: 60 * 1000, // 1 minute
     maxRequests,
     keyPrefix: 'ratelimit:csrf',
+    onError: 'deny',
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)

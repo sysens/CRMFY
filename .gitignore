@@ -15,6 +15,11 @@ dist-ssr
 tsconfig.tsbuildinfo
 coverage
 .kiro
+.ralph
+playwright-report
+test-results
+test_res.json
+e2e/.auth
 
 # Environment variables - NEVER commit these!
 .env
