@@ -25,12 +25,12 @@ interface LeadSourcesWidgetProps {
 
 export function LeadSourcesWidget({ data }: LeadSourcesWidgetProps) {
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200 flex flex-col min-h-[260px] sm:min-h-[300px]">
-      <CardContent className="p-3 sm:p-5 h-full flex flex-col">
-        <h3 className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 sm:mb-4">
+    <Card className="flex h-full min-h-[220px] flex-col border-border bg-card shadow-sm transition-all duration-200 hover:shadow-md sm:min-h-[240px]">
+      <CardContent className="flex h-full flex-col p-3 sm:p-4">
+        <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:text-xs">
           Talaba manbalari
         </h3>
-        <div className="flex-1 relative h-[200px] sm:h-[240px]">
+        <div className="relative h-[170px] flex-1 sm:h-[190px]">
           <SourcesChart data={data} />
         </div>
       </CardContent>

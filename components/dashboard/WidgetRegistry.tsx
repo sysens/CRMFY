@@ -149,9 +149,9 @@ export function renderWidget(
 // Widget layout configurations
 export const WIDGET_SPANS: Record<string, string> = {
   row1_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
-  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-3',
-  pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-6',
-  lead_sources: 'col-span-2 md:col-span-1 lg:col-span-3',
+  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-4',
+  pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-4',
+  lead_sources: 'col-span-2 md:col-span-1 lg:col-span-4',
   top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',
   sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',

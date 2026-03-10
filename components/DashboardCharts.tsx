@@ -18,18 +18,18 @@ interface SourcesChartProps {
 export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
     const chartData = (data || []).filter(d => d && typeof d.value === 'number');
     if (chartData.length === 0) {
-      return <div className="w-full h-full min-h-[220px] flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+      return <div className="flex h-full min-h-[160px] w-full items-center justify-center text-sm text-muted-foreground">Ma'lumot yo'q</div>;
     }
     return (
-      <div className="relative h-full min-h-[220px] w-full overflow-visible sm:min-h-[260px]">
-        <div className="h-[180px] w-full sm:h-[220px]">
-          <ResponsiveContainer width="100%" height={180}>
+      <div className="flex h-full w-full items-center justify-center">
+        <div className="relative h-[160px] w-full max-w-[300px] overflow-visible sm:h-[180px] sm:max-w-[330px]">
+          <ResponsiveContainer width="100%" height="100%">
               <RadialBarChart 
-                cx="36%" 
+                cx="34%" 
                 cy="50%" 
-                innerRadius="35%" 
-                outerRadius="80%" 
-                barSize={7} 
+                innerRadius="34%" 
+                outerRadius="76%" 
+                barSize={6} 
                 data={chartData}
                 startAngle={45} 
                 endAngle={315} 
@@ -46,24 +46,24 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
                    itemStyle={{ fontSize: '12px', fontWeight: 'bold' }}
                 />
               </RadialBarChart>
-            </ResponsiveContainer>
-        </div>
+          </ResponsiveContainer>
 
-        <div className="pointer-events-none absolute left-[52%] top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2 sm:left-[50%] sm:gap-3">
-          {chartData.map((item, index) => (
-            <div key={`${item.name}-${index}`} className="flex items-center gap-2">
+          <div className="pointer-events-none absolute left-[30%] top-1/2 z-10 flex -translate-y-1/2 flex-col gap-1.5 sm:left-[32%] sm:gap-2">
+            {chartData.map((item, index) => (
+              <div key={`${item.name}-${index}`} className="flex items-center gap-1.5">
               <div
                 className="h-2 w-2 shrink-0 rounded-full"
                 style={{ background: item.fill || 'var(--primary)' }}
               />
               <span
-                className="whitespace-nowrap text-[9px] font-bold uppercase leading-tight text-muted-foreground sm:text-[10px]"
+                className="max-w-[150px] whitespace-nowrap text-[9px] font-bold uppercase leading-tight text-muted-foreground sm:max-w-[170px] sm:text-[10px]"
                 title={item.name || ''}
               >
                 {item.name || "Noma'lum"}
               </span>
-            </div>
-          ))}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
