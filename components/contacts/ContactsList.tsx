@@ -127,7 +127,7 @@ export function ContactsList() {
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
   return (
-    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
+    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm gap-0">
       <CardHeader className="gap-4 border-b border-border/60 pb-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="space-y-1.5">
@@ -137,7 +137,6 @@ export function ContactsList() {
                 {contactsData.total} ta kontakt
               </Badge>
             </div>
-            <CardDescription>Qidirish, filterlash va boshqarish.</CardDescription>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -189,7 +188,7 @@ export function ContactsList() {
         </div>
       </CardHeader>
 
-      <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
+      <CardContent className="flex min-h-0 flex-1 flex-col p-0">
         {actions.selectedIds.length > 0 && (
           <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3">
@@ -237,7 +236,7 @@ export function ContactsList() {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-hidden rounded-[24px] border border-border/70 bg-muted/15">
+        <div className="min-h-0 flex-1 overflow-hidden bg-muted/15">
         {contactsData.loading && contactsData.contacts.length === 0 ? (
           <div className="p-4 space-y-3">
             {Array.from({ length: 8 }).map((_, index) => (
@@ -268,224 +267,224 @@ export function ContactsList() {
             )}
           </div>
         ) : (
-          <ScrollArea className="h-full">
-            <div className="space-y-4 p-4">
-              <div className="rounded-2xl border border-border/70 bg-card shadow-sm">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-border/70 hover:bg-transparent">
-                    <TableHead className="w-10" />
-                    <TableHead className="w-10">
-                      <Checkbox
-                        checked={allSelected}
-                        onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
-                        aria-label="Barchasini tanlash"
-                      />
-                    </TableHead>
-                    <TableHead className="text-muted-foreground">Ism</TableHead>
-                    <TableHead className="text-muted-foreground">Kontakt ma'lumotlari</TableHead>
-                    <TableHead className="text-muted-foreground">Mas'ul</TableHead>
-                    <TableHead className="text-muted-foreground">Manba</TableHead>
-                    <TableHead className="text-muted-foreground">Yaratilgan</TableHead>
-                    <TableHead className="text-muted-foreground">Holat</TableHead>
-                    <TableHead className="w-10" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <AnimatedList<Contact>
-                    items={contactsData.contacts}
-                    wrapperElement="tr"
-                    enableArrowNavigation={false}
-                    showGradients={false}
-                    onItemSelect={(contact) => setViewingContact(contact)}
-                    getRowClassName={(contact) =>
-                      cn(
-                        'transition-colors hover:bg-muted/30',
-                        contact.archivedAt ? 'opacity-60' : undefined
-                      )
-                    }
-                    renderItem={(contact) => {
-                      const identities = contact.identities ?? []
-                      const sourceStyle = contact.leadSource ? getSourceStyle(contact.leadSource.slug || contact.leadSource.name) : null
-                      const SourceIcon = sourceStyle?.icon
-                      return (
-                        <>
-                          <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
-                            <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
-                          </TableCell>
-                          <TableCell onClick={(e) => e.stopPropagation()}>
-                            <Checkbox
-                              checked={actions.selectedIds.includes(contact.id)}
-                              onCheckedChange={() => actions.toggleSelect(contact.id)}
-                              aria-label={`${getContactDisplayName(contact)}ni tanlash`}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-3">
-                              <Avatar className="h-9 w-9 shrink-0 ring-1 ring-border/70">
-                                {contact.avatarUrl && (
-                                  <AvatarImage src={contact.avatarUrl} alt={getContactDisplayName(contact)} className="object-cover" />
-                                )}
-                                <AvatarFallback className={cn(getAvatarColor(contact.id), 'text-xs font-medium text-white')}>
-                                  {getContactInitials(contact)}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div className="min-w-0">
-                                <div className="font-medium text-foreground truncate">{getContactDisplayName(contact)}</div>
-                                {identities.length > 0 && (
-                                  <div className="text-xs text-muted-foreground truncate">
-                                    {identities[0].provider}: {identities[0].username || identities[0].externalId}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            <div className="space-y-0.5">
-                              {contact.email && (
-                                <div className="flex items-center gap-2 truncate">
-                                  <Mail size={12} className="shrink-0" />
-                                  <span className="truncate">{contact.email}</span>
-                                </div>
-                              )}
-                              {contact.phone && (
-                                <div className="flex items-center gap-2 truncate">
-                                  <Phone size={12} className="shrink-0" />
-                                  <span className="truncate">{contact.phone}</span>
-                                </div>
-                              )}
-                              {!contact.email && !contact.phone && '—'}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {contact.owner ? (
-                              <div className="flex items-center gap-2">
-                                <Avatar className="h-7 w-7 shrink-0">
-                                  {contact.owner.avatarUrl && (
-                                    <AvatarImage src={contact.owner.avatarUrl} alt={contact.owner.name || contact.owner.email || ''} className="object-cover" />
+          <ScrollArea className="h-full ">
+            <div className="">
+              <div className=" shadow-sm">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-border/70 hover:bg-transparent">
+                      <TableHead className="w-10" />
+                      <TableHead className="w-10">
+                        <Checkbox
+                          checked={allSelected}
+                          onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
+                          aria-label="Barchasini tanlash"
+                        />
+                      </TableHead>
+                      <TableHead className="text-muted-foreground">Ism</TableHead>
+                      <TableHead className="text-muted-foreground">Kontakt ma'lumotlari</TableHead>
+                      <TableHead className="text-muted-foreground">Mas'ul</TableHead>
+                      <TableHead className="text-muted-foreground">Manba</TableHead>
+                      <TableHead className="text-muted-foreground">Yaratilgan</TableHead>
+                      <TableHead className="text-muted-foreground">Holat</TableHead>
+                      <TableHead className="w-10" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <AnimatedList<Contact>
+                      items={contactsData.contacts}
+                      wrapperElement="tr"
+                      enableArrowNavigation={false}
+                      showGradients={false}
+                      onItemSelect={(contact) => setViewingContact(contact)}
+                      getRowClassName={(contact) =>
+                        cn(
+                          'transition-colors hover:bg-muted/30',
+                          contact.archivedAt ? 'opacity-60' : undefined
+                        )
+                      }
+                      renderItem={(contact) => {
+                        const identities = contact.identities ?? []
+                        const sourceStyle = contact.leadSource ? getSourceStyle(contact.leadSource.slug || contact.leadSource.name) : null
+                        const SourceIcon = sourceStyle?.icon
+                        return (
+                          <>
+                            <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
+                              <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
+                            </TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                              <Checkbox
+                                checked={actions.selectedIds.includes(contact.id)}
+                                onCheckedChange={() => actions.toggleSelect(contact.id)}
+                                aria-label={`${getContactDisplayName(contact)}ni tanlash`}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-3">
+                                <Avatar className="h-9 w-9 shrink-0 ring-1 ring-border/70">
+                                  {contact.avatarUrl && (
+                                    <AvatarImage src={contact.avatarUrl} alt={getContactDisplayName(contact)} className="object-cover" />
                                   )}
-                                  <AvatarFallback className={cn(getAvatarColor(contact.owner.id), 'text-xs text-white font-medium')}>
-                                    {(contact.owner.name || contact.owner.email || '?').slice(0, 2).toUpperCase()}
+                                  <AvatarFallback className={cn(getAvatarColor(contact.id), 'text-xs font-medium text-white')}>
+                                    {getContactInitials(contact)}
                                   </AvatarFallback>
                                 </Avatar>
-                                <span className="text-sm text-foreground truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
+                                <div className="min-w-0">
+                                  <div className="font-medium text-foreground truncate">{getContactDisplayName(contact)}</div>
+                                  {identities.length > 0 && (
+                                    <div className="text-xs text-muted-foreground truncate">
+                                      {identities[0].provider}: {identities[0].username || identities[0].externalId}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                            ) : (
-                              <span className="text-muted-foreground/60">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {contact.leadSource ? (
-                              <Badge variant="outline" className={cn('border text-xs font-medium', sourceStyle?.bg, sourceStyle?.text)}>
-                                {SourceIcon && <SourceIcon className="h-3 w-3 mr-1" />}
-                                {contact.leadSource.name}
-                              </Badge>
-                            ) : (
-                              <span className="text-muted-foreground/60">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
-                              <Calendar className="h-3.5 w-3.5 shrink-0" />
-                              {formatDate(contact.createdAt)}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <ContactStatusBadge archivedAt={contact.archivedAt} />
-                          </TableCell>
-                          <TableCell onClick={(e) => e.stopPropagation()}>
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-xl">
-                                  <MoreVertical className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => setViewingContact(contact)}>Ko'rish</DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    setEditingContact(contact)
-                                    setViewingContact(null)
-                                  }}
-                                >
-                                  Tahrirlash
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    actions.handleArchive(contact, () => contactsData.fetchContacts(true))
-                                  }}
-                                >
-                                  {contact.archivedAt ? "Tiklash" : "Arxivlash"}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  className="text-destructive"
-                                  onClick={() => actions.handleDelete(contact, () => contactsData.fetchContacts(true))}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                  <span className="ml-2">O'chirish</span>
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </TableCell>
-                        </>
-                      )
-                    }}
-                  />
-                </TableBody>
-              </Table>
-            </div>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              <div className="space-y-0.5">
+                                {contact.email && (
+                                  <div className="flex items-center gap-2 truncate">
+                                    <Mail size={12} className="shrink-0" />
+                                    <span className="truncate">{contact.email}</span>
+                                  </div>
+                                )}
+                                {contact.phone && (
+                                  <div className="flex items-center gap-2 truncate">
+                                    <Phone size={12} className="shrink-0" />
+                                    <span className="truncate">{contact.phone}</span>
+                                  </div>
+                                )}
+                                {!contact.email && !contact.phone && '—'}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {contact.owner ? (
+                                <div className="flex items-center gap-2">
+                                  <Avatar className="h-7 w-7 shrink-0">
+                                    {contact.owner.avatarUrl && (
+                                      <AvatarImage src={contact.owner.avatarUrl} alt={contact.owner.name || contact.owner.email || ''} className="object-cover" />
+                                    )}
+                                    <AvatarFallback className={cn(getAvatarColor(contact.owner.id), 'text-xs text-white font-medium')}>
+                                      {(contact.owner.name || contact.owner.email || '?').slice(0, 2).toUpperCase()}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="text-sm text-foreground truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
+                                </div>
+                              ) : (
+                                <span className="text-muted-foreground/60">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {contact.leadSource ? (
+                                <Badge variant="outline" className={cn('border text-xs font-medium', sourceStyle?.bg, sourceStyle?.text)}>
+                                  {SourceIcon && <SourceIcon className="h-3 w-3 mr-1" />}
+                                  {contact.leadSource.name}
+                                </Badge>
+                              ) : (
+                                <span className="text-muted-foreground/60">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
+                                <Calendar className="h-3.5 w-3.5 shrink-0" />
+                                {formatDate(contact.createdAt)}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <ContactStatusBadge archivedAt={contact.archivedAt} />
+                            </TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 rounded-xl">
+                                    <MoreVertical className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem onClick={() => setViewingContact(contact)}>Ko'rish</DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      setEditingContact(contact)
+                                      setViewingContact(null)
+                                    }}
+                                  >
+                                    Tahrirlash
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onClick={() => {
+                                      actions.handleArchive(contact, () => contactsData.fetchContacts(true))
+                                    }}
+                                  >
+                                    {contact.archivedAt ? "Tiklash" : "Arxivlash"}
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    className="text-destructive"
+                                    onClick={() => actions.handleDelete(contact, () => contactsData.fetchContacts(true))}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                    <span className="ml-2">O'chirish</span>
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </>
+                        )
+                      }}
+                    />
+                  </TableBody>
+                </Table>
+              </div>
 
-            {(showPagination || hasContacts) && (
-              <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-                <span className="text-sm text-muted-foreground">
-                  {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
-                </span>
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="text-sm text-muted-foreground">Sahifa</span>
-                  <span className="text-sm text-foreground">
-                    {contactsData.page} / {contactsData.totalPages || 1}
+              {(showPagination || hasContacts) && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+                  <span className="text-sm text-muted-foreground">
+                    {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
                   </span>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 rounded-xl"
-                      onClick={() => contactsData.setPage(1)}
-                      disabled={contactsData.page === 1 || contactsData.loading}
-                    >
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 rounded-xl"
-                      onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
-                      disabled={contactsData.page === 1 || contactsData.loading}
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 rounded-xl"
-                      onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
-                      disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 rounded-xl"
-                      onClick={() => contactsData.setPage(contactsData.totalPages || 1)}
-                      disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
-                    >
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="text-sm text-muted-foreground">Sahifa</span>
+                    <span className="text-sm text-foreground">
+                      {contactsData.page} / {contactsData.totalPages || 1}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => contactsData.setPage(1)}
+                        disabled={contactsData.page === 1 || contactsData.loading}
+                      >
+                        <ChevronsLeft className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
+                        disabled={contactsData.page === 1 || contactsData.loading}
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
+                        disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8 rounded-xl"
+                        onClick={() => contactsData.setPage(contactsData.totalPages || 1)}
+                        disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
+                      >
+                        <ChevronsRight className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
             </div>
           </ScrollArea>
         )}

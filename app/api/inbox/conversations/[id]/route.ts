@@ -6,6 +6,7 @@ import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { normalizePublicFileUrl } from "@/lib/server/storage"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -29,7 +30,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       lastMessageAt: true,
       assignedUserId: true,
       channelAccount: { select: { id: true, name: true, provider: true, userId: true } },
-      contact: { select: { id: true, name: true, phone: true, email: true, avatarUrl: true } },
+      contact: {
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          avatarUrl: true,
+        },
+      },
       deal: { select: { id: true, title: true, stageId: true } },
     },
   })
@@ -52,6 +61,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   return NextResponse.json({
     conversation: {
       ...conversationBase,
+      contact: conversationBase.contact
+        ? {
+            ...conversationBase.contact,
+            avatarUrl: normalizePublicFileUrl(conversationBase.contact.avatarUrl),
+          }
+        : null,
       channel: {
         id: channelAccount.id,
         name: channelAccount.name,

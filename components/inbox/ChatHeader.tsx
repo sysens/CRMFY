@@ -14,6 +14,7 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -109,6 +110,8 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
 
 interface FilterTabsProps {
   unreadOnly: boolean;
+  totalCount: number;
+  unreadCount: number;
   selectedProvider: string;
   providerOptions: string[];
   onShowAll: () => void;
@@ -118,6 +121,8 @@ interface FilterTabsProps {
 
 export function ConversationFilterTabs({
   unreadOnly,
+  totalCount,
+  unreadCount,
   selectedProvider,
   providerOptions,
   onShowAll,
@@ -131,23 +136,35 @@ export function ConversationFilterTabs({
           variant={!unreadOnly ? "secondary" : "ghost"} 
           size="sm" 
           className={cn(
-            "h-8 w-fit rounded-md px-2 text-xs font-medium transition-all mr-2",
+            "relative mr-2 h-8 w-fit rounded-md px-2 pr-5 text-xs font-medium transition-all",
             !unreadOnly && "bg-primary/10 text-primary shadow-none"
           )}
           onClick={onShowAll}
         >
           Barchasi
+          <Badge
+            variant={!unreadOnly ? 'secondary' : 'outline'}
+            className="absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-[10px] leading-none"
+          >
+            {totalCount}
+          </Badge>
         </Button>
         <Button 
           variant={unreadOnly ? "secondary" : "ghost"} 
           size="sm" 
           className={cn(
-            "h-8 rounded-md px-2 text-xs font-medium transition-all",
+            "relative h-8 rounded-md px-2 pr-5 text-xs font-medium transition-all",
             unreadOnly && "bg-primary/10 text-primary shadow-none"
           )}
           onClick={onShowUnread}
         >
           O'qilmagan
+          <Badge
+            variant={unreadOnly ? 'secondary' : 'outline'}
+            className="absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-[10px] leading-none"
+          >
+            {unreadCount}
+          </Badge>
         </Button>
       </div>
       <Select value={selectedProvider} onValueChange={onProviderChange}>

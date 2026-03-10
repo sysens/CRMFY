@@ -34,4 +34,13 @@ describe("storage helpers", () => {
     const { resolveStoredObjectKey } = await import("@/lib/server/storage")
     expect(resolveStoredObjectKey("uploads/ws/file.pdf")).toBe("uploads/ws/file.pdf")
   })
+
+  it("normalizes legacy r2.dev urls to the configured custom domain", async () => {
+    const { normalizePublicFileUrl } = await import("@/lib/server/storage")
+    expect(
+      normalizePublicFileUrl(
+        "https://pub-example123.r2.dev/uploads/ws/file.pdf"
+      )
+    ).toBe("https://cdn.crmfy.test/uploads/ws/file.pdf")
+  })
 })

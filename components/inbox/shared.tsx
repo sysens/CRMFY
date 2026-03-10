@@ -92,22 +92,6 @@ export function getConversationDisplayName(conversation: Conversation): string {
 }
 
 export function getConversationAvatarUrl(conversation: Conversation): string | undefined {
-  const contactName = conversation.contact?.name?.trim();
-  const channelName = conversation.channel?.name?.trim();
-  const identityName = getConversationIdentityName(getConversationIdentity(conversation));
-
-  const shouldHidePotentialSelfAvatar = Boolean(
-    contactName &&
-      channelName &&
-      identityName &&
-      normalizeConversationText(contactName) === normalizeConversationText(channelName) &&
-      normalizeConversationText(contactName) !== normalizeConversationText(identityName)
-  );
-
-  if (shouldHidePotentialSelfAvatar) {
-    return undefined;
-  }
-
   return getMediaUrl(conversation.contact?.avatarUrl || conversation.contact?.photoUrl);
 }
 
@@ -116,6 +100,7 @@ export const getMediaUrl = (url: string | undefined | null) => {
   
   const trimmedUrl = url.trim();
   if (!trimmedUrl) return undefined;
+  if (trimmedUrl.startsWith('[')) return undefined;
 
   // Allow only safe base64 data URLs used by WhatsApp/Telegram media payloads.
   if (trimmedUrl.startsWith('data:')) {
@@ -153,6 +138,12 @@ export const getMediaUrl = (url: string | undefined | null) => {
   if (trimmedUrl.startsWith('pending:')) {
     return undefined;
   }
+
+  const isBareStorageKey =
+    trimmedUrl.startsWith('uploads/') ||
+    trimmedUrl.startsWith('/uploads/') ||
+    trimmedUrl.startsWith('avatars/') ||
+    trimmedUrl.startsWith('/avatars/');
   
   try {
     const parsed = new URL(trimmedUrl, window.location.origin);
@@ -173,15 +164,23 @@ export const getMediaUrl = (url: string | undefined | null) => {
     if (trimmedUrl.startsWith('tg://')) {
       return `/api/media/telegram?url=${encodeURIComponent(trimmedUrl)}`;
     }
+    if (isBareStorageKey) {
+      return trimmedUrl.startsWith('/') ? trimmedUrl : `/${trimmedUrl}`;
+    }
     return undefined;
   }
   
   const isTelegram = trimmedUrl.includes('cdn-telegram.org') ||
                      trimmedUrl.includes('telegram.org/file');
   const isR2 = trimmedUrl.includes('.r2.dev/');
+  const isWhatsAppAvatar = trimmedUrl.includes('pps.whatsapp.net/');
   
-  if (isTelegram || isR2) {
+  if (isTelegram || isR2 || isWhatsAppAvatar) {
     return `/api/media/proxy?url=${encodeURIComponent(trimmedUrl)}`;
+  }
+
+  if (isBareStorageKey) {
+    return trimmedUrl.startsWith('/') ? trimmedUrl : `/${trimmedUrl}`;
   }
   
   return trimmedUrl;

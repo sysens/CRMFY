@@ -178,9 +178,8 @@ export function InboxPage() {
     setSourceFilter('all')
   }, [availableSourceOptions, sourceFilter])
 
-  const filteredConversations = useMemo(() => {
+  const searchableConversations = useMemo(() => {
     return conversations.filter((item) => {
-      if (unreadOnly && item.unreadCount === 0) return false
       if (sourceFilter !== 'all') {
         const provider = item.channel?.provider?.trim().toLowerCase() ?? ''
         if (provider !== sourceFilter) return false
@@ -191,6 +190,16 @@ export function InboxPage() {
       return name.includes(query) || deal.includes(query)
     })
   }, [conversations, searchQuery, sourceFilter, unreadOnly])
+
+  const unreadConversationCount = useMemo(
+    () => searchableConversations.filter((item) => item.unreadCount > 0).length,
+    [searchableConversations]
+  )
+
+  const filteredConversations = useMemo(() => {
+    if (!unreadOnly) return searchableConversations
+    return searchableConversations.filter((item) => item.unreadCount > 0)
+  }, [searchableConversations, unreadOnly])
 
   useEffect(() => {
     selectedIdRef.current = selectedId
@@ -692,6 +701,8 @@ export function InboxPage() {
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}
+                totalCount={searchableConversations.length}
+                unreadCount={unreadConversationCount}
                 selectedId={selectedId}
                 loading={manualRefreshing || conversationsLoading}
                 searchQuery={searchQuery}

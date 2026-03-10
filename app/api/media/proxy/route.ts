@@ -29,6 +29,7 @@ const ALLOWED_HOSTS = [
   'cdn1.cdn-telegram.org',
   'cdn4.cdn-telegram.org', 
   'cdn5.cdn-telegram.org',
+  'pps.whatsapp.net',
 ]
 
 const ALLOWED_HOST_PATTERNS = [

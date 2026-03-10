@@ -6,6 +6,7 @@ import { getCachedConversations } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
+import { normalizePublicFileUrl } from "@/lib/server/storage"
 
 function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
   const trimmed = externalChatId.trim()
@@ -169,7 +170,12 @@ export async function GET(req: NextRequest) {
         unreadCount: c.unreadCount,
         lastMessageAt: c.lastMessageAt,
         archivedAt: c.archivedAt?.toISOString() ?? null,
-        contact: c.contact,
+        contact: c.contact
+          ? {
+              ...c.contact,
+              avatarUrl: normalizePublicFileUrl(c.contact.avatarUrl),
+            }
+          : null,
         deal: c.deal,
         channel: c.channelAccount,
         lastMessage: c.messages[0] ?? null,

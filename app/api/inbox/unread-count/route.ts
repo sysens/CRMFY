@@ -33,12 +33,11 @@ export async function GET(req: NextRequest) {
     ]
   }
 
-  const result = await prisma.conversation.aggregate({
+  const totalUnread = await prisma.conversation.count({
     where,
-    _sum: { unreadCount: true },
   })
 
   return NextResponse.json({
-    totalUnread: result._sum.unreadCount ?? 0,
+    totalUnread,
   })
 }

@@ -91,7 +91,13 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
         )}
       </div>
 
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+      {conversation.unreadCount > 0 && (
+        <div className="absolute right-3 top-3 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground shadow-sm">
+          {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+        </div>
+      )}
+
+      <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-8">
         <div className="flex items-center justify-between">
           <span className="font-bold truncate text-foreground text-[15px] leading-tight">
             {displayName}
@@ -111,7 +117,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
             <span className="truncate">{statusLabel}</span>
           </div>
         )}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
           <div className="text-[13px] text-muted-foreground truncate line-clamp-1 flex-1">
             {conversation.lastMessage ? (
               <>
@@ -122,12 +128,6 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
               <span className="italic text-xs opacity-50">Xabarlar yo'q</span>
             )}
           </div>
-          
-          {conversation.unreadCount > 0 && (
-            <div className="shrink-0 h-5 min-w-[20px] px-1.5 rounded-full bg-green-500 text-white text-[10px] font-black flex items-center justify-center shadow-sm">
-              {conversation.unreadCount}
-            </div>
-          )}
         </div>
       </div>
 

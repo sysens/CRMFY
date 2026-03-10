@@ -1,6 +1,7 @@
 import { CustomFieldEntityType } from "@prisma/client"
 
 import { prisma } from "./db"
+import { normalizePublicFileUrl } from "./storage"
 import {
   serializeEntitiesWithCustomFields,
   serializeEntityWithCustomFields,
@@ -89,6 +90,12 @@ export async function serializeUniversityListWithMetrics<T extends UniversityEnt
 
     return {
       ...university,
+      logoUrl:
+        "logoUrl" in university
+          ? normalizePublicFileUrl(
+              university.logoUrl as string | null | undefined
+            )
+          : null,
       _count: {
         ...((university as { _count?: Record<string, unknown> })._count ?? {}),
         applications: applicationCount,
@@ -122,6 +129,12 @@ export async function serializeUniversityWithMetrics<T extends UniversityEntity>
 
   return {
     ...serializedUniversity,
+    logoUrl:
+      "logoUrl" in serializedUniversity
+        ? normalizePublicFileUrl(
+            serializedUniversity.logoUrl as string | null | undefined
+          )
+        : null,
     uniqueStudentCount: uniqueStudentCount.length,
   }
 }

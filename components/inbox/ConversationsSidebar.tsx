@@ -15,6 +15,8 @@ export interface ContactStatusMap {
 
 export interface ConversationsSidebarProps {
   conversations: Conversation[]
+  totalCount: number
+  unreadCount: number
   selectedId: string | null
   loading: boolean
   searchQuery: string
@@ -36,6 +38,8 @@ export interface ConversationsSidebarProps {
 
 export function ConversationsSidebar({
   conversations,
+  totalCount,
+  unreadCount,
   selectedId,
   loading,
   searchQuery,
@@ -53,8 +57,6 @@ export function ConversationsSidebar({
   onAction,
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
-  const unreadCount = conversations.reduce((sum, conversation) => sum + conversation.unreadCount, 0)
-
   return (
     <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border bg-background xl:w-[19rem] xl:max-w-[19rem]">
       <div className="shrink-0 border-b bg-background">
@@ -64,15 +66,12 @@ export function ConversationsSidebar({
           showArchived={showArchived}
           onShowArchived={onShowArchived}
         />
-        <div className="border-b px-3 py-2.5">
-          <p className="mt-1 text-xs text-muted-foreground">
-            {conversations.length} chat • {unreadCount} o&apos;qilmagan
-          </p>
-        </div>
         <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
         <div className="border-b">
           <ConversationFilterTabs
             unreadOnly={unreadOnly}
+            totalCount={totalCount}
+            unreadCount={unreadCount}
             selectedProvider={sourceFilter}
             providerOptions={sourceOptions}
             onShowAll={onShowAll}

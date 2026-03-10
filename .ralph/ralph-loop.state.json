@@ -1,0 +1,13 @@
+{
+  "active": true,
+  "iteration": 1,
+  "minIterations": 1,
+  "maxIterations": 5,
+  "completionPromise": "COMPLETE",
+  "tasksMode": false,
+  "taskPromise": "READY_FOR_NEXT_TASK",
+  "prompt": "Loyihani to'liq tahlil qil, qanday kamchiliklari bor",
+  "startedAt": "2026-03-10T08:45:08.770Z",
+  "model": "gpt-5.4-codex",
+  "agent": "codex"
+}

@@ -54,6 +54,37 @@ export function getPublicFileUrl(key: string): string {
     : key;
 }
 
+export function normalizePublicFileUrl(urlOrKey: string | null | undefined): string | null {
+  const normalized = urlOrKey?.trim()
+  if (!normalized) {
+    return null
+  }
+
+  const publicDomain = process.env.R2_PUBLIC_DOMAIN?.replace(/\/$/, "")
+  if (!publicDomain) {
+    return normalized
+  }
+
+  if (!normalized.includes("://")) {
+    return `${publicDomain}/${normalized.replace(/^\/+/, "")}`
+  }
+
+  try {
+    const parsed = new URL(normalized)
+    if (parsed.origin === publicDomain) {
+      return normalized
+    }
+
+    if (parsed.hostname.endsWith(".r2.dev")) {
+      return `${publicDomain}${parsed.pathname}`
+    }
+
+    return normalized
+  } catch {
+    return normalized
+  }
+}
+
 export function resolveStoredObjectKey(urlOrKey: string): string {
   const normalized = urlOrKey.trim()
   if (!normalized) {
