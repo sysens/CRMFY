@@ -21,11 +21,11 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
       return <div className="w-full h-full min-h-[220px] flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
     }
     return (
-      <div className="w-full h-full min-h-[220px] sm:min-h-[260px] flex flex-col sm:flex-row items-center relative">
-        <div className="w-full sm:w-[60%] h-[180px] sm:h-[220px]">
+      <div className="relative h-full min-h-[220px] w-full overflow-visible sm:min-h-[260px]">
+        <div className="h-[180px] w-full sm:h-[220px]">
           <ResponsiveContainer width="100%" height={180}>
               <RadialBarChart 
-                cx="50%" 
+                cx="36%" 
                 cy="50%" 
                 innerRadius="35%" 
                 outerRadius="80%" 
@@ -47,20 +47,26 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
                 />
               </RadialBarChart>
             </ResponsiveContainer>
-          </div>
-    
-          <div className="w-full sm:w-[40%] flex flex-row sm:flex-col flex-wrap justify-center sm:justify-center gap-2 sm:gap-3 pl-0 mt-2 sm:mt-0">
-             {chartData.map((d, i) => (
-               <div key={i} className="flex items-center gap-2">
-                 <div className="w-2 h-2 rounded-full shrink-0" style={{ background: d?.fill || 'var(--primary)' }}></div>
-                 <div className="flex flex-col min-w-0">
-                   <span className="text-[9px] sm:text-[10px] font-bold text-muted-foreground uppercase leading-tight truncate" title={d?.name || ''}>{d?.name || 'Noma\'lum'}</span>
-                 </div>
-               </div>
-             ))}
-          </div>
         </div>
-      );
+
+        <div className="pointer-events-none absolute left-[52%] top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2 sm:left-[50%] sm:gap-3">
+          {chartData.map((item, index) => (
+            <div key={`${item.name}-${index}`} className="flex items-center gap-2">
+              <div
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: item.fill || 'var(--primary)' }}
+              />
+              <span
+                className="whitespace-nowrap text-[9px] font-bold uppercase leading-tight text-muted-foreground sm:text-[10px]"
+                title={item.name || ''}
+              >
+                {item.name || "Noma'lum"}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
     };
 
 interface ForecastChartProps {
