@@ -1,6 +1,7 @@
 import { prisma } from "./db"
 import type { Prisma } from "@prisma/client"
 import { logger } from "./logger"
+import { getIP } from "./rate-limit"
 
 export type JsonValue = Prisma.InputJsonValue
 export type AuditPayload = Record<string, unknown>
@@ -46,7 +47,7 @@ function calculateDiff(oldData: AuditPayload | undefined, newData: AuditPayload 
 
 export async function recordAuditLog(params: AuditLogParams) {
   try {
-    const ipAddress = params.req?.headers.get("x-forwarded-for") || "unknown"
+    const ipAddress = params.req ? getIP(params.req) : "unknown"
     const userAgent = params.req?.headers.get("user-agent") || "unknown"
 
     let finalPayload: AuditPayload = params.payload || {}

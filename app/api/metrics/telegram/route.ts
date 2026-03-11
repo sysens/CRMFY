@@ -6,6 +6,7 @@ import { userInfoCache, chatCache, mediaMetadataCache } from "@/lib/server/multi
 import { sessionManager } from "@/lib/server/telegram-session-manager"
 import { chatValidator } from "@/lib/server/telegram-chat-validator"
 import { cacheWarmer } from "@/lib/server/telegram-cache-warmer"
+import { getIP } from "@/lib/server/rate-limit"
 
 /**
  * Telegram Metrics Endpoint
@@ -34,9 +35,7 @@ export async function GET(req: NextRequest) {
   }
   
   if (!apiKey || apiKey !== expectedApiKey) {
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || 
-               req.headers.get('x-real-ip') || 
-               'unknown'
+    const ip = getIP(req)
     logger.warn({ ip }, "Unauthorized metrics access attempt")
     return NextResponse.json(
       { error: "Unauthorized" },

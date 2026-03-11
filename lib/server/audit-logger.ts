@@ -1,6 +1,7 @@
 import { prisma } from "./db"
 import type { Prisma } from "@prisma/client"
 import { logger } from "./logger"
+import { getIP } from "./rate-limit"
 
 export type AuditPayload = Record<string, unknown>
 
@@ -59,7 +60,7 @@ export enum AuditAction {
 
 export async function recordAuditLog(params: AuditLogParams) {
   try {
-    const ipAddress = params.ipAddress || params.req?.headers.get("x-forwarded-for") || "unknown"
+    const ipAddress = params.ipAddress || (params.req ? getIP(params.req) : "unknown")
     const userAgent = params.userAgent || params.req?.headers.get("user-agent") || "unknown"
 
     let finalPayload: AuditPayload = params.payload || {}

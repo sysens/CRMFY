@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { NextRequest } from 'next/server'
 import { logger } from './logger'
 import { shouldUseSecureCookies } from './auth/cookies'
+import { getIP } from './rate-limit'
 
 export const CSRF_TOKEN_NAME = 'csrf_token'
 export const CSRF_HEADER_NAME = 'x-csrf-token'
@@ -70,6 +71,7 @@ interface CsrfValidationResult {
 }
 
 export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidationResult> {
+  const requestIp = getIP(req)
   // Try to get token from header first
   let headerToken = req.headers.get(CSRF_HEADER_NAME)
 
@@ -97,17 +99,17 @@ export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidatio
   }
 
   if (!headerToken) {
-    logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing header token")
+    logger.warn({ ip: requestIp, method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing header token")
     return { valid: false, reason: 'missing_header' }
   }
 
   if (!cookieToken) {
-    logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing cookie token")
+    logger.warn({ ip: requestIp, method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Missing cookie token")
     return { valid: false, reason: 'missing_cookie' }
   }
 
   if (headerToken.length !== cookieToken.length) {
-    logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Token length mismatch")
+    logger.warn({ ip: requestIp, method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Token length mismatch")
     return { valid: false, reason: 'length_mismatch' }
   }
 
@@ -118,13 +120,13 @@ export async function validateCsrfToken(req: NextRequest): Promise<CsrfValidatio
     )
     
     if (!isValid) {
-      logger.warn({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Token mismatch")
+      logger.warn({ ip: requestIp, method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation failed: Token mismatch")
       return { valid: false, reason: 'token_mismatch' }
     }
     
     return { valid: true }
   } catch {
-    logger.error({ ip: req.headers.get('x-forwarded-for') || 'unknown', method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation error")
+    logger.error({ ip: requestIp, method: req.method, path: req.nextUrl.pathname }, "[CSRF] Validation error")
     return { valid: false, reason: 'token_mismatch' }
   }
 }

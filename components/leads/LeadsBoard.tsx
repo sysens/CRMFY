@@ -420,6 +420,7 @@ const LeadsBoardInner = () => {
     }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
+      restoreDragSnapshot()
       try {
         await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
@@ -430,7 +431,6 @@ const LeadsBoardInner = () => {
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         toast.error('Xatolik yuz berdi')
-        restoreDragSnapshot()
         await fetchBoard()
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {

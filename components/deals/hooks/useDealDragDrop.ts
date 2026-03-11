@@ -182,6 +182,7 @@ export function useDealDragDrop(
     }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
+      restoreSnapshot()
       try {
         const res = await fetchWithCsrf(`/api/deals/${activeId}/move-stage`, {
           method: 'POST',
@@ -193,7 +194,6 @@ export function useDealDragDrop(
             tags: { component: 'DealsBoard', action: 'move-stage' },
             extra: { dealId: activeId, stageId: overColumnId, status: res.status },
           })
-          restoreSnapshot()
           await fetchBoard()
         } else {
           await fetchBoard()
@@ -203,7 +203,6 @@ export function useDealDragDrop(
           tags: { component: 'DealsBoard', action: 'move-stage' },
           extra: { dealId: activeId, stageId: overColumnId },
         })
-        restoreSnapshot()
         await fetchBoard()
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {

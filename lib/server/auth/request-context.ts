@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server"
+import { getIP } from "@/lib/server/rate-limit"
 
 export interface RequestContext {
   ipAddress: string
@@ -28,7 +29,7 @@ function normalizeIpPrefix(ipAddress: string): string | null {
 }
 
 export function extractRequestContext(req?: Pick<NextRequest, "headers"> | Request | null): RequestContext {
-  const ipAddress = req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  const ipAddress = req ? getIP(req) : "unknown"
   const userAgent = req?.headers.get("user-agent") || "unknown"
 
   return {
