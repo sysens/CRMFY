@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   const includeCounts = new URL(req.url).searchParams.get("includeCounts") === "true"
   const { id } = await params
   const source = await prisma.leadSource.findFirst({
-    where: { id, workspaceId: auth.workspace.id },
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
     ...(includeCounts ? { include: { _count: { select: { contacts: true, deals: true } } } } : {}),
   })
   if (!source) return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -46,7 +46,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   }
 
   const { id } = await params
-  const existing = await prisma.leadSource.findFirst({ where: { id, workspaceId: auth.workspace.id } })
+  const existing = await prisma.leadSource.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+  })
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
@@ -59,7 +61,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   if (parsed.data.active !== undefined) data.active = parsed.data.active
   if (parsed.data.slug !== undefined) data.slug = slugifyLeadSource(parsed.data.slug)
 
-  const source = await prisma.leadSource.update({ where: { id: existing.id }, data })
+  const source = await prisma.leadSource.update({
+    where: { id: existing.id, workspaceId: auth.workspace.id, deletedAt: null },
+    data,
+  })
   return NextResponse.json({ source })
 }
 
@@ -77,9 +82,14 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   }
 
   const { id } = await params
-  const existing = await prisma.leadSource.findFirst({ where: { id, workspaceId: auth.workspace.id } })
+  const existing = await prisma.leadSource.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+  })
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  await prisma.leadSource.delete({ where: { id } })
+  await prisma.leadSource.update({
+    where: { id: existing.id, workspaceId: auth.workspace.id, deletedAt: null },
+    data: { deletedAt: new Date(), active: false },
+  })
   return NextResponse.json({ success: true })
 }

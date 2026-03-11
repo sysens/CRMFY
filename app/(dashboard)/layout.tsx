@@ -1,17 +1,22 @@
 import { redirect } from 'next/navigation'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
+import { extractRequestContext } from '@/lib/server/auth/request-context'
 
 async function getAuthData() {
   const cookieStore = await cookies()
+  const requestHeaders = await headers()
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
   
   if (!sessionId) {
     return null
   }
 
-  const auth = await getAuthBySessionId(sessionId)
+  const auth = await getAuthBySessionId(
+    sessionId,
+    extractRequestContext({ headers: requestHeaders })
+  )
 
   if (!auth) {
     return null

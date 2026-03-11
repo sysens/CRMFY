@@ -4,7 +4,7 @@
  * Kiruvchi xabarlarni qabul qilish va database'ga saqlash
  */
 
-import { Provider, Direction, MessageStatus, TimelineEntityType } from '@prisma/client'
+import { Prisma, Provider, Direction, MessageStatus, TimelineEntityType } from '@prisma/client'
 import { prisma } from '../../db'
 import { logger } from '../../logger'
 import { ensureLeadSource } from '../../lead-sources'
@@ -291,19 +291,6 @@ export async function handleIncomingTelegramMessage(
         }
       }
 
-      const existingMessage = await prisma.message.findFirst({
-        where: {
-          workspaceId,
-          conversationId: existing.id,
-          externalMessageId: String(messageId),
-        },
-        select: { id: true },
-      })
-
-      if (existingMessage) {
-        logger.debug({ messageId, chatId, conversationId: existing.id }, 'Outgoing message already exists, skipping')
-        return
-      }
       const saved = await prisma.message.create({
         data: {
           workspaceId,
@@ -319,9 +306,14 @@ export async function handleIncomingTelegramMessage(
           callType: callType ?? undefined,
           callDurationSeconds: callDurationSeconds ?? undefined,
         },
-      }).catch((err: { code?: string }) => {
-        if (err.code === 'P2002') return null
-        throw err
+      }).catch((error) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          return null
+        }
+        throw error
       })
       if (saved && !isHistory) {
         await prisma.conversation.update({
@@ -411,7 +403,6 @@ export async function handleIncomingTelegramMessage(
             data: {
               externalChatId: chatId,
               lastMessageAt: messageAt,
-              unreadCount: { increment: 1 },
               contactId,
               channelAccountId,
               archivedAt: null,
@@ -427,7 +418,6 @@ export async function handleIncomingTelegramMessage(
             where: { id: existingByContact.id },
             data: {
               lastMessageAt: messageAt,
-              unreadCount: { increment: 1 },
               contactId,
               channelAccountId,
               archivedAt: null,
@@ -451,7 +441,7 @@ export async function handleIncomingTelegramMessage(
             externalChatId: chatId,
             contactId,
             lastMessageAt: messageAt,
-            unreadCount: 1,
+            unreadCount: 0,
             slaBreachAt,
             slaStatus: 'ok',
           },
@@ -462,8 +452,6 @@ export async function handleIncomingTelegramMessage(
       conversation = await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
-          lastMessageAt: messageAt,
-          unreadCount: { increment: 1 },
           contactId,
           channelAccountId,
           archivedAt: null,
@@ -475,24 +463,16 @@ export async function handleIncomingTelegramMessage(
       })
     }
 
+    if (!conversation) {
+      logger.warn({ chatId, channelAccountId }, 'Telegram conversation mapping failed')
+      return
+    }
+
     logger.debug(
       { chatId, conversationId: conversation.id, contactId, channelAccountId },
       'Telegram message mapped to conversation'
     )
-
-    const existingMessage = await prisma.message.findFirst({
-      where: {
-        workspaceId,
-        conversationId: conversation.id,
-        externalMessageId: String(messageId),
-      },
-      select: { id: true },
-    })
-
-    if (existingMessage) {
-      logger.debug({ messageId, chatId, conversationId: conversation.id }, 'Incoming message already exists, skipping')
-      return
-    }
+    const conversationId = conversation.id
 
     const ensureListUpdate = () => {
       if (isHistory) return
@@ -500,11 +480,11 @@ export async function handleIncomingTelegramMessage(
       void broadcastRealtime(workspaceId, {
         type: 'message.received',
         payload: {
-          conversationId: conversation.id,
+          conversationId,
           sourceTs: realtimeSourceTs,
         },
       }).catch((err) => {
-        logger.warn({ err, workspaceId, conversationId: conversation.id }, 'Failed to broadcast message.received (ensureListUpdate)')
+        logger.warn({ err, workspaceId, conversationId }, 'Failed to broadcast message.received (ensureListUpdate)')
       })
     }
 
@@ -515,7 +495,7 @@ export async function handleIncomingTelegramMessage(
         .create({
           data: {
             workspaceId,
-            conversationId: conversation.id,
+            conversationId,
             direction: Direction.in,
             externalMessageId: String(messageId),
             text: text || '',
@@ -530,8 +510,11 @@ export async function handleIncomingTelegramMessage(
             callDurationSeconds: callDurationSeconds ?? undefined,
           },
         })
-        .catch((error: { code?: string }) => {
-          if (error.code === 'P2002') {
+        .catch((error) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          ) {
             logger.debug({ messageId }, 'Message already exists (caught by unique constraint)')
             return null
           }
@@ -548,13 +531,28 @@ export async function handleIncomingTelegramMessage(
       return
     }
 
+    conversation = await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        lastMessageAt: messageAt,
+        unreadCount: { increment: 1 },
+        contactId,
+        channelAccountId,
+        archivedAt: null,
+        deletedAt: null,
+        slaBreachAt: isHistory ? undefined : slaBreachAt,
+        slaStatus: isHistory ? undefined : 'ok',
+      },
+      select: { id: true },
+    })
+
     // Media bo'lsa, uni darhol fon rejimida R2 ga yuklash uchun navbatga qo'shamiz.
     if (media && mediaInfo) {
       try {
         await telegramMediaQueue.add("process-media", {
           channelAccountId,
           workspaceId,
-          conversationId: conversation.id,
+        conversationId,
           messageId: savedMessage.id,
           fileId: mediaInfo.fileId,
           fileName: mediaInfo.fileName || `${workspaceId}/telegram/${mediaInfo.fileId}`,
@@ -573,7 +571,7 @@ export async function handleIncomingTelegramMessage(
       await recordTimelineEvent({
         workspaceId,
         entityType: TimelineEntityType.conversation,
-        entityId: conversation.id,
+        entityId: conversationId,
         type: 'message.received.telegram',
         payload: {
           messageId: savedMessage.id,
@@ -589,7 +587,7 @@ export async function handleIncomingTelegramMessage(
         entityType: TimelineEntityType.conversation,
         entityId: conversation.id,
         payload: {
-          conversationId: conversation.id,
+          conversationId,
           messageId: savedMessage.id,
           channel: Provider.telegram,
         },
@@ -598,7 +596,7 @@ export async function handleIncomingTelegramMessage(
       await broadcastRealtime(workspaceId, {
         type: 'message.received',
         payload: {
-          conversationId: conversation.id,
+          conversationId,
           messageId: savedMessage.id,
           message: savedMessage,
           sourceTs: realtimeSourceTs,

@@ -37,14 +37,14 @@ model Contact {
   randevuDates              String?  // "15.01.2026 - 1.07.2026"
   randevuPttBarcode         String?  // "2652174804380"
 
-  leadSource    LeadSource?       @relation("ContactLeadSource", fields: [leadSourceId], references: [id])
+  leadSource    LeadSource?       @relation("ContactLeadSource", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
-  serviceType   ServiceType?      @relation("ServiceTypeContacts", fields: [serviceTypeId], references: [id], onDelete: SetNull)
-  university    University?       @relation("ContactUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
-  faculty       Faculty?          @relation("ContactFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
-  program       Program?          @relation("ContactProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
+  serviceType   ServiceType?      @relation("ServiceTypeContacts", fields: [workspaceId, serviceTypeId], references: [workspaceId, id], onDelete: Restrict)
+  university    University?       @relation("ContactUniversityPreference", fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Restrict)
+  faculty       Faculty?          @relation("ContactFacultyPreference", fields: [workspaceId, facultyId], references: [workspaceId, id], onDelete: Restrict)
+  program       Program?          @relation("ContactProgramPreference", fields: [workspaceId, programId], references: [workspaceId, id], onDelete: Restrict)
   workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  branch        Branch?           @relation(fields: [branchId], references: [id])
+  branch        Branch?           @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
   identities    ContactIdentity[]
   conversations Conversation[]
   deals         Deal[]
@@ -54,8 +54,7 @@ model Contact {
   internalMessages InternalMessage[]
   applications  Application[]
 
-  @@unique([workspaceId, email])
-  @@unique([workspaceId, phone])
+  @@unique([workspaceId, id])
   @@index([workspaceId, deletedAt])
   @@index([workspaceId, name])
   @@index([workspaceId, phone])
@@ -82,7 +81,7 @@ model ContactIdentity {
   firstName   String?
   lastName    String?
   createdAt   DateTime  @default(now())
-  contact     Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  contact     Contact   @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, provider, externalId])
@@ -102,6 +101,7 @@ model Pipeline {
   webforms        Webform[]
 
   @@index([workspaceId])
+  @@unique([workspaceId, id])
 }
 
 model Stage {
@@ -121,13 +121,14 @@ model Stage {
   createdAt       DateTime         @default(now())
   automationRules AutomationRule[]
   deals           Deal[]
-  pipeline        Pipeline         @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  pipeline        Pipeline         @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
   workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   creator         User?            @relation("StageCreator", fields: [creatorId], references: [id])
   webforms        Webform[]
 
   @@index([workspaceId, deletedAt])
   @@index([pipelineId, order])
+  @@unique([workspaceId, id])
 }
 
 model Deal {
@@ -163,18 +164,18 @@ model Deal {
   utmContent    String?
 
   conversations Conversation[]
-  contact       Contact?       @relation(fields: [contactId], references: [id])
-  serviceType   ServiceType?   @relation("ServiceTypeDeals", fields: [serviceTypeId], references: [id], onDelete: SetNull)
-  university    University?    @relation("DealUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
-  faculty       Faculty?       @relation("DealFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
-  program       Program?       @relation("DealProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
-  lead          Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [leadSourceId], references: [id], onDelete: SetNull)
+  contact       Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  serviceType   ServiceType?   @relation("ServiceTypeDeals", fields: [workspaceId, serviceTypeId], references: [workspaceId, id], onDelete: Restrict)
+  university    University?    @relation("DealUniversityPreference", fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Restrict)
+  faculty       Faculty?       @relation("DealFacultyPreference", fields: [workspaceId, facultyId], references: [workspaceId, id], onDelete: Restrict)
+  program       Program?       @relation("DealProgramPreference", fields: [workspaceId, programId], references: [workspaceId, id], onDelete: Restrict)
+  lead          Lead?          @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?          @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  pipeline      Pipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
-  stage         Stage          @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  pipeline      Pipeline       @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
+  stage         Stage          @relation(fields: [workspaceId, stageId], references: [workspaceId, id], onDelete: Cascade)
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  branch        Branch?        @relation(fields: [branchId], references: [id])
+  branch        Branch?        @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
   notes         Note[]
   tasks         Task[]
   internalMessages InternalMessage[]
@@ -200,6 +201,7 @@ model Deal {
   @@index([workspaceId, universityId])
   @@index([workspaceId, facultyId])
   @@index([workspaceId, programId])
+  @@unique([workspaceId, id])
 }
 
 model Lead {
@@ -228,14 +230,14 @@ model Lead {
   utmTerm       String?
   utmContent    String?
 
-  leadSource    LeadSource? @relation("LeadSourceLeads", fields: [leadSourceId], references: [id], onDelete: SetNull)
+  leadSource    LeadSource? @relation("LeadSourceLeads", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  serviceType   ServiceType? @relation("ServiceTypeLeads", fields: [serviceTypeId], references: [id], onDelete: SetNull)
-  university    University?  @relation("LeadUniversityPreference", fields: [universityId], references: [id], onDelete: SetNull)
-  faculty       Faculty?     @relation("LeadFacultyPreference", fields: [facultyId], references: [id], onDelete: SetNull)
-  program       Program?     @relation("LeadProgramPreference", fields: [programId], references: [id], onDelete: SetNull)
+  serviceType   ServiceType? @relation("ServiceTypeLeads", fields: [workspaceId, serviceTypeId], references: [workspaceId, id], onDelete: Restrict)
+  university    University?  @relation("LeadUniversityPreference", fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Restrict)
+  faculty       Faculty?     @relation("LeadFacultyPreference", fields: [workspaceId, facultyId], references: [workspaceId, id], onDelete: Restrict)
+  program       Program?     @relation("LeadProgramPreference", fields: [workspaceId, programId], references: [workspaceId, id], onDelete: Restrict)
   workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  contact       Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contact       Contact?    @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
   notes         Note[]
   tasks         Task[]
   conversations Conversation[]
@@ -251,6 +253,7 @@ model Lead {
   @@index([workspaceId, universityId])
   @@index([workspaceId, facultyId])
   @@index([workspaceId, programId])
+  @@unique([workspaceId, id])
 }
 
 model Task {
@@ -272,13 +275,13 @@ model Task {
   reminderAt  DateTime?
   reminderSent Boolean   @default(false)
 
-  contact       Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
-  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contact       Contact?  @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  deal          Deal?     @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  lead          Lead?     @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
   owner       User      @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   assignees   User[]    @relation("TaskAssignees")
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  branch      Branch?   @relation(fields: [branchId], references: [id])
+  branch      Branch?   @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
 
   @@index([workspaceId, deletedAt])
   @@index([workspaceId, ownerId])
@@ -289,6 +292,9 @@ model Task {
   @@index([dealId])
   @@index([contactId])
   @@index([leadId])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
   @@index([isDone, dueAt])
   @@index([workspaceId, isDone, dueAt])
 }
@@ -304,15 +310,18 @@ model Note {
   deletedAt   DateTime?
   createdAt   DateTime  @default(now())
   author      User      @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  contact     Contact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  deal        Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
-  lead        Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contact     Contact?  @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  deal        Deal?     @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  lead        Lead?     @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, deletedAt])
   @@index([dealId])
   @@index([contactId])
   @@index([leadId])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
 }
 
 model InternalMessage {
@@ -328,15 +337,18 @@ model InternalMessage {
   updatedAt   DateTime  @updatedAt
 
   author      User      @relation(fields: [authorId], references: [id])
-  deal        Deal?     @relation(fields: [dealId], references: [id])
-  contact     Contact?  @relation(fields: [contactId], references: [id])
-  lead        Lead?     @relation(fields: [leadId], references: [id])
+  deal        Deal?     @relation(fields: [workspaceId, dealId], references: [workspaceId, id])
+  contact     Contact?  @relation(fields: [workspaceId, contactId], references: [workspaceId, id])
+  lead        Lead?     @relation(fields: [workspaceId, leadId], references: [workspaceId, id])
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([dealId])
   @@index([contactId])
   @@index([leadId])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
 }
 
 model TimelineEvent {
@@ -366,7 +378,7 @@ model LeadSource {
   leads       Lead[]    @relation("LeadSourceLeads")
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@unique([workspaceId, slug])
+  @@unique([workspaceId, id])
   @@index([workspaceId])
   @@index([workspaceId, deletedAt])
 }

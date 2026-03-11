@@ -2,25 +2,28 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { getPusherServer } from "@/lib/server/pusher"
 import { logger } from "@/lib/server/logger"
-import { hasPermissionForAuth, type Permission } from "@/lib/server/permissions"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
+import {
+  getPrivateUserChannel,
+  getPrivateWorkspaceChannel,
+  parsePrivateWorkspaceScope,
+  type WorkspaceRealtimeScope,
+} from "@/lib/shared/realtime-channels"
 
-const WORKSPACE_REALTIME_PERMISSIONS: readonly Permission[] = [
-  "workspace:manage",
-  "inbox:view_all",
-  "contacts:view_all",
-  "deals:view_all",
-  "leads:view_all",
-  "tasks:view_all",
-] as const
-
-async function canSubscribeToWorkspaceChannel(
-  auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>
+async function canSubscribeToWorkspaceScope(
+  auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
+  scope: WorkspaceRealtimeScope
 ): Promise<boolean> {
-  const permissionChecks = await Promise.all(
-    WORKSPACE_REALTIME_PERMISSIONS.map((permission) => hasPermissionForAuth(auth, permission))
-  )
-
-  return permissionChecks.some(Boolean)
+  switch (scope) {
+    case "inbox":
+      return hasPermissionForAuth(auth, "inbox:view_all")
+    case "deals":
+      return hasPermissionForAuth(auth, "deals:view_all")
+    case "notifications":
+      return hasPermissionForAuth(auth, "workspace:manage")
+    default:
+      return false
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -43,15 +46,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing socket_id or channel_name" }, { status: 400 })
   }
 
-  const expectedWorkspaceChannel = auth.workspace?.id
-    ? `private-workspace-${auth.workspace.id}`
+  const workspaceId = auth.workspace?.id ?? null
+  const expectedUserChannel = getPrivateUserChannel(auth.user.id)
+  const workspaceScope = workspaceId
+    ? parsePrivateWorkspaceScope(channelName, workspaceId)
     : null
-  const expectedUserChannel = `private-user-${auth.user.id}`
-  if (channelName !== expectedWorkspaceChannel && channelName !== expectedUserChannel) {
+  const expectedWorkspaceChannel = workspaceId && workspaceScope
+    ? getPrivateWorkspaceChannel(workspaceId, workspaceScope)
+    : null
+
+  if (channelName !== expectedUserChannel && channelName !== expectedWorkspaceChannel) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
-  if (channelName === expectedWorkspaceChannel) {
-    if (!(await canSubscribeToWorkspaceChannel(auth))) {
+
+  if (expectedWorkspaceChannel && workspaceScope) {
+    if (!(await canSubscribeToWorkspaceScope(auth, workspaceScope))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
   }

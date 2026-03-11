@@ -70,6 +70,7 @@ interface SidebarProps {
 
 interface SidebarMeResponse {
   user?: {
+    id?: string
     isAdmin?: boolean
   }
   workspace?: {
@@ -220,6 +221,7 @@ export function Sidebar({
 
   usePusher({
     workspaceId,
+    userId: meData?.user?.id ?? null,
     onNotification: handleUnreadUpdate,
     onMessage: handleMessageReceived,
     onConversationUpdate: handleConversationUpdate,

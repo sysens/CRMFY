@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
+import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { recordAuditLog } from "@/lib/server/audit-logger"
-import { validateCsrfToken } from "@/lib/server/csrf"
 
 const createSchema = z.object({
   name: z.string().min(1),
@@ -25,31 +23,22 @@ const createSchema = z.object({
   enabled: z.boolean().optional().default(true),
 })
 
-export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const webforms = await prisma.webform.findMany({
-    where: { workspaceId: auth.workspace.id },
+  const webforms = await auth.db.webform.findMany({
     include: { pipeline: true, stage: true, _count: { select: { submissions: true } } },
     orderBy: { createdAt: "desc" },
   })
 
   return NextResponse.json({ webforms })
-}
+})
 
-export async function POST(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
@@ -59,21 +48,21 @@ export async function POST(req: NextRequest) {
 
   const { pipelineId, stageId, name, fieldsJson, enabled } = parsed.data
 
-  const pipeline = await prisma.pipeline.findFirst({
+  const pipeline = await auth.db.pipeline.findFirst({
     where: { id: pipelineId, workspaceId: auth.workspace.id },
   })
   if (!pipeline) {
     return NextResponse.json({ error: "Pipeline not found" }, { status: 404 })
   }
 
-  const stage = await prisma.stage.findFirst({
+  const stage = await auth.db.stage.findFirst({
     where: { id: stageId, pipelineId, workspaceId: auth.workspace.id },
   })
   if (!stage) {
     return NextResponse.json({ error: "Stage not found" }, { status: 404 })
   }
 
-  const webform = await prisma.webform.create({
+  const webform = await auth.db.webform.create({
     data: {
       workspaceId: auth.workspace.id,
       pipelineId,
@@ -96,4 +85,4 @@ export async function POST(req: NextRequest) {
   })
 
   return NextResponse.json({ webform }, { status: 201 })
-}
+})

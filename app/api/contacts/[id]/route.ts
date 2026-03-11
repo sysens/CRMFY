@@ -236,8 +236,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           programId: contact.programId ?? null,
         }
 
-    // Randevu maydonlari Prisma sxemasida bor; Prisma generatsiya qilingach ContactUpdateInput ularni o'z ichiga oladi
-    type ContactUpdateWithRandevu = Prisma.ContactUpdateInput & {
+    // Composite workspace relations uchun scalar FK update ishlatamiz.
+    type ContactUpdateWithRandevu = Prisma.ContactUncheckedUpdateInput & {
       randevuRegistrationNumber?: string
       randevuDocumentNumber?: string
       randevuPhone?: string
@@ -252,27 +252,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (formattedName !== undefined) data.name = formattedName
     if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
     if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
-    if (body.ownerId !== undefined) data.owner = body.ownerId ? { connect: { id: body.ownerId } } : { disconnect: true }
+    if (body.ownerId !== undefined) data.ownerId = body.ownerId ?? null
     if (body.serviceTypeId !== undefined) {
-      data.serviceType = { connect: { id: serviceType.id } }
+      data.serviceTypeId = serviceType.id
     }
     if (hasEducationInput) {
-      data.university = educationPreference.universityId
-        ? { connect: { id: educationPreference.universityId } }
-        : { disconnect: true }
-      data.faculty = educationPreference.facultyId
-        ? { connect: { id: educationPreference.facultyId } }
-        : { disconnect: true }
-      data.program = educationPreference.programId
-        ? { connect: { id: educationPreference.programId } }
-        : { disconnect: true }
+      data.universityId = educationPreference.universityId ?? null
+      data.facultyId = educationPreference.facultyId ?? null
+      data.programId = educationPreference.programId ?? null
     }
     if (body.archived === true) data.archivedAt = new Date()
     if (body.archived === false) data.archivedAt = null
     if (body.leadSource !== undefined || body.leadSourceId !== undefined) {
-      data.leadSource = leadSourceIdValue
-        ? { connect: { id: leadSourceIdValue } }
-        : { disconnect: true }
+      data.leadSourceId = leadSourceIdValue ?? null
     }
     
     if (body.randevuRegistrationNumber !== undefined) data.randevuRegistrationNumber = body.randevuRegistrationNumber
@@ -302,7 +294,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     })
 
     if (Object.keys(data).length) {
-      await prisma.contact.update({ where: { id: contact.id }, data: data as Prisma.ContactUpdateInput })
+      await prisma.contact.update({ where: { id: contact.id, workspaceId }, data })
       await createAuditLog({
         action: AuditAction.UPDATE,
         entityType: "contact",

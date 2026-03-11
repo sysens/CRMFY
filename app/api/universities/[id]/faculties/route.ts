@@ -26,7 +26,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   if (!university) return notFound("University not found")
 
   const faculties = await prisma.faculty.findMany({
-    where: { universityId: params!.id },
+    where: { workspaceId: auth.workspace.id, universityId: params!.id },
     orderBy: { name: "asc" },
   })
   return jsonSuccess({ faculties })
@@ -49,6 +49,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const duplicateFaculty = await prisma.faculty.findFirst({
     where: {
+      workspaceId: auth.workspace.id,
       universityId: params!.id,
       name: {
         equals: parsed.data.name,
@@ -64,7 +65,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   let faculty
   try {
     faculty = await prisma.faculty.create({
-      data: { universityId: params!.id, name: parsed.data.name },
+      data: {
+        workspaceId: auth.workspace.id,
+        universityId: params!.id,
+        name: parsed.data.name,
+      },
     })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

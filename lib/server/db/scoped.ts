@@ -2,6 +2,7 @@ import { prisma } from "./client"
 
 const WORKSPACE_SCOPED_MODELS = [
   "Contact",
+  "ContactIdentity",
   "Deal",
   "Task",
   "Note",
@@ -25,7 +26,16 @@ const WORKSPACE_SCOPED_MODELS = [
   "Department",
   "InboxTemplate",
   "Application",
+  "University",
+  "Faculty",
+  "Program",
+  "ProgramDegreeOption",
+  "ApplicationPayment",
+  "VisaApplication",
+  "VisaEvent",
+  "ApplicationDeadline",
   "WebhookSubscription",
+  "ServiceType",
 ] as const
 
 export type WorkspaceScopedPrisma = ReturnType<typeof getIsolatedPrisma>

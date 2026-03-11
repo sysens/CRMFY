@@ -86,7 +86,10 @@ export default compat.config({
   ignorePatterns: [
     'node_modules',
     '.next',
+    '.next-e2e*',
+    '.next-e2e-local-*',
     'dist',
+    '.next-build*',
     'playwright-report',
     'test-results',
     '*.config.js',

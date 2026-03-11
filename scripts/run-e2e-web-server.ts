@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import path from "node:path"
 
 function getDefinedEnv(): Record<string, string> {
   return Object.fromEntries(
@@ -10,51 +10,77 @@ function getDefinedEnv(): Record<string, string> {
 }
 
 const env = getDefinedEnv()
-const distDir = env.NEXT_DIST_DIR || ".next-e2e"
-const nextEnvPath = resolve(process.cwd(), "next-env.d.ts")
-const originalNextEnvContent = existsSync(nextEnvPath) ? readFileSync(nextEnvPath, "utf8") : null
-const fallbackNextEnvContent = `/// <reference types="next" />
-/// <reference types="next/image-types/global" />
-/// <reference types="next/navigation-types/compat/navigation" />
+const distDir =
+  env.NEXT_DIST_DIR && env.NEXT_DIST_DIR.trim().length > 0
+    ? env.NEXT_DIST_DIR
+    : `.next-e2e-local-${process.pid}`
 
-// NOTE: This file should not be edited
-// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.
-`
-
-function restoreCanonicalNextEnv(): void {
-  writeFileSync(nextEnvPath, originalNextEnvContent ?? fallbackNextEnvContent)
-}
-
-rmSync(distDir, { recursive: true, force: true })
-restoreCanonicalNextEnv()
-
-const buildProcess = Bun.spawn(["bun", "run", "build"], {
-  env,
-  stdout: "inherit",
-  stderr: "inherit",
-})
-
-const buildExitCode = await buildProcess.exited
-if (buildExitCode !== 0) {
-  process.exit(buildExitCode)
-}
-
-restoreCanonicalNextEnv()
-
-const startProcess = Bun.spawn(["bun", "run", "start", "--", "--port", "3000"], {
-  env,
-  stdout: "inherit",
-  stderr: "inherit",
-})
-
-function forwardSignal(signal: NodeJS.Signals): void {
-  if (!startProcess.killed) {
-    startProcess.kill(signal)
+async function runCommand(command: string[]): Promise<void> {
+  const child = Bun.spawn(command, {
+    env,
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  const exitCode = await child.exited
+  if (exitCode !== 0) {
+    process.exit(exitCode)
   }
 }
 
-process.on("SIGINT", () => forwardSignal("SIGINT"))
-process.on("SIGTERM", () => forwardSignal("SIGTERM"))
+const restorableFiles = [
+  path.resolve(process.cwd(), "next-env.d.ts"),
+  path.resolve(process.cwd(), "tsconfig.json"),
+] as const
 
-const startExitCode = await startProcess.exited
-process.exit(startExitCode)
+const originalFileContents = new Map<string, string | null>(
+  restorableFiles.map((filePath) => [
+    filePath,
+    existsSync(filePath) ? readFileSync(filePath, "utf8") : null,
+  ])
+)
+
+function restoreGeneratedProjectFiles(): void {
+  for (const [filePath, originalContents] of originalFileContents.entries()) {
+    if (originalContents !== null) {
+      writeFileSync(filePath, originalContents, "utf8")
+    }
+  }
+}
+
+function cleanupDistDir(): void {
+  rmSync(distDir, { recursive: true, force: true })
+}
+
+if (env.E2E_TEST_MODE === "1" && env.E2E_MIGRATE_ON_BOOT === "1") {
+  await runCommand(["bun", "run", "migrate:deploy"])
+}
+
+cleanupDistDir()
+
+try {
+  await runCommand(["bun", "run", "build"])
+
+  const startProcess = Bun.spawn(["bun", "run", "start", "--", "--port", "3000"], {
+    env,
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+
+  function forwardSignal(signal: NodeJS.Signals): void {
+    if (!startProcess.killed) {
+      startProcess.kill(signal)
+    }
+  }
+
+  process.on("SIGINT", () => forwardSignal("SIGINT"))
+  process.on("SIGTERM", () => forwardSignal("SIGTERM"))
+
+  const startExitCode = await startProcess.exited
+  restoreGeneratedProjectFiles()
+  cleanupDistDir()
+  process.exit(startExitCode)
+} catch (error) {
+  restoreGeneratedProjectFiles()
+  cleanupDistDir()
+  throw error
+}

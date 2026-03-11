@@ -1,13 +1,14 @@
 import Pusher from "pusher"
 
 import { logger } from "./logger"
+import {
+  getPrivateUserChannel,
+  getPrivateWorkspaceChannel,
+  getRealtimeScopeForEvent,
+} from "@/lib/shared/realtime-channels"
 
 let pusherInstance: Pusher | null = null
 let pusherUnavailableLogged = false
-
-const PRIVATE_WORKSPACE_PREFIX = "private-workspace-"
-const PRIVATE_USER_PREFIX = "private-user-"
-const PUBLIC_WORKSPACE_PREFIX = "workspace-"
 
 function createPusher(): Pusher | null {
   const appId = process.env.PUSHER_APP_ID
@@ -64,17 +65,18 @@ export async function broadcastToWorkspace(
   event: string,
   data: unknown
 ) {
-  const channels = [`${PRIVATE_WORKSPACE_PREFIX}${workspaceId}`]
+  const scope = getRealtimeScopeForEvent(event)
+  const channels = [getPrivateWorkspaceChannel(workspaceId, scope)]
 
   if (process.env.PUSHER_ENABLE_PUBLIC_WORKSPACE_CHANNEL === "true") {
-    channels.push(`${PUBLIC_WORKSPACE_PREFIX}${workspaceId}`)
+    channels.push(`workspace-${workspaceId}`)
   }
 
   await triggerChannels(channels, event, data)
 }
 
 export async function broadcastToUser(userId: string, event: string, data: unknown) {
-  await triggerChannels([`${PRIVATE_USER_PREFIX}${userId}`], event, data)
+  await triggerChannels([getPrivateUserChannel(userId)], event, data)
 }
 
 export async function broadcastTypingIndicator(

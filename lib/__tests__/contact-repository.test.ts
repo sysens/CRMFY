@@ -295,6 +295,7 @@ describe('Contact Repository', () => {
         where: {
           workspaceId: 'ws-1',
           email: 'john@example.com',
+          deletedAt: null,
         },
       })
 
@@ -310,6 +311,7 @@ describe('Contact Repository', () => {
         where: {
           workspaceId: 'ws-1',
           email: 'john@example.com',
+          deletedAt: null,
           NOT: { id: 'contact-to-exclude' },
         },
       })
@@ -328,6 +330,7 @@ describe('Contact Repository', () => {
         where: {
           workspaceId: 'ws-1',
           phone: '+998901234567',
+          deletedAt: null,
         },
       })
 
@@ -343,6 +346,7 @@ describe('Contact Repository', () => {
         where: {
           workspaceId: 'ws-1',
           phone: '+998901234567',
+          deletedAt: null,
           NOT: { id: 'contact-to-exclude' },
         },
       })

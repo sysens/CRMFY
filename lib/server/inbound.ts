@@ -1,7 +1,7 @@
 import { prisma } from "./db"
 import { createQueue, createWorker } from "./queue"
 import { redis } from "./redis"
-import { Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/client"
+import { Prisma, Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/client"
 import { recordTimelineEvent, emitEvent } from "./events"
 import { broadcastToWorkspace } from "./realtime"
 import { ensureLeadSource } from "./lead-sources"
@@ -98,23 +98,21 @@ export async function processInboundMessage(job: InboundMessageJob) {
         // Deduplication logic: Check by phone or email if provided
         let existingContact = null
         if (job.phone) {
-          existingContact = await tx.contact.findUnique({
+          existingContact = await tx.contact.findFirst({
             where: {
-              workspaceId_phone: {
-                workspaceId,
-                phone: job.phone,
-              },
+              workspaceId,
+              phone: job.phone,
+              deletedAt: null,
             },
           })
         }
 
         if (!existingContact && job.email) {
-          existingContact = await tx.contact.findUnique({
+          existingContact = await tx.contact.findFirst({
             where: {
-              workspaceId_email: {
-                workspaceId,
-                email: job.email,
-              },
+              workspaceId,
+              email: job.email,
+              deletedAt: null,
             },
           })
         }
@@ -189,7 +187,8 @@ export async function processInboundMessage(job: InboundMessageJob) {
         }
       }
 
-        const conversation = await tx.conversation.upsert({
+        const messageAt = timestamp ? new Date(timestamp * 1000) : new Date()
+        let conversation = await tx.conversation.findUnique({
           where: {
             workspaceId_channelAccountId_externalChatId: {
               workspaceId,
@@ -197,50 +196,68 @@ export async function processInboundMessage(job: InboundMessageJob) {
               externalChatId,
             },
           },
-          update: {
-            lastMessageAt: timestamp ? new Date(timestamp * 1000) : new Date(),
+        })
+
+        if (!conversation) {
+          conversation = await tx.conversation.create({
+            data: {
+              workspaceId,
+              channelAccountId,
+              externalChatId,
+              contactId,
+              lastMessageAt: messageAt,
+              unreadCount: 0,
+              archivedAt: null,
+              deletedAt: null,
+            },
+          })
+        }
+
+        let savedMessage: Awaited<ReturnType<typeof tx.message.create>> | null = null
+
+        try {
+          savedMessage = await tx.message.create({
+            data: {
+              workspaceId,
+              conversationId: conversation.id,
+              direction: Direction.in,
+              externalMessageId: job.externalMessageId,
+              mediaGroupId,
+              text,
+              mediaUrl,
+              mediaType,
+              status: MessageStatus.sent,
+              createdAt: messageAt,
+            },
+          })
+        } catch (error) {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002" &&
+            job.externalMessageId
+          ) {
+            return tx.message.findFirstOrThrow({
+              where: {
+                workspaceId,
+                conversationId: conversation.id,
+                externalMessageId: job.externalMessageId,
+              },
+            })
+          }
+          throw error
+        }
+
+        await tx.conversation.update({
+          where: { id: conversation.id },
+          data: {
+            lastMessageAt: messageAt,
+            unreadCount: { increment: 1 },
             contactId,
             channelAccountId,
-            archivedAt: null,
-            deletedAt: null,
-          },
-          create: {
-            workspaceId,
-            channelAccountId,
-            externalChatId,
-            contactId,
-            lastMessageAt: timestamp ? new Date(timestamp * 1000) : new Date(),
-            unreadCount: 1,
             archivedAt: null,
             deletedAt: null,
           },
         })
-
-        if (job.externalMessageId) {
-          const existingMessage = await tx.message.findFirst({
-            where: {
-              workspaceId,
-              conversationId: conversation.id,
-              externalMessageId: job.externalMessageId,
-            },
-          })
-          if (existingMessage) return existingMessage
-        }
-
-        const savedMessage = await tx.message.create({
-        data: {
-          workspaceId,
-          conversationId: conversation.id,
-          direction: Direction.in,
-          externalMessageId: job.externalMessageId,
-          mediaGroupId,
-          text,
-          mediaUrl,
-          mediaType,
-          status: MessageStatus.sent,
-          createdAt: timestamp ? new Date(timestamp * 1000) : new Date(),
-        },
-      })
 
       // Actions after DB transaction (but still inside transaction for atomicity of timeline/events)
       await recordTimelineEvent({

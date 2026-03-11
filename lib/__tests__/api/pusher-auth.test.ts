@@ -66,19 +66,49 @@ describe("POST /api/pusher/auth", () => {
     hasPermissionForAuth.mockResolvedValue(false)
     const { POST } = await import("@/app/api/pusher/auth/route")
 
-    const response = await POST(buildRequest("private-workspace-ws-1"))
+    const response = await POST(buildRequest("private-workspace-ws-1-inbox"))
 
     expect(response.status).toBe(403)
     expect(authorizeChannel).not.toHaveBeenCalled()
   })
 
-  it("allows workspace channel when user has a workspace-wide operational permission", async () => {
+  it("allows scoped workspace channel when user has the matching module permission", async () => {
     hasPermissionForAuth.mockImplementation(async (auth, permission: string) => permission === "inbox:view_all")
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1-inbox"))
+
+    expect(response.status).toBe(200)
+    expect(authorizeChannel).toHaveBeenCalled()
+  })
+
+  it("forbids notifications workspace scope without workspace:manage", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1-notifications"))
+
+    expect(response.status).toBe(403)
+    expect(authorizeChannel).not.toHaveBeenCalled()
+  })
+
+  it("allows notifications workspace scope for workspace managers", async () => {
+    hasPermissionForAuth.mockImplementation(async (_auth, permission: string) => permission === "workspace:manage")
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1-notifications"))
+
+    expect(response.status).toBe(200)
+    expect(authorizeChannel).toHaveBeenCalled()
+  })
+
+  it("forbids the legacy shared workspace channel", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
     const { POST } = await import("@/app/api/pusher/auth/route")
 
     const response = await POST(buildRequest("private-workspace-ws-1"))
 
-    expect(response.status).toBe(200)
-    expect(authorizeChannel).toHaveBeenCalled()
+    expect(response.status).toBe(403)
+    expect(authorizeChannel).not.toHaveBeenCalled()
   })
 })

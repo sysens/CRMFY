@@ -332,15 +332,30 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       })
 
       if (educationPreference.universityId && educationPreference.programId) {
-        await tx.application.create({
-          data: {
+        const existingApplication = await tx.application.findFirst({
+          where: {
             workspaceId,
             contactId: contact.id,
             universityId: educationPreference.universityId,
             programId: educationPreference.programId,
-            status: 'PREPARING',
+            status: {
+              notIn: ['REJECTED', 'CANCELLED'],
+            },
           },
+          select: { id: true },
         })
+
+        if (!existingApplication) {
+          await tx.application.create({
+            data: {
+              workspaceId,
+              contactId: contact.id,
+              universityId: educationPreference.universityId,
+              programId: educationPreference.programId,
+              status: 'PREPARING',
+            },
+          })
+        }
       }
 
       return { contact, lead, deal: null }
@@ -441,16 +456,31 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       })
 
       if (educationPreference.universityId && educationPreference.programId) {
-        await tx.application.create({
-          data: {
+        const existingApplication = await tx.application.findFirst({
+          where: {
             workspaceId,
             contactId: contact.id,
             universityId: educationPreference.universityId,
             programId: educationPreference.programId,
-            dealId: deal.id,
-            status: 'PREPARING',
+            status: {
+              notIn: ['REJECTED', 'CANCELLED'],
+            },
           },
+          select: { id: true },
         })
+
+        if (!existingApplication) {
+          await tx.application.create({
+            data: {
+              workspaceId,
+              contactId: contact.id,
+              universityId: educationPreference.universityId,
+              programId: educationPreference.programId,
+              dealId: deal.id,
+              status: 'PREPARING',
+            },
+          })
+        }
       }
 
       return { contact, deal, lead: null }

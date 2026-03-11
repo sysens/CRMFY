@@ -102,14 +102,41 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   const { actions, triggerType, triggerConfigJson, pipelineId, stageId, enabled } = parsed.data
 
   const updateData: Prisma.AutomationRuleUpdateInput = {}
-  if (pipelineId !== undefined) updateData.pipeline = pipelineId ? { connect: { id: pipelineId } } : { disconnect: true }
-  if (stageId !== undefined) updateData.stage = stageId ? { connect: { id: stageId } } : { disconnect: true }
+  if (pipelineId !== undefined) {
+    updateData.pipeline = pipelineId
+      ? {
+          connect: {
+            workspaceId_id: {
+              workspaceId: auth.workspace.id,
+              id: pipelineId,
+            },
+          },
+        }
+      : { disconnect: true }
+  }
+  if (stageId !== undefined) {
+    updateData.stage = stageId
+      ? {
+          connect: {
+            workspaceId_id: {
+              workspaceId: auth.workspace.id,
+              id: stageId,
+            },
+          },
+        }
+      : { disconnect: true }
+  }
   if (enabled !== undefined) updateData.enabled = enabled
   if (triggerType !== undefined) updateData.triggerType = triggerType
   if (triggerConfigJson !== undefined) updateData.triggerConfigJson = triggerConfigJson as Prisma.InputJsonValue
 
   if (actions) {
-    await prisma.automationAction.deleteMany({ where: { ruleId: id } })
+    await prisma.automationAction.deleteMany({
+      where: {
+        workspaceId: auth.workspace.id,
+        ruleId: id,
+      },
+    })
     const createActions: Prisma.AutomationActionCreateManyInput[] = actions.map((action, index) => ({
       workspaceId: auth.workspace!.id,
       ruleId: id,

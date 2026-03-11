@@ -37,7 +37,7 @@ export async function PATCH(
     const { name } = parsed.data
     
     const department = await prisma.department.findFirst({
-      where: { id, branch: { workspaceId: auth.workspace.id } },
+      where: { id, workspaceId: auth.workspace.id },
     })
 
     if (!department) {
@@ -76,7 +76,7 @@ export async function DELETE(
   try {
     const { id } = await params
     const department = await prisma.department.findFirst({
-      where: { id, branch: { workspaceId: auth.workspace.id } },
+      where: { id, workspaceId: auth.workspace.id },
     })
 
     if (!department) {

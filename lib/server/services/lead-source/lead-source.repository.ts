@@ -8,6 +8,7 @@ export async function findLeadSources(filters: LeadSourceFilters) {
   return prisma.leadSource.findMany({
     where: { 
       workspaceId,
+      deletedAt: null,
       ...(active !== undefined && { active }),
     },
     orderBy: { name: "asc" },
@@ -23,17 +24,36 @@ export async function findLeadSources(filters: LeadSourceFilters) {
 
 export async function findLeadSourceById(id: string, workspaceId: string) {
   return prisma.leadSource.findFirst({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
   })
 }
 
 export async function findLeadSourceBySlug(slug: string, workspaceId: string) {
   return prisma.leadSource.findFirst({
-    where: { slug, workspaceId },
+    where: { slug, workspaceId, deletedAt: null },
   })
 }
 
 export async function createLeadSource(data: LeadSourceCreateInput) {
+  const existing = await prisma.leadSource.findFirst({
+    where: {
+      workspaceId: data.workspaceId,
+      slug: data.slug,
+    },
+  })
+
+  if (existing) {
+    return prisma.leadSource.update({
+      where: { id: existing.id, workspaceId: data.workspaceId },
+      data: {
+        name: data.name,
+        slug: data.slug,
+        active: data.active ?? true,
+        deletedAt: null,
+      },
+    })
+  }
+
   return prisma.leadSource.create({
     data: {
       workspaceId: data.workspaceId,
@@ -45,22 +65,36 @@ export async function createLeadSource(data: LeadSourceCreateInput) {
 }
 
 export async function upsertLeadSource(workspaceId: string, slug: string, name: string) {
-  return prisma.leadSource.upsert({
-    where: { workspaceId_slug: { workspaceId, slug } },
-    create: { workspaceId, slug, name, active: true },
-    update: {},
+  const existing = await prisma.leadSource.findFirst({
+    where: { workspaceId, slug },
+  })
+
+  if (existing) {
+    return prisma.leadSource.update({
+      where: { id: existing.id, workspaceId },
+      data: {
+        name,
+        active: true,
+        deletedAt: null,
+      },
+    })
+  }
+
+  return prisma.leadSource.create({
+    data: { workspaceId, slug, name, active: true },
   })
 }
 
 export async function updateLeadSource(id: string, workspaceId: string, data: Prisma.LeadSourceUpdateInput) {
   return prisma.leadSource.update({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
     data,
   })
 }
 
 export async function deleteLeadSource(id: string, workspaceId: string) {
-  return prisma.leadSource.delete({
-    where: { id, workspaceId },
+  return prisma.leadSource.update({
+    where: { id, workspaceId, deletedAt: null },
+    data: { deletedAt: new Date(), active: false },
   })
 }

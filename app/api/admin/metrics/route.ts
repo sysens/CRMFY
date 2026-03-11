@@ -1,24 +1,17 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { prisma, getCircuitBreakerStatus, getPoolConfig } from "@/lib/server/db"
 import { redis } from "@/lib/server/redis"
-import { cookies } from "next/headers"
+import { getAuth } from "@/lib/server/auth"
 
 export const dynamic = "force-dynamic"
 
-export async function GET(_request: Request) {
-  const cookieStore = await cookies()
-  const sessionId = cookieStore.get("sid")?.value
-  
-  if (!sessionId) {
+export async function GET(request: NextRequest) {
+  const auth = await getAuth(request)
+  if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const session = await prisma.session.findUnique({
-    where: { id: sessionId },
-    include: { user: true }
-  })
-
-  if (!session || session.expiresAt <= new Date() || !session.user?.isAdmin) {
+  if (!auth.user.isAdmin) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 })
   }
 

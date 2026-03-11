@@ -12,7 +12,12 @@ describe("GET /api/realtime/notifications", () => {
       error: "Notifications SSE stream is deprecated. Please use Pusher realtime updates.",
       migration: {
         client: "Use usePusher from @/lib/client/use-pusher or useRealtime from @/lib/client/use-realtime",
-        channels: ["private-workspace-{workspaceId}", "private-user-{userId}"],
+        channels: [
+          "private-workspace-{workspaceId}-inbox",
+          "private-workspace-{workspaceId}-deals",
+          "private-workspace-{workspaceId}-notifications",
+          "private-user-{userId}",
+        ],
         events: [
           "notification",
           "conversation_updated",

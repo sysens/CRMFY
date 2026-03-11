@@ -183,5 +183,22 @@ describe('Rate Limit Utilities', () => {
 
       expect(ip).toBe('198.51.100.10')
     })
+
+    it('should ignore spoofed forwarded headers when the direct remote address is public', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+
+      const ip = getIP({
+        headers: {
+          'x-forwarded-for': '198.51.100.10',
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'crmfy.uz',
+        },
+        socket: {
+          remoteAddress: '203.0.113.10',
+        },
+      })
+
+      expect(ip).toBe('203.0.113.10')
+    })
   })
 })

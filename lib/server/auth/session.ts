@@ -41,6 +41,7 @@ import {
 import {
   extractRequestContext,
   isRequestContextCompatible,
+  type RequestContext,
 } from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
 import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
@@ -132,7 +133,10 @@ async function withOperationTimeout<T>(
   }
 }
 
-async function getDbAuthBySessionId(sessionId: string): Promise<AuthContext | null> {
+async function getDbAuthBySessionId(
+  sessionId: string,
+  requestContext?: RequestContext | null
+): Promise<AuthContext | null> {
   try {
     const dbSession = await prisma.session.findUnique({
       where: { id: sessionId },
@@ -173,7 +177,7 @@ async function getDbAuthBySessionId(sessionId: string): Promise<AuthContext | nu
     const workspace = membership?.workspace ?? null
     const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
 
-    return {
+    const authContext: AuthContext = {
       session: {
         id: dbSession.id,
         userId: dbSession.userId,
@@ -210,6 +214,31 @@ async function getDbAuthBySessionId(sessionId: string): Promise<AuthContext | nu
           }
         : null,
     }
+
+    if (requestContext) {
+      const isContextValid = isRequestContextCompatible(
+        {
+          ipAddress: authContext.session.ipAddress,
+          userAgent: authContext.session.userAgent,
+        },
+        requestContext
+      )
+
+      if (!isContextValid) {
+        logger.warn(
+          {
+            sessionId,
+            userId: authContext.user.id,
+            workspaceId: authContext.session.workspaceId,
+          },
+          "[Session Security] DB session invalidated after context mismatch"
+        )
+        await prisma.session.deleteMany({ where: { id: sessionId } })
+        return null
+      }
+    }
+
+    return authContext
   } catch (error) {
     if (
       error instanceof Error &&
@@ -384,7 +413,10 @@ export async function getSession() {
   }
 }
 
-export async function getAuthBySessionId(sessionId: string): Promise<AuthContext | null> {
+export async function getAuthBySessionId(
+  sessionId: string,
+  requestContext?: RequestContext | null
+): Promise<AuthContext | null> {
   if (isRedisBackedSessionId(sessionId)) {
     try {
       const cached = await withOperationTimeout(
@@ -395,6 +427,20 @@ export async function getAuthBySessionId(sessionId: string): Promise<AuthContext
       if (cached) {
         const syncedCached = await syncCachedMembership(sessionId, cached)
         if (!syncedCached) return null
+        if (
+          requestContext &&
+          !isRequestContextCompatible(
+            {
+              ipAddress: syncedCached.session.ipAddress,
+              userAgent: syncedCached.session.userAgent,
+            },
+            requestContext
+          )
+        ) {
+          logger.warn({ sessionId }, "[Session Security] Cached session invalidated after context mismatch")
+          await deleteRedisSession(sessionId)
+          return null
+        }
         return cachedToAuthContext(syncedCached)
       }
     } catch (error) {
@@ -402,7 +448,7 @@ export async function getAuthBySessionId(sessionId: string): Promise<AuthContext
     }
   }
 
-  return getDbAuthBySessionId(sessionId)
+  return getDbAuthBySessionId(sessionId, requestContext)
 }
 
 export async function createSession(
@@ -613,7 +659,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       }
     }
 
-    const dbAuth = await getDbAuthBySessionId(sessionId)
+    const dbAuth = await getDbAuthBySessionId(sessionId, extractRequestContext(req))
     if (dbAuth) {
       return dbAuth
     }

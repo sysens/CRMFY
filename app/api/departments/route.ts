@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   }
 
   const departments = await prisma.department.findMany({
-    where: { branchId },
+    where: { workspaceId: auth.workspace.id, branchId },
     orderBy: { name: "asc" },
   })
 
@@ -76,6 +76,7 @@ export async function POST(req: NextRequest) {
 
     const department = await prisma.department.create({
       data: {
+        workspaceId: auth.workspace.id,
         branchId,
         name,
       },

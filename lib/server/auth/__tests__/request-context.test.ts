@@ -14,6 +14,7 @@ describe("extractRequestContext", () => {
 
     const request = new Request("https://crmfy.uz/api/test", {
       headers: new Headers({
+        "cf-ray": "test-cf-ray",
         "x-forwarded-for": "198.51.100.10, 10.0.0.1",
         "x-forwarded-proto": "https",
         "x-forwarded-host": "crmfy.uz",

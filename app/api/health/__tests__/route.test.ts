@@ -45,15 +45,23 @@ vi.mock('@/lib/server/pusher', () => ({
   getPusherInstance: vi.fn(),
 }))
 
+vi.mock('@/lib/server/rate-limit', () => ({
+  getIP: vi.fn(),
+  rateLimit: vi.fn(),
+}))
+
 import { prisma } from '@/lib/server/db/client'
 import { redis } from '@/lib/server/redis'
 import { logger } from '@/lib/server/logger'
 import { getPusherInstance } from '@/lib/server/pusher'
+import { getIP, rateLimit } from '@/lib/server/rate-limit'
 
 const mockPrisma = vi.mocked(prisma)
 const mockRedis = vi.mocked(redis)
 const mockLogger = vi.mocked(logger)
 const mockGetPusherInstance = vi.mocked(getPusherInstance)
+const mockGetIP = vi.mocked(getIP)
+const mockRateLimit = vi.mocked(rateLimit)
 
 function createHealthRequest() {
   return new NextRequest('http://localhost:3000/api/health', {
@@ -71,6 +79,13 @@ describe('Health Check API', () => {
     delete process.env.npm_package_version
     vi.stubEnv('NODE_ENV', 'test')
     vi.stubEnv('HEALTHCHECK_SECRET', 'test-health-secret')
+    mockGetIP.mockReturnValue('127.0.0.1')
+    mockRateLimit.mockResolvedValue({
+      isAllowed: true,
+      remaining: 59,
+      resetAt: new Date(Date.now() + 60_000),
+      reset: 60,
+    })
 
     const mockClient = vi.mocked(await import('@/lib/server/db/client'))
     getCircuitBreakerStatus = mockClient.getCircuitBreakerStatus
@@ -78,6 +93,39 @@ describe('Health Check API', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('returns a shallow public liveness payload without running dependency probes', async () => {
+    const request = new NextRequest('http://localhost:3000/api/health')
+
+    const result = await GET(request)
+    const data = await result.json()
+
+    expect(result.status).toBe(200)
+    expect(data.status).toBe('healthy')
+    expect(data.mode).toBe('shallow')
+    expect(data.checks).toBeUndefined()
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled()
+    expect(mockRedis.ping).not.toHaveBeenCalled()
+    expect(mockGetPusherInstance).not.toHaveBeenCalled()
+    expect(mockRateLimit).toHaveBeenCalled()
+  })
+
+  it('returns 429 for shallow requests that exceed the public health limit', async () => {
+    mockRateLimit.mockResolvedValueOnce({
+      isAllowed: false,
+      remaining: 0,
+      resetAt: new Date(Date.now() + 60_000),
+      reset: 60,
+      retryAfter: 60,
+    })
+
+    const request = new NextRequest('http://localhost:3000/api/health')
+    const result = await GET(request)
+    const data = await result.json()
+
+    expect(result.status).toBe(429)
+    expect(data.error).toBe('Too many requests')
   })
 
   describe('Database Check', () => {

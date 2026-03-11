@@ -135,6 +135,7 @@ export async function findContactByEmail(workspaceId: string, email: string, exc
     where: {
       workspaceId,
       email,
+      deletedAt: null,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
     },
   })
@@ -145,6 +146,7 @@ export async function findContactByPhone(workspaceId: string, phone: string, exc
     where: {
       workspaceId,
       phone,
+      deletedAt: null,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
     },
   })
@@ -168,7 +170,7 @@ export async function findContactByOrFilters(
   workspaceId: string,
   orFilters: Prisma.ContactWhereInput[]
 ): Promise<Contact | null> {
-  return prisma.contact.findFirst({ where: { workspaceId, OR: orFilters } })
+  return prisma.contact.findFirst({ where: { workspaceId, deletedAt: null, OR: orFilters } })
 }
 
 export async function findIdentityWithContact(
@@ -176,7 +178,7 @@ export async function findIdentityWithContact(
   filters: Prisma.ContactIdentityWhereInput[]
 ) {
   return prisma.contactIdentity.findFirst({
-    where: { workspaceId, OR: filters },
+    where: { workspaceId, OR: filters, contact: { deletedAt: null } },
     include: { contact: true },
   })
 }

@@ -4,6 +4,7 @@ import { prisma, getCircuitBreakerStatus } from "@/lib/server/db/client"
 import { redis } from "@/lib/server/redis"
 import { logger } from "@/lib/server/logger"
 import { getPusherInstance } from "@/lib/server/pusher"
+import { getIP, rateLimit } from "@/lib/server/rate-limit"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -143,6 +144,49 @@ const dependencies: DependencyStatus[] = [
 
 export async function GET(request: NextRequest) {
   const startTime = Date.now()
+  const hasDetailedAccess = hasDetailedHealthAccess(request)
+
+  if (!hasDetailedAccess) {
+    const ipAddress = getIP(request)
+    const rateLimitResult = await rateLimit({
+      key: `health:shallow:${ipAddress}`,
+      limit: 60,
+      windowSeconds: 60,
+      onError: "deny",
+    })
+
+    if (!rateLimitResult.isAllowed) {
+      return NextResponse.json(
+        {
+          error: "Too many requests",
+          retryAfter: rateLimitResult.retryAfter ?? 60,
+        },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            ...(rateLimitResult.retryAfter ? { "Retry-After": String(rateLimitResult.retryAfter) } : {}),
+          },
+        }
+      )
+    }
+
+    return NextResponse.json(
+      {
+        status: "healthy",
+        mode: "shallow",
+        timestamp: new Date().toISOString(),
+        responseTimeMs: Date.now() - startTime,
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      }
+    )
+  }
+
   const checks: Record<string, HealthCheck> = {}
 
   const results = await Promise.allSettled(
@@ -180,10 +224,6 @@ export async function GET(request: NextRequest) {
     responseTimeMs: Date.now() - startTime,
   }
 
-  if (!hasDetailedHealthAccess(request)) {
-    return NextResponse.json(basePayload, { status: statusCode })
-  }
-
   return NextResponse.json(
     {
       ...basePayload,
@@ -192,6 +232,11 @@ export async function GET(request: NextRequest) {
       uptime: Math.round(process.uptime()),
       checks,
     },
-    { status: statusCode }
+    {
+      status: statusCode,
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    }
   )
 }

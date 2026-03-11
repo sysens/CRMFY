@@ -3,9 +3,11 @@ import { z } from "zod"
 import { VisaAppStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+
+type JsonPrimitive = string | number | boolean | null
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
 
 const visaCreateSchema = z.object({
   status: z.nativeEnum(VisaAppStatus).default(VisaAppStatus.NOT_STARTED),
@@ -30,7 +32,29 @@ const visaUpdateSchema = z.object({
 const visaEventSchema = z.object({
   type: z.string().min(1),
   description: z.string().min(1),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.custom<Record<string, JsonValue> | undefined>((value) => {
+    if (value === undefined) return true
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+
+    const isJsonValue = (candidate: JsonValue): boolean => {
+      if (
+        candidate === null ||
+        typeof candidate === "string" ||
+        typeof candidate === "number" ||
+        typeof candidate === "boolean"
+      ) {
+        return true
+      }
+
+      if (Array.isArray(candidate)) {
+        return candidate.every(isJsonValue)
+      }
+
+      return Object.values(candidate).every(isJsonValue)
+    }
+
+    return isJsonValue(value as Record<string, JsonValue>)
+  }, "Invalid metadata payload").optional(),
 })
 
 type Params = { id: string }
@@ -43,12 +67,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  const visaApplication = await prisma.visaApplication.findUnique({
+  const visaApplication = await auth.db.visaApplication.findFirst({
     where: { applicationId },
     include: {
       events: { orderBy: { createdAt: "desc" } },
@@ -69,7 +93,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
@@ -80,13 +104,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
     }
 
-    const visaApp = await prisma.visaApplication.findUnique({
+    const visaApp = await auth.db.visaApplication.findFirst({
       where: { applicationId },
     })
     if (!visaApp) return notFound("Visa application not found")
 
-    const event = await prisma.visaEvent.create({
+    const event = await auth.db.visaEvent.create({
       data: {
+        workspaceId: auth.workspace.id,
         visaApplicationId: visaApp.id,
         type: parsed.data.type,
         description: parsed.data.description,
@@ -102,13 +127,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
-  const existing = await prisma.visaApplication.findUnique({
+  const existing = await auth.db.visaApplication.findFirst({
     where: { applicationId },
   })
   if (existing) return badRequest("Visa application already exists")
 
-  const visaApplication = await prisma.visaApplication.create({
+  const visaApplication = await auth.db.visaApplication.create({
     data: {
+      workspaceId: auth.workspace.id,
       applicationId,
       status: parsed.data.status,
       appointmentDate: parsed.data.appointmentDate ? new Date(parsed.data.appointmentDate) : null,
@@ -135,12 +161,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  const existing = await prisma.visaApplication.findUnique({
+  const existing = await auth.db.visaApplication.findFirst({
     where: { applicationId },
   })
   if (!existing) return notFound("Visa application not found")
@@ -172,8 +198,8 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     }
   }
 
-  const visaApplication = await prisma.visaApplication.update({
-    where: { applicationId },
+  const visaApplication = await auth.db.visaApplication.update({
+    where: { id: existing.id },
     data: updateData,
     include: { events: { orderBy: { createdAt: "desc" } } },
   })

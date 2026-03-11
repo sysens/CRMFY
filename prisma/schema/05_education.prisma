@@ -85,25 +85,29 @@ model University {
   preferredByLeads    Lead[]    @relation("LeadUniversityPreference")
 
   @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
   @@index([workspaceId])
   @@index([country, city])
 }
 
 model Faculty {
   id           String     @id @default(cuid())
+  workspaceId   String
   universityId String
   name         String
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
-  university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  university University @relation(fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Cascade)
   programs   Program[]
   preferredByContacts Contact[] @relation("ContactFacultyPreference")
   preferredByDeals    Deal[]    @relation("DealFacultyPreference")
   preferredByLeads    Lead[]    @relation("LeadFacultyPreference")
 
   @@unique([universityId, name])
-  @@index([universityId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, universityId])
 }
 
 model ProgramDegreeOption {
@@ -122,6 +126,7 @@ model ProgramDegreeOption {
 
 model Program {
   id            String        @id @default(cuid())
+  workspaceId    String
   universityId  String
   facultyId     String?
   name          String
@@ -136,16 +141,18 @@ model Program {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  university    University    @relation(fields: [universityId], references: [id], onDelete: Cascade)
-  faculty       Faculty?      @relation(fields: [facultyId], references: [id], onDelete: SetNull)
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  university    University    @relation(fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Cascade)
+  faculty       Faculty?      @relation(fields: [workspaceId, facultyId], references: [workspaceId, id], onDelete: Restrict)
   applications  Application[]
   preferredByContacts Contact[] @relation("ContactProgramPreference")
   preferredByDeals    Deal[]    @relation("DealProgramPreference")
   preferredByLeads    Lead[]    @relation("LeadProgramPreference")
 
   @@unique([universityId, name, degree])
-  @@index([universityId])
-  @@index([facultyId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, universityId])
+  @@index([workspaceId, facultyId])
   @@index([degree])
 }
 
@@ -167,10 +174,10 @@ model Application {
   updatedAt       DateTime          @updatedAt
 
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  contact            Contact     @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  university         University  @relation(fields: [universityId], references: [id], onDelete: Cascade)
-  program            Program     @relation(fields: [programId], references: [id], onDelete: Cascade)
-  deal               Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  contact            Contact     @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
+  university         University  @relation(fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Cascade)
+  program            Program     @relation(fields: [workspaceId, programId], references: [workspaceId, id], onDelete: Cascade)
+  deal               Deal?       @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
   payments           ApplicationPayment[]
   visaApplication    VisaApplication?
   deadlines          ApplicationDeadline[]
@@ -181,10 +188,12 @@ model Application {
   @@index([programId])
   @@index([status])
   @@index([dealId])
+  @@unique([workspaceId, id])
 }
 
 model ApplicationPayment {
   id            String        @id @default(cuid())
+  workspaceId    String
   applicationId String
   amount        Int
   currency      String        @default("USD")
@@ -196,14 +205,16 @@ model ApplicationPayment {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  application   Application   @relation(fields: [workspaceId, applicationId], references: [workspaceId, id], onDelete: Cascade)
 
-  @@index([applicationId])
+  @@index([workspaceId, applicationId])
   @@index([status])
 }
 
 model VisaApplication {
   id                  String        @id @default(cuid())
+  workspaceId         String
   applicationId       String        @unique
   status              VisaAppStatus @default(NOT_STARTED)
   appointmentDate     DateTime?
@@ -219,27 +230,34 @@ model VisaApplication {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  application         Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  workspace           Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  application         Application   @relation(fields: [workspaceId, applicationId], references: [workspaceId, id], onDelete: Cascade)
   events              VisaEvent[]
 
   @@index([status])
+  @@unique([workspaceId, applicationId])
+  @@unique([workspaceId, id])
 }
 
 model VisaEvent {
   id                String          @id @default(cuid())
+  workspaceId       String
   visaApplicationId String
   type              String
   description       String
   metadata          Json?
   createdAt         DateTime        @default(now())
 
-  visaApplication   VisaApplication @relation(fields: [visaApplicationId], references: [id], onDelete: Cascade)
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  visaApplication   VisaApplication @relation(fields: [workspaceId, visaApplicationId], references: [workspaceId, id], onDelete: Cascade)
 
   @@index([visaApplicationId])
+  @@index([workspaceId, visaApplicationId])
 }
 
 model ApplicationDeadline {
   id              String       @id @default(cuid())
+  workspaceId     String
   applicationId   String
   type            DeadlineType
   title           String
@@ -251,9 +269,10 @@ model ApplicationDeadline {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
-  application     Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  application     Application  @relation(fields: [workspaceId, applicationId], references: [workspaceId, id], onDelete: Cascade)
 
-  @@index([applicationId])
+  @@index([workspaceId, applicationId])
   @@index([dueDate])
   @@index([isCompleted])
 }

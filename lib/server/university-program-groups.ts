@@ -63,6 +63,7 @@ async function assertSupportedCurrency(currency: string): Promise<void> {
 
 async function assertFacultyBelongsToUniversity(params: {
   db: DbClient
+  workspaceId: string
   universityId: string
   facultyId: string | null | undefined
 }): Promise<void> {
@@ -73,6 +74,7 @@ async function assertFacultyBelongsToUniversity(params: {
   const faculty = await params.db.faculty.findFirst({
     where: {
       id: params.facultyId,
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
     },
     select: { id: true },
@@ -111,6 +113,7 @@ async function canonicalizeDegrees(
 
 async function assertNoDuplicatePrograms(params: {
   db: DbClient
+  workspaceId: string
   universityId: string
   name: string
   degrees: string[]
@@ -118,6 +121,7 @@ async function assertNoDuplicatePrograms(params: {
 }): Promise<void> {
   const conflicts = await params.db.program.findMany({
     where: {
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
       ...(params.excludeProgramIds && params.excludeProgramIds.length > 0
         ? { id: { notIn: params.excludeProgramIds } }
@@ -151,6 +155,7 @@ export async function createProgramGroup(params: {
     await assertSupportedCurrency(params.payload.currency)
     await assertFacultyBelongsToUniversity({
       db: tx,
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
       facultyId: params.payload.facultyId,
     })
@@ -164,6 +169,7 @@ export async function createProgramGroup(params: {
 
     await assertNoDuplicatePrograms({
       db: tx,
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
       name: commonProgramData.name,
       degrees,
@@ -173,6 +179,7 @@ export async function createProgramGroup(params: {
       degrees.map((degree) =>
         tx.program.create({
           data: {
+            workspaceId: params.workspaceId,
             universityId: params.universityId,
             ...commonProgramData,
             degree,
@@ -199,6 +206,7 @@ export async function updateProgramGroup(params: {
     await assertSupportedCurrency(params.payload.currency)
     await assertFacultyBelongsToUniversity({
       db: tx,
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
       facultyId: params.payload.facultyId,
     })
@@ -211,6 +219,7 @@ export async function updateProgramGroup(params: {
     const sourcePrograms = await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
+        workspaceId: params.workspaceId,
         universityId: params.universityId,
         university: {
           workspaceId: params.workspaceId,
@@ -238,6 +247,7 @@ export async function updateProgramGroup(params: {
 
     await assertNoDuplicatePrograms({
       db: tx,
+      workspaceId: params.workspaceId,
       universityId: params.universityId,
       name: commonProgramData.name,
       degrees,
@@ -278,6 +288,7 @@ export async function updateProgramGroup(params: {
 
         return tx.program.create({
           data: {
+            workspaceId: params.workspaceId,
             universityId: params.universityId,
             ...commonProgramData,
             degree,
@@ -319,6 +330,7 @@ export async function deleteProgramGroup(params: {
     const sourcePrograms = await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
+        workspaceId: params.workspaceId,
         universityId: params.universityId,
         university: {
           workspaceId: params.workspaceId,

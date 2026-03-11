@@ -1,6 +1,7 @@
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { getRedisSession, extendSession, CachedSession } from "./redis-session"
 import { SESSION_COOKIE_NAME } from "./cookies"
+import { extractRequestContext, isRequestContextCompatible } from "./request-context"
 
 const REQUEST_AUTH_CACHE = new Map<string, { data: ServerAuthResult; timestamp: number }>()
 const CACHE_TTL_MS = 5000
@@ -19,6 +20,7 @@ function getCacheKey(sessionId: string): string {
 
 export async function getServerSideAuth(): Promise<ServerAuthResult> {
   const cookieStore = await cookies()
+  const requestHeaders = await headers()
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
 
   if (!sessionId) {
@@ -42,6 +44,26 @@ export async function getServerSideAuth(): Promise<ServerAuthResult> {
   const redisSession = await getRedisSession(sessionId)
 
   if (!redisSession) {
+    REQUEST_AUTH_CACHE.delete(cacheKey)
+    return {
+      isAuthenticated: false,
+      session: null,
+      user: null,
+      workspace: null,
+      membership: null,
+    }
+  }
+
+  const currentContext = extractRequestContext({ headers: requestHeaders })
+  const isContextValid = isRequestContextCompatible(
+    {
+      ipAddress: redisSession.session.ipAddress,
+      userAgent: redisSession.session.userAgent,
+    },
+    currentContext
+  )
+
+  if (!isContextValid) {
     REQUEST_AUTH_CACHE.delete(cacheKey)
     return {
       isAuthenticated: false,

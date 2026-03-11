@@ -3,6 +3,11 @@ import { logger } from "./lib/server/logger"
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    if (process.env.E2E_TEST_MODE === '1') {
+      logger.info('[instrumentation] Background integration startup skipped in E2E test mode')
+      return
+    }
+
     try {
       const { startTelegramBridge } = await import('./lib/server/telegram-client')
       const bridgeStarted = await startTelegramBridge()

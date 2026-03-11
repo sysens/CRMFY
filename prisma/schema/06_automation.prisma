@@ -13,11 +13,14 @@ model AutomationRule {
   enabled           Boolean            @default(true)
   createdAt         DateTime           @default(now())
   actions           AutomationAction[]
-  pipeline          Pipeline?          @relation(fields: [pipelineId], references: [id])
-  stage             Stage?             @relation(fields: [stageId], references: [id])
+  pipeline          Pipeline?          @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id])
+  stage             Stage?             @relation(fields: [workspaceId, stageId], references: [workspaceId, id])
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@index([workspaceId, pipelineId])
+  @@index([workspaceId, stageId])
+  @@unique([workspaceId, id])
 }
 
 model AutomationAction {
@@ -28,11 +31,12 @@ model AutomationAction {
   configJson  Json
   order       Int            @default(0)
   createdAt   DateTime       @default(now())
-  rule        AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  rule        AutomationRule @relation(fields: [workspaceId, ruleId], references: [workspaceId, id], onDelete: Cascade)
   workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([ruleId])
+  @@index([workspaceId, ruleId])
 }
 
 model Webform {
@@ -45,12 +49,15 @@ model Webform {
   enabled     Boolean             @default(true)
   deletedAt   DateTime?
   createdAt   DateTime            @default(now())
-  pipeline    Pipeline            @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
-  stage       Stage               @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  pipeline    Pipeline            @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
+  stage       Stage               @relation(fields: [workspaceId, stageId], references: [workspaceId, id], onDelete: Cascade)
   workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   submissions WebformSubmission[]
 
   @@index([workspaceId])
+  @@index([workspaceId, pipelineId])
+  @@index([workspaceId, stageId])
+  @@unique([workspaceId, id])
 }
 
 model WebformSubmission {
@@ -59,11 +66,12 @@ model WebformSubmission {
   webformId   String
   payloadJson Json
   createdAt   DateTime  @default(now())
-  webform     Webform   @relation(fields: [webformId], references: [id], onDelete: Cascade)
+  webform     Webform   @relation(fields: [workspaceId, webformId], references: [workspaceId, id], onDelete: Cascade)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([webformId])
+  @@index([workspaceId, webformId])
 }
 
 model WebhookIdempotency {
@@ -122,6 +130,7 @@ model ServiceType {
 
   @@unique([workspaceId, key])
   @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
   @@index([workspaceId])
 }
 
@@ -139,13 +148,13 @@ model CustomFieldDefinition {
   deletedAt   DateTime?
   createdAt   DateTime              @default(now())
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  serviceType ServiceType           @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  serviceType ServiceType           @relation(fields: [workspaceId, serviceTypeId], references: [workspaceId, id], onDelete: Restrict)
   values      CustomFieldValue[]
 
-  @@unique([workspaceId, entityType, serviceTypeId, key])
   @@index([workspaceId])
   @@index([workspaceId, serviceTypeId])
   @@index([workspaceId, deletedAt])
+  @@unique([workspaceId, id])
 }
 
 model CustomFieldValue {
@@ -160,12 +169,13 @@ model CustomFieldValue {
   valueDate   DateTime?
   valueJson   Json?
   createdAt   DateTime              @default(now())
-  field       CustomFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  field       CustomFieldDefinition @relation(fields: [workspaceId, fieldId], references: [workspaceId, id], onDelete: Cascade)
   workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, entityType, entityId, fieldId])
   @@index([workspaceId, entityType, entityId])
   @@index([fieldId])
+  @@index([workspaceId, fieldId])
 }
 
 model Permission {
@@ -178,11 +188,12 @@ model Permission {
   createdAt   DateTime  @default(now())
 
   workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  role        CustomRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  role        CustomRole @relation(fields: [workspaceId, roleId], references: [workspaceId, id], onDelete: Cascade)
 
   @@unique([workspaceId, roleId, resource, action])
   @@index([workspaceId])
   @@index([roleId])
+  @@index([workspaceId, roleId])
 }
 
 model CustomRole {
@@ -199,6 +210,7 @@ model CustomRole {
   members     WorkspaceMember[] @relation("CustomRoleMembers")
 
   @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
   @@index([workspaceId])
 }
 

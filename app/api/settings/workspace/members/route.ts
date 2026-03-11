@@ -279,7 +279,7 @@ export async function POST(req: NextRequest) {
       const department = await prisma.department.findFirst({
         where: {
           id: effectiveDepartmentId,
-          branch: { workspaceId: auth.workspace.id },
+          workspaceId: auth.workspace.id,
           ...(effectiveBranchId ? { branchId: effectiveBranchId } : {}),
         },
         select: { id: true },
@@ -387,7 +387,7 @@ export async function PATCH(req: NextRequest) {
       const department = await prisma.department.findFirst({
         where: {
           id: effectiveDepartmentId,
-          branch: { workspaceId: auth.workspace.id },
+          workspaceId: auth.workspace.id,
           ...(resolvedBranchForDepartment ? { branchId: resolvedBranchForDepartment } : {}),
         },
         select: { id: true },

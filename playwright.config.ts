@@ -12,6 +12,9 @@ const runCrossBrowser = process.env.CI === 'true' && process.env.PLAYWRIGHT_CROS
 const defaultE2EDistDir =
   process.env.NEXT_DIST_DIR ||
   `.next-e2e-${process.env.GITHUB_RUN_ID || 'local'}-${process.pid}`;
+const defaultE2ERateLimitNamespace =
+  process.env.E2E_RATE_LIMIT_NAMESPACE ||
+  `${process.env.GITHUB_RUN_ID || 'local'}-${process.pid}-${Date.now()}`;
 const defaultDatabaseUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public';
 const defaultRedisUrl = 'redis://127.0.0.1:6379';
 const defaultSecrets = {
@@ -30,21 +33,31 @@ const defaultSecrets = {
   PUSHER_SECRET: 'test-pusher-secret',
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'Anonymed1@',
   E2E_TEST_MODE: '1',
+  E2E_RATE_LIMIT_NAMESPACE: defaultE2ERateLimitNamespace,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
   NEXT_DIST_DIR: defaultE2EDistDir,
 };
 
 const webServerEnv = {
-  ...defaultSecrets,
   ...process.env,
+  ...defaultSecrets,
   SENTRY_DSN: '',
   NEXT_PUBLIC_SENTRY_DSN: '',
   SENTRY_AUTH_TOKEN: '',
   SENTRY_ORG: '',
   SENTRY_PROJECT: '',
+  DATABASE_URL: process.env.E2E_DATABASE_URL || process.env.DATABASE_URL || defaultSecrets.DATABASE_URL,
+  DIRECT_URL:
+    process.env.E2E_DIRECT_URL ||
+    process.env.DIRECT_URL ||
+    process.env.E2E_DATABASE_URL ||
+    process.env.DATABASE_URL ||
+    defaultSecrets.DIRECT_URL,
+  REDIS_URL: process.env.E2E_REDIS_URL || process.env.REDIS_URL || defaultSecrets.REDIS_URL,
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || defaultSecrets.ADMIN_PASSWORD,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
   E2E_TEST_MODE: process.env.E2E_TEST_MODE || defaultSecrets.E2E_TEST_MODE,
+  E2E_MIGRATE_ON_BOOT: process.env.E2E_MIGRATE_ON_BOOT || (process.env.CI === 'true' ? '1' : '0'),
   NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || defaultSecrets.NEXT_DIST_DIR,
 };
 
@@ -59,7 +72,7 @@ export default defineConfig({
     : 'html',
 
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000',
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -98,8 +111,8 @@ export default defineConfig({
   /* Run local dev server before starting tests */
   webServer: {
     command: 'bun run scripts/run-e2e-web-server.ts',
-    url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
+    url: 'http://127.0.0.1:3000',
+    reuseExistingServer: false,
     timeout: 300 * 1000,
     env: webServerEnv,
   },

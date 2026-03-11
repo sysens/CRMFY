@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { shouldTrustProxyHeaders } from "@/lib/server/rate-limit"
 
 export const SESSION_COOKIE_NAME = "sid"
 export const REFRESH_COOKIE_NAME = "rid"
@@ -52,7 +53,18 @@ export function shouldUseSecureCookies(req?: NextRequest): boolean {
   }
 
   if (req) {
-    const headerHost = extractHostName(req.headers.get("x-forwarded-host") ?? req.headers.get("host"))
+    const trustedProxyHeaders = shouldTrustProxyHeaders(req)
+    const trustedForwardedHost = trustedProxyHeaders
+      ? req.headers.get("x-forwarded-host")
+      : null
+    const trustedForwardedProto = trustedProxyHeaders
+      ? req.headers
+          .get("x-forwarded-proto")
+          ?.split(",")[0]
+          ?.trim()
+          ?.toLowerCase() ?? null
+      : null
+    const headerHost = extractHostName(trustedForwardedHost ?? req.headers.get("host"))
     const urlHost = req.nextUrl?.hostname?.toLowerCase() ?? null
     const hostName = headerHost ?? urlHost
 
@@ -60,14 +72,8 @@ export function shouldUseSecureCookies(req?: NextRequest): boolean {
       return false
     }
 
-    const forwardedProto = req.headers
-      .get("x-forwarded-proto")
-      ?.split(",")[0]
-      ?.trim()
-      ?.toLowerCase()
-
-    if (forwardedProto === "https") return true
-    if (forwardedProto === "http") return false
+    if (trustedForwardedProto === "https") return true
+    if (trustedForwardedProto === "http") return false
 
     const requestProtocol = req.nextUrl?.protocol?.replace(":", "").toLowerCase()
     if (requestProtocol === "https") return true

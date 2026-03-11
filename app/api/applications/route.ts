@@ -3,9 +3,8 @@ import { z } from "zod"
 import { ApplicationStatus, VisaStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { jsonSuccess, badRequest, notFound, forbidden, conflict } from "@/lib/server/responses"
 
 const applicationCreateSchema = z.object({
   contactId: z.string().cuid(),
@@ -46,9 +45,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (status) where.status = status
   if (visaStatus) where.visaStatus = visaStatus
 
-  const [total, applications] = await prisma.$transaction([
-    prisma.application.count({ where }),
-    prisma.application.findMany({
+  const [total, applications] = await Promise.all([
+    auth.db.application.count({ where }),
+    auth.db.application.findMany({
       where,
       include: {
         contact: { select: { id: true, name: true, email: true, phone: true } },
@@ -105,43 +104,73 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const { contactId, universityId, programId, dealId, notes } = parsed.data
   const workspaceId = auth.workspace.id
 
-  const contact = await prisma.contact.findFirst({
+  const contact = await auth.db.contact.findFirst({
     where: { id: contactId, workspaceId },
   })
   if (!contact) return notFound("Contact not found")
 
-  const university = await prisma.university.findFirst({
+  const university = await auth.db.university.findFirst({
     where: { id: universityId, workspaceId },
   })
   if (!university) return notFound("University not found")
 
-  const program = await prisma.program.findFirst({
-    where: { id: programId, universityId },
+  const program = await auth.db.program.findFirst({
+    where: { id: programId, universityId, workspaceId },
   })
   if (!program) return notFound("Program not found")
 
   if (dealId) {
-    const deal = await prisma.deal.findFirst({
+    const deal = await auth.db.deal.findFirst({
       where: { id: dealId, workspaceId },
     })
     if (!deal) return notFound("Deal not found")
   }
 
-  const application = await prisma.application.create({
-    data: {
-      workspaceId,
+  const existingActiveApplication = await auth.db.application.findFirst({
+    where: {
       contactId,
       universityId,
       programId,
-      dealId,
-      notes,
+      status: {
+        notIn: [ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED],
+      },
     },
-    include: {
-      contact: { select: { id: true, name: true, email: true } },
-      university: { select: { id: true, name: true } },
-      program: { select: { id: true, name: true, degree: true } },
+    select: {
+      id: true,
+      status: true,
     },
   })
 
-  return jsonSuccess({ application }, 201)
+  if (existingActiveApplication) {
+    return conflict("Bu talaba uchun ushbu dastur bo'yicha faol ariza allaqachon mavjud")
+  }
+
+  try {
+    const application = await auth.db.application.create({
+      data: {
+        workspaceId,
+        contactId,
+        universityId,
+        programId,
+        dealId,
+        notes,
+      },
+      include: {
+        contact: { select: { id: true, name: true, email: true } },
+        university: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
+      },
+    })
+
+    return jsonSuccess({ application }, 201)
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return conflict("Bu talaba uchun ushbu dastur bo'yicha faol ariza allaqachon mavjud")
+    }
+
+    throw error
+  }
 })

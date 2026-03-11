@@ -398,6 +398,43 @@ interface RequestLike {
   }
 }
 
+function isLoopbackOrPrivateIp(ipAddress: string | null): boolean {
+  if (!ipAddress) {
+    return false
+  }
+
+  const normalized = ipAddress.toLowerCase()
+  if (normalized === "::1" || normalized === "127.0.0.1") {
+    return true
+  }
+
+  if (normalized.startsWith("10.")) {
+    return true
+  }
+
+  if (normalized.startsWith("192.168.")) {
+    return true
+  }
+
+  const octets = normalized.split(".")
+  if (octets.length === 4 && octets[0] === "172") {
+    const secondOctet = Number.parseInt(octets[1] ?? "", 10)
+    if (Number.isInteger(secondOctet) && secondOctet >= 16 && secondOctet <= 31) {
+      return true
+    }
+  }
+
+  if (normalized.startsWith("fc") || normalized.startsWith("fd")) {
+    return true
+  }
+
+  if (normalized.startsWith("fe80:")) {
+    return true
+  }
+
+  return false
+}
+
 function readHeaderValue(req: RequestLike, headerName: string): string | null {
   if (!req.headers) {
     return null
@@ -490,7 +527,7 @@ function getTrustedForwardedIp(req: RequestLike): string | null {
   return null
 }
 
-function shouldTrustProxyHeaders(req: RequestLike): boolean {
+export function shouldTrustProxyHeaders(req: RequestLike): boolean {
   if (process.env.TRUST_PROXY_HEADERS === "true") {
     return true
   }
@@ -506,6 +543,11 @@ function shouldTrustProxyHeaders(req: RequestLike): boolean {
   const cloudflareRequestId = readHeaderValue(req, "cf-ray")
   if (typeof cloudflareRequestId === "string" && cloudflareRequestId.length > 0) {
     return true
+  }
+
+  const remoteAddress = normalizeIpCandidate(req.socket?.remoteAddress ?? req.ip)
+  if (!isLoopbackOrPrivateIp(remoteAddress)) {
+    return false
   }
 
   const hasForwardedChain = Boolean(

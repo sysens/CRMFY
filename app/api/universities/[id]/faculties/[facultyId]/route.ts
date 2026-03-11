@@ -34,6 +34,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const duplicateFaculty = await prisma.faculty.findFirst({
     where: {
+      workspaceId: auth.workspace.id,
       universityId: params!.id,
       id: { not: params!.facultyId },
       name: {
@@ -87,7 +88,9 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
     return badRequest("Bu fakultetga bog'langan dasturlar bor, avval dasturlarni ko'chiring yoki o'chiring")
   }
 
-  await prisma.faculty.delete({ where: { id: params!.facultyId } })
+  await prisma.faculty.delete({
+    where: { id: params!.facultyId },
+  })
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ success: true })
 })

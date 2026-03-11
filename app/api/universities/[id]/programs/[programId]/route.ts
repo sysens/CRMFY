@@ -50,6 +50,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     const faculty = await prisma.faculty.findFirst({
       where: {
         id: parsed.data.facultyId,
+        workspaceId: auth.workspace.id,
         universityId: params?.id,
       },
       select: { id: true },
@@ -73,6 +74,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
   const duplicateProgram = await prisma.program.findFirst({
     where: {
+      workspaceId: auth.workspace.id,
       universityId: params!.id,
       id: { not: params!.programId },
       degree: nextDegree,

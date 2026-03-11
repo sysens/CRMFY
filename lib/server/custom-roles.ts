@@ -1,58 +1,23 @@
 import { Prisma } from "@prisma/client"
 
 import { prisma } from "./db"
+import {
+  ensureCustomRole as ensureCustomRoleCore,
+  ensureWorkspaceAdminRole as ensureWorkspaceAdminRoleCore,
+  findCustomRoleByName as findCustomRoleByNameCore,
+  type CustomRoleDbClient,
+} from "./custom-roles-core"
 
-export const ROLE_RESOURCES = [
-  "deals",
-  "deal_stages",
-  "leads",
-  "lead_stages",
-  "contacts",
-  "tasks",
-  "inbox",
-  "analytics",
-  "settings",
-  "members",
-  "pipelines",
-  "automations",
-  "applications",
-  "universities",
-  "reports",
-  "workflows",
-] as const
-
-export const ROLE_ACTIONS = ["view", "create", "edit", "delete", "export"] as const
+export { ROLE_ACTIONS, ROLE_RESOURCES } from "./custom-roles-core"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
-
-function getTemplatePermissions(template: "admin" | "view" | "empty"): Array<{ resource: string; action: string }> {
-  if (template === "admin") {
-    return ROLE_RESOURCES.flatMap((resource) =>
-      ROLE_ACTIONS.map((action) => ({ resource, action }))
-    )
-  }
-
-  if (template === "view") {
-    return ROLE_RESOURCES.map((resource) => ({ resource, action: "view" }))
-  }
-
-  return []
-}
 
 export async function findCustomRoleByName(
   workspaceId: string,
   name: string,
   db: DbClient = prisma
 ) {
-  return db.customRole.findFirst({
-    where: {
-      workspaceId,
-      name: {
-        equals: name.trim(),
-        mode: "insensitive",
-      },
-    },
-  })
+  return findCustomRoleByNameCore(workspaceId, name, db as CustomRoleDbClient)
 }
 
 export async function ensureCustomRole(
@@ -65,98 +30,12 @@ export async function ensureCustomRole(
   },
   db: DbClient = prisma
 ) {
-  const roleName = params.name.trim()
-  if (!roleName) {
-    throw new Error("Role name is required")
-  }
-
-  const existing = await findCustomRoleByName(workspaceId, roleName, db)
-  if (existing) return existing
-
-  const role = await db.customRole.create({
-    data: {
-      workspaceId,
-      name: roleName,
-      description: params.description ?? null,
-      isDefault: params.isDefault ?? false,
-    },
-  })
-
-  const template = params.template ?? "empty"
-  const allowedEntries = getTemplatePermissions(template)
-
-  if (allowedEntries.length > 0) {
-    await db.permission.createMany({
-      data: allowedEntries.map((entry) => ({
-        workspaceId,
-        roleId: role.id,
-        resource: entry.resource,
-        action: entry.action,
-        allowed: true,
-      })),
-      skipDuplicates: true,
-    })
-  }
-
-  return role
+  return ensureCustomRoleCore(workspaceId, params, db as CustomRoleDbClient)
 }
 
 export async function ensureWorkspaceAdminRole(
   workspaceId: string,
   db: DbClient = prisma
 ) {
-  const adminRole = await ensureCustomRole(
-    workspaceId,
-    {
-      name: "admin",
-      description: "System admin role",
-      isDefault: true,
-      template: "admin",
-    },
-    db
-  )
-
-  await db.customRole.update({
-    where: { id: adminRole.id },
-    data: { isDefault: true },
-  })
-
-  await db.customRole.updateMany({
-    where: {
-      workspaceId,
-      id: { not: adminRole.id },
-      isDefault: true,
-    },
-    data: {
-      isDefault: false,
-    },
-  })
-
-  const adminPermissions = getTemplatePermissions("admin")
-  await Promise.all(
-    adminPermissions.map((entry) =>
-      db.permission.upsert({
-        where: {
-          workspaceId_roleId_resource_action: {
-            workspaceId,
-            roleId: adminRole.id,
-            resource: entry.resource,
-            action: entry.action,
-          },
-        },
-        update: {
-          allowed: true,
-        },
-        create: {
-          workspaceId,
-          roleId: adminRole.id,
-          resource: entry.resource,
-          action: entry.action,
-          allowed: true,
-        },
-      })
-    )
-  )
-
-  return adminRole
+  return ensureWorkspaceAdminRoleCore(workspaceId, db as CustomRoleDbClient)
 }

@@ -38,7 +38,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   if (!university) return notFound("University not found")
 
   const programs = await prisma.program.findMany({
-    where: { universityId },
+    where: { workspaceId: auth.workspace.id, universityId },
     include: { faculty: true },
     orderBy: { name: "asc" },
   })
@@ -81,6 +81,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const faculty = await prisma.faculty.findFirst({
       where: {
         id: parsed.data.facultyId,
+        workspaceId: auth.workspace.id,
         universityId,
       },
       select: { id: true },
@@ -92,6 +93,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const existingProgram = await prisma.program.findFirst({
     where: {
+      workspaceId: auth.workspace.id,
       universityId,
       degree: canonicalDegree,
       name: {
@@ -109,6 +111,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   try {
     program = await prisma.program.create({
       data: {
+        workspaceId: auth.workspace.id,
         universityId,
         facultyId: parsed.data.facultyId ?? null,
         name: parsed.data.name,

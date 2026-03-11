@@ -31,14 +31,16 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 3. Copy environment file:
    ```bash
-   cp .env.example .env.local
+   cp .env.example .env
    ```
 
 4. Set up database:
    ```bash
    bunx prisma generate
-   bunx prisma db push
+   bun run migrate:deploy
+   bun run create-admin
    ```
+   Canonical migration path is `prisma/schema/migrations`. Do not use `prisma db push` for normal setup.
 
 5. Run development server:
    ```bash
@@ -152,6 +154,9 @@ Production deployment uchun repo quyidagi best-practice oqimni kutadi:
 
 Dokploy + self-hosted Supabase cutover qo'llanmasi:
 - `docs/deployment/dokploy-supabase-cutover.md`
+
+Runtime va migration oqimi bo'yicha canonical qo'llanma:
+- `prisma/MIGRATE_README.md`
 
 ## License
 

@@ -218,6 +218,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       for (const facultyName of facultyNames) {
         const faculty = await tx.faculty.create({
           data: {
+            workspaceId,
             universityId: university.id,
             name: facultyName,
           },
@@ -229,6 +230,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       for (const program of normalizedPrograms) {
         await tx.program.create({
           data: {
+            workspaceId,
             universityId: university.id,
             facultyId: program.facultyName ? facultyMap.get(program.facultyName.trim()) ?? null : null,
             name: program.name,

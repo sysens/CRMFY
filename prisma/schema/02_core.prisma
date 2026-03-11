@@ -42,13 +42,20 @@ model Workspace {
   marketingSpends        MarketingSpend[]
   members                WorkspaceMember[]
   branches               Branch[]
+  departments            Department[]
   internalMessages       InternalMessage[]
   inboxTemplates         InboxTemplate[]
   notifications          Notification[]
   salesTargets           SalesTarget[]
   universities           University[]
+  faculties              Faculty[]
+  programs               Program[]
   programDegrees         ProgramDegreeOption[]
   applications           Application[]
+  applicationPayments    ApplicationPayment[]
+  visaApplications       VisaApplication[]
+  visaEvents             VisaEvent[]
+  applicationDeadlines   ApplicationDeadline[]
   permissions            Permission[]
   customRoles            CustomRole[]
   workflows              Workflow[]
@@ -157,11 +164,14 @@ model WorkspaceMember {
   createdAt    DateTime  @default(now())
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  branch       Branch?   @relation(fields: [branchId], references: [id])
-  department   Department? @relation(fields: [departmentId], references: [id])
-  customRole   CustomRole? @relation("CustomRoleMembers", fields: [customRoleId], references: [id])
+  branch       Branch?   @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
+  department   Department? @relation(fields: [workspaceId, departmentId], references: [workspaceId, id])
+  customRole   CustomRole? @relation("CustomRoleMembers", fields: [workspaceId, customRoleId], references: [workspaceId, id], onDelete: Restrict)
 
   @@unique([workspaceId, userId])
+  @@index([workspaceId, customRoleId])
+  @@index([workspaceId, branchId])
+  @@index([workspaceId, departmentId])
 }
 
 model Branch {
@@ -180,19 +190,23 @@ model Branch {
   tasks       Task[]
 
   @@index([workspaceId])
+  @@unique([workspaceId, id])
 }
 
 model Department {
   id        String   @id @default(cuid())
+  workspaceId String
   branchId  String
   name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branch    Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  branch    Branch            @relation(fields: [workspaceId, branchId], references: [workspaceId, id], onDelete: Cascade)
   members   WorkspaceMember[]
 
-  @@index([branchId])
+  @@index([workspaceId, branchId])
+  @@unique([workspaceId, id])
 }
 
 model AuditLog {

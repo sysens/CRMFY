@@ -3,7 +3,6 @@ import { z } from "zod"
 import { DeadlineType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
@@ -32,12 +31,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  const deadlines = await prisma.applicationDeadline.findMany({
+  const deadlines = await auth.db.applicationDeadline.findMany({
     where: { applicationId },
     orderBy: { dueDate: "asc" },
   })
@@ -58,13 +57,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  const deadline = await prisma.applicationDeadline.create({
+  const deadline = await auth.db.applicationDeadline.create({
     data: {
+      workspaceId: auth.workspace.id,
       applicationId,
       type: parsed.data.type,
       title: parsed.data.title,
@@ -94,12 +94,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  const existing = await prisma.applicationDeadline.findFirst({
+  const existing = await auth.db.applicationDeadline.findFirst({
     where: { id: deadlineId, applicationId },
   })
   if (!existing) return notFound("Deadline not found")
@@ -119,7 +119,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     }
   }
 
-  const deadline = await prisma.applicationDeadline.update({
+  const deadline = await auth.db.applicationDeadline.update({
     where: { id: deadlineId },
     data: updateData,
   })
@@ -140,12 +140,12 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  await prisma.applicationDeadline.delete({
+  await auth.db.applicationDeadline.delete({
     where: { id: deadlineId },
   })
 

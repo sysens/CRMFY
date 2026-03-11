@@ -225,32 +225,20 @@ async function createOrUpdateContact(
 ) {
   const { email, phone, name, leadSourceIdValue, dedupedContact } = validated
 
-  const data: Prisma.ContactUpdateInput = {
+  type ContactDedupedUpdateData = Prisma.ContactUncheckedUpdateInput
+
+  const data: ContactDedupedUpdateData = {
     name,
     phone,
     email,
-    owner: body.ownerId ? { connect: { id: body.ownerId } } : undefined,
-    serviceType: body.serviceTypeId ? { connect: { id: body.serviceTypeId } } : undefined,
-    university:
-      body.universityId === null
-        ? { disconnect: true }
-        : body.universityId
-          ? { connect: { id: body.universityId } }
-          : undefined,
-    faculty:
-      body.facultyId === null
-        ? { disconnect: true }
-        : body.facultyId
-          ? { connect: { id: body.facultyId } }
-          : undefined,
-    program:
-      body.programId === null
-        ? { disconnect: true }
-        : body.programId
-          ? { connect: { id: body.programId } }
-          : undefined,
+    deletedAt: null,
+    ownerId: body.ownerId ?? undefined,
+    serviceTypeId: body.serviceTypeId ?? undefined,
+    universityId: body.universityId === null ? null : body.universityId ?? undefined,
+    facultyId: body.facultyId === null ? null : body.facultyId ?? undefined,
+    programId: body.programId === null ? null : body.programId ?? undefined,
     archivedAt: null,
-    leadSource: leadSourceIdValue ? { connect: { id: leadSourceIdValue } } : undefined,
+    leadSourceId: leadSourceIdValue ?? undefined,
     utmSource: body.utmSource,
     utmMedium: body.utmMedium,
     utmCampaign: body.utmCampaign,
@@ -262,7 +250,7 @@ async function createOrUpdateContact(
 
   if (dedupedContact) {
     const updated = await prisma.contact.update({
-      where: { id: dedupedContact.id },
+      where: { id: dedupedContact.id, workspaceId },
       data: Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
     })
     contactId = updated.id

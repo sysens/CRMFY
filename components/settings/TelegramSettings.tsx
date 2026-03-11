@@ -188,6 +188,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   usePusher({
     workspaceId: workspaceId || null,
     enabled: !!workspaceId,
+    scopes: ["inbox"],
   })
 
   useEffect(() => {

@@ -12,6 +12,11 @@ import type {
   UserStatusEvent,
 } from "@/lib/types/pusher"
 import { logger } from "@/lib/utils/logger"
+import {
+  getPrivateUserChannel,
+  getPrivateWorkspaceChannel,
+  type WorkspaceRealtimeScope,
+} from "@/lib/shared/realtime-channels"
 
 type PusherEventData = Record<string, unknown>
 
@@ -24,6 +29,7 @@ interface UsePusherOptions {
   onConversationUpdate?: (data: ConversationUpdatedEvent) => void
   onUserStatus?: (data: UserStatusEvent) => void
   enabled?: boolean
+  scopes?: WorkspaceRealtimeScope[]
 }
 
 interface ConnectionState {
@@ -231,6 +237,7 @@ export function usePusher({
   onConversationUpdate,
   onUserStatus,
   enabled = true,
+  scopes,
 }: UsePusherOptions) {
   const pusherRef = useRef<PusherClient | null>(null)
   const subscribedChannelsRef = useRef<Set<string>>(new Set())
@@ -423,9 +430,22 @@ export function usePusher({
   const subscribe = useCallback(() => {
     if (!enabled || !workspaceId) return
 
-    const desiredChannels = [`private-workspace-${workspaceId}`]
+    const desiredScopes = new Set<WorkspaceRealtimeScope>(scopes ?? [])
+    if (onMessage || onConversationUpdate || onUserStatus) {
+      desiredScopes.add("inbox")
+    }
+    if (onDealUpdate) {
+      desiredScopes.add("deals")
+    }
+    if (onNotification && !userId) {
+      desiredScopes.add("notifications")
+    }
+
+    const desiredChannels = Array.from(desiredScopes).map((scope) =>
+      getPrivateWorkspaceChannel(workspaceId, scope)
+    )
     if (userId) {
-      desiredChannels.push(`private-user-${userId}`)
+      desiredChannels.push(getPrivateUserChannel(userId))
     }
 
     for (const existing of Array.from(subscribedChannelsRef.current)) {
@@ -439,7 +459,19 @@ export function usePusher({
         subscribeToChannel(channelName)
       }
     }
-  }, [enabled, workspaceId, userId, subscribeToChannel, unsubscribeFromChannel])
+  }, [
+    enabled,
+    onConversationUpdate,
+    onDealUpdate,
+    onMessage,
+    onNotification,
+    onUserStatus,
+    scopes,
+    subscribeToChannel,
+    unsubscribeFromChannel,
+    userId,
+    workspaceId,
+  ])
 
   const unsubscribe = useCallback(() => {
     for (const channelName of Array.from(subscribedChannelsRef.current)) {

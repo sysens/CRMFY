@@ -3,7 +3,6 @@ import { z } from "zod"
 import { ApplicationStatus, VisaStatus, PaymentType, PaymentStatus } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
@@ -34,7 +33,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
     include: {
       contact: true,
@@ -58,7 +57,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
-  const existing = await prisma.application.findFirst({
+  const existing = await auth.db.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
   if (!existing) return notFound("Application not found")
@@ -75,7 +74,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     updateData.rejectedAt = new Date()
   }
 
-  const application = await prisma.application.update({
+  const application = await auth.db.application.update({
     where: { id: existing.id },
     data: updateData,
     include: {
@@ -97,12 +96,12 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   const applicationId = params?.id
   if (!applicationId) return badRequest("Application ID required")
 
-  const application = await prisma.application.findFirst({
+  const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
   if (!application) return notFound("Application not found")
 
-  await prisma.application.delete({ where: { id: applicationId } })
+  await auth.db.application.delete({ where: { id: applicationId } })
   return jsonSuccess({ success: true })
 })
 
@@ -126,13 +125,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const applicationId = params?.id
     if (!applicationId) return badRequest("Application ID required")
 
-    const application = await prisma.application.findFirst({
+    const application = await auth.db.application.findFirst({
       where: { id: applicationId, workspaceId: auth.workspace.id },
     })
     if (!application) return notFound("Application not found")
 
-    const payment = await prisma.applicationPayment.create({
+    const payment = await auth.db.applicationPayment.create({
       data: {
+        workspaceId: auth.workspace.id,
         applicationId,
         amount: parsed.data.amount,
         currency: normalizeCurrencyForStorage(parsed.data.currency),

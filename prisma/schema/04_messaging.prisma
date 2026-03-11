@@ -20,12 +20,13 @@ model Message {
   callDurationSeconds Int?
   deletedAt         DateTime?
   createdAt         DateTime      @default(now())
-  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation      Conversation  @relation(fields: [workspaceId, conversationId], references: [workspaceId, id], onDelete: Cascade)
   workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, conversationId, deletedAt])
   @@index([conversationId, createdAt])
   @@index([externalMessageId])
+  @@unique([workspaceId, conversationId, externalMessageId])
 }
 
 model Conversation {
@@ -49,18 +50,22 @@ model Conversation {
   slaStatus        String?        @default("ok")
 
   assignedUser     User?          @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
-  contact          Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  deal             Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
-  lead             Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  channelAccount   ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  contact          Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  deal             Deal?          @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  lead             Lead?          @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages         Message[]
 
   @@unique([workspaceId, channelAccountId, externalChatId])
+  @@unique([workspaceId, id])
   @@index([workspaceId, channelAccountId, deletedAt])
   @@index([contactId])
   @@index([dealId])
   @@index([leadId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, leadId])
 }
 
 model ChannelAccount {
@@ -83,6 +88,7 @@ model ChannelAccount {
   @@index([workspaceId])
   @@index([workspaceId, userId])
   @@index([provider, externalId])
+  @@unique([workspaceId, id])
 }
 
 model TelegramSession {
@@ -102,11 +108,12 @@ model TelegramSession {
   lastSyncAt         DateTime?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
-  channelAccount     ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  channelAccount     ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
   workspace          Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([phone])
+  @@unique([workspaceId, channelAccountId])
 }
 
 model WhatsAppSession {
@@ -122,10 +129,11 @@ model WhatsAppSession {
   lastSyncAt       DateTime?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
-  channelAccount   ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  channelAccount   ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@unique([workspaceId, channelAccountId])
 }
 
 model InboxTemplate {

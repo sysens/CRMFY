@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
-import { checkPermission } from "@/lib/server/permissions"
-import { sendTelegramMessage } from "@/lib/server/telegram-client"
-import { sendWhatsAppMessage } from "@/lib/server/whatsapp-client"
-import { isWhatsAppServiceConfigured, sendWhatsAppMessageViaService } from "@/lib/server/whatsapp-service"
-import { sendInstagramMessage, sendFacebookMessage } from "@/lib/server/services/meta/meta-messaging.service"
+import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { Direction, MessageStatus, Provider } from "@prisma/client"
 import { logger } from "@/lib/server/logger"
 
@@ -23,6 +21,27 @@ interface SendResult {
   conversationId?: string
 }
 
+type TelegramMessagingModule = typeof import("@/lib/server/telegram-client")
+type WhatsAppClientModule = typeof import("@/lib/server/whatsapp-client")
+type WhatsAppServiceModule = typeof import("@/lib/server/whatsapp-service")
+type MetaMessagingModule = typeof import("@/lib/server/services/meta/meta-messaging.service")
+
+async function loadTelegramMessagingModule(): Promise<TelegramMessagingModule> {
+  return import("@/lib/server/telegram-client")
+}
+
+async function loadWhatsAppClientModule(): Promise<WhatsAppClientModule> {
+  return import("@/lib/server/whatsapp-client")
+}
+
+async function loadWhatsAppServiceModule(): Promise<WhatsAppServiceModule> {
+  return import("@/lib/server/whatsapp-service")
+}
+
+async function loadMetaMessagingModule(): Promise<MetaMessagingModule> {
+  return import("@/lib/server/services/meta/meta-messaging.service")
+}
+
 async function sendMessageByProvider(
   provider: Provider,
   channelAccountId: string,
@@ -33,21 +52,25 @@ async function sendMessageByProvider(
 ): Promise<{ messageId?: string }> {
   switch (provider) {
     case Provider.telegram: {
+      const { sendTelegramMessage } = await loadTelegramMessagingModule()
       const tgResult = await sendTelegramMessage(channelAccountId, externalChatId, text)
       return { messageId: tgResult.id }
     }
     
     case Provider.whatsapp: {
+      const { isWhatsAppServiceConfigured, sendWhatsAppMessageViaService } = await loadWhatsAppServiceModule()
       if (isWhatsAppServiceConfigured()) {
         const waResult = await sendWhatsAppMessageViaService(channelAccountId, externalChatId, text)
         return { messageId: waResult.messageId }
       }
 
+      const { sendWhatsAppMessage } = await loadWhatsAppClientModule()
       const waResult = await sendWhatsAppMessage(channelAccountId, externalChatId, text)
       return { messageId: waResult?.key?.id }
     }
     
     case Provider.instagram: {
+      const { sendInstagramMessage } = await loadMetaMessagingModule()
       if (!accessTokenEncrypted || !externalId) {
         throw new Error("Instagram credentials not configured")
       }
@@ -56,6 +79,7 @@ async function sendMessageByProvider(
     }
     
     case Provider.facebook: {
+      const { sendFacebookMessage } = await loadMetaMessagingModule()
       if (!accessTokenEncrypted || !externalId) {
         throw new Error("Facebook credentials not configured")
       }
@@ -71,9 +95,30 @@ async function sendMessageByProvider(
 const BATCH_SIZE = 10
 
 export async function POST(req: NextRequest) {
-  const check = await checkPermission(req, "contacts:edit_all")
-  if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
-  const { auth } = check
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
+
+  const auth = await getAuth(req)
+  if (!auth || !auth.workspace) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!auth.membership) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
+
+  const [canViewContacts, canSendBulkMessages] = await Promise.all([
+    hasPermissionForAuth(auth, "contacts:view_all"),
+    hasPermissionForAuth(auth, "inbox:create_all"),
+  ])
+
+  if (!canViewContacts) {
+    return NextResponse.json({ error: "Forbidden: Missing permission contacts:view_all" }, { status: 403 })
+  }
+  if (!canSendBulkMessages) {
+    return NextResponse.json({ error: "Forbidden: Missing permission inbox:create_all" }, { status: 403 })
+  }
 
   const parsed = bulkMessageSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
@@ -81,7 +126,6 @@ export async function POST(req: NextRequest) {
   }
 
   const { contactIds, text, provider: preferredProvider } = parsed.data
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
   const contacts = await prisma.contact.findMany({
