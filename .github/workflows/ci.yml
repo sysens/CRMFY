@@ -56,6 +56,7 @@ jobs:
         env:
           PLAYWRIGHT_SMOKE: "1"
           DISABLE_SENTRY_BUILD: "1"
+          E2E_MIGRATE_ON_BOOT: "0"
         run: bunx playwright test e2e/auth.spec.ts --project=chromium
 
       - name: Upload Playwright artifacts

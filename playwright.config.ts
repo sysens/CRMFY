@@ -57,7 +57,8 @@ const webServerEnv = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || defaultSecrets.ADMIN_PASSWORD,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
   E2E_TEST_MODE: process.env.E2E_TEST_MODE || defaultSecrets.E2E_TEST_MODE,
-  E2E_MIGRATE_ON_BOOT: process.env.E2E_MIGRATE_ON_BOOT || (process.env.CI === 'true' ? '1' : '0'),
+  E2E_MIGRATE_ON_BOOT:
+    process.env.E2E_MIGRATE_ON_BOOT || (process.env.CI === 'true' && !isSmokeRun ? '1' : '0'),
   NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || defaultSecrets.NEXT_DIST_DIR,
 };
 
