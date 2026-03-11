@@ -7,6 +7,16 @@ const { findUnique } = vi.hoisted(() => ({
   findUnique: vi.fn(),
 }))
 
+const {
+  createWebformSubmissionCookieValue,
+  createWebformSubmissionToken,
+  getWebformSubmissionCookieName,
+} = vi.hoisted(() => ({
+  createWebformSubmissionCookieValue: vi.fn(() => 'cookie-value'),
+  createWebformSubmissionToken: vi.fn(() => Promise.resolve('submission-token')),
+  getWebformSubmissionCookieName: vi.fn((webformId: string) => `wf_submit_${webformId}`),
+}))
+
 vi.mock('@/lib/server/app-url', () => ({
   getAppUrlBase: vi.fn(() => 'http://localhost:3000'),
 }))
@@ -25,6 +35,12 @@ vi.mock('@/lib/server/webforms/turnstile', () => ({
     required: false,
     siteKey: null,
   })),
+}))
+
+vi.mock('@/lib/server/webforms/submission-token', () => ({
+  createWebformSubmissionCookieValue,
+  createWebformSubmissionToken,
+  getWebformSubmissionCookieName,
 }))
 
 describe('GET /api/public/webforms/[id]', () => {
@@ -75,6 +91,8 @@ describe('GET /api/public/webforms/[id]', () => {
     })
     expect(typeof data.submissionToken).toBe('string')
     expect(setCookieHeader).toContain('wf_submit_wf_2=')
+    expect(createWebformSubmissionCookieValue).toHaveBeenCalledTimes(1)
+    expect(createWebformSubmissionToken).toHaveBeenCalledTimes(1)
   })
 
   it('rejects requests from external origins', async () => {
