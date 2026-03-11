@@ -12,6 +12,9 @@ import type { CustomTaskStage } from "../types"
 
 const STORAGE_KEY = "crmfy:tasks:custom-stages:v1"
 const MAX_CUSTOM_STAGES = 20
+const EMPTY_CUSTOM_STAGES: CustomTaskStage[] = []
+let cachedStagesRaw: string | null = null
+let cachedStagesSnapshot: CustomTaskStage[] = EMPTY_CUSTOM_STAGES
 
 interface AddCustomStageInput {
   title: string
@@ -53,10 +56,17 @@ function subscribe(listener: () => void): () => void {
 
 function getStagesSnapshot(): CustomTaskStage[] {
   if (typeof window === "undefined") {
-    return []
+    return EMPTY_CUSTOM_STAGES
   }
 
-  return parseFromStorage(window.localStorage.getItem(STORAGE_KEY))
+  const raw = window.localStorage.getItem(STORAGE_KEY)
+  if (raw === cachedStagesRaw) {
+    return cachedStagesSnapshot
+  }
+
+  cachedStagesRaw = raw
+  cachedStagesSnapshot = parseFromStorage(raw)
+  return cachedStagesSnapshot
 }
 
 function saveStages(stages: CustomTaskStage[]): void {
@@ -64,7 +74,11 @@ function saveStages(stages: CustomTaskStage[]): void {
     return
   }
 
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sortStages(stages)))
+  const normalizedStages = sortStages(stages)
+  const raw = JSON.stringify(normalizedStages)
+  window.localStorage.setItem(STORAGE_KEY, raw)
+  cachedStagesRaw = raw
+  cachedStagesSnapshot = normalizedStages
   emitStageChange()
 }
 
@@ -143,7 +157,7 @@ function parseFromStorage(raw: string | null): CustomTaskStage[] {
 }
 
 export function useTaskCustomStages(): UseTaskCustomStagesReturn {
-  const customStages = useSyncExternalStore(subscribe, getStagesSnapshot, () => [])
+  const customStages = useSyncExternalStore(subscribe, getStagesSnapshot, () => EMPTY_CUSTOM_STAGES)
 
   const addCustomStage = useCallback((input: AddCustomStageInput) => {
     const normalizedTitle = normalizeTitle(input.title)

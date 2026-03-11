@@ -86,6 +86,22 @@ const defaultBuilder = (): BuilderState => ({
   fields: [...DEFAULT_FIELDS],
 })
 
+function getDefaultStageIdForPipeline(pipelines: Pipeline[], pipelineId: string): string {
+  return pipelines.find((pipeline) => pipeline.id === pipelineId)?.stages[0]?.id || ""
+}
+
+function getDefaultBuilderState(pipelines: Pipeline[]): BuilderState {
+  const firstPipelineId = pipelines[0]?.id || ""
+  return {
+    id: null,
+    name: "",
+    pipelineId: firstPipelineId,
+    stageId: getDefaultStageIdForPipeline(pipelines, firstPipelineId),
+    enabled: true,
+    fields: [...DEFAULT_FIELDS],
+  }
+}
+
 const WebformsSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
@@ -151,20 +167,16 @@ const WebformsSettings = () => {
   }, [loadInitial])
 
   useEffect(() => {
-    if (!builder.pipelineId && pipelines.length > 0) {
-      const first = pipelines[0]
-      setBuilder((prev) => ({ ...prev, pipelineId: first.id, stageId: first.stages[0]?.id || "" }))
+    if (builder.id !== null || builder.pipelineId || pipelines.length === 0) {
+      return
     }
-  }, [builder.pipelineId, pipelines])
 
-  useEffect(() => {
-    const pipeline = pipelines.find((p) => p.id === builder.pipelineId)
-    if (!pipeline) return
-    const hasStage = pipeline.stages.some((s) => s.id === builder.stageId)
-    if (!hasStage) {
-      setBuilder((prev) => ({ ...prev, stageId: pipeline.stages[0]?.id || "" }))
-    }
-  }, [builder.pipelineId, builder.stageId, pipelines])
+    setBuilder((prev) => ({
+      ...prev,
+      pipelineId: pipelines[0]?.id || "",
+      stageId: getDefaultStageIdForPipeline(pipelines, pipelines[0]?.id || ""),
+    }))
+  }, [builder.id, builder.pipelineId, pipelines])
 
   const fetchDetail = async (id: string) => {
     setLoadingDetailId(id)
@@ -192,7 +204,15 @@ const WebformsSettings = () => {
   }
 
   const resetBuilder = () => {
-    setBuilder(defaultBuilder())
+    setBuilder(getDefaultBuilderState(pipelines))
+  }
+
+  const handlePipelineChange = (pipelineId: string) => {
+    setBuilder((prev) => ({
+      ...prev,
+      pipelineId,
+      stageId: getDefaultStageIdForPipeline(pipelines, pipelineId),
+    }))
   }
 
   const handleAddField = () => {
@@ -239,6 +259,10 @@ const WebformsSettings = () => {
     }
     if (!builder.pipelineId || !builder.stageId) {
       setError("Voronka va bosqich kiritilishi shart")
+      return
+    }
+    if (!stageOptions.some((stage) => stage.id === builder.stageId)) {
+      setError("Tanlangan bosqich endi mavjud emas. Qaytadan tanlang.")
       return
     }
     if (!builder.fields.length) {
@@ -365,7 +389,7 @@ const WebformsSettings = () => {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label>Voronka</Label>
-                      <Select value={builder.pipelineId} onValueChange={(v) => setBuilder((prev) => ({ ...prev, pipelineId: v }))}>
+                        <Select value={builder.pipelineId} onValueChange={handlePipelineChange}>
                         <SelectTrigger className="bg-background border-border h-10">
                           <SelectValue placeholder="Tanlang" />
                         </SelectTrigger>

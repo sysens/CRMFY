@@ -178,7 +178,7 @@ export function TaskHeader({
             size="sm"
             className="h-8 rounded-md gap-2 px-3 text-sm font-medium"
             onClick={onShowCreate}
-            aria-label="Yangi vazifa qo'shish"
+            aria-label="Vazifa qo'shish"
           >
             <Plus size={16} aria-hidden="true" />
             Vazifa qo'shish

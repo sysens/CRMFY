@@ -114,6 +114,7 @@ export function useInboxMessages() {
   const messagesRef = useRef<Message[]>([])
   const activeConvIdRef = useRef<string | null>(null)
   const nextCursorRef = useRef<string | null>(null)
+  const fetchRequestIdRef = useRef(0)
 
   const key = useMemo(
     () => (activeConvId ? buildMessagesUrl(activeConvId, null) : null),
@@ -213,6 +214,7 @@ export function useInboxMessages() {
 
   const fetchMessages = useCallback(
     async (convId: string, opts?: { silent?: boolean; useCache?: boolean }) => {
+      const requestId = ++fetchRequestIdRef.current
       const useCache = opts?.useCache ?? false
       const cached = useCache ? loadCache(convId) : undefined
       const hasCachedData = Boolean(useCache && cached)
@@ -233,7 +235,7 @@ export function useInboxMessages() {
       try {
         if (currentActiveConvId === convId) {
           const next = await mutate()
-          if (next?.messages) {
+          if (next?.messages && activeConvIdRef.current === convId && fetchRequestIdRef.current === requestId) {
             messagesRef.current = next.messages
             nextCursorRef.current = next.nextCursor
             setNextCursor(next.nextCursor)
@@ -242,6 +244,9 @@ export function useInboxMessages() {
           }
         } else {
           const next = await messagesFetcher(buildMessagesUrl(convId, null))
+          if (activeConvIdRef.current !== convId || fetchRequestIdRef.current !== requestId) {
+            return { success: true }
+          }
           messagesRef.current = next.messages
           nextCursorRef.current = next.nextCursor
           setNextCursor(next.nextCursor)
@@ -250,11 +255,16 @@ export function useInboxMessages() {
         }
         return { success: true }
       } catch (err) {
+        if (activeConvIdRef.current !== convId || fetchRequestIdRef.current !== requestId) {
+          return { success: true }
+        }
         console.warn('[InboxPage] Xabarlarni yuklashda xatolik:', err)
         if (!opts?.silent) toast.error("Xabarlarni yuklashda xatolik")
         return { success: false }
       } finally {
-        if (!opts?.silent) setMessagesLoading(false)
+        if (!opts?.silent && activeConvIdRef.current === convId && fetchRequestIdRef.current === requestId) {
+          setMessagesLoading(false)
+        }
       }
     },
     [loadCache, mutate, saveCache]
@@ -270,6 +280,9 @@ export function useInboxMessages() {
     setLoadingOlderMessages(true)
     try {
       const page = await messagesFetcher(buildMessagesUrl(convId, cursor))
+      if (activeConvIdRef.current !== convId || nextCursorRef.current !== cursor) {
+        return { success: true }
+      }
       const nextMessages = [...page.messages, ...messagesRef.current]
       messagesRef.current = nextMessages
       setMessages(nextMessages)
@@ -384,6 +397,7 @@ export function useInboxMessages() {
   )
 
   const clearMessages = useCallback(() => {
+    fetchRequestIdRef.current += 1
     activeConvIdRef.current = null
     nextCursorRef.current = null
     messagesRef.current = []

@@ -72,6 +72,17 @@ function getAllowedApiOrigin(request: NextRequest): string | null {
   return allowedOrigins.has(normalizedRequestOrigin) ? normalizedRequestOrigin : null
 }
 
+function getNormalizedOriginsFromEnv(value: string | undefined): string[] {
+  if (!value) {
+    return []
+  }
+
+  return value
+    .split(',')
+    .map((origin) => normalizeOrigin(origin.trim()))
+    .filter((origin): origin is string => origin !== null)
+}
+
 function generateNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   let binary = ''
@@ -84,16 +95,50 @@ function generateNonce(): string {
 }
 
 function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | undefined): string {
+  const connectSources = new Set<string>([
+    "'self'",
+    'https://*.pusher.com',
+    'wss://*.pusher.com',
+    'https://*.sentry.io',
+  ])
+
+  if (pusherCluster) {
+    connectSources.add(`https://sockjs-${pusherCluster}.pusher.com`)
+    connectSources.add(`wss://ws-${pusherCluster}.pusher.com`)
+  }
+
+  for (const origin of getNormalizedOriginsFromEnv(process.env.CSP_CONNECT_SRC)) {
+    connectSources.add(origin)
+  }
+
+  if (!isProduction) {
+    for (const devSource of [
+      'ws://localhost:*',
+      'wss://localhost:*',
+      'ws://127.0.0.1:*',
+      'wss://127.0.0.1:*',
+      'ws://192.168.111.10:*',
+      'wss://192.168.111.10:*',
+      'http://localhost:*',
+      'http://127.0.0.1:*',
+      'http://192.168.111.10:*',
+    ]) {
+      connectSources.add(devSource)
+    }
+  }
+
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com${isProduction ? '' : " 'unsafe-eval'"}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+    `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+    "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: https: blob:",
     "media-src 'self' data: https: blob:",
     "font-src 'self' data: https://fonts.gstatic.com",
-    `connect-src 'self' https: wss://*.pusher.com https://*.pusher.com${pusherCluster ? ` https://sockjs-${pusherCluster}.pusher.com wss://ws-${pusherCluster}.pusher.com` : ''} https://*.sentry.io${isProduction ? '' : ' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:* ws://192.168.111.10:* wss://192.168.111.10:*'}`,
+    `connect-src ${Array.from(connectSources).join(' ')}`,
     "worker-src 'self' blob:",
+    "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

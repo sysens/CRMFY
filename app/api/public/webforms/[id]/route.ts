@@ -1,83 +1,53 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { getAppUrlBase } from "@/lib/server/app-url"
+import { shouldUseSecureCookies } from "@/lib/server/auth/cookies"
 import { prisma } from "@/lib/server/db"
-import { createWebformSubmissionToken } from "@/lib/server/webforms/submission-token"
-
-function getRequestOrigin(req: NextRequest): string | null {
-  const directOrigin = req.headers.get("origin")
-  if (directOrigin) return directOrigin
-
-  const referer = req.headers.get("referer")
-  if (!referer) return null
-
-  try {
-    return new URL(referer).origin
-  } catch {
-    return null
-  }
-}
-
-const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
-  const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
-  const allowed = raw
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean)
-  const appUrl = getAppUrlBase()
-  const fallback = appUrl ? new URL(appUrl).origin : null
-  const origin = getRequestOrigin(req)
-  const allowlistConfigured = allowed.length > 0 || !!fallback
-
-  if (!origin) {
-    return { origin: null, allowlistConfigured }
-  }
-
-  if (allowed.length > 0) {
-    if (!allowed.includes(origin)) {
-      return { origin: null, allowlistConfigured }
-    }
-    return { origin, allowlistConfigured }
-  }
-
-  if (fallback && origin !== fallback) {
-    return { origin: null, allowlistConfigured }
-  }
-
-  return { origin, allowlistConfigured }
-}
+import { getIP } from "@/lib/server/rate-limit"
+import { buildTrustedWebformCorsHeaders, getTrustedWebformOrigin } from "@/lib/server/webforms/public-origin"
+import {
+  createWebformSubmissionCookieValue,
+  createWebformSubmissionToken,
+  getWebformSubmissionCookieName,
+} from "@/lib/server/webforms/submission-token"
+import { getTurnstileConfigError, getTurnstileSiteConfig } from "@/lib/server/webforms/turnstile"
 
 export async function OPTIONS(req: NextRequest) {
-  const { origin, allowlistConfigured } = getAllowedOrigin(req)
-  if (!origin) {
-    return NextResponse.json(
-      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
-      { status: allowlistConfigured ? 403 : 500 }
-    )
+  const trustedOrigin = getTrustedWebformOrigin(req)
+  if (!trustedOrigin.appOrigin) {
+    return NextResponse.json({ error: "APP_URL must be configured for public webforms" }, { status: 500 })
   }
+
+  if (!trustedOrigin.isTrusted) {
+    return NextResponse.json({ error: "Origin not allowed" }, { status: 403 })
+  }
+
   return new NextResponse(null, {
     status: 200,
-    headers: {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-      "Vary": "Origin",
-    },
+    headers: buildTrustedWebformCorsHeaders(trustedOrigin.appOrigin),
   })
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
-  const { origin, allowlistConfigured } = getAllowedOrigin(_req)
-  if (!origin) {
-    return NextResponse.json(
-      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
-      { status: allowlistConfigured ? 403 : 500 }
-    )
+  const trustedOrigin = getTrustedWebformOrigin(req)
+  if (!trustedOrigin.appOrigin) {
+    return NextResponse.json({ error: "APP_URL must be configured for public webforms" }, { status: 500 })
   }
+
+  if (!trustedOrigin.isTrusted) {
+    return NextResponse.json({ error: "Origin not allowed" }, { status: 403 })
+  }
+
+  const turnstileConfigError = getTurnstileConfigError()
+  if (turnstileConfigError) {
+    return NextResponse.json({ error: turnstileConfigError }, { status: 503 })
+  }
+
+  const corsHeaders = buildTrustedWebformCorsHeaders(trustedOrigin.appOrigin)
+  const turnstileConfig = getTurnstileSiteConfig()
 
   const webform = await prisma.webform.findUnique({
     where: { id },
@@ -93,14 +63,15 @@ export async function GET(
   if (!webform || !webform.enabled || webform.deletedAt !== null) {
     return NextResponse.json(
       { error: "Webform not found or disabled" },
-      { 
+      {
         status: 404,
-        headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
+        headers: corsHeaders,
       }
     )
   }
 
-  return NextResponse.json(
+  const cookieValue = createWebformSubmissionCookieValue()
+  const response = NextResponse.json(
     {
       webform: {
         id: webform.id,
@@ -108,14 +79,36 @@ export async function GET(
         fieldsJson: webform.fieldsJson,
         enabled: webform.enabled,
       },
-      submissionToken: createWebformSubmissionToken({
+      verification: {
+        turnstileRequired: turnstileConfig.required,
+        turnstileSiteKey: turnstileConfig.siteKey,
+      },
+      submissionToken: await createWebformSubmissionToken({
         webformId: webform.id,
-        origin,
-        userAgent: _req.headers.get("user-agent"),
+        origin: trustedOrigin.appOrigin,
+        userAgent: req.headers.get("user-agent"),
+        cookieValue,
+        ipAddress: getIP(req),
       }),
     },
     {
-      headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin" }
+      headers: {
+        ...corsHeaders,
+        "Cache-Control": "no-store",
+      },
     }
   )
+
+  const secureCookies = shouldUseSecureCookies(req)
+  response.cookies.set({
+    name: getWebformSubmissionCookieName(webform.id),
+    value: cookieValue,
+    httpOnly: true,
+    secure: secureCookies,
+    sameSite: "strict",
+    path: `/api/public/webforms/${webform.id}`,
+    maxAge: 15 * 60,
+  })
+
+  return response
 }

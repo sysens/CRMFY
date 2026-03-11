@@ -8,6 +8,7 @@
 
 import { redis } from "./redis"
 import { logger } from "./logger"
+import { isIP } from "node:net"
 
 /** Bir xil identifier uchun so‘nggi “allowed” ni ~1s saqlab, Redis chaqiruvlarini kamaytiradi */
 const RATE_LIMIT_PASS_CACHE_MS = 800
@@ -65,12 +66,48 @@ interface RateLimitResult {
 
 type RateLimitErrorStrategy = "allow" | "deny" | "memory-fallback"
 
+function getE2ERateLimitNamespace(): string | null {
+  if (process.env.E2E_TEST_MODE !== "1") {
+    return null
+  }
+
+  const explicitNamespace = process.env.E2E_RATE_LIMIT_NAMESPACE?.trim()
+  if (explicitNamespace) {
+    return explicitNamespace
+  }
+
+  return `pid-${process.pid}`
+}
+
+function buildRateLimitStorageKey(keyPrefix: string, identifier: string): string {
+  const e2eNamespace = getE2ERateLimitNamespace()
+  if (!e2eNamespace) {
+    return `${keyPrefix}:${identifier}`
+  }
+
+  return `${keyPrefix}:e2e:${e2eNamespace}:${identifier}`
+}
+
 export function resolveRateLimitOnError(strategy: RateLimitErrorStrategy): RateLimitErrorStrategy {
   if (process.env.E2E_TEST_MODE === "1" && strategy === "deny") {
     return "memory-fallback"
   }
 
+  if (
+    process.env.NODE_ENV === "production" &&
+    strategy === "memory-fallback" &&
+    process.env.ALLOW_RATE_LIMIT_MEMORY_FALLBACK_IN_PRODUCTION !== "true"
+  ) {
+    return "deny"
+  }
+
   return strategy
+}
+
+function getDefaultRateLimitOnError(): RateLimitErrorStrategy {
+  return resolveRateLimitOnError(
+    process.env.NODE_ENV === "production" ? "deny" : "memory-fallback"
+  )
 }
 
 function checkRateLimitInMemory(
@@ -124,10 +161,11 @@ export async function checkRateLimit(
     windowMs,
     maxRequests,
     keyPrefix = "ratelimit",
-    onError = "memory-fallback",
+    onError = getDefaultRateLimitOnError(),
   } = config
+  const effectiveOnError = resolveRateLimitOnError(onError)
 
-  const key = `${keyPrefix}:${identifier}`
+  const key = buildRateLimitStorageKey(keyPrefix, identifier)
   const now = Date.now()
   const windowStart = Math.floor(now / windowMs) * windowMs
   const windowEnd = windowStart + windowMs
@@ -179,7 +217,7 @@ export async function checkRateLimit(
   } catch (error) {
     logger.error({ err: error, identifier }, "Rate limit check failed")
 
-    if (onError === "deny") {
+    if (effectiveOnError === "deny") {
       return {
         allowed: false,
         remaining: 0,
@@ -188,7 +226,7 @@ export async function checkRateLimit(
       }
     }
 
-    if (onError === "memory-fallback") {
+    if (effectiveOnError === "memory-fallback") {
       return checkRateLimitInMemory(key, windowMs, maxRequests)
     }
 
@@ -211,10 +249,11 @@ export async function checkRateLimitSliding(
     windowMs,
     maxRequests,
     keyPrefix = "ratelimit:sliding",
-    onError = "memory-fallback",
+    onError = getDefaultRateLimitOnError(),
   } = config
+  const effectiveOnError = resolveRateLimitOnError(onError)
 
-  const key = `${keyPrefix}:${identifier}`
+  const key = buildRateLimitStorageKey(keyPrefix, identifier)
   const now = Date.now()
   const windowStart = now - windowMs
   const resetAt = new Date(now + windowMs)
@@ -275,7 +314,7 @@ export async function checkRateLimitSliding(
   } catch (error) {
     logger.error({ err: error, identifier }, "Sliding rate limit check failed")
 
-    if (onError === "deny") {
+    if (effectiveOnError === "deny") {
       return {
         allowed: false,
         remaining: 0,
@@ -284,7 +323,7 @@ export async function checkRateLimitSliding(
       }
     }
 
-    if (onError === "memory-fallback") {
+    if (effectiveOnError === "memory-fallback") {
       return checkRateLimitInMemory(key, windowMs, maxRequests)
     }
 
@@ -327,12 +366,14 @@ export const mediaRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 30, // 30 requests per minute
   keyPrefix: "ratelimit:media",
+  onError: getDefaultRateLimitOnError(),
 })
 
 export const apiRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 100, // 100 requests per minute
   keyPrefix: "ratelimit:api",
+  onError: getDefaultRateLimitOnError(),
 })
 
 export const authRateLimiter = createRateLimiter({
@@ -378,45 +419,125 @@ function readHeaderValue(req: RequestLike, headerName: string): string | null {
   return headerValue ?? null
 }
 
+function normalizeIpCandidate(candidate: string | null | undefined): string | null {
+  if (!candidate) {
+    return null
+  }
+
+  const trimmedCandidate = candidate.trim()
+  if (!trimmedCandidate) {
+    return null
+  }
+
+  if (isIP(trimmedCandidate) > 0) {
+    return trimmedCandidate
+  }
+
+  const bracketMatch = trimmedCandidate.match(/^\[(.+)\](?::\d+)?$/)
+  if (bracketMatch) {
+    const bracketAddress = bracketMatch[1]
+    if (bracketAddress && isIP(bracketAddress) > 0) {
+      return bracketAddress
+    }
+  }
+
+  const hostPortMatch = trimmedCandidate.match(/^([0-9.]+):\d+$/)
+  if (hostPortMatch) {
+    const hostAddress = hostPortMatch[1]
+    if (hostAddress && isIP(hostAddress) > 0) {
+      return hostAddress
+    }
+  }
+
+  return null
+}
+
+function getTrustedForwardedIp(req: RequestLike): string | null {
+  const forwardedHeader = readHeaderValue(req, "forwarded")
+  if (forwardedHeader) {
+    const forwardedSegments = forwardedHeader.split(",")
+    for (const segment of forwardedSegments) {
+      const match = segment.match(/for=(?:"?\[?([^\];",]+)\]?"?)/i)
+      const forwardedIp = normalizeIpCandidate(match?.[1] ?? null)
+      if (forwardedIp) {
+        return forwardedIp
+      }
+    }
+  }
+
+  const cfConnectingIp = normalizeIpCandidate(readHeaderValue(req, "cf-connecting-ip"))
+  if (cfConnectingIp) {
+    return cfConnectingIp
+  }
+
+  const realIp = normalizeIpCandidate(readHeaderValue(req, "x-real-ip"))
+  if (realIp) {
+    return realIp
+  }
+
+  const forwarded = readHeaderValue(req, "x-forwarded-for")
+  if (!forwarded) {
+    return null
+  }
+
+  for (const segment of forwarded.split(",")) {
+    const forwardedIp = normalizeIpCandidate(segment)
+    if (forwardedIp) {
+      return forwardedIp
+    }
+  }
+
+  return null
+}
+
 function shouldTrustProxyHeaders(req: RequestLike): boolean {
   if (process.env.TRUST_PROXY_HEADERS === "true") {
     return true
   }
 
+  if (process.env.TRUST_PROXY_HEADERS === "false") {
+    return false
+  }
+
   if (process.env.NODE_ENV !== "production") {
-    return true
+    return false
   }
 
   const cloudflareRequestId = readHeaderValue(req, "cf-ray")
-  return typeof cloudflareRequestId === "string" && cloudflareRequestId.length > 0
+  if (typeof cloudflareRequestId === "string" && cloudflareRequestId.length > 0) {
+    return true
+  }
+
+  const hasForwardedChain = Boolean(
+    readHeaderValue(req, "forwarded") ||
+      readHeaderValue(req, "x-forwarded-for") ||
+      readHeaderValue(req, "x-real-ip")
+  )
+  const hasProxyMetadata = Boolean(
+    readHeaderValue(req, "x-forwarded-proto") ||
+      readHeaderValue(req, "x-forwarded-host") ||
+      readHeaderValue(req, "via")
+  )
+
+  return hasForwardedChain && hasProxyMetadata
 }
 
 export function getIP(req: RequestLike): string {
-  if (req.ip && req.ip.trim().length > 0) {
-    return req.ip.trim()
+  if (shouldTrustProxyHeaders(req)) {
+    const trustedForwardedIp = getTrustedForwardedIp(req)
+    if (trustedForwardedIp) {
+      return trustedForwardedIp
+    }
   }
 
-  if (req.socket?.remoteAddress && req.socket.remoteAddress.trim().length > 0) {
-    return req.socket.remoteAddress.trim()
+  const requestIp = normalizeIpCandidate(req.ip)
+  if (requestIp) {
+    return requestIp
   }
 
-  if (!shouldTrustProxyHeaders(req)) {
-    return "unknown"
-  }
-
-  const cfConnectingIp = readHeaderValue(req, "cf-connecting-ip")
-  if (cfConnectingIp && cfConnectingIp.trim().length > 0) {
-    return cfConnectingIp.trim()
-  }
-
-  const realIp = readHeaderValue(req, "x-real-ip")
-  if (realIp && realIp.trim().length > 0) {
-    return realIp.trim()
-  }
-
-  const forwarded = readHeaderValue(req, "x-forwarded-for")
-  if (forwarded && forwarded.trim().length > 0) {
-    return forwarded.split(",")[0]?.trim() || "unknown"
+  const remoteAddress = normalizeIpCandidate(req.socket?.remoteAddress)
+  if (remoteAddress) {
+    return remoteAddress
   }
 
   return "unknown"
@@ -447,7 +568,7 @@ interface LegacyRateLimitResult {
 }
 
 export async function rateLimit(options: LegacyRateLimitOptions): Promise<LegacyRateLimitResult> {
-  const { key, limit, windowSeconds = 60, onError = "memory-fallback" } = options
+  const { key, limit, windowSeconds = 60, onError = getDefaultRateLimitOnError() } = options
   
   const result = await checkRateLimit(key, {
     windowMs: windowSeconds * 1000,
@@ -473,7 +594,7 @@ export async function checkApiRateLimit(
   identifier: string,
   limit: number = 100,
   windowSeconds: number = 60,
-  onError: "allow" | "deny" | "memory-fallback" = "memory-fallback"
+  onError: "allow" | "deny" | "memory-fallback" = getDefaultRateLimitOnError()
 ): Promise<RateLimitResult> {
   if (limit === 100 && windowSeconds === 60) {
     return apiRateLimiter(identifier)
@@ -495,6 +616,7 @@ export async function checkExportRateLimit(identifier: string): Promise<RateLimi
     windowMs: 60 * 1000, // 1 minute
     maxRequests: 10, // 10 exports per minute
     keyPrefix: "ratelimit:export",
+    onError: getDefaultRateLimitOnError(),
   })
   return limiter(identifier)
 }

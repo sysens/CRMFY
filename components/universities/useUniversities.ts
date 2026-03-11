@@ -56,6 +56,48 @@ function mapPermissions(
   }
 }
 
+function sortUniversities(universities: University[]): University[] {
+  return [...universities].sort((left, right) => left.name.localeCompare(right.name))
+}
+
+function upsertUniversity(universities: University[], university: University): University[] {
+  const existingIndex = universities.findIndex((item) => item.id === university.id)
+  if (existingIndex === -1) {
+    return sortUniversities([...universities, university])
+  }
+
+  return universities.map((item) => (item.id === university.id ? university : item))
+}
+
+function removeUniversity(universities: University[], universityId: string): University[] {
+  return universities.filter((item) => item.id !== universityId)
+}
+
+function sortProgramDegrees(degrees: ProgramDegreeOption[]): ProgramDegreeOption[] {
+  return [...degrees].sort((left, right) => {
+    if (left.order !== right.order) {
+      return left.order - right.order
+    }
+
+    return left.name.localeCompare(right.name)
+  })
+}
+
+function upsertProgramDegree(
+  degrees: ProgramDegreeOption[],
+  degree: ProgramDegreeOption
+): ProgramDegreeOption[] {
+  const nextDegrees = degrees.some((item) => item.id === degree.id)
+    ? degrees.map((item) => (item.id === degree.id ? degree : item))
+    : [...degrees, degree]
+
+  return sortProgramDegrees(nextDegrees)
+}
+
+function removeProgramDegree(degrees: ProgramDegreeOption[], degreeId: string): ProgramDegreeOption[] {
+  return degrees.filter((item) => item.id !== degreeId)
+}
+
 export function useUniversities() {
   const { confirmAsync } = useConfirmDialog()
   const [universities, setUniversities] = useState<University[]>([])
@@ -146,33 +188,24 @@ export function useUniversities() {
     void hydrate()
   }, [hydrate])
 
-  const refreshUniversities = useCallback(async () => {
-    if (!permissions.canView) return
-
-    try {
-      const [universityList, degreeOptions] = await Promise.all([
-        loadUniversities(),
-        loadProgramDegrees(),
-      ])
-      setError(null)
-      setUniversities(universityList)
-      setProgramDegrees(degreeOptions)
-    } catch (loadError) {
-      const message = getErrorMessage(loadError, "Universitetlarni yangilashda xatolik")
-      setError(message)
-      toast.error(message)
-    }
-  }, [loadProgramDegrees, loadUniversities, permissions.canView])
+  const refreshUniversityById = useCallback(
+    async (universityId: string) => {
+      const data = await api.request<{ university: University }>(`/api/universities/${universityId}`)
+      setUniversities((prev) => upsertUniversity(prev, data.university))
+      return data.university
+    },
+    []
+  )
 
   const handleCreate = useCallback(async (payload: CreateUniversityPayload) => {
     try {
-      await api.request<{ university: University }>('/api/universities', {
+      const data = await api.request<{ university: University }>('/api/universities', {
         method: 'POST',
         body: JSON.stringify(payload),
       })
       setError(null)
+      setUniversities((prev) => upsertUniversity(prev, data.university))
       toast.success("Universitet muvaffaqiyatli qo'shildi")
-      await refreshUniversities()
       return true
     } catch (error) {
       const message = getErrorMessage(error, "Universitetni yaratib bo'lmadi")
@@ -180,18 +213,18 @@ export function useUniversities() {
       toast.error(message)
       return false
     }
-  }, [refreshUniversities])
+  }, [])
 
   const handleUpdate = useCallback(
     async (id: string, payload: UpdateUniversityPayload) => {
       try {
-        await api.request<{ university: University }>(`/api/universities/${id}`, {
+        const data = await api.request<{ university: University }>(`/api/universities/${id}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         })
         setError(null)
+        setUniversities((prev) => upsertUniversity(prev, data.university))
         toast.success('Universitet yangilandi')
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Universitetni yangilab bo'lmadi")
@@ -200,7 +233,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    []
   )
 
   const handleDelete = useCallback(
@@ -219,8 +252,8 @@ export function useUniversities() {
       try {
         await api.request(`/api/universities/${id}`, { method: 'DELETE' })
         setError(null)
+        setUniversities((prev) => removeUniversity(prev, id))
         toast.success("Universitet o'chirildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Universitetni o'chirib bo'lmadi")
@@ -229,7 +262,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversities]
+    [confirmAsync]
   )
 
   const handleAddFaculty = useCallback(
@@ -240,8 +273,8 @@ export function useUniversities() {
           body: JSON.stringify(payload),
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Fakultet qo'shildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Fakultetni qo'shib bo'lmadi")
@@ -250,7 +283,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleUpdateFaculty = useCallback(
@@ -261,8 +294,8 @@ export function useUniversities() {
           body: JSON.stringify(payload),
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success('Fakultet yangilandi')
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Fakultetni yangilab bo'lmadi")
@@ -271,7 +304,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleDeleteFaculty = useCallback(
@@ -292,8 +325,8 @@ export function useUniversities() {
           method: 'DELETE',
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Fakultet o'chirildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Fakultetni o'chirib bo'lmadi")
@@ -302,7 +335,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversities]
+    [confirmAsync, refreshUniversityById]
   )
 
   const handleAddProgram = useCallback(
@@ -313,8 +346,8 @@ export function useUniversities() {
           body: JSON.stringify(payload),
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Dastur qo'shildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
@@ -323,7 +356,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleUpdateProgram = useCallback(
@@ -334,8 +367,8 @@ export function useUniversities() {
           body: JSON.stringify(payload),
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success('Dastur yangilandi')
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
@@ -344,7 +377,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleDeleteProgram = useCallback(
@@ -365,8 +398,8 @@ export function useUniversities() {
           method: 'DELETE',
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Dastur o'chirildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
@@ -375,7 +408,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversities]
+    [confirmAsync, refreshUniversityById]
   )
 
   const handleCreateProgramGroup = useCallback(
@@ -386,8 +419,8 @@ export function useUniversities() {
           body: JSON.stringify(payload),
         })
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Dastur qo'shildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
@@ -396,7 +429,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleUpdateProgramGroup = useCallback(
@@ -414,8 +447,8 @@ export function useUniversities() {
           }
         )
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success('Dastur yangilandi')
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
@@ -424,7 +457,7 @@ export function useUniversities() {
         return false
       }
     },
-    [refreshUniversities]
+    [refreshUniversityById]
   )
 
   const handleDeleteProgramGroup = useCallback(
@@ -453,8 +486,8 @@ export function useUniversities() {
           }
         )
         setError(null)
+        await refreshUniversityById(universityId)
         toast.success("Dastur o'chirildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
@@ -463,7 +496,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversities]
+    [confirmAsync, refreshUniversityById]
   )
 
   const handleCreateProgramDegree = useCallback(
@@ -474,8 +507,8 @@ export function useUniversities() {
           body: JSON.stringify({ name }),
         })
         setError(null)
+        setProgramDegrees((prev) => upsertProgramDegree(prev, data.degree))
         toast.success("Daraja qo'shildi")
-        await refreshUniversities()
         return data.degree
       } catch (error) {
         const message = getErrorMessage(error, "Darajani qo'shib bo'lmadi")
@@ -484,19 +517,32 @@ export function useUniversities() {
         return null
       }
     },
-    [refreshUniversities]
+    []
   )
 
   const handleUpdateProgramDegree = useCallback(
     async (id: string, name: string) => {
       try {
+        const previousDegree = programDegrees.find((item) => item.id === id)
         const data = await api.request<{ degree: ProgramDegreeOption }>(`/api/program-degrees/${id}`, {
           method: 'PATCH',
           body: JSON.stringify({ name }),
         })
         setError(null)
+        setProgramDegrees((prev) => upsertProgramDegree(prev, data.degree))
+        if (previousDegree && previousDegree.name !== data.degree.name) {
+          setUniversities((prev) =>
+            prev.map((university) => ({
+              ...university,
+              programs: university.programs.map((program) =>
+                program.degree === previousDegree.name
+                  ? { ...program, degree: data.degree.name }
+                  : program
+              ),
+            }))
+          )
+        }
         toast.success('Daraja yangilandi')
-        await refreshUniversities()
         return data.degree
       } catch (error) {
         const message = getErrorMessage(error, "Darajani yangilab bo'lmadi")
@@ -505,7 +551,7 @@ export function useUniversities() {
         return null
       }
     },
-    [refreshUniversities]
+    [programDegrees]
   )
 
   const handleDeleteProgramDegree = useCallback(
@@ -526,8 +572,8 @@ export function useUniversities() {
           method: 'DELETE',
         })
         setError(null)
+        setProgramDegrees((prev) => removeProgramDegree(prev, id))
         toast.success("Daraja o'chirildi")
-        await refreshUniversities()
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Darajani o'chirib bo'lmadi")
@@ -536,7 +582,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversities]
+    [confirmAsync]
   )
 
   return {

@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 
 import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 
 interface UseInboxConversationsOptions {
-  unreadOnly: boolean
   includeArchived: boolean
 }
 
@@ -27,12 +26,10 @@ interface ApplyRealtimeMessageInput {
 const CONVERSATION_PAGE_LIMIT = 100
 
 function buildConversationsKey(
-  unreadOnly: boolean,
   includeArchived: boolean,
   includeStatus: boolean
 ): string {
   const params = new URLSearchParams()
-  if (unreadOnly) params.set('unreadOnly', 'true')
   if (includeArchived) params.set('includeArchived', 'true')
   if (!includeStatus) params.set('includeStatus', 'false')
   return `/api/inbox/conversations?${params.toString()}`
@@ -58,33 +55,7 @@ async function fetchConversationPage(url: string): Promise<ConversationsResponse
 }
 
 async function conversationsFetcher(url: string): Promise<ConversationsResponse> {
-  const mergedConversations: Conversation[] = []
-  const seenConversationIds = new Set<string>()
-  let availableProviders: string[] = []
-  let cursor: string | null = null
-
-  for (;;) {
-    const page = await fetchConversationPage(buildPaginatedConversationsUrl(url, cursor))
-    if (availableProviders.length === 0) {
-      availableProviders = page.availableProviders
-    }
-
-    for (const conversation of page.conversations) {
-      if (seenConversationIds.has(conversation.id)) continue
-      seenConversationIds.add(conversation.id)
-      mergedConversations.push(conversation)
-    }
-
-    if (!page.nextCursor) {
-      return {
-        conversations: mergedConversations,
-        nextCursor: null,
-        availableProviders,
-      }
-    }
-
-    cursor = page.nextCursor
-  }
+  return fetchConversationPage(buildPaginatedConversationsUrl(url, null))
 }
 
 function reorderWithConversationOnTop(
@@ -97,16 +68,42 @@ function reorderWithConversationOnTop(
   return next
 }
 
-export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxConversationsOptions) {
+function mergeConversations(
+  existing: Conversation[],
+  incoming: Conversation[]
+): Conversation[] {
+  if (existing.length === 0) {
+    return incoming
+  }
+
+  const seenConversationIds = new Set<string>()
+  const merged: Conversation[] = []
+
+  for (const conversation of incoming) {
+    seenConversationIds.add(conversation.id)
+    merged.push(conversation)
+  }
+
+  for (const conversation of existing) {
+    if (seenConversationIds.has(conversation.id)) {
+      continue
+    }
+    merged.push(conversation)
+  }
+
+  return merged
+}
+
+export function useInboxConversations({ includeArchived }: UseInboxConversationsOptions) {
   const key = useMemo(
-    () => buildConversationsKey(unreadOnly, includeArchived, false),
-    [includeArchived, unreadOnly]
+    () => buildConversationsKey(includeArchived, false),
+    [includeArchived]
   )
+  const [loadingMore, setLoadingMore] = useState(false)
 
   const { data, error, isLoading, mutate } = useSWR<ConversationsResponse>(key, conversationsFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 2000,
-    refreshInterval: 7000,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
   })
@@ -114,14 +111,28 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
 
   const conversations = useMemo(() => data?.conversations ?? [], [data?.conversations])
   const availableProviders = useMemo(() => data?.availableProviders ?? [], [data?.availableProviders])
+  const totalCount = data?.totalCount ?? conversations.length
+  const unreadConversationCount = data?.unreadConversationCount ?? conversations.filter((item) => item.unreadCount > 0).length
 
   const fetchConversations = useCallback(
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
       try {
-        const nextData = await conversationsFetcher(
-          buildConversationsKey(unreadOnly, includeArchived, opts?.includeStatus !== false)
+        const nextPage = await fetchConversationPage(
+          buildPaginatedConversationsUrl(
+            buildConversationsKey(includeArchived, opts?.includeStatus !== false),
+            null
+          )
         )
-        await mutate(nextData, false)
+        await mutate(
+          (prev) => ({
+            conversations: mergeConversations(prev?.conversations ?? [], nextPage.conversations),
+            nextCursor: nextPage.nextCursor,
+            availableProviders: nextPage.availableProviders,
+            totalCount: nextPage.totalCount,
+            unreadConversationCount: nextPage.unreadConversationCount,
+          }),
+          false
+        )
         return { success: true }
       } catch (err) {
         console.warn('[InboxPage] Chatlarni yuklashda xatolik:', err)
@@ -129,8 +140,26 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
         return { success: false }
       }
     },
-    [includeArchived, mutate, unreadOnly]
+    [includeArchived, mutate]
   )
+
+  const refreshFirstPage = useCallback(async () => {
+    try {
+      const page = await fetchConversationPage(buildPaginatedConversationsUrl(key, null))
+      await mutate(
+        (prev) => ({
+          conversations: mergeConversations(prev?.conversations ?? [], page.conversations),
+          nextCursor: page.nextCursor,
+          availableProviders: page.availableProviders,
+          totalCount: page.totalCount,
+          unreadConversationCount: page.unreadConversationCount,
+        }),
+        false
+      )
+    } catch (err) {
+      console.warn('[InboxPage] Chatlar birinchi sahifasini sinxronlashda xatolik:', err)
+    }
+  }, [key, mutate])
 
   useEffect(() => {
     if (!data) return
@@ -139,6 +168,45 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
     hydratedStatusKeyRef.current = key
     void fetchConversations({ silent: true, includeStatus: true })
   }, [data, fetchConversations, key])
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      void refreshFirstPage()
+    }, 7000)
+
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [refreshFirstPage])
+
+  const loadMoreConversations = useCallback(async () => {
+    const cursor = data?.nextCursor ?? null
+    if (!cursor || loadingMore) {
+      return { success: false }
+    }
+
+    setLoadingMore(true)
+    try {
+      const nextPage = await fetchConversationPage(buildPaginatedConversationsUrl(key, cursor))
+      await mutate(
+        (prev) => ({
+          conversations: mergeConversations(prev?.conversations ?? [], nextPage.conversations),
+          nextCursor: nextPage.nextCursor,
+          availableProviders: nextPage.availableProviders,
+          totalCount: nextPage.totalCount,
+          unreadConversationCount: nextPage.unreadConversationCount,
+        }),
+        false
+      )
+      return { success: true }
+    } catch (err) {
+      console.warn('[InboxPage] Qo‘shimcha chatlarni yuklashda xatolik:', err)
+      toast.error("Qo'shimcha chatlarni yuklashda xatolik")
+      return { success: false }
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [data?.nextCursor, key, loadingMore, mutate])
 
   const updateConversation = useCallback(
     (id: string, update: Partial<Conversation>) => {
@@ -244,9 +312,14 @@ export function useInboxConversations({ unreadOnly, includeArchived }: UseInboxC
   return {
     conversations,
     availableProviders,
+    totalCount,
+    unreadConversationCount,
+    hasMoreConversations: (data?.nextCursor ?? null) !== null,
+    loadingMoreConversations: loadingMore,
     // Loader faqat birinchi ochilganda ko'rinadi, background sync paytida emas.
     loading: !data && !error && isLoading,
     fetchConversations,
+    loadMoreConversations,
     updateConversation,
     applyRealtimeMessage,
     removeConversation,

@@ -9,6 +9,9 @@ loadEnvConfig(process.cwd());
  */
 const isSmokeRun = process.env.PLAYWRIGHT_SMOKE === '1';
 const runCrossBrowser = process.env.CI === 'true' && process.env.PLAYWRIGHT_CROSS_BROWSER === '1';
+const defaultE2EDistDir =
+  process.env.NEXT_DIST_DIR ||
+  `.next-e2e-${process.env.GITHUB_RUN_ID || 'local'}-${process.pid}`;
 const defaultDatabaseUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public';
 const defaultRedisUrl = 'redis://127.0.0.1:6379';
 const defaultSecrets = {
@@ -28,7 +31,7 @@ const defaultSecrets = {
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'Anonymed1@',
   E2E_TEST_MODE: '1',
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
-  NEXT_DIST_DIR: '.next-e2e',
+  NEXT_DIST_DIR: defaultE2EDistDir,
 };
 
 const webServerEnv = {

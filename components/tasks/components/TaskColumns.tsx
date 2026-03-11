@@ -100,6 +100,14 @@ function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
   )
 }
 
+interface StaticColumnBodyProps {
+  children: React.ReactNode
+}
+
+function StaticColumnBody({ children }: StaticColumnBodyProps) {
+  return <div className="min-h-[100px] flex-1 overflow-y-auto px-2 pb-4">{children}</div>
+}
+
 interface ColumnProps {
   column: TaskColumn
   onCompleteToggle: (task: Task, nextDone: boolean) => void
@@ -207,6 +215,7 @@ export function TaskColumns({
   onLoadColumns,
 }: TaskColumnsProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
+  const hasDraggableTasks = columns.some((column) => column.tasks.length > 0)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -312,6 +321,34 @@ export function TaskColumns({
     sideEffects: defaultDropAnimationSideEffects({
       styles: { active: { opacity: '0.3' } },
     }),
+  }
+
+  if (!hasDraggableTasks) {
+    return (
+      <div className="flex-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/20">
+        <div className="flex h-full min-w-max gap-4 p-4">
+          {columns.map((column) => (
+            <Card key={column.id} className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 p-0 shadow-sm xl:w-[350px]">
+              <CardHeader className={cn('flex items-center justify-center py-2', column.accentColor)}>
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle className="text-xs font-semibold uppercase tracking-[0.18em] text-foreground/90">
+                    {column.title}
+                  </CardTitle>
+                  <Badge variant="secondary">0 ta</Badge>
+                </div>
+              </CardHeader>
+              <StaticColumnBody>
+                <CardContent className="p-3 pt-3">
+                  <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-8 text-center text-sm text-muted-foreground">
+                    Bu ustunda hali vazifa yo&apos;q.
+                  </div>
+                </CardContent>
+              </StaticColumnBody>
+            </Card>
+          ))}
+        </div>
+      </div>
+    )
   }
 
   return (

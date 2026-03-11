@@ -257,25 +257,20 @@ export default function WorkflowBuilder() {
     setSaving(true)
     try {
       const normalizedNodes = synchronizeNextNodes(nodes)
-      if (editingWorkflow) {
-        await api.request(`/api/workflows?id=${editingWorkflow.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: form.name,
-            description: form.description || null,
-            trigger: { type: form.triggerType },
-          }),
-        })
-
-        await api.request(`/api/workflows?id=${editingWorkflow.id}&action=nodes`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nodes: normalizedNodes }),
-        })
-        
-        toast.success('Workflow yangilandi')
-      } else {
+        if (editingWorkflow) {
+          await api.request(`/api/workflows?id=${editingWorkflow.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: form.name,
+              description: form.description || null,
+              trigger: { type: form.triggerType },
+              nodes: normalizedNodes,
+            }),
+          })
+          
+          toast.success('Workflow yangilandi')
+        } else {
         await api.request('/api/workflows', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

@@ -1,11 +1,12 @@
 'use client'
 
 import React from 'react'
-import { MessageCircle } from 'lucide-react'
+import { Loader2, MessageCircle } from 'lucide-react'
 import { ConversationItem, ConversationListHeader, ConversationSearchBar, ConversationFilterTabs } from '@/components/inbox'
 import type { Conversation } from '@/lib/types/inbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
 
 export interface ContactStatusMap {
   isOnline: boolean
@@ -16,6 +17,8 @@ export interface ConversationsSidebarProps {
   conversations: Conversation[]
   totalCount: number
   unreadCount: number
+  hasMoreConversations: boolean
+  loadingMoreConversations: boolean
   selectedId: string | null
   loading: boolean
   searchQuery: string
@@ -30,6 +33,7 @@ export interface ConversationsSidebarProps {
   onShowUnread: () => void
   onShowArchived: () => void
   onRefresh: () => void
+  onLoadMoreConversations: () => void
   onAction: (id: string, action: 'archive' | 'unarchive' | 'delete' | 'block') => void
   /** Real-time status by externalChatId (Telegram user id) */
   contactStatusByExternalId?: Record<string, ContactStatusMap>
@@ -39,6 +43,8 @@ export function ConversationsSidebar({
   conversations,
   totalCount,
   unreadCount,
+  hasMoreConversations,
+  loadingMoreConversations,
   selectedId,
   loading,
   searchQuery,
@@ -53,6 +59,7 @@ export function ConversationsSidebar({
   onShowUnread,
   onShowArchived,
   onRefresh,
+  onLoadMoreConversations,
   onAction,
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
@@ -99,6 +106,20 @@ export function ConversationsSidebar({
                 />
               ))
             )}
+            {hasMoreConversations ? (
+              <div className="px-1 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 w-full rounded-md"
+                  onClick={onLoadMoreConversations}
+                  disabled={loadingMoreConversations}
+                >
+                  {loadingMoreConversations ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Ko&apos;proq yuklash
+                </Button>
+              </div>
+            ) : null}
           </div>
         </ScrollArea>
       </div>

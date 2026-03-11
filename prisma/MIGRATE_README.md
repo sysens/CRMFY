@@ -12,7 +12,13 @@ Shunga mos ravishda Prisma migrationlar faqat shu yerda saqlanadi:
 prisma/schema/migrations
 ```
 
-`prisma/migrations` ichidagi fayllar legacy tarixiy qoldiq. Kundalik ishda ulardan foydalanilmaydi.
+Legacy tarixiy migratsiyalar alohida saqlanadi:
+
+```text
+.archive/prisma-migration-archive
+```
+
+Kundalik ishda Prisma faqat `prisma/schema/migrations` daraxtidan foydalanadi.
 
 ## Asosiy qoida
 

@@ -157,122 +157,16 @@ function requireAppUrl() {
 
 function generateEmbedSnippet(webformId: string): string {
   const appUrl = requireAppUrl()
-  return `<!-- CRM Webform Embed -->
-<div id="crm-webform-${webformId}"></div>
-<script>
-(function() {
-  var formId = "${webformId}";
-  var baseUrl = "${appUrl}";
-  var container = document.getElementById("crm-webform-" + formId);
-  if (!container) return;
-
-  function renderStatus(message, type) {
-    var status = document.createElement("div");
-    status.style.cssText = "margin-top:12px;padding:10px 12px;border-radius:10px;font-size:14px;line-height:1.4;";
-    if (type === "success") {
-      status.style.background = "#ecfdf3";
-      status.style.border = "1px solid #86efac";
-      status.style.color = "#166534";
-    } else {
-      status.style.background = "#fef2f2";
-      status.style.border = "1px solid #fca5a5";
-      status.style.color = "#991b1b";
-    }
-    status.textContent = message;
-    return status;
-  }
-  
-  fetch(baseUrl + "/api/public/webforms/" + formId)
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      if (!data.webform || !data.submissionToken) return;
-      var submissionToken = data.submissionToken;
-      var form = document.createElement("form");
-      form.style.cssText = "max-width:400px;font-family:system-ui;";
-      var submitStatus = null;
-      
-        data.webform.fieldsJson.forEach(function(field) {
-          var wrapper = document.createElement("div");
-          wrapper.style.marginBottom = "12px";
-          
-          var label = document.createElement("label");
-          label.textContent = field.label + (field.required ? " *" : "");
-          label.style.cssText = "display:block;margin-bottom:4px;font-weight:500;";
-          wrapper.appendChild(label);
-          
-          var input;
-          if (field.type === "textarea") {
-            input = document.createElement("textarea");
-            input.rows = 3;
-          } else {
-            input = document.createElement("input");
-            input.type = field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text";
-          }
-          input.name = field.key;
-          input.required = field.required || false;
-          input.style.cssText = "width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;box-sizing:border-box;";
-          wrapper.appendChild(input);
-          form.appendChild(wrapper);
-        });
-
-        // Spam protection (Honeypot)
-        var hp = document.createElement("input");
-        hp.type = "text";
-        hp.name = "_hp_";
-        hp.style.display = "none";
-        hp.tabIndex = -1;
-        hp.autocomplete = "off";
-        form.appendChild(hp);
-        
-        var btn = document.createElement("button");
-      btn.type = "submit";
-      btn.textContent = "Submit";
-      btn.style.cssText = "background:#2563eb;color:white;padding:10px 20px;border:none;border-radius:4px;cursor:pointer;";
-      form.appendChild(btn);
-      
-      form.addEventListener("submit", function(e) {
-        e.preventDefault();
-        var formData = new FormData(form);
-        var payload = {};
-        formData.forEach(function(v, k) { payload[k] = v; });
-        if (submitStatus) {
-          submitStatus.remove();
-          submitStatus = null;
-        }
-        btn.disabled = true;
-        btn.style.opacity = "0.7";
-        btn.textContent = "Yuborilmoqda...";
-        
-        fetch(baseUrl + "/api/public/webforms/" + formId + "/submit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.assign({}, payload, { _wfToken: submissionToken }))
-        })
-        .then(function(r) { return r.json(); })
-          .then(function(result) {
-            if (result.success) {
-              container.innerHTML = "";
-              container.appendChild(renderStatus("Thank you! We will be in touch soon.", "success"));
-            } else {
-              submitStatus = renderStatus(result.error || "Submission failed", "error");
-              form.appendChild(submitStatus);
-            }
-          })
-        .catch(function() {
-          submitStatus = renderStatus("Network error", "error");
-          form.appendChild(submitStatus);
-        })
-        .finally(function() {
-          btn.disabled = false;
-          btn.style.opacity = "1";
-          btn.textContent = "Submit";
-        });
-      });
-      
-      container.appendChild(form);
-    });
-})();
-</script>`
+  return `<!-- CRMFY Secure Webform Embed -->
+<div style="width:100%;max-width:100%;overflow:hidden;border:0;border-radius:12px">
+  <iframe
+    src="${appUrl}/webforms/${webformId}"
+    title="CRMFY Webform"
+    loading="lazy"
+    referrerpolicy="strict-origin-when-cross-origin"
+    style="width:100%;min-height:560px;border:0;display:block;background:transparent"
+  ></iframe>
+</div>`
 }
 
 function generateIframeSnippet(webformId: string): string {

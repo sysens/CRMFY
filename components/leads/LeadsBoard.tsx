@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useMemo, useState, useCallback, Suspense } from 'react'
+import React, { useEffect, useMemo, useState, useCallback, Suspense, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Plus, Search, Download, Loader2, MoreVertical } from 'lucide-react'
 import {
@@ -17,6 +17,7 @@ import {
   useDroppable,
   defaultDropAnimationSideEffects,
   type DropAnimation,
+  type DragCancelEvent,
 } from '@dnd-kit/core'
 import {
   arrayMove,
@@ -140,6 +141,8 @@ const LeadsBoardInner = () => {
   const [deletingStageId, setDeletingStageId] = useState<string | null>(null)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const [dndKey, setDndKey] = useState(0)
+  const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
+  const columnsRef = useRef<LeadColumn[]>([])
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -192,6 +195,10 @@ const LeadsBoardInner = () => {
   useEffect(() => {
     fetchBoard()
   }, [fetchBoard])
+
+  useEffect(() => {
+    columnsRef.current = columns
+  }, [columns])
 
   const handleCreateLeadStage = useCallback(async () => {
     setEditingStage(null)
@@ -297,9 +304,10 @@ const LeadsBoardInner = () => {
   }, [columns, searchQuery])
 
   const findColumnId = (id: string) => {
+    const currentColumns = columnsRef.current
     return (
-      columns.find((col) => col.leads.some((l) => l.id === id))?.id ||
-      columns.find((col) => col.id === id)?.id
+      currentColumns.find((col) => col.leads.some((l) => l.id === id))?.id ||
+      currentColumns.find((col) => col.id === id)?.id
     )
   }
 
@@ -307,9 +315,30 @@ const LeadsBoardInner = () => {
     const lead = leadsById.get(String(event.active.id))
     if (lead) {
       setActiveLead(lead)
+      dragColumnsSnapshotRef.current = columns.map((column) => ({
+        ...column,
+        leads: [...column.leads],
+      }))
       setDragSourceColumnId(findColumnId(String(event.active.id)) || null)
     }
   }
+
+  const restoreDragSnapshot = useCallback(() => {
+    const snapshot = dragColumnsSnapshotRef.current
+    if (!snapshot) return
+    setColumns(
+      snapshot.map((column) => ({
+        ...column,
+        leads: [...column.leads],
+      }))
+    )
+  }, [])
+
+  const cleanupDragState = useCallback(() => {
+    setActiveLead(null)
+    setDragSourceColumnId(null)
+    dragColumnsSnapshotRef.current = null
+  }, [])
 
   const handleDragOver = (event: DragOverEvent) => {
     const { active, over } = event
@@ -349,8 +378,46 @@ const LeadsBoardInner = () => {
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event
     const activeId = String(active.id)
+    const overId = over ? String(over.id) : null
     const overColumnId = over ? findColumnId(String(over.id)) : null
     const sourceColumnId = dragSourceColumnId
+    const restoreSnapshotWithReorder = () => {
+      const snapshot = dragColumnsSnapshotRef.current
+      if (!snapshot || !sourceColumnId) {
+        restoreDragSnapshot()
+        return
+      }
+
+      const snapshotSourceColumn = snapshot.find((column) => column.id === sourceColumnId)
+      if (!snapshotSourceColumn) {
+        restoreDragSnapshot()
+        return
+      }
+
+      const activeIndex = snapshotSourceColumn.leads.findIndex((lead) => lead.id === activeId)
+      const overIndex = overId
+        ? snapshotSourceColumn.leads.findIndex((lead) => lead.id === overId)
+        : -1
+
+      if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) {
+        restoreDragSnapshot()
+        return
+      }
+
+      setColumns(
+        snapshot.map((column) =>
+          column.id === sourceColumnId
+            ? {
+                ...column,
+                leads: arrayMove(snapshotSourceColumn.leads, activeIndex, overIndex),
+              }
+            : {
+                ...column,
+                leads: [...column.leads],
+              }
+        )
+      )
+    }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
       try {
@@ -363,28 +430,21 @@ const LeadsBoardInner = () => {
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         toast.error('Xatolik yuz berdi')
+        restoreDragSnapshot()
         await fetchBoard()
       }
-    } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId && over) {
-      const activeColIndex = columns.findIndex((col) => col.id === sourceColumnId)
-      const activeItems = columns[activeColIndex]?.leads ?? []
-      const activeIndex = activeItems.findIndex((i) => i.id === activeId)
-      const overIndex = activeItems.findIndex((i) => i.id === String(over.id))
-
-      if (activeIndex !== overIndex && activeIndex >= 0 && overIndex >= 0) {
-        setColumns((prev) => {
-          const newCols = [...prev]
-          newCols[activeColIndex] = {
-            ...newCols[activeColIndex],
-            leads: arrayMove(activeItems, activeIndex, overIndex),
-          }
-          return newCols
-        })
-      }
+    } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
+      restoreSnapshotWithReorder()
+    } else if (sourceColumnId) {
+      restoreDragSnapshot()
     }
 
-    setActiveLead(null)
-    setDragSourceColumnId(null)
+    cleanupDragState()
+  }
+
+  const handleDragCancel = (_event: DragCancelEvent) => {
+    restoreDragSnapshot()
+    cleanupDragState()
   }
 
   const handleExportLeads = useCallback(() => {
@@ -489,6 +549,7 @@ const LeadsBoardInner = () => {
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
         >
           <div className="flex h-full overflow-hidden bg-muted/15">
             <div className="flex-1 overflow-x-auto overflow-y-hidden">

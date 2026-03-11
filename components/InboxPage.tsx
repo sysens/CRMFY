@@ -113,12 +113,17 @@ export function InboxPage() {
   const {
     conversations,
     availableProviders,
+    totalCount,
+    unreadConversationCount,
+    hasMoreConversations,
+    loadingMoreConversations,
     loading: conversationsLoading,
     fetchConversations,
+    loadMoreConversations,
     updateConversation,
     applyRealtimeMessage,
     removeConversation,
-  } = useInboxConversations({ unreadOnly, includeArchived: showArchived })
+  } = useInboxConversations({ includeArchived: showArchived })
 
   const {
     messages,
@@ -179,7 +184,7 @@ export function InboxPage() {
   }, [availableSourceOptions, sourceFilter])
 
   const searchableConversations = useMemo(() => {
-    return conversations.filter((item) => {
+    const matchesFilters = (item: Conversation) => {
       if (sourceFilter !== 'all') {
         const provider = item.channel?.provider?.trim().toLowerCase() ?? ''
         if (provider !== sourceFilter) return false
@@ -188,10 +193,22 @@ export function InboxPage() {
       const deal = (item.deal?.title || '').toLowerCase()
       const query = searchQuery.toLowerCase()
       return name.includes(query) || deal.includes(query)
-    })
-  }, [conversations, searchQuery, sourceFilter])
+    }
 
-  const unreadConversationCount = useMemo(
+    const nextConversations = conversations.filter(matchesFilters)
+    if (
+      selectedConversationSnapshot &&
+      selectedConversationSnapshot.id === selectedId &&
+      !nextConversations.some((item) => item.id === selectedConversationSnapshot.id) &&
+      matchesFilters(selectedConversationSnapshot)
+    ) {
+      return [selectedConversationSnapshot, ...nextConversations]
+    }
+
+    return nextConversations
+  }, [conversations, searchQuery, selectedConversationSnapshot, selectedId, sourceFilter])
+
+  const filteredUnreadConversationCount = useMemo(
     () => searchableConversations.filter((item) => item.unreadCount > 0).length,
     [searchableConversations]
   )
@@ -463,27 +480,33 @@ export function InboxPage() {
 
   useEffect(() => {
     if (selectedId) {
+      let cancelled = false
+      const selectedConversationId = selectedId
       const conv = conversationsRef.current.find((item) => item.id === selectedId)
       const useCache = !!conv && (conv.unreadCount ?? 0) === 0
       void fetchMessagesRef.current(selectedId, { useCache }).then(async () => {
+        if (cancelled || selectedIdRef.current !== selectedConversationId) {
+          return
+        }
+
         if (!conv || (conv.unreadCount ?? 0) <= 0) {
-          updateConversationRef.current(selectedId, { unreadCount: 0 })
+          updateConversationRef.current(selectedConversationId, { unreadCount: 0 })
           window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
           void globalMutate(INBOX_UNREAD_KEY)
           return
         }
 
         try {
-          const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/read`, {
+          const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedConversationId}/read`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ lastMessageAt: conv.lastMessageAt ?? null }),
           })
-          if (!res.ok) return
+          if (!res.ok || cancelled || selectedIdRef.current !== selectedConversationId) return
 
           const data = (await res.json().catch(() => ({}))) as { unreadCount?: number }
           const unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0
-          updateConversationRef.current(selectedId, { unreadCount })
+          updateConversationRef.current(selectedConversationId, { unreadCount })
 
           if (unreadCount === 0) {
             window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
@@ -493,6 +516,10 @@ export function InboxPage() {
           // ignore transient read-sync failures
         }
       })
+
+      return () => {
+        cancelled = true
+      }
     } else {
       clearMessagesRef.current()
     }
@@ -701,8 +728,10 @@ export function InboxPage() {
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}
-                totalCount={searchableConversations.length}
-                unreadCount={unreadConversationCount}
+                totalCount={searchQuery || sourceFilter !== 'all' ? searchableConversations.length : totalCount}
+                unreadCount={searchQuery || sourceFilter !== 'all' ? filteredUnreadConversationCount : unreadConversationCount}
+                hasMoreConversations={hasMoreConversations}
+                loadingMoreConversations={loadingMoreConversations}
                 selectedId={selectedId}
                 loading={manualRefreshing || conversationsLoading}
                 searchQuery={searchQuery}
@@ -717,6 +746,9 @@ export function InboxPage() {
                 onShowUnread={handleShowUnreadConversations}
                 onShowArchived={handleShowArchivedConversations}
                 onRefresh={handleManualRefresh}
+                onLoadMoreConversations={() => {
+                  void loadMoreConversations()
+                }}
                 onAction={handleConversationAction}
                 contactStatusByExternalId={userStatusMap}
               />

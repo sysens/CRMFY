@@ -80,16 +80,13 @@ const workflowUpdateSchema = z.object({
     config: workflowJsonObjectSchema.optional(),
   }).optional(),
   isActive: z.boolean().optional(),
-})
-
-const nodesUpdateSchema = z.object({
   nodes: z.array(z.object({
     id: z.string().min(1).max(120),
     type: z.enum(WORKFLOW_NODE_TYPES),
     config: workflowJsonObjectSchema,
     position: z.object({ x: z.number().finite(), y: z.number().finite() }),
     nextNodes: z.array(z.string().min(1).max(120)).max(20).default([]),
-  })).max(50),
+  })).max(50).optional(),
 })
 
 type WorkflowNodeInput = {
@@ -322,7 +319,6 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
-  const action = url.searchParams.get("action")
 
   if (!id) return badRequest("Workflow ID required")
 
@@ -334,48 +330,19 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   })
   if (!existing) return notFound("Workflow not found")
 
-  if (action === "nodes") {
-    const parsed = nodesUpdateSchema.safeParse(await req.json().catch(() => null))
-    if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
-    }
-
-    const nodeValidationError = validateWorkflowNodes(parsed.data.nodes, existing.isActive)
-    if (nodeValidationError) {
-      return badRequest(nodeValidationError)
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.workflowNode.deleteMany({ where: { workflowId: id } })
-
-      if (parsed.data.nodes.length) {
-        await tx.workflowNode.createMany({
-          data: parsed.data.nodes.map(node => ({
-            id: node.id,
-            workflowId: id,
-            type: node.type,
-            config: node.config as Prisma.InputJsonValue,
-            position: node.position as Prisma.InputJsonValue,
-            nextNodes: node.nextNodes,
-          })),
-        })
-      }
-    })
-
-    const workflow = await prisma.workflow.findUnique({
-      where: { id },
-      include: { nodes: true },
-    })
-
-    return jsonSuccess({ workflow })
-  }
-
   const parsed = workflowUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
-  if (parsed.data.isActive === true) {
+  const effectiveIsActive = parsed.data.isActive ?? existing.isActive
+
+  if (parsed.data.nodes) {
+    const nodeValidationError = validateWorkflowNodes(parsed.data.nodes, effectiveIsActive)
+    if (nodeValidationError) {
+      return badRequest(nodeValidationError)
+    }
+  } else if (parsed.data.isActive === true) {
     const existingNodes = await prisma.workflowNode.findMany({
       where: { workflowId: id },
       select: {
@@ -402,15 +369,38 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     }
   }
 
-  const workflow = await prisma.workflow.update({
-    where: { id },
-    data: {
-      name: parsed.data.name,
-      description: parsed.data.description,
-      trigger: parsed.data.trigger as Prisma.InputJsonValue,
-      isActive: parsed.data.isActive,
-    },
-    include: { nodes: true },
+  const workflow = await prisma.$transaction(async (tx) => {
+    await tx.workflow.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        description: parsed.data.description,
+        trigger: parsed.data.trigger as Prisma.InputJsonValue,
+        isActive: parsed.data.isActive,
+      },
+    })
+
+    if (parsed.data.nodes) {
+      await tx.workflowNode.deleteMany({ where: { workflowId: id } })
+
+      if (parsed.data.nodes.length > 0) {
+        await tx.workflowNode.createMany({
+          data: parsed.data.nodes.map((node) => ({
+            id: node.id,
+            workflowId: id,
+            type: node.type,
+            config: node.config as Prisma.InputJsonValue,
+            position: node.position as Prisma.InputJsonValue,
+            nextNodes: node.nextNodes,
+          })),
+        })
+      }
+    }
+
+    return tx.workflow.findUnique({
+      where: { id },
+      include: { nodes: true },
+    })
   })
 
   return jsonSuccess({ workflow })

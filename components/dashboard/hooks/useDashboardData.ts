@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import useSWR, { type SWRConfiguration } from 'swr'
 import type { DashboardStatsResponse } from '@/components/dashboard/types'
 
@@ -86,7 +86,7 @@ export function useDashboardData(filters: DashboardFilters) {
     }, waitMs)
   }
 
-  const { data, error, isLoading, isValidating, mutate } = useSWR<
+  const { data, isLoading, isValidating, mutate } = useSWR<
     DashboardStatsResponse,
     DashboardFetchError
   >(
@@ -106,26 +106,6 @@ export function useDashboardData(filters: DashboardFilters) {
       onErrorRetry,
     }
   )
-
-  useEffect(() => {
-    if (error) {
-      if (error.status === 429) {
-        console.warn('Dashboard stats rate limited, retrying later', {
-          retryAfter: error.retryAfter,
-        })
-        return
-      }
-      console.error('Failed to fetch dashboard stats:', error)
-    }
-  }, [error])
-
-  useEffect(() => {
-    if (!key) {
-      return
-    }
-
-    void mutate()
-  }, [key, mutate])
 
   return {
     stats: data ?? null,

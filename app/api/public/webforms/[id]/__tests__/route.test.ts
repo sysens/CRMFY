@@ -19,6 +19,14 @@ vi.mock('@/lib/server/db', () => ({
   },
 }))
 
+vi.mock('@/lib/server/webforms/turnstile', () => ({
+  getTurnstileConfigError: vi.fn(() => null),
+  getTurnstileSiteConfig: vi.fn(() => ({
+    required: false,
+    siteKey: null,
+  })),
+}))
+
 describe('GET /api/public/webforms/[id]', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -56,6 +64,7 @@ describe('GET /api/public/webforms/[id]', () => {
 
     const res = await GET(req, { params: Promise.resolve({ id: 'wf_2' }) })
     const data = await res.json()
+    const setCookieHeader = res.headers.get('set-cookie')
 
     expect(res.status).toBe(200)
     expect(data.webform).toEqual({
@@ -64,5 +73,36 @@ describe('GET /api/public/webforms/[id]', () => {
       fieldsJson: [{ key: 'name', label: 'Name', type: 'text', required: true }],
       enabled: true,
     })
+    expect(typeof data.submissionToken).toBe('string')
+    expect(setCookieHeader).toContain('wf_submit_wf_2=')
+  })
+
+  it('rejects requests from external origins', async () => {
+    const req = new NextRequest('http://localhost:3000/api/public/webforms/wf_3', {
+      headers: { origin: 'https://evil.example' },
+    })
+
+    const res = await GET(req, { params: Promise.resolve({ id: 'wf_3' }) })
+
+    expect(res.status).toBe(403)
+    expect(findUnique).not.toHaveBeenCalled()
+  })
+
+  it('accepts same-origin requests resolved from referer', async () => {
+    findUnique.mockResolvedValue({
+      id: 'wf_4',
+      name: 'Referer form',
+      fieldsJson: [],
+      enabled: true,
+      deletedAt: null,
+    })
+
+    const req = new NextRequest('http://localhost:3000/api/public/webforms/wf_4', {
+      headers: { referer: 'http://localhost:3000/webforms/wf_4' },
+    })
+
+    const res = await GET(req, { params: Promise.resolve({ id: 'wf_4' }) })
+
+    expect(res.status).toBe(200)
   })
 })

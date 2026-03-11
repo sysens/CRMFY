@@ -105,13 +105,14 @@ function DealsBoardInner() {
         onCreateDeal={handleCreateDeal}
       />
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCorners}
-        onDragStart={dragDrop.handleDragStart}
-        onDragOver={dragDrop.handleDragOver}
-        onDragEnd={dragDrop.handleDragEnd}
-      >
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={dragDrop.handleDragStart}
+          onDragOver={dragDrop.handleDragOver}
+          onDragEnd={dragDrop.handleDragEnd}
+          onDragCancel={dragDrop.handleDragCancel}
+        >
         <div className="relative flex flex-1 overflow-hidden bg-background">
           <div className="relative flex-1 overflow-x-auto">
             <div className="flex h-full min-w-max gap-3 px-3 py-3 md:px-4">

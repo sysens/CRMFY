@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
+import Script from 'next/script'
 
 type WebformField = {
   key: string
@@ -17,6 +18,10 @@ type WebformResponse = {
     fieldsJson: WebformField[]
     enabled: boolean
   }
+  verification?: {
+    turnstileRequired: boolean
+    turnstileSiteKey: string | null
+  }
   submissionToken?: string
   error?: string
 }
@@ -26,12 +31,38 @@ type SubmissionResponse = {
   error?: string
 }
 
+interface TurnstileRenderOptions {
+  sitekey: string
+  action: string
+  cData: string
+  callback: (token: string) => void
+  'expired-callback': () => void
+  'error-callback': () => void
+}
+
+interface TurnstileApi {
+  render(container: HTMLElement, options: TurnstileRenderOptions): string
+  reset(widgetId?: string): void
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi
+  }
+}
+
 export default function PublicWebformPage() {
   const params = useParams<{ id: string }>()
   const formId = typeof params?.id === 'string' ? params.id : ''
   const [webform, setWebform] = useState<WebformResponse['webform']>()
+  const [turnstileRequired, setTurnstileRequired] = useState(false)
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null)
+  const [turnstileScriptReady, setTurnstileScriptReady] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileWidgetId, setTurnstileWidgetId] = useState<string | null>(null)
   const [submissionToken, setSubmissionToken] = useState<string>("")
   const [values, setValues] = useState<Record<string, string>>({})
+  const [honeypotValue, setHoneypotValue] = useState('')
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,6 +75,7 @@ export default function PublicWebformPage() {
       try {
         const response = await fetch(`/api/public/webforms/${formId}`, {
           cache: 'no-store',
+          credentials: 'same-origin',
         })
         const payload = (await response.json().catch(() => ({}))) as WebformResponse
 
@@ -57,6 +89,8 @@ export default function PublicWebformPage() {
         }
 
         setWebform(payload.webform)
+        setTurnstileRequired(Boolean(payload.verification?.turnstileRequired))
+        setTurnstileSiteKey(payload.verification?.turnstileSiteKey ?? null)
         setSubmissionToken(payload.submissionToken ?? "")
       } catch {
         if (active) {
@@ -86,22 +120,52 @@ export default function PublicWebformPage() {
 
   const fields = useMemo(() => webform?.fieldsJson ?? [], [webform?.fieldsJson])
 
+  useEffect(() => {
+    if (!turnstileRequired || !turnstileSiteKey || !turnstileScriptReady) {
+      return
+    }
+
+    const widgetContainer = document.getElementById('webform-turnstile')
+    if (!widgetContainer || turnstileWidgetId || !window.turnstile) {
+      return
+    }
+
+    const widgetId = window.turnstile.render(widgetContainer, {
+      sitekey: turnstileSiteKey,
+      action: 'webform_submit',
+      cData: formId,
+      callback: (token) => setTurnstileToken(token),
+      'expired-callback': () => setTurnstileToken(''),
+      'error-callback': () => setTurnstileToken(''),
+    })
+
+    setTurnstileWidgetId(widgetId)
+  }, [formId, turnstileRequired, turnstileScriptReady, turnstileSiteKey, turnstileWidgetId])
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitting(true)
     setError(null)
     setSuccess(null)
 
+    if (turnstileRequired && !turnstileToken) {
+      setSubmitting(false)
+      setError('Human verification kerak')
+      return
+    }
+
     try {
       const response = await fetch(`/api/public/webforms/${formId}/submit`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'X-Webform-Submit-Token': submissionToken,
         },
+        credentials: 'same-origin',
         body: JSON.stringify({
           ...values,
-          _hp_: '',
-          _wfToken: submissionToken,
+          turnstileToken,
+          _hp_: honeypotValue,
         }),
       })
       const payload = (await response.json().catch(() => ({}))) as SubmissionResponse
@@ -113,6 +177,11 @@ export default function PublicWebformPage() {
 
       setSuccess('Rahmat. So‘rovingiz yuborildi.')
       setValues({})
+      setHoneypotValue('')
+      setTurnstileToken('')
+      if (turnstileWidgetId && window.turnstile) {
+        window.turnstile.reset(turnstileWidgetId)
+      }
     } catch {
       setError("Tarmoq xatosi yuz berdi")
     } finally {
@@ -122,6 +191,13 @@ export default function PublicWebformPage() {
 
   return (
     <main className="min-h-screen bg-background px-4 py-8 text-foreground">
+      {turnstileRequired && turnstileSiteKey ? (
+        <Script
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+          strategy="afterInteractive"
+          onLoad={() => setTurnstileScriptReady(true)}
+        />
+      ) : null}
       <div className="mx-auto w-full max-w-xl">
         <section className="rounded-xl border bg-card shadow-sm">
           <header className="border-b px-6 py-5">
@@ -154,6 +230,18 @@ export default function PublicWebformPage() {
               </div>
             ) : webform ? (
               <form className="space-y-4" onSubmit={handleSubmit}>
+                <div className="absolute left-[-10000px] top-auto h-px w-px overflow-hidden" aria-hidden="true">
+                  <label htmlFor="_hp_">Sahifa maydoni</label>
+                  <input
+                    id="_hp_"
+                    name="_hp_"
+                    type="text"
+                    autoComplete="off"
+                    tabIndex={-1}
+                    value={honeypotValue}
+                    onChange={(event) => setHoneypotValue(event.target.value)}
+                  />
+                </div>
                 {fields.map((field) => {
                   const inputType =
                     field.type === 'email'
@@ -199,6 +287,21 @@ export default function PublicWebformPage() {
                     </div>
                   )
                 })}
+
+                {turnstileRequired ? (
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">
+                      Human verification
+                    </label>
+                    {turnstileSiteKey ? (
+                      <div id="webform-turnstile" className="min-h-16 rounded-md border bg-background p-2" />
+                    ) : (
+                      <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                        Human verification sozlanmagan
+                      </div>
+                    )}
+                  </div>
+                ) : null}
 
                 <button
                   type="submit"

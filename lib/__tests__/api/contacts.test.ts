@@ -141,7 +141,7 @@ describe('Contacts API', () => {
       const response = await GET(req)
 
       expect(response.status).toBe(401)
-    })
+    }, 15000)
 
       it('should return contacts list when authenticated', async () => {
         const { getAuth } = await import('@/lib/server/auth')

@@ -99,6 +99,23 @@ async function fetchAvailableProviders(where: Prisma.ConversationWhereInput): Pr
   return Array.from(providers).sort((left, right) => left.localeCompare(right))
 }
 
+async function fetchConversationCounts(where: Prisma.ConversationWhereInput): Promise<{
+  totalCount: number
+  unreadConversationCount: number
+}> {
+  const [totalCount, unreadConversationCount] = await Promise.all([
+    prisma.conversation.count({ where }),
+    prisma.conversation.count({
+      where: {
+        ...where,
+        unreadCount: { gt: 0 },
+      },
+    }),
+  ])
+
+  return { totalCount, unreadConversationCount }
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -133,7 +150,7 @@ export async function GET(req: NextRequest) {
     userId: restrictToCurrentUser ? auth.user.id : undefined,
   })
 
-  const [{ conversations, nextCursor }, availableProviders] = await Promise.all([
+  const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
     getCachedConversations(
       workspaceId,
       {
@@ -148,6 +165,7 @@ export async function GET(req: NextRequest) {
       limit
     ),
     fetchAvailableProviders(conversationWhere),
+    fetchConversationCounts(conversationWhere),
   ])
 
   const withStatus = await Promise.all(
@@ -188,5 +206,7 @@ export async function GET(req: NextRequest) {
     conversations: withStatus,
     nextCursor,
     availableProviders,
+    totalCount: counts.totalCount,
+    unreadConversationCount: counts.unreadConversationCount,
   })
 }

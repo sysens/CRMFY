@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import type { Deal, DealColumn } from '../types'
-import type { DragStartEvent, DragOverEvent, DragEndEvent } from '@dnd-kit/core'
+import type { DragStartEvent, DragOverEvent, DragEndEvent, DragCancelEvent } from '@dnd-kit/core'
+import { arrayMove } from '@dnd-kit/sortable'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 interface UseDealDragDropReturn {
@@ -12,6 +13,7 @@ interface UseDealDragDropReturn {
   handleDragStart: (event: DragStartEvent) => void
   handleDragOver: (event: DragOverEvent) => void
   handleDragEnd: (event: DragEndEvent) => Promise<void>
+  handleDragCancel: (_event: DragCancelEvent) => void
 }
 
 export function useDealDragDrop(
@@ -22,22 +24,50 @@ export function useDealDragDrop(
 ): UseDealDragDropReturn {
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null)
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
+  const columnsRef = useRef<DealColumn[]>(columns)
+  const dragColumnsSnapshotRef = useRef<DealColumn[] | null>(null)
+
+  useEffect(() => {
+    columnsRef.current = columns
+  }, [columns])
 
   const findColumnId = useCallback((id: string): string | undefined => {
+    const currentColumns = columnsRef.current
     return (
-      columns.find((col) => col.deals.some((deal: Deal) => deal.id === id))?.id ||
-      columns.find((col) => col.id === id)?.id
+      currentColumns.find((col) => col.deals.some((deal: Deal) => deal.id === id))?.id ||
+      currentColumns.find((col) => col.id === id)?.id
     )
-  }, [columns])
+  }, [])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const deal = dealsById.get(String(event.active.id))
     if (deal) {
       setActiveDeal(deal)
+      dragColumnsSnapshotRef.current = columnsRef.current.map((column) => ({
+        ...column,
+        deals: [...column.deals],
+      }))
       const sourceColumnId = findColumnId(String(event.active.id))
       setDragSourceColumnId(sourceColumnId || null)
     }
   }, [dealsById, findColumnId])
+
+  const restoreSnapshot = useCallback(() => {
+    const snapshot = dragColumnsSnapshotRef.current
+    if (!snapshot) return
+    setColumns(
+      snapshot.map((column) => ({
+        ...column,
+        deals: [...column.deals],
+      }))
+    )
+  }, [setColumns])
+
+  const cleanupDragState = useCallback(() => {
+    setActiveDeal(null)
+    setDragSourceColumnId(null)
+    dragColumnsSnapshotRef.current = null
+  }, [])
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event
@@ -111,6 +141,45 @@ export function useDealDragDrop(
 
     const overColumnId = overId ? findColumnId(overId) : null
     const sourceColumnId = dragSourceColumnId
+    const restoreSnapshotWithReorder = () => {
+      const snapshot = dragColumnsSnapshotRef.current
+      if (!snapshot || !sourceColumnId) {
+        restoreSnapshot()
+        return
+      }
+
+      const snapshotSourceColumn = snapshot.find((column) => column.id === sourceColumnId)
+      if (!snapshotSourceColumn) {
+        restoreSnapshot()
+        return
+      }
+
+      const activeIndex = snapshotSourceColumn.deals.findIndex((deal) => deal.id === activeId)
+      const overIndex = overId
+        ? snapshotSourceColumn.deals.findIndex((deal) => deal.id === overId)
+        : -1
+
+      if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) {
+        restoreSnapshot()
+        return
+      }
+
+      setColumns(
+        snapshot.map((column) =>
+          column.id === sourceColumnId
+            ? {
+                ...column,
+                deals: [
+                  ...arrayMove(snapshotSourceColumn.deals, activeIndex, overIndex),
+                ],
+              }
+            : {
+                ...column,
+                deals: [...column.deals],
+              }
+        )
+      )
+    }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
       try {
@@ -124,10 +193,9 @@ export function useDealDragDrop(
             tags: { component: 'DealsBoard', action: 'move-stage' },
             extra: { dealId: activeId, stageId: overColumnId, status: res.status },
           })
-          // Revert on error
+          restoreSnapshot()
           await fetchBoard()
         } else {
-          // On success, refetch board to sync with server (stage, status, stats)
           await fetchBoard()
         }
       } catch (err) {
@@ -135,18 +203,22 @@ export function useDealDragDrop(
           tags: { component: 'DealsBoard', action: 'move-stage' },
           extra: { dealId: activeId, stageId: overColumnId },
         })
-        // Revert on error
+        restoreSnapshot()
         await fetchBoard()
       }
-    } else {
-        // If dropped in same column or invalid, just reset state
-        setActiveDeal(null)
-        setDragSourceColumnId(null)
+    } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
+      restoreSnapshotWithReorder()
+    } else if (sourceColumnId && !overColumnId) {
+      restoreSnapshot()
     }
 
-    setActiveDeal(null)
-    setDragSourceColumnId(null)
-  }, [dragSourceColumnId, findColumnId, fetchBoard])
+    cleanupDragState()
+  }, [cleanupDragState, dragSourceColumnId, findColumnId, fetchBoard, restoreSnapshot, setColumns])
+
+  const handleDragCancel = useCallback((_event: DragCancelEvent) => {
+    restoreSnapshot()
+    cleanupDragState()
+  }, [cleanupDragState, restoreSnapshot])
 
   return {
     activeDeal,
@@ -154,5 +226,6 @@ export function useDealDragDrop(
     handleDragStart,
     handleDragOver,
     handleDragEnd,
+    handleDragCancel,
   }
 }

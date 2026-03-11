@@ -1,11 +1,16 @@
 import { StageType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
+import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
-import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
+import {
+  buildTrustedWebformCorsHeaders,
+  getTrustedWebformOrigin,
+  getTrustedWebformSubmissionContext,
+} from "@/lib/server/webforms/public-origin"
 
 type WebformField = {
   key: string
@@ -14,54 +19,14 @@ type WebformField = {
   required?: boolean
 }
 
-import { getAppUrlBase } from "@/lib/server/app-url"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { normalizeLeadStageId } from "@/lib/server/lead-stages"
-import { validateWebformSubmissionToken } from "@/lib/server/webforms/submission-token"
-
-function getRequestOrigin(req: NextRequest): string | null {
-  const directOrigin = req.headers.get("origin")
-  if (directOrigin) return directOrigin
-
-  const referer = req.headers.get("referer")
-  if (!referer) return null
-
-  try {
-    return new URL(referer).origin
-  } catch {
-    return null
-  }
-}
-
-const getAllowedOrigin = (req: NextRequest): { origin: string | null; allowlistConfigured: boolean } => {
-  const raw = process.env.WEBFORM_ALLOWED_ORIGINS || process.env.PUBLIC_WEBFORM_ALLOWED_ORIGINS || ""
-  const allowed = raw
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean)
-  const appUrl = getAppUrlBase()
-  const fallback = appUrl ? new URL(appUrl).origin : null
-  const origin = getRequestOrigin(req)
-  const allowlistConfigured = allowed.length > 0 || !!fallback
-
-  if (!origin) {
-    return { origin: null, allowlistConfigured }
-  }
-
-  if (allowed.length > 0) {
-    if (!allowed.includes(origin)) {
-      return { origin: null, allowlistConfigured }
-    }
-    return { origin, allowlistConfigured }
-  }
-
-  if (fallback && origin !== fallback) {
-    return { origin: null, allowlistConfigured }
-  }
-
-  return { origin, allowlistConfigured }
-}
+import {
+  getWebformSubmissionCookieName,
+  validateWebformSubmissionToken,
+} from "@/lib/server/webforms/submission-token"
+import { getTurnstileConfigError, verifyTurnstileToken } from "@/lib/server/webforms/turnstile"
 
 function deriveLeadStatusFromStage(
   stage:
@@ -94,21 +59,18 @@ function deriveLeadStatusFromStage(
 }
 
 export async function OPTIONS(req: NextRequest) {
-  const { origin, allowlistConfigured } = getAllowedOrigin(req)
-  if (!origin) {
-    return NextResponse.json(
-      { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
-      { status: allowlistConfigured ? 403 : 500 }
-    )
+  const trustedOrigin = getTrustedWebformOrigin(req)
+  if (!trustedOrigin.appOrigin) {
+    return NextResponse.json({ error: "APP_URL must be configured for public webforms" }, { status: 500 })
   }
+
+  if (!trustedOrigin.isTrusted) {
+    return NextResponse.json({ error: "Origin not allowed" }, { status: 403 })
+  }
+
   return new NextResponse(null, {
     status: 200,
-    headers: {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Webform-Submit-Token",
-      "Vary": "Origin",
-    },
+    headers: buildTrustedWebformCorsHeaders(trustedOrigin.appOrigin),
   })
 }
 
@@ -117,20 +79,16 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
     const { id } = await params
-    const { origin, allowlistConfigured } = getAllowedOrigin(req)
-    if (!origin) {
-      return NextResponse.json(
-        { error: allowlistConfigured ? "Origin not allowed" : "CORS not configured" },
-        { status: allowlistConfigured ? 403 : 500 }
-      )
+    const trustedOrigin = getTrustedWebformSubmissionContext(req, id)
+    if (!trustedOrigin.appOrigin) {
+      return NextResponse.json({ error: "APP_URL must be configured for public webforms" }, { status: 500 })
     }
 
-    const corsHeaders = {
-      "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Webform-Submit-Token",
-      "Vary": "Origin",
+    if (!trustedOrigin.isTrusted) {
+      return NextResponse.json({ error: "Origin not allowed" }, { status: 403 })
     }
+
+    const corsHeaders = buildTrustedWebformCorsHeaders(trustedOrigin.appOrigin)
 
     // Rate Limiting: 5 requests per 10 minutes per IP
     const ip = getIP(req)
@@ -148,6 +106,13 @@ export async function POST(
     }
 
     try {
+    const turnstileConfigError = getTurnstileConfigError()
+    if (turnstileConfigError) {
+      return NextResponse.json(
+        { error: turnstileConfigError },
+        { status: 503, headers: corsHeaders }
+      )
+    }
 
     const webform = await prisma.webform.findFirst({
       where: { 
@@ -177,21 +142,42 @@ export async function POST(
     const sanitizedPayload = Object.fromEntries(
       Object.entries(payload).filter(([, value]) => value !== undefined)
     ) as Record<string, string | number | boolean | null>
-    const submissionToken =
-      req.headers.get("x-webform-submit-token") ??
-      (typeof payload._wfToken === "string" ? payload._wfToken : null)
+    const turnstileToken =
+      typeof payload.turnstileToken === "string" ? payload.turnstileToken.trim() : ""
+    const submissionToken = req.headers.get("x-webform-submit-token")
+
+    const submissionCookie = req.cookies.get(getWebformSubmissionCookieName(id))?.value
 
     if (
+      !submissionCookie ||
       !submissionToken ||
-      !validateWebformSubmissionToken({
+      !(await validateWebformSubmissionToken({
         token: submissionToken,
         webformId: id,
-        origin,
+        origin: trustedOrigin.appOrigin,
         userAgent: req.headers.get("user-agent"),
-      })
+        cookieValue: submissionCookie,
+        ipAddress: ip,
+      }))
     ) {
       return NextResponse.json(
         { error: "Invalid submission token" },
+        { status: 403, headers: corsHeaders }
+      )
+    }
+
+    const expectedHostname = trustedOrigin.appOrigin
+      ? new URL(trustedOrigin.appOrigin).hostname
+      : null
+
+    const turnstileResult = await verifyTurnstileToken(turnstileToken, ip, {
+      expectedHostname,
+      expectedAction: "webform_submit",
+      expectedCdata: id,
+    })
+    if (!turnstileResult.success) {
+      return NextResponse.json(
+        { error: "Human verification failed", details: turnstileResult.errorCodes },
         { status: 403, headers: corsHeaders }
       )
     }

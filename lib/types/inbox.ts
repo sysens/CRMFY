@@ -55,6 +55,8 @@ export interface ConversationsResponse {
   conversations: Conversation[];
   nextCursor: string | null;
   availableProviders: string[];
+  totalCount: number;
+  unreadConversationCount: number;
 }
 
 /** Telegram qo'ng'iroq turi */
