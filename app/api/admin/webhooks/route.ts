@@ -1,15 +1,32 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { Prisma, Provider } from "@prisma/client"
-import { prisma } from "@/lib/server/db"
-import { getAuth } from "@/lib/server/auth"
 
-export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.user.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { prisma } from "@/lib/server/db"
+import { forbidden, jsonSuccess } from "@/lib/server/responses"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
+
+function normalizeWebhookStatusFilter(status: string | null): string[] | null {
+  if (!status || status === "all") return null
+
+  const normalized = status.trim().toLowerCase()
+  switch (normalized) {
+    case "success":
+    case "processed":
+      return ["processed"]
+    case "error":
+    case "failed":
+      return ["failed"]
+    default:
+      return [status]
+  }
+}
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
+    return forbidden("Ruxsat yo'q")
   }
 
-  if (!auth.workspace) return NextResponse.json({ error: "Workspace not found" }, { status: 400 })
   const workspaceId = auth.workspace.id
   const url = new URL(req.url)
   const limitParam = parseInt(url.searchParams.get("limit") || "50")
@@ -17,13 +34,22 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(100, Math.max(1, Number.isNaN(limitParam) ? 50 : limitParam))
   const offset = Number.isNaN(offsetParam) ? 0 : Math.max(0, offsetParam)
   const providerParam = url.searchParams.get("provider")?.trim()
-  const status = url.searchParams.get("status")?.trim()
+  const statusValues = normalizeWebhookStatusFilter(url.searchParams.get("status"))
+  const query = url.searchParams.get("q")?.trim()
 
   const where: Prisma.WebhookLogWhereInput = { workspaceId }
   if (providerParam && Object.values(Provider).includes(providerParam as Provider)) {
     where.provider = providerParam as Provider
   }
-  if (status) where.status = status
+  if (statusValues) {
+    where.status = statusValues.length === 1 ? statusValues[0] : { in: statusValues }
+  }
+  if (query) {
+    where.OR = [
+      { externalEventId: { contains: query, mode: "insensitive" } },
+      { message: { contains: query, mode: "insensitive" } },
+    ]
+  }
 
   const [total, logs] = await prisma.$transaction([
     prisma.webhookLog.count({ where }),
@@ -35,5 +61,5 @@ export async function GET(req: NextRequest) {
     }),
   ])
 
-  return NextResponse.json({ logs, total })
-}
+  return jsonSuccess({ logs, total })
+})

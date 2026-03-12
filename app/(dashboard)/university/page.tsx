@@ -14,13 +14,15 @@ import {
   UniversitiesTable,
   useUniversities,
 } from '@/components/universities'
-import type { UniversityTableRow } from '@/components/universities'
+import type { University, UniversityTableRow } from '@/components/universities'
 
 export default function UniversitiesPage() {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingUniversityId, setEditingUniversityId] = useState<string | null>(null)
+  const [editingUniversity, setEditingUniversity] = useState<University | null>(null)
+  const [loadingEditUniversity, setLoadingEditUniversity] = useState(false)
 
   const {
     universities,
@@ -31,6 +33,7 @@ export default function UniversitiesPage() {
     refreshing,
     error,
     refresh,
+    refreshUniversityById,
     handleCreate,
     handleUpdate,
     handleDelete,
@@ -45,14 +48,6 @@ export default function UniversitiesPage() {
     handleDeleteProgramGroup,
   } = useUniversities()
 
-  const editingUniversity = useMemo(
-    () =>
-      editingUniversityId
-        ? universities.find((university) => university.id === editingUniversityId) ?? null
-        : null,
-    [editingUniversityId, universities]
-  )
-
   const filteredUniversities: UniversityTableRow[] = useMemo(
     () =>
       universities.filter((university) =>
@@ -64,12 +59,32 @@ export default function UniversitiesPage() {
   const handleUniversityClick = useCallback(
     (universityId: string) => {
       if (!permissions.canViewApplications) {
-        toast.error("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
+        toast.error(
+          "Talabalar ro'yxatini ko'rish uchun universities:view va applications:view huquqlari kerak"
+        )
         return
       }
       router.push(`/university/${universityId}/students`)
     },
     [permissions.canViewApplications, router]
+  )
+
+  const handleEditUniversity = useCallback(
+    async (row: UniversityTableRow) => {
+      setEditingUniversityId(row.id)
+      setLoadingEditUniversity(true)
+      try {
+        const university = await refreshUniversityById(row.id)
+        setEditingUniversity(university)
+      } catch {
+        toast.error("Universitet ma'lumotlarini yuklab bo'lmadi")
+        setEditingUniversityId(null)
+        setEditingUniversity(null)
+      } finally {
+        setLoadingEditUniversity(false)
+      }
+    },
+    [refreshUniversityById]
   )
 
   if (loading) {
@@ -117,7 +132,8 @@ export default function UniversitiesPage() {
           {!permissions.canViewApplications ? (
             <p className="text-sm text-muted-foreground">
               Eslatma: sizda `applications:view` huquqi yo&apos;q, shuning uchun talabalar/arizalar
-              sahifasiga o&apos;tish cheklangan.
+              sahifasiga o&apos;tish cheklangan. Bu bo&apos;lim uchun `universities:view` va
+              `applications:view` ikkalasi ham kerak.
             </p>
           ) : null}
         </div>
@@ -163,7 +179,7 @@ export default function UniversitiesPage() {
         actions={
           permissions.canEdit || permissions.canDelete
             ? {
-                onEdit: permissions.canEdit ? (university) => setEditingUniversityId(university.id) : undefined,
+                onEdit: permissions.canEdit ? (university) => void handleEditUniversity(university) : undefined,
                 onDelete: permissions.canDelete ? (id) => void handleDelete(id) : undefined,
               }
             : undefined
@@ -184,7 +200,13 @@ export default function UniversitiesPage() {
         canDelete={permissions.canDelete}
         degreeOptions={programDegrees}
         customFieldDefinitions={customFieldDefinitions}
-        onOpenChange={(open) => !open && setEditingUniversityId(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingUniversityId(null)
+            setEditingUniversity(null)
+            setLoadingEditUniversity(false)
+          }
+        }}
         onSubmit={handleUpdate}
         onAddFaculty={handleAddFaculty}
         onUpdateFaculty={handleUpdateFaculty}
@@ -196,6 +218,11 @@ export default function UniversitiesPage() {
         onUpdateProgramGroup={handleUpdateProgramGroup}
         onDeleteProgramGroup={handleDeleteProgramGroup}
       />
+      {loadingEditUniversity && editingUniversityId ? (
+        <div className="hidden" aria-hidden="true">
+          Universitet ma&apos;lumotlari yuklanmoqda
+        </div>
+      ) : null}
     </div>
   )
 }

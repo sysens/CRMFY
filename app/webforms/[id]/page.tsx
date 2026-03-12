@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Script from 'next/script'
 
@@ -68,22 +68,35 @@ export default function PublicWebformPage() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
+  const refreshSubmissionContext = useCallback(async (): Promise<WebformResponse> => {
+    const response = await fetch(`/api/public/webforms/${formId}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
+    const payload = (await response.json().catch(() => ({}))) as WebformResponse
+
+    if (!response.ok) {
+      throw new Error(payload.error ?? 'Forma topilmadi')
+    }
+
+    setTurnstileRequired(Boolean(payload.verification?.turnstileRequired))
+    setTurnstileSiteKey(payload.verification?.turnstileSiteKey ?? null)
+    setSubmissionToken(payload.submissionToken ?? '')
+    return payload
+  }, [formId])
+
   useEffect(() => {
     let active = true
 
     async function loadWebform() {
       try {
-        const response = await fetch(`/api/public/webforms/${formId}`, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        })
-        const payload = (await response.json().catch(() => ({}))) as WebformResponse
+        const payload = await refreshSubmissionContext()
 
         if (!active) {
           return
         }
 
-        if (!response.ok || !payload.webform) {
+        if (!payload.webform) {
           setError(payload.error ?? 'Forma topilmadi')
           return
         }
@@ -116,7 +129,7 @@ export default function PublicWebformPage() {
     return () => {
       active = false
     }
-  }, [formId])
+  }, [formId, refreshSubmissionContext])
 
   const fields = useMemo(() => webform?.fieldsJson ?? [], [webform?.fieldsJson])
 
@@ -171,6 +184,15 @@ export default function PublicWebformPage() {
       const payload = (await response.json().catch(() => ({}))) as SubmissionResponse
 
       if (!response.ok || !payload.success) {
+        if (payload.error === 'Invalid submission token') {
+          try {
+            await refreshSubmissionContext()
+            setError("Yuborish tokeni yangilandi. Iltimos, qayta yuboring.")
+          } catch {
+            setError("Yuborish tokeni yangilanmadi. Sahifani qayta yuklang.")
+          }
+          return
+        }
         setError(payload.error ?? "Yuborishda xatolik yuz berdi")
         return
       }
@@ -179,6 +201,7 @@ export default function PublicWebformPage() {
       setValues({})
       setHoneypotValue('')
       setTurnstileToken('')
+      void refreshSubmissionContext().catch(() => null)
       if (turnstileWidgetId && window.turnstile) {
         window.turnstile.reset(turnstileWidgetId)
       }

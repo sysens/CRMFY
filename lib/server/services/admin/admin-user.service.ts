@@ -8,7 +8,7 @@ import { createResetToken, hashPassword } from "@/lib/server/auth"
 
 export interface CreateAdminManagedUserInput {
   email: string
-  name: string | null
+  companyName: string | null
   hasBranches: boolean
 }
 
@@ -37,7 +37,7 @@ export async function createAdminManagedUser(
     const user = await tx.user.create({
       data: {
         email: input.email,
-        name: input.name,
+        name: null,
         passwordHash,
         isAdmin: false,
       },
@@ -46,7 +46,7 @@ export async function createAdminManagedUser(
 
     const workspace = await tx.workspace.create({
       data: {
-        name: input.name ? `${input.name}'s Workspace` : "My Workspace",
+        name: input.companyName?.trim() || "My Workspace",
         hasBranches: input.hasBranches,
         trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
       },

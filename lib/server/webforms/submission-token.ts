@@ -214,7 +214,7 @@ export async function validateWebformSubmissionToken(input: ValidateSubmissionTo
     return false
   }
 
-  const minimumTokenAgeMs = input.minAgeMs ?? Number(process.env.WEBFORM_SUBMISSION_MIN_AGE_MS || "1200")
+  const minimumTokenAgeMs = input.minAgeMs ?? Number(process.env.WEBFORM_SUBMISSION_MIN_AGE_MS || "0")
   if (minimumTokenAgeMs > 0 && now - payload.issuedAt < minimumTokenAgeMs) {
     return false
   }

@@ -3,7 +3,7 @@
 import React from 'react'
 import { Search, Download, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -57,6 +57,7 @@ export function BoardToolbar({
   const compactOverdueLabel = 'Kechikkan'
   const compactValueLabel = 'Qiymat'
   const router = useRouter()
+  const searchParams = useSearchParams()
 
   const formattedTotalValue = formatCurrencyValue(totalValue / 100, currency, {
     locale: 'en-US',
@@ -70,6 +71,16 @@ export function BoardToolbar({
       return
     }
     onCreateDeal()
+  }
+
+  const handleExport = () => {
+    const params = new URLSearchParams(searchParams?.toString() ?? '')
+    if (activePipelineId) params.set('pipelineId', activePipelineId)
+    else params.delete('pipelineId')
+    if (searchQuery.trim()) params.set('search', searchQuery.trim())
+    else params.delete('search')
+    params.set('showClosed', showClosedDeals ? 'true' : 'false')
+    router.push(`/api/deals/export?${params.toString()}`)
   }
 
   return (
@@ -135,7 +146,7 @@ export function BoardToolbar({
             variant="outline"
             size="sm"
             className="h-8 rounded-md border-border px-3 text-sm font-medium text-muted-foreground shadow-none hover:bg-muted/60"
-            onClick={() => router.push('/api/deals/export')}
+            onClick={handleExport}
           >
             <Download size={16} className="mr-2" /> {LABEL_EXPORT}
           </Button>

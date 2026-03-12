@@ -46,11 +46,7 @@ function SetupPasswordForm() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi')
 
-      if (data.isInvited) {
-        router.push('/dashboard')
-      } else {
-        router.push('/onboarding/workspace')
-      }
+      router.push('/dashboard')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {

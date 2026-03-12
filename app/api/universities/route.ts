@@ -101,17 +101,27 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const url = new URL(req.url)
   const includeInactive = url.searchParams.get("includeInactive") === "true"
+  const summaryOnly = url.searchParams.get("summary") === "true"
 
   const universities = includeInactive
     ? await prisma.university.findMany({
         where: { workspaceId: auth.workspace.id },
-        include: {
-          faculties: { orderBy: { name: "asc" } },
-          programs: {
-            include: { faculty: true },
-            orderBy: [{ name: "asc" }],
-          },
-        },
+        include: summaryOnly
+          ? {
+              _count: {
+                select: {
+                  faculties: true,
+                  programs: true,
+                },
+              },
+            }
+          : {
+              faculties: { orderBy: { name: "asc" } },
+              programs: {
+                include: { faculty: true },
+                orderBy: [{ name: "asc" }],
+              },
+            },
         orderBy: { name: "asc" },
       })
     : await getCachedUniversities(auth.workspace.id)

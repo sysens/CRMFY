@@ -2,7 +2,7 @@ import type { University } from "./types"
 
 export interface UniversityTableRow extends University {
   uniqueStudentCount?: number
-  _count?: { applications: number }
+  _count?: { applications: number; faculties?: number; programs?: number }
 }
 
 export interface DealStageInfo {

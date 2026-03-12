@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync } from 'node:fs'
-import { spawn } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { loadEnvConfig } from '@next/env'
@@ -8,6 +7,7 @@ import { expect, test as setup } from '@playwright/test'
 import { SESSION_COOKIE_NAME } from '@/lib/server/auth/cookies'
 import { CSRF_TOKEN_NAME } from '@/lib/server/csrf'
 import { AUTH_STATE_PATH } from './auth-state'
+import { generateE2EAuthState, type PlaywrightStorageState } from '../scripts/generate-e2e-auth-state'
 
 loadEnvConfig(process.cwd())
 
@@ -38,51 +38,11 @@ function ensureAuthDirectory() {
   mkdirSync(path.dirname(AUTH_STATE_PATH), { recursive: true })
 }
 
-interface PlaywrightStorageCookie {
-  name: string
-  value: string
-  domain: string
-  path: string
-  expires: number
-  httpOnly: boolean
-  secure: boolean
-  sameSite: 'Strict' | 'Lax' | 'None'
-}
-
-interface PlaywrightStorageState {
-  cookies: PlaywrightStorageCookie[]
-  origins: Array<{
-    origin: string
-    localStorage: Array<{ name: string; value: string }>
-  }>
-}
-
 async function generateAuthState(): Promise<PlaywrightStorageState> {
-  await new Promise<void>((resolve, reject) => {
-    const tsxCliPath = path.resolve(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs')
-    const child = spawn(process.execPath, [tsxCliPath, 'scripts/generate-e2e-auth-state.ts'], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
-        PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
-      },
-      stdio: 'inherit',
-    })
-
-    child.once('error', reject)
-    child.once('exit', (code) => {
-      if (code === 0) {
-        resolve()
-        return
-      }
-
-      reject(new Error(`generate-e2e-auth-state failed with exit code ${code ?? 1}`))
-    })
+  return generateE2EAuthState({
+    outputPath: AUTH_STATE_PATH,
+    appUrl: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
   })
-
-  const rawState = readFileSync(AUTH_STATE_PATH, 'utf8')
-  return JSON.parse(rawState) as PlaywrightStorageState
 }
 
 setup('authenticate admin user', async ({ request }) => {

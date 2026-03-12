@@ -23,7 +23,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId } = validation.data
-  const skip = (page - 1) * limit
   const take = limit
   const workspaceId = auth.workspace.id
   const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
@@ -63,14 +62,17 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (leadSource) where.leadSource = { slug: slugifyLeadSource(leadSource) }
   if (leadSourceId) where.leadSourceId = leadSourceId
 
+  const total = await prisma.contact.count({ where })
+  const totalPages = total === 0 ? 1 : Math.ceil(total / limit)
+  const currentPage = Math.min(Math.max(page, 1), totalPages)
+  const skip = (currentPage - 1) * limit
+
   const [
-    total,
     contacts,
     leadSources,
     generalServiceType,
     members
   ] = await Promise.all([
-    prisma.contact.count({ where }),
     prisma.contact.findMany({
       where,
       select: {
@@ -230,9 +232,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       customFields: cfByContact.get(c.id) || [],
     })),
     total,
-    page,
+    page: currentPage,
     limit,
-    totalPages: Math.ceil(total / limit),
+    totalPages,
     metadata: {
       leadSources,
       customFields: customFieldDefinitions,

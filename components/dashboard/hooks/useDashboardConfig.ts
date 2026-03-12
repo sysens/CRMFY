@@ -5,16 +5,41 @@ import { toast } from 'sonner'
 import { DashboardWidgetConfig, DEFAULT_CONFIG } from '../types'
 import { ApiError, api } from '@/lib/client/api'
 
+type StoredWidgetConfig = DashboardWidgetConfig | { i: string; visible?: boolean }
+
+function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetConfig | null {
+  const id = "id" in item ? item.id : item.i
+  if (!id) {
+    return null
+  }
+
+  const defaultItem = DEFAULT_CONFIG.find((candidate) => candidate.id === id)
+  if (!defaultItem) {
+    return null
+  }
+
+  return {
+    id: defaultItem.id,
+    label: defaultItem.label,
+    visible: "visible" in item ? item.visible !== false : true,
+  }
+}
+
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
-function mergeWithDefault(apiLayout: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
+function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfig[] {
   if (!apiLayout || apiLayout.length === 0) return DEFAULT_CONFIG
-  const byId = new Map(apiLayout.map((item) => [item.id, item]))
-  return DEFAULT_CONFIG.map((defaultItem) => {
-    const fromApi = byId.get(defaultItem.id)
-    return fromApi
-      ? { id: defaultItem.id, label: defaultItem.label, visible: fromApi.visible }
-      : defaultItem
-  })
+
+  const normalizedLayout = apiLayout
+    .map(normalizeStoredWidgetConfig)
+    .filter((item): item is DashboardWidgetConfig => item !== null)
+
+  if (normalizedLayout.length === 0) return DEFAULT_CONFIG
+
+  const byId = new Map(normalizedLayout.map((item) => [item.id, item]))
+  const merged = normalizedLayout
+
+  const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !byId.has(defaultItem.id))
+  return [...merged, ...missingDefaults]
 }
 
 export function useDashboardConfig() {
@@ -35,9 +60,9 @@ export function useDashboardConfig() {
 
     const fetchPromise = (async () => {
       try {
-        const data = await api.request<{ layout?: DashboardWidgetConfig[] }>('/api/me/dashboard-config')
+        const data = await api.request<{ layout?: StoredWidgetConfig[] }>('/api/me/dashboard-config')
         if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
-          setConfig(mergeWithDefault(data.layout as DashboardWidgetConfig[]))
+          setConfig(mergeWithDefault(data.layout))
         } else {
           setConfig(DEFAULT_CONFIG)
         }

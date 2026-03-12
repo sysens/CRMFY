@@ -3,15 +3,6 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 
-// Layout config for grid positioning
-const layoutItemSchema = z.object({
-  i: z.string(),
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-})
-
 // Widget config for visibility and ordering
 const widgetConfigSchema = z.object({
   id: z.string(),
@@ -20,7 +11,7 @@ const widgetConfigSchema = z.object({
 })
 
 const dashboardConfigSchema = z.object({
-  layout: z.array(z.union([layoutItemSchema, widgetConfigSchema])).max(50),
+  layout: z.array(widgetConfigSchema).max(50),
 })
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
@@ -29,7 +20,25 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     select: { dashboardConfig: true }
   })
 
-  return NextResponse.json(user?.dashboardConfig || { layout: [] })
+  const rawLayout = (user?.dashboardConfig as { layout?: Array<{ id?: string; i?: string; visible?: boolean }> } | null)?.layout
+  const normalizedLayout = Array.isArray(rawLayout)
+    ? rawLayout
+        .map((item) => {
+          const id = item.id ?? item.i
+          if (!id) {
+            return null
+          }
+
+          return {
+            id,
+            label: id,
+            visible: item.visible !== false,
+          }
+        })
+        .filter((item): item is { id: string; label: string; visible: boolean } => item !== null)
+    : []
+
+  return NextResponse.json({ layout: normalizedLayout })
 }, { requireCsrf: false })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

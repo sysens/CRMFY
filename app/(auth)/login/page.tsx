@@ -1,4 +1,5 @@
 import { LoginForm } from './components/LoginForm'
+import { sanitizeReturnUrl } from './utils/return-url'
 
 interface LoginPageProps {
   searchParams?: Promise<{
@@ -16,7 +17,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <LoginForm
-      initialReturnUrl={resolveSingleSearchParam(params?.returnUrl)}
+      initialReturnUrl={sanitizeReturnUrl(resolveSingleSearchParam(params?.returnUrl))}
       resetStatus={resolveSingleSearchParam(params?.reset)}
     />
   )

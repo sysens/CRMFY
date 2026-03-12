@@ -80,8 +80,12 @@ export function UniversitiesTable({ rows, onUniversityClick, actions }: Universi
                     {row.isActive ? 'Faol' : 'Nofaol'}
                   </Badge>
                 </TableCell>
-                <TableCell className="tabular-nums">{row.faculties?.length ?? 0}</TableCell>
-                <TableCell className="tabular-nums">{row.programs?.length ?? 0}</TableCell>
+                <TableCell className="tabular-nums">
+                  {row._count?.faculties ?? row.faculties?.length ?? 0}
+                </TableCell>
+                <TableCell className="tabular-nums">
+                  {row._count?.programs ?? row.programs?.length ?? 0}
+                </TableCell>
                 {hasActions ? (
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">

@@ -11,6 +11,7 @@ import * as Sentry from '@sentry/nextjs'
 import { broadcastLogin } from '@/lib/client/storage-sync'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { LoginFormData, LoginFormErrors } from '../types'
+import { sanitizeReturnUrl } from '../utils/return-url'
 import { 
   REQUEST_TIMEOUT_MS,
   MIN_LOADING_DURATION_MS,
@@ -286,14 +287,7 @@ export function useLoginSubmit({
       
       // Redirect with return URL support va brauzer-level fallback
       try {
-        const safeReturnUrl = (() => {
-          if (returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
-            if (!returnUrl.includes('://')) {
-              return returnUrl
-            }
-          }
-          return DEFAULT_RETURN_URL
-        })()
+        const safeReturnUrl = sanitizeReturnUrl(returnUrl || DEFAULT_RETURN_URL)
 
         if (typeof window !== 'undefined') {
           window.location.href = safeReturnUrl
@@ -337,7 +331,7 @@ export function useLoginSubmit({
     isOnline, 
     retryAfter, 
     router, 
-    returnUrl, 
+    returnUrl,
     loading, 
     localBlocked,
     onAddAttempt,

@@ -5,7 +5,7 @@ import { api } from '@/lib/client/api'
 
 interface CreateUserData {
   email: string
-  name: string
+  companyName: string
   hasBranches: boolean
 }
 

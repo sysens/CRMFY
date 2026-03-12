@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { 
   Building2, 
   GitFork, 
@@ -37,6 +37,36 @@ import SavedRepliesSettings from './SavedRepliesSettings'
 import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
+
+type BootstrapWorkspaceResponse = {
+  workspace?: {
+    hasBranches?: boolean
+  }
+}
+
+type BootstrapMeResponse = {
+  membership?: {
+    displayRole?: string | null
+    customRoleName?: string | null
+    role?: string | null
+    workspaceId?: string | null
+  }
+}
+
+type BootstrapPermissionsResponse = {
+  permissions?: PermissionMatrix
+}
+
+async function fetchBootstrapJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  const body = (await response.json().catch(() => ({}))) as { error?: string } & T
+
+  if (!response.ok) {
+    throw new Error(body.error || `Failed to load ${url}`)
+  }
+
+  return body
+}
 
 function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
   return (
@@ -115,32 +145,64 @@ const SettingsPage = () => {
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
   const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null)
+
+  const loadBootstrap = useCallback(async () => {
+    setLoading(true)
+    setBootstrapError(null)
+
+    const [workspaceResult, meResult, permissionsResult] = await Promise.allSettled([
+      fetchBootstrapJson<BootstrapWorkspaceResponse>('/api/settings/workspace'),
+      fetchBootstrapJson<BootstrapMeResponse>('/api/me'),
+      fetchBootstrapJson<BootstrapPermissionsResponse>('/api/me/permissions'),
+    ])
+
+    if (workspaceResult.status === 'rejected' || meResult.status === 'rejected') {
+      setHasBranches(false)
+      setUserRole(null)
+      setSystemRole(null)
+      setWorkspaceId(undefined)
+      setPermissions({})
+      setBootstrapError("Sozlamalarni yuklab bo'lmadi. Qayta urinib ko'ring.")
+      setLoading(false)
+      return
+    }
+
+    const workspaceData = workspaceResult.value
+    const meData = meResult.value
+    const nextSystemRole = meData.membership?.role || null
+    const isAdmin = nextSystemRole === 'admin'
+
+    setHasBranches(workspaceData.workspace?.hasBranches || false)
+    setUserRole(
+      meData.membership?.displayRole ||
+        meData.membership?.customRoleName ||
+        (nextSystemRole === 'admin' ? 'admin' : null)
+    )
+    setSystemRole(nextSystemRole)
+    setWorkspaceId(meData.membership?.workspaceId || undefined)
+
+    if (permissionsResult.status === 'fulfilled') {
+      setPermissions((permissionsResult.value.permissions || {}) as PermissionMatrix)
+    } else if (isAdmin) {
+      setPermissions({})
+    } else {
+      setPermissions({})
+      setBootstrapError("Ruxsatlarni yuklab bo'lmadi. Qayta urinib ko'ring.")
+    }
+
+    setLoading(false)
+  }, [])
 
   useEffect(() => {
-    Promise.all([
-      fetch('/api/settings/workspace').then(res => res.json()),
-      fetch('/api/me').then(res => res.json()),
-      fetch('/api/me/permissions').then(res => res.json()).catch(() => ({ permissions: {} }))
-    ])
-      .then(([workspaceData, meData, permissionsData]) => {
-        setHasBranches(workspaceData.workspace?.hasBranches || false)
-        setUserRole(
-          meData.membership?.displayRole ||
-          meData.membership?.customRoleName ||
-          (meData.membership?.role === 'admin' ? 'admin' : null)
-        )
-        setSystemRole(meData.membership?.role || null)
-        setWorkspaceId(meData.membership?.workspaceId || undefined)
-        setPermissions((permissionsData?.permissions || {}) as PermissionMatrix)
-      })
-      .catch(() => {
-        setHasBranches(false)
-        setUserRole(null)
-        setSystemRole(null)
-        setPermissions({})
-      })
-      .finally(() => setLoading(false))
-  }, [])
+    const bootstrapTimer = window.setTimeout(() => {
+      void loadBootstrap()
+    }, 0)
+
+    return () => {
+      window.clearTimeout(bootstrapTimer)
+    }
+  }, [loadBootstrap])
 
   const isAdmin = systemRole === 'admin'
   const can = (resource: string, action: string = 'view') =>
@@ -168,6 +230,28 @@ const SettingsPage = () => {
     : activeTab
 
   if (loading) return <SettingsPageSkeleton />
+
+  if (bootstrapError) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4 pb-8">
+        <Card className="rounded-xl border-border bg-card shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-lg tracking-tight">Sozlamalarni yuklab bo&apos;lmadi</CardTitle>
+            <CardDescription>{bootstrapError}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <button
+              type="button"
+              onClick={() => void loadBootstrap()}
+              className="inline-flex items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              Qayta urinish
+            </button>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   const renderContent = () => {
     const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
@@ -221,7 +305,18 @@ const SettingsPage = () => {
             <LeadSourcesSettings />
             <WebformsSettings />
             <SavedRepliesSettings />
-            <WebhookSubscriptionsSettings />
+            {can('settings', 'edit') ? (
+              <WebhookSubscriptionsSettings />
+            ) : (
+              <Card className="border-border/70 shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">Webhook obunalari</CardTitle>
+                  <CardDescription>
+                    Bu bo&apos;limni boshqarish uchun `settings:edit` huquqi kerak.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            )}
           </div>
         )
       default:

@@ -310,6 +310,7 @@ export function TaskColumns({
           await onLoadColumns()
         } catch (err) {
           logger.error('Vazifa sanasini yangilashda xatolik', err, { taskId: activeId, targetBucket: overColumnId })
+          await onLoadColumns()
         }
       }
     }

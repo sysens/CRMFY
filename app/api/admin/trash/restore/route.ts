@@ -39,7 +39,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const updateResult = await restoreTrashItems(tx, type, itemIds, workspaceId)
 
     await createAuditLog({
-      action: AuditAction.UPDATE,
+      action: AuditAction.RESTORE,
       entityType: type,
       entityId: "bulk-restore",
       userId: auth.user.id,

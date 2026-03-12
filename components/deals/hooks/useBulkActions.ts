@@ -76,11 +76,15 @@ export function useBulkActions(
                 toast.success(`${selectedDeals.size} ${SUCCESS_DEAL_DELETED}`)
                 clearSelection()
                 await onSuccess()
+              } else {
+                const payload = (await res.json().catch(() => ({}))) as { error?: string }
+                toast.error(payload.error || ERROR_BULK_ACTION_FAILED)
               }
             } catch (err) {
               Sentry.captureException(err, {
                 tags: { component: 'DealsBoard', action: 'bulk-delete' },
               })
+              toast.error(ERROR_NETWORK)
             } finally {
               setIsBulkDeleting(false)
             }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,12 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton'
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 import { Prisma } from '@prisma/client';
 
@@ -32,6 +38,8 @@ export default function WebhookLogsPage() {
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState<string>('all');
   const [status, setStatus] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [selectedLog, setSelectedLog] = useState<WebhookLog | null>(null);
   const limit = 20;
 
   const fetchLogs = useCallback(async () => {
@@ -43,6 +51,7 @@ export default function WebhookLogsPage() {
       });
       if (provider !== 'all') params.append('provider', provider);
       if (status !== 'all') params.append('status', status);
+      if (search.trim()) params.append('q', search.trim());
 
       const res = await fetch(`/api/admin/webhooks?${params.toString()}`);
       if (res.ok) {
@@ -57,11 +66,15 @@ export default function WebhookLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [limit, page, provider, status]);
+  }, [limit, page, provider, search, status]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [provider, search, status]);
 
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {
@@ -75,6 +88,14 @@ export default function WebhookLogsPage() {
         return <Badge variant="secondary">{status}</Badge>;
     }
   };
+
+  const selectedLogMetadata = useMemo(() => {
+    if (!selectedLog?.metadata) {
+      return null;
+    }
+
+    return JSON.stringify(selectedLog.metadata, null, 2);
+  }, [selectedLog]);
 
   return (
     <div className="space-y-6">
@@ -99,7 +120,12 @@ export default function WebhookLogsPage() {
             <div className="min-w-[240px] flex-1">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input placeholder="Event ID qidirish..." className="pl-8" />
+                <Input
+                  placeholder="Event ID yoki xabar bo'yicha qidirish..."
+                  className="pl-8"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
               </div>
             </div>
             <Select value={provider} onValueChange={setProvider}>
@@ -121,8 +147,8 @@ export default function WebhookLogsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Barcha holatlar</SelectItem>
-                <SelectItem value="success">Muvaffaqiyatli</SelectItem>
-                <SelectItem value="error">Xatolik</SelectItem>
+                <SelectItem value="processed">Muvaffaqiyatli</SelectItem>
+                <SelectItem value="failed">Xatolik</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -191,7 +217,13 @@ export default function WebhookLogsPage() {
                         {log.message || '-'}
                       </TableCell>
                       <TableCell className="text-right">
-                         <Button variant="ghost" size="icon" className="h-8 w-8">
+                         <Button
+                           variant="ghost"
+                           size="icon"
+                           className="h-8 w-8"
+                           onClick={() => setSelectedLog(log)}
+                           aria-label="Webhook tarixini ko'rish"
+                         >
                            <History className="h-4 w-4" />
                          </Button>
                       </TableCell>
@@ -227,6 +259,48 @@ export default function WebhookLogsPage() {
             </div>
         </CardContent>
       </Card>
+
+      <Dialog open={selectedLog !== null} onOpenChange={(open) => !open && setSelectedLog(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Webhook tafsilotlari</DialogTitle>
+          </DialogHeader>
+          {selectedLog ? (
+            <div className="space-y-4 text-sm">
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <div className="text-muted-foreground">Provayder</div>
+                  <div className="font-medium uppercase">{selectedLog.provider}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Holat</div>
+                  <div>{getStatusBadge(selectedLog.status)}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Event ID</div>
+                  <div className="font-mono text-xs break-all">{selectedLog.externalEventId}</div>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">Vaqt</div>
+                  <div>{format(new Date(selectedLog.createdAt), 'yyyy-MM-dd HH:mm:ss')}</div>
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Xabar</div>
+                <div className="mt-1 rounded-md border border-border/70 bg-muted/20 px-3 py-2">
+                  {selectedLog.message || '-'}
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Metadata</div>
+                <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-muted/20 p-3 text-xs">
+                  {selectedLogMetadata || '{}'}
+                </pre>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

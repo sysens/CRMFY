@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import { loadEnvConfig } from "@next/env"
+import { addMilliseconds } from "date-fns"
 
 loadEnvConfig(process.cwd())
 
@@ -12,8 +13,8 @@ function buildE2EDatabaseUrl(baseUrl?: string): string {
   return resolved.toString()
 }
 
-const outputPath = process.env.E2E_AUTH_STATE_PATH?.trim() || "e2e/.auth/user.json"
-const defaultAppUrl = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000"
+const DEFAULT_OUTPUT_PATH = process.env.E2E_AUTH_STATE_PATH?.trim() || "e2e/.auth/user.json"
+const DEFAULT_APP_URL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000"
 
 process.env.DATABASE_URL =
   process.env.E2E_DATABASE_URL || buildE2EDatabaseUrl(process.env.DATABASE_URL)
@@ -41,7 +42,7 @@ interface PlaywrightStorageCookie {
   sameSite: "Strict" | "Lax" | "None"
 }
 
-interface PlaywrightStorageState {
+export interface PlaywrightStorageState {
   cookies: PlaywrightStorageCookie[]
   origins: Array<{
     origin: string
@@ -49,27 +50,48 @@ interface PlaywrightStorageState {
   }>
 }
 
-async function main(): Promise<void> {
+interface GenerateE2EAuthStateOptions {
+  outputPath?: string
+  appUrl?: string
+}
+
+export async function generateE2EAuthState(
+  options: GenerateE2EAuthStateOptions = {}
+): Promise<PlaywrightStorageState> {
   const [
-    { createSession },
     { CSRF_TOKEN_NAME, generateCsrfToken },
     { SESSION_COOKIE_NAME },
     { ensureAdminFixture },
     { prisma },
-    { disconnectRedisClient },
   ] = await Promise.all([
-    import("@/lib/server/auth"),
     import("@/lib/server/csrf"),
     import("@/lib/server/auth/cookies"),
     import("@/scripts/lib/create-admin-fixture"),
     import("@/lib/server/db"),
-    import("@/lib/server/redis/client"),
   ])
+
+  const outputPath = options.outputPath?.trim() || DEFAULT_OUTPUT_PATH
+  const defaultAppUrl = options.appUrl?.trim() || DEFAULT_APP_URL
 
   try {
     const fixture = await ensureAdminFixture()
-    const sessionResult = await createSession(fixture.userId, fixture.workspaceId, undefined, {
-      invalidateExisting: true,
+    const expiresAt = addMilliseconds(new Date(), 24 * 60 * 60 * 1000)
+
+    await prisma.session.deleteMany({
+      where: {
+        userId: fixture.userId,
+        workspaceId: fixture.workspaceId,
+      },
+    })
+
+    const sessionRecord = await prisma.session.create({
+      data: {
+        userId: fixture.userId,
+        workspaceId: fixture.workspaceId,
+        expiresAt,
+        ipAddress: "unknown",
+        userAgent: "unknown",
+      },
     })
     const csrfToken = generateCsrfToken()
 
@@ -77,13 +99,13 @@ async function main(): Promise<void> {
     const secure = shouldUseSecureE2ECookies(appUrl)
     const cookieDomain = appUrl.hostname
     const cookiePath = "/"
-    const cookieExpiresAt = Math.floor(sessionResult.session.expiresAt.getTime() / 1000)
+    const cookieExpiresAt = Math.floor(sessionRecord.expiresAt.getTime() / 1000)
 
     const storageState: PlaywrightStorageState = {
       cookies: [
         {
           name: SESSION_COOKIE_NAME,
-          value: sessionResult.session.id,
+          value: sessionRecord.id,
           domain: cookieDomain,
           path: cookiePath,
           expires: cookieExpiresAt,
@@ -108,9 +130,16 @@ async function main(): Promise<void> {
     const resolvedOutputPath = path.resolve(process.cwd(), outputPath)
     mkdirSync(path.dirname(resolvedOutputPath), { recursive: true })
     writeFileSync(resolvedOutputPath, JSON.stringify(storageState, null, 2), "utf8")
+    return storageState
   } finally {
-    await Promise.allSettled([prisma.$disconnect(), disconnectRedisClient()])
+    await prisma.$disconnect()
   }
 }
 
-void main()
+async function main(): Promise<void> {
+  await generateE2EAuthState()
+}
+
+if (import.meta.main) {
+  await main()
+}

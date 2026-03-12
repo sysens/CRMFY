@@ -39,6 +39,7 @@ import { LoginSubmitButton } from './LoginSubmitButton'
 
 // Constants
 import { DEFAULT_RETURN_URL } from '../constants'
+import { sanitizeReturnUrl } from '../utils/return-url'
 
 interface LoginFormProps {
   initialReturnUrl?: string
@@ -46,7 +47,7 @@ interface LoginFormProps {
 }
 
 export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
-  const returnUrl = initialReturnUrl?.trim() || DEFAULT_RETURN_URL
+  const returnUrl = sanitizeReturnUrl(initialReturnUrl ?? DEFAULT_RETURN_URL)
   const submitAttempted = useRef<boolean>(false)
   const resetToastShown = useRef(false)
   const lastErrorToast = useRef<string | null>(null)

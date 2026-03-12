@@ -6,6 +6,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { sanitizeReturnUrl } from '../utils/return-url'
 import { 
   SESSION_CHECK_TIMEOUT_MS, 
   SESSION_CHECK_RETRIES,
@@ -27,6 +28,7 @@ interface UseSessionCheckReturn {
 export function useSessionCheck({ returnUrl }: UseSessionCheckProps): UseSessionCheckReturn {
   const router = useRouter()
   const [checkingSession, setCheckingSession] = useState(true)
+  const safeReturnUrl = sanitizeReturnUrl(returnUrl)
 
   useEffect(() => {
     let isMounted = true
@@ -49,7 +51,7 @@ export function useSessionCheck({ returnUrl }: UseSessionCheckProps): UseSession
         if (res.ok) {
           const data: SessionResponse = await res.json()
           if (data.authenticated && isMounted) {
-            router.push(returnUrl)
+            router.push(safeReturnUrl)
             return
           }
         }
@@ -72,7 +74,7 @@ export function useSessionCheck({ returnUrl }: UseSessionCheckProps): UseSession
     return () => {
       isMounted = false
     }
-  }, [router, returnUrl])
+  }, [router, safeReturnUrl])
 
   return {
     checkingSession,

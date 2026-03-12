@@ -20,6 +20,15 @@ import type {
 } from './types'
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
+type MeResponse = {
+  membership?: {
+    role?: string | null
+  }
+}
+
+type PermissionsResponse = {
+  permissions?: PermissionMatrix
+}
 
 const EMPTY_PERMISSIONS: UniversityPermissions = {
   canView: false,
@@ -112,10 +121,8 @@ export function useUniversities() {
 
   const loadPermissions = useCallback(async () => {
     const [meData, permissionData] = await Promise.all([
-      api.request<{ membership?: { role?: string | null } }>('/api/me'),
-      api
-        .request<{ permissions?: PermissionMatrix }>('/api/me/permissions')
-        .catch(() => ({ permissions: {} })),
+      api.request<MeResponse>('/api/me'),
+      api.request<PermissionsResponse>('/api/me/permissions'),
     ])
 
     return mapPermissions(
@@ -126,7 +133,7 @@ export function useUniversities() {
 
   const loadUniversities = useCallback(async () => {
     const data = await api.request<{ universities?: University[] }>(
-      '/api/universities?includeInactive=true'
+      '/api/universities?includeInactive=true&summary=true'
     )
     return Array.isArray(data.universities) ? data.universities : []
   }, [])
@@ -594,6 +601,7 @@ export function useUniversities() {
     refreshing,
     error,
     refresh: () => hydrate({ silent: true }),
+    refreshUniversityById,
     handleCreate,
     handleUpdate,
     handleDelete,

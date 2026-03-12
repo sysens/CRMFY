@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
@@ -35,11 +35,25 @@ interface TrashItem {
   deletedAt: string;
 }
 
+interface TrashResponse {
+  items: TrashItem[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+const PAGE_SIZE = 20;
+
 export default function TrashPage() {
   const [items, setItems] = useState<TrashItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     type: 'restore' | 'purge';
@@ -47,24 +61,58 @@ export default function TrashPage() {
   }>({ open: false, type: 'restore', item: null });
   const [actionLoading, setActionLoading] = useState(false);
 
-  const fetchTrash = async () => {
+  const fetchTrash = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await fetch('/api/admin/trash');
-      if (res.ok) {
-        const data = await res.json();
-        setItems(data.items);
+      const query = new URLSearchParams({
+        page: String(page),
+        limit: String(PAGE_SIZE),
+      });
+
+      if (search.trim()) {
+        query.set('q', search.trim());
       }
-    } catch {
-      toast.error("O'chirilgan elementlarni yuklashda xatolik");
+
+      if (filterType !== 'all') {
+        query.set('type', filterType);
+      }
+
+      const res = await fetch(`/api/admin/trash?${query.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
+
+      if (!res.ok) {
+        throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
+      }
+
+      setItems(data.items ?? []);
+      setTotal(data.total ?? 0);
+      setTotalPages(data.totalPages ?? 1);
+      setPage(data.page ?? 1);
+    } catch (fetchError) {
+      const message =
+        fetchError instanceof Error
+          ? fetchError.message
+          : "O'chirilgan elementlarni yuklashda xatolik";
+      setItems([]);
+      setTotal(0);
+      setTotalPages(1);
+      setLoadError(message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [filterType, page, search]);
 
   useEffect(() => {
-    fetchTrash();
-  }, []);
+    void fetchTrash();
+  }, [fetchTrash]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterType, search]);
 
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
@@ -115,12 +163,6 @@ export default function TrashPage() {
     }
   };
 
-  const filteredItems = items.filter(item => {
-    const matchesSearch = item.displayName.toLowerCase().includes(search.toLowerCase());
-    const matchesType = filterType === 'all' || item.type === filterType;
-    return matchesSearch && matchesType;
-  });
-
   const getTypeColor = (type: string) => {
     switch (type) {
       case 'contact': return 'bg-blue-100 text-blue-700';
@@ -149,6 +191,14 @@ export default function TrashPage() {
     }
   };
 
+  const resultCountBadge = useMemo(() => {
+    if (loading) {
+      return 'Yuklanmoqda...';
+    }
+
+    return `${total} ta`;
+  }, [loading, total]);
+
   return (
     <div className="p-6 space-y-6">
       <div className="flex items-center justify-between">
@@ -159,7 +209,7 @@ export default function TrashPage() {
             </h1>
             <p className="text-muted-foreground">O'chirilgan elementlarni boshqaring va tiklang.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchTrash} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => void fetchTrash()} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -205,10 +255,24 @@ export default function TrashPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">O&apos;chirilgan elementlar</CardTitle>
-            <Badge variant="secondary">{filteredItems.length} ta</Badge>
+            <Badge variant="secondary">{resultCountBadge}</Badge>
           </div>
         </CardHeader>
         <CardContent className="p-0">
+          {loadError ? (
+            <div className="border-t border-border/70 px-4 py-10 text-center">
+              <p className="text-sm text-destructive">{loadError}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => void fetchTrash()}
+                disabled={loading}
+              >
+                Qayta urinish
+              </Button>
+            </div>
+          ) : (
           <div className="overflow-hidden rounded-none border-t border-border/70">
             <Table>
               <TableHeader>
@@ -234,14 +298,14 @@ export default function TrashPage() {
                       </TableCell>
                     </TableRow>
                   ))
-                ) : filteredItems.length === 0 ? (
+                ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
                       Axlat qutisi bo&apos;sh
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredItems.map((item) => (
+                  items.map((item) => (
                     <TableRow key={`${item.type}-${item.id}`}>
                       <TableCell className="font-medium">{item.displayName}</TableCell>
                       <TableCell>
@@ -280,8 +344,35 @@ export default function TrashPage() {
               </TableBody>
             </Table>
           </div>
+          )}
         </CardContent>
       </Card>
+
+      {!loadError && totalPages > 1 ? (
+        <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card px-4 py-3">
+          <div className="text-sm text-muted-foreground">
+            Sahifa {page} / {totalPages}
+          </div>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Oldingi
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages || loading}
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+            >
+              Keyingi
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       <Dialog open={confirmDialog.open} onOpenChange={(open) => setConfirmDialog({ ...confirmDialog, open })}>
         <DialogContent>

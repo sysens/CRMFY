@@ -298,7 +298,8 @@ const LeadsBoardInner = () => {
       leads: col.leads.filter(l => 
         l.title.toLowerCase().includes(q) || 
         (l.name && l.name.toLowerCase().includes(q)) ||
-        (l.phone && l.phone.includes(q))
+        (l.phone && l.phone.includes(q)) ||
+        (l.email && l.email.toLowerCase().includes(q))
       )
     }))
   }, [columns, searchQuery])
@@ -420,18 +421,18 @@ const LeadsBoardInner = () => {
     }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
-      restoreDragSnapshot()
       try {
         await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
           body: JSON.stringify({ status: overColumnId })
         })
         toast.success('Lid holati yangilandi')
+        await fetchBoard()
         setDndKey((k) => k + 1)
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
+        restoreDragSnapshot()
         toast.error('Xatolik yuz berdi')
-        await fetchBoard()
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
       restoreSnapshotWithReorder()

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 
@@ -27,20 +27,39 @@ export default function UniversityStudentsPage() {
   const [totalApplications, setTotalApplications] = useState(0)
   const [selectedStudent, setSelectedStudent] = useState<ApplicationTableRow | null>(null)
   const [studentModalOpen, setStudentModalOpen] = useState(false)
+  const requestIdRef = useRef(0)
 
   const fetchData = useCallback(async () => {
     if (!universityId) return
 
+    const requestId = requestIdRef.current + 1
+    requestIdRef.current = requestId
     setLoading(true)
     setError(null)
     setApplicationsError(null)
 
     try {
-      const universityResponse = await fetch(`/api/universities/${universityId}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      })
-      const universityBody = await universityResponse.json().catch(() => ({}))
+      const [universityResponse, applicationsResponse] = await Promise.all([
+        fetch(`/api/universities/${universityId}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        }),
+        fetch(
+          `/api/applications?universityId=${universityId}&page=${page}&limit=${PAGE_SIZE}`,
+          {
+            credentials: 'include',
+            cache: 'no-store',
+          }
+        ),
+      ])
+      const [universityBody, applicationsBody] = await Promise.all([
+        universityResponse.json().catch(() => ({})),
+        applicationsResponse.json().catch(() => ({})),
+      ])
+
+      if (requestId !== requestIdRef.current) {
+        return
+      }
 
       if (!universityResponse.ok) {
         throw new Error(
@@ -50,22 +69,13 @@ export default function UniversityStudentsPage() {
 
       setUniversity(universityBody.university ?? null)
 
-      const applicationsResponse = await fetch(
-        `/api/applications?universityId=${universityId}&page=${page}&limit=${PAGE_SIZE}`,
-        {
-          credentials: 'include',
-          cache: 'no-store',
-        }
-      )
-      const applicationsBody = await applicationsResponse.json().catch(() => ({}))
-
       if (applicationsResponse.status === 403) {
         setApplications([])
         setTotalApplications(0)
         setTotalPages(1)
         setApplicationsError(
           applicationsBody.error ||
-            "Talabalar ro'yxatini ko'rish uchun applications:view huquqi kerak"
+            "Talabalar ro'yxatini ko'rish uchun universities:view va applications:view huquqlari kerak"
         )
         return
       }
@@ -78,6 +88,9 @@ export default function UniversityStudentsPage() {
       setTotalApplications(applicationsBody.total ?? 0)
       setTotalPages(applicationsBody.totalPages ?? 1)
     } catch (fetchError) {
+      if (requestId !== requestIdRef.current) {
+        return
+      }
       setUniversity(null)
       setApplications([])
       setError(
@@ -86,7 +99,9 @@ export default function UniversityStudentsPage() {
           : "Universitet ma'lumotlarini yuklab bo'lmadi"
       )
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) {
+        setLoading(false)
+      }
     }
   }, [page, universityId])
 

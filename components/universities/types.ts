@@ -107,7 +107,7 @@ export interface University {
   programs: Program[]
   customFields: UniversityCustomFieldEntry[]
   uniqueStudentCount?: number
-  _count?: { applications: number }
+  _count?: { applications: number; faculties?: number; programs?: number }
 }
 
 export interface UniversityPermissions {

@@ -89,7 +89,7 @@ export function useContacts(): UseContactsReturn {
 
   const contacts = data?.contacts ?? []
   const total = data?.total ?? 0
-  const totalPages = Math.ceil(total / LIMIT)
+  const totalPages = data?.totalPages ?? Math.ceil(total / LIMIT)
   const metadata = data?.metadata
 
   const leadSources = useMemo(
@@ -138,9 +138,18 @@ export function useContacts(): UseContactsReturn {
     customFields,
     users,
     setPage,
-    setSearch,
-    setIncludeArchived,
-    setSelectedLeadSource,
+    setSearch: (nextSearch: string) => {
+      setPage(1)
+      setSearch(nextSearch)
+    },
+    setIncludeArchived: (archived: boolean) => {
+      setPage(1)
+      setIncludeArchived(archived)
+    },
+    setSelectedLeadSource: (sourceId: string) => {
+      setPage(1)
+      setSelectedLeadSource(sourceId)
+    },
     fetchContacts,
     updateContact,
   }
@@ -171,12 +180,24 @@ export function useContactActions(): UseContactActionsReturn {
   }, [])
 
   const toggleSelectAll = useCallback((contacts: Contact[]) => {
-    if (selectedIds.length === contacts.length) {
-      setSelectedIds([])
-    } else {
-      setSelectedIds(contacts.map((c) => c.id))
+    const visibleIds = contacts.map((contact) => contact.id)
+    const visibleIdSet = new Set(visibleIds)
+    const allVisibleSelected =
+      visibleIds.length > 0 && visibleIds.every((contactId) => selectedIds.includes(contactId))
+
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((contactId) => !visibleIdSet.has(contactId)))
+      return
     }
-  }, [selectedIds.length])
+
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      for (const contactId of visibleIds) {
+        next.add(contactId)
+      }
+      return Array.from(next)
+    })
+  }, [selectedIds])
 
   const clearSelection = useCallback(() => setSelectedIds([]), [])
 

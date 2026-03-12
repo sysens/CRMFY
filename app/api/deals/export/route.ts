@@ -5,6 +5,8 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
+import { Prisma } from "@prisma/client"
+import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -21,6 +23,55 @@ export async function GET(req: NextRequest) {
   const userId = auth.user.id
   const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
   const ownerScope = canViewAllDeals ? undefined : userId
+  const { searchParams } = new URL(req.url)
+  const pipelineId = searchParams.get("pipelineId") || undefined
+  const branchId = searchParams.get("branchId") || undefined
+  const stageId = searchParams.get("stageId") || undefined
+  const leadSourceId = searchParams.get("leadSourceId") || undefined
+  const search = searchParams.get("search")?.trim()
+  const showClosedParam = searchParams.get("showClosed")
+  const showClosed =
+    showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
+  const period = searchParams.get("period") || undefined
+  const tzOffsetMinutesRaw = searchParams.get("tzOffsetMinutes")
+  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : 0
+  const startDate = searchParams.get("startDate") || undefined
+  const endDate = searchParams.get("endDate") || undefined
+
+  const createdAtFilter =
+    period && period !== "all"
+      ? (() => {
+          const range = getPeriodBoundaries(period, Number.isNaN(tzOffsetMinutes) ? 0 : tzOffsetMinutes, startDate, endDate)
+          return { gte: range.start, lte: range.end }
+        })()
+      : undefined
+
+  const where: Prisma.DealWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(ownerScope ? { ownerId: ownerScope } : {}),
+    ...(pipelineId ? { pipelineId } : {}),
+    ...(branchId ? { branchId } : {}),
+    ...(stageId ? { stageId } : {}),
+    ...(leadSourceId ? { contact: { is: { leadSourceId } } } : {}),
+    ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
+    ...(
+      showClosed === false
+        ? { stage: { stageType: "normal" } }
+        : {}
+    ),
+  }
+
+  if (search) {
+    where.OR = [
+      { title: { contains: search, mode: "insensitive" } },
+      { contact: { is: { name: { contains: search, mode: "insensitive" } } } },
+      { contact: { is: { email: { contains: search, mode: "insensitive" } } } },
+      { contact: { is: { phone: { contains: search, mode: "insensitive" } } } },
+      { owner: { is: { name: { contains: search, mode: "insensitive" } } } },
+      { owner: { is: { email: { contains: search, mode: "insensitive" } } } },
+    ]
+  }
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -55,11 +106,7 @@ export async function GET(req: NextRequest) {
   }
 
   const totalCount = await prisma.deal.count({
-    where: {
-      workspaceId,
-      deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
-    },
+    where,
   })
 
   await createAuditLog({
@@ -156,11 +203,7 @@ export async function GET(req: NextRequest) {
 
         while (true) {
           const deals = await prisma.deal.findMany({
-            where: {
-              workspaceId,
-              deletedAt: null,
-              ...(ownerScope ? { ownerId: ownerScope } : {}),
-            },
+            where,
             include: {
               pipeline: { select: { name: true } },
               stage: { select: { name: true } },

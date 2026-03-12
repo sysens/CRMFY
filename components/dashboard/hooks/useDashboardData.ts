@@ -86,7 +86,7 @@ export function useDashboardData(filters: DashboardFilters) {
     }, waitMs)
   }
 
-  const { data, isLoading, isValidating, mutate } = useSWR<
+  const { data, error, isLoading, isValidating, mutate } = useSWR<
     DashboardStatsResponse,
     DashboardFetchError
   >(
@@ -109,6 +109,7 @@ export function useDashboardData(filters: DashboardFilters) {
 
   return {
     stats: data ?? null,
+    error: error ?? null,
     isLoading: !data && (isLoading || isValidating),
     refresh: () => mutate(),
   }

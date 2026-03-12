@@ -23,6 +23,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { DashboardPersonalization } from './DashboardPersonalization';
 import { DashboardFilters } from './dashboard/DashboardFilters';
 import { useDashboardData } from './dashboard/hooks/useDashboardData';
@@ -245,6 +246,25 @@ export default function DashboardPage() {
   // Loading state — task sahifasidagi kabi skeleton
   if (isLoading && !stats) {
     return <DashboardSkeleton />;
+  }
+
+  if (!isLoading && !stats) {
+    return (
+      <Card className="border-border/70 bg-card shadow-sm">
+        <CardContent className="flex flex-col items-start gap-3 p-6">
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-foreground">Dashboard ma&apos;lumotlarini yuklab bo&apos;lmadi</h2>
+            <p className="text-sm text-muted-foreground">
+              Statistikani olishda xatolik yuz berdi. Qayta urinib ko&apos;ring.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={refresh}>
+            <RefreshCw className="mr-2 h-4 w-4" />
+            Qayta urinish
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   // Hide branch widgets when workspace has no branches

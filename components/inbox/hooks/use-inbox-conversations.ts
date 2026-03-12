@@ -94,6 +94,42 @@ function mergeConversations(
   return merged
 }
 
+function appendConversations(
+  existing: Conversation[],
+  incoming: Conversation[]
+): Conversation[] {
+  if (incoming.length === 0) {
+    return existing
+  }
+
+  const seenConversationIds = new Set(existing.map((conversation) => conversation.id))
+  const appended = [...existing]
+
+  for (const conversation of incoming) {
+    if (seenConversationIds.has(conversation.id)) {
+      continue
+    }
+    seenConversationIds.add(conversation.id)
+    appended.push(conversation)
+  }
+
+  return appended
+}
+
+function countUnreadConversations(conversations: Conversation[]): number {
+  return conversations.filter((conversation) => conversation.unreadCount > 0).length
+}
+
+function deriveAvailableProviders(conversations: Conversation[]): string[] {
+  return Array.from(
+    new Set(
+      conversations
+        .map((conversation) => conversation.channel?.provider)
+        .filter((provider): provider is string => Boolean(provider))
+    )
+  )
+}
+
 export function useInboxConversations({ includeArchived }: UseInboxConversationsOptions) {
   const key = useMemo(
     () => buildConversationsKey(includeArchived, false),
@@ -189,13 +225,19 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
     try {
       const nextPage = await fetchConversationPage(buildPaginatedConversationsUrl(key, cursor))
       await mutate(
-        (prev) => ({
-          conversations: mergeConversations(prev?.conversations ?? [], nextPage.conversations),
-          nextCursor: nextPage.nextCursor,
-          availableProviders: nextPage.availableProviders,
-          totalCount: nextPage.totalCount,
-          unreadConversationCount: nextPage.unreadConversationCount,
-        }),
+        (prev) => {
+          const nextConversations = appendConversations(prev?.conversations ?? [], nextPage.conversations)
+          return {
+            conversations: nextConversations,
+            nextCursor: nextPage.nextCursor,
+            availableProviders:
+              nextPage.availableProviders.length > 0
+                ? Array.from(new Set([...deriveAvailableProviders(nextConversations), ...nextPage.availableProviders]))
+                : deriveAvailableProviders(nextConversations),
+            totalCount: Math.max(nextPage.totalCount, nextConversations.length),
+            unreadConversationCount: countUnreadConversations(nextConversations),
+          }
+        },
         false
       )
       return { success: true }
@@ -225,6 +267,11 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
             conversations: shouldPromote
               ? reorderWithConversationOnTop(prev.conversations, id, updated)
               : prev.conversations.map((item) => (item.id === id ? updated : item)),
+            unreadConversationCount: countUnreadConversations(
+              shouldPromote
+                ? reorderWithConversationOnTop(prev.conversations, id, updated)
+                : prev.conversations.map((item) => (item.id === id ? updated : item))
+            ),
           }
         },
         false
@@ -283,6 +330,9 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
           return {
             ...prev,
             conversations: reorderWithConversationOnTop(prev.conversations, conversationId, updated),
+            unreadConversationCount: countUnreadConversations(
+              reorderWithConversationOnTop(prev.conversations, conversationId, updated)
+            ),
           }
         },
         false
@@ -298,9 +348,13 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
       void mutate(
         (prev) => {
           if (!prev) return prev
+          const nextConversations = prev.conversations.filter((item) => item.id !== id)
           return {
             ...prev,
-            conversations: prev.conversations.filter((item) => item.id !== id),
+            conversations: nextConversations,
+            availableProviders: deriveAvailableProviders(nextConversations),
+            totalCount: Math.max(prev.totalCount - 1, nextConversations.length),
+            unreadConversationCount: countUnreadConversations(nextConversations),
           }
         },
         false

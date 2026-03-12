@@ -19,7 +19,7 @@ interface UserCreateFormProps {
 
 export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProps) {
   const [newUserEmail, setNewUserEmail] = useState('')
-  const [newUserName, setNewUserName] = useState('')
+  const [companyName, setCompanyName] = useState('')
   const [hasBranches, setHasBranches] = useState(false)
 
   const { createUser, isCreating, creationResult } = useCreateUser(onSuccess)
@@ -32,7 +32,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
 
-    if (!newUserName.trim() || newUserName.length < 2) {
+    if (!companyName.trim() || companyName.length < 2) {
       toast.error("Kompaniya nomi kamida 2 ta belgidan iborat bo'lishi kerak")
       return
     }
@@ -45,12 +45,12 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
     try {
       await createUser({
         email: newUserEmail,
-        name: newUserName,
+        companyName,
         hasBranches,
       })
 
       setNewUserEmail('')
-      setNewUserName('')
+      setCompanyName('')
       setHasBranches(false)
     } catch {
       // hook already handles error feedback
@@ -83,8 +83,8 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
               id="admin-company-name"
               type="text"
               placeholder="Kompaniya nomi"
-              value={newUserName}
-              onChange={(event) => setNewUserName(event.target.value)}
+              value={companyName}
+              onChange={(event) => setCompanyName(event.target.value)}
               required
               minLength={2}
               maxLength={100}

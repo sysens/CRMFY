@@ -1,12 +1,10 @@
 import crypto from "crypto"
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { requireRole } from "@/lib/server/tenant"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const ALLOWED_EVENTS = [
@@ -136,9 +134,7 @@ export async function DELETE(
 ) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  try {
-    requireRole(auth, Role.admin)
-  } catch {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
