@@ -79,7 +79,6 @@ const IS_NEON = process.env.DATABASE_URL?.includes("neon.tech") ?? false
 const FORCE_PGBOUNCER =
   process.env.DATABASE_USE_PGBOUNCER === "1" ||
   process.env.DATABASE_USE_PGBOUNCER === "true"
-const DEFAULT_SSLMODE = process.env.DATABASE_SSLMODE?.trim() || "require"
 const IS_SERVERLESS: boolean = IS_NEON
 
 const POOL_CONFIG: PoolConfig = IS_PRODUCTION
@@ -248,8 +247,21 @@ function buildConnectionUrl(isReadReplica = false): string {
   url.searchParams.set("pool_timeout", String(POOL_CONFIG.poolTimeout))
   url.searchParams.set("connect_timeout", String(POOL_CONFIG.connectTimeout))
 
+  const explicitSslMode = process.env.DATABASE_SSLMODE?.trim()
   if (!url.searchParams.has("sslmode")) {
-    url.searchParams.set("sslmode", DEFAULT_SSLMODE)
+    const hostname = url.hostname.toLowerCase()
+    const isLoopbackHost =
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1"
+    const isLocalServiceHost =
+      !hostname.includes(".") || hostname.endsWith(".local") || hostname.endsWith(".internal")
+
+    if (explicitSslMode) {
+      url.searchParams.set("sslmode", explicitSslMode)
+    } else if (!isLoopbackHost && !isLocalServiceHost) {
+      url.searchParams.set("sslmode", "require")
+    }
   }
 
   if (IS_NEON || FORCE_PGBOUNCER) {

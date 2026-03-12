@@ -1,38 +1,41 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import path from 'node:path'
 
 import { loadEnvConfig } from '@next/env'
 import { expect, test as setup } from '@playwright/test'
 
-import { createSession } from '@/lib/server/auth'
-import { CSRF_TOKEN_NAME, generateCsrfToken } from '@/lib/server/csrf'
 import { SESSION_COOKIE_NAME } from '@/lib/server/auth/cookies'
-import { ensureAdminFixture } from '@/scripts/lib/create-admin-fixture'
+import { CSRF_TOKEN_NAME } from '@/lib/server/csrf'
 import { AUTH_STATE_PATH } from './auth-state'
 
 loadEnvConfig(process.cwd())
 
-const DEFAULT_E2E_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public'
+function buildE2EDatabaseUrl(baseUrl?: string): string {
+  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public'
+  const resolved = new URL(baseUrl || fallbackUrl)
+  resolved.searchParams.set('schema', 'e2e')
+  return resolved.toString()
+}
+
+const DEFAULT_E2E_DATABASE_URL = buildE2EDatabaseUrl(process.env.E2E_DATABASE_URL || process.env.DATABASE_URL)
 const DEFAULT_APP_URL = 'http://127.0.0.1:3000'
 
 setup.setTimeout(90_000)
 
 process.env.DATABASE_URL =
-  process.env.E2E_DATABASE_URL || process.env.DATABASE_URL || DEFAULT_E2E_DATABASE_URL
+  process.env.E2E_DATABASE_URL || buildE2EDatabaseUrl(process.env.DATABASE_URL || DEFAULT_E2E_DATABASE_URL)
 process.env.DIRECT_URL =
   process.env.E2E_DIRECT_URL ||
-  process.env.DIRECT_URL ||
-  process.env.E2E_DATABASE_URL ||
-  process.env.DATABASE_URL ||
-  DEFAULT_E2E_DATABASE_URL
+  buildE2EDatabaseUrl(
+    process.env.DIRECT_URL ||
+      process.env.E2E_DATABASE_URL ||
+      process.env.DATABASE_URL ||
+      DEFAULT_E2E_DATABASE_URL,
+  )
 
 function ensureAuthDirectory() {
   mkdirSync(path.dirname(AUTH_STATE_PATH), { recursive: true })
-}
-
-interface AdminFixtureResult {
-  userId: string
-  workspaceId: string
 }
 
 interface PlaywrightStorageCookie {
@@ -54,80 +57,56 @@ interface PlaywrightStorageState {
   }>
 }
 
-async function ensureAdminFixtureForE2E(): Promise<AdminFixtureResult> {
-  const fixture = await ensureAdminFixture()
+async function generateAuthState(): Promise<PlaywrightStorageState> {
+  await new Promise<void>((resolve, reject) => {
+    const child =
+      process.platform === 'win32'
+        ? spawn(process.env.ComSpec || 'cmd.exe', ['/c', 'bun', 'run', 'scripts/generate-e2e-auth-state.ts'], {
+            cwd: process.cwd(),
+            env: {
+              ...process.env,
+              E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
+              PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
+            },
+            stdio: 'inherit',
+          })
+        : spawn('bun', ['run', 'scripts/generate-e2e-auth-state.ts'], {
+            cwd: process.cwd(),
+            env: {
+              ...process.env,
+              E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
+              PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
+            },
+            stdio: 'inherit',
+          })
 
-  return {
-    userId: fixture.userId,
-    workspaceId: fixture.workspaceId,
-  }
-}
+    child.once('error', reject)
+    child.once('exit', (code) => {
+      if (code === 0) {
+        resolve()
+        return
+      }
 
-function shouldUseSecureE2ECookies(baseUrl: URL): boolean {
-  if (baseUrl.protocol !== 'https:') {
-    return false
-  }
+      reject(new Error(`generate-e2e-auth-state failed with exit code ${code ?? 1}`))
+    })
+  })
 
-  const host = baseUrl.hostname.toLowerCase()
-  return host !== '127.0.0.1' && host !== 'localhost'
-}
-
-function buildAuthStorageState(
-  sessionId: string,
-  csrfToken: string,
-  expiresAt: Date
-): PlaywrightStorageState {
-  const appUrl = new URL(process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL)
-  const secure = shouldUseSecureE2ECookies(appUrl)
-  const cookieDomain = appUrl.hostname
-  const cookiePath = '/'
-  const cookieExpiresAt = Math.floor(expiresAt.getTime() / 1000)
-
-  return {
-    cookies: [
-      {
-        name: SESSION_COOKIE_NAME,
-        value: sessionId,
-        domain: cookieDomain,
-        path: cookiePath,
-        expires: cookieExpiresAt,
-        httpOnly: true,
-        secure,
-        sameSite: 'Strict',
-      },
-      {
-        name: CSRF_TOKEN_NAME,
-        value: csrfToken,
-        domain: cookieDomain,
-        path: cookiePath,
-        expires: Math.floor(Date.now() / 1000) + 60 * 60 * 24,
-        httpOnly: true,
-        secure,
-        sameSite: 'Strict',
-      },
-    ],
-    origins: [],
-  }
+  const rawState = readFileSync(AUTH_STATE_PATH, 'utf8')
+  return JSON.parse(rawState) as PlaywrightStorageState
 }
 
 setup('authenticate admin user', async ({ request }) => {
   ensureAuthDirectory()
-  const fixture = await ensureAdminFixtureForE2E()
-  const sessionResult = await createSession(fixture.userId, fixture.workspaceId, undefined, {
-    invalidateExisting: true,
-  })
-  const csrfToken = generateCsrfToken()
-  const storageState = buildAuthStorageState(
-    sessionResult.session.id,
-    csrfToken,
-    sessionResult.session.expiresAt,
-  )
+  const storageState = await generateAuthState()
+  const sessionCookie = storageState.cookies.find((cookie) => cookie.name === SESSION_COOKIE_NAME)
+  const csrfCookie = storageState.cookies.find((cookie) => cookie.name === CSRF_TOKEN_NAME)
 
-  writeFileSync(AUTH_STATE_PATH, JSON.stringify(storageState, null, 2), 'utf8')
+  expect(sessionCookie?.value, 'Session cookie missing from generated auth state').toBeTruthy()
+  expect(csrfCookie?.value, 'CSRF cookie missing from generated auth state').toBeTruthy()
 
   const cookieHeader = [
-    `${SESSION_COOKIE_NAME}=${sessionResult.session.id}`,
-    `${CSRF_TOKEN_NAME}=${csrfToken}`,
+    `${SESSION_COOKIE_NAME}=${sessionCookie?.value}`,
+    `${CSRF_TOKEN_NAME}=${csrfCookie?.value}`,
   ].join('; ')
 
   const sessionResponse = await request.get('/api/auth/session', {

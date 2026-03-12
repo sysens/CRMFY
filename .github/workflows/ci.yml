@@ -107,6 +107,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public
       DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=e2e
+      E2E_DIRECT_URL: postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=e2e
       REDIS_URL: redis://127.0.0.1:6379
       APP_URL: http://127.0.0.1:3000
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
@@ -138,7 +140,7 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Run Chromium E2E suite
-        run: bunx playwright test --project=chromium
+        run: bun run e2e -- --project=chromium
 
       - name: Upload Playwright artifacts
         if: failure()

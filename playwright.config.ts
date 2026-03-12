@@ -3,6 +3,13 @@ import { defineConfig, devices } from '@playwright/test';
 
 loadEnvConfig(process.cwd());
 
+function buildE2EDatabaseUrl(baseUrl?: string): string {
+  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public'
+  const resolved = new URL(baseUrl || fallbackUrl)
+  resolved.searchParams.set('schema', 'e2e')
+  return resolved.toString()
+}
+
 /**
  * CRMFY E2E Test Configuration
  * @see https://playwright.dev/docs/test-configuration
@@ -15,7 +22,7 @@ const defaultE2EDistDir =
 const defaultE2ERateLimitNamespace =
   process.env.E2E_RATE_LIMIT_NAMESPACE ||
   `${process.env.GITHUB_RUN_ID || 'local'}-${process.pid}-${Date.now()}`;
-const defaultDatabaseUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public';
+const defaultDatabaseUrl = buildE2EDatabaseUrl(process.env.E2E_DATABASE_URL || process.env.DATABASE_URL);
 const defaultRedisUrl = 'redis://127.0.0.1:6379';
 const defaultSecrets = {
   APP_URL: 'http://127.0.0.1:3000',
@@ -46,13 +53,17 @@ const webServerEnv = {
   SENTRY_AUTH_TOKEN: '',
   SENTRY_ORG: '',
   SENTRY_PROJECT: '',
-  DATABASE_URL: process.env.E2E_DATABASE_URL || process.env.DATABASE_URL || defaultSecrets.DATABASE_URL,
+  DATABASE_URL:
+    process.env.E2E_DATABASE_URL ||
+    buildE2EDatabaseUrl(process.env.DATABASE_URL || defaultSecrets.DATABASE_URL),
   DIRECT_URL:
     process.env.E2E_DIRECT_URL ||
-    process.env.DIRECT_URL ||
-    process.env.E2E_DATABASE_URL ||
-    process.env.DATABASE_URL ||
-    defaultSecrets.DIRECT_URL,
+    buildE2EDatabaseUrl(
+      process.env.DIRECT_URL ||
+        process.env.E2E_DATABASE_URL ||
+        process.env.DATABASE_URL ||
+        defaultSecrets.DIRECT_URL,
+    ),
   REDIS_URL: process.env.E2E_REDIS_URL || process.env.REDIS_URL || defaultSecrets.REDIS_URL,
   ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || defaultSecrets.ADMIN_PASSWORD,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
@@ -116,7 +127,7 @@ export default defineConfig({
   webServer: {
     command: 'bun run scripts/run-e2e-web-server.ts',
     url: 'http://127.0.0.1:3000',
-    reuseExistingServer: false,
+    reuseExistingServer: process.env.CI !== 'true',
     timeout: 300 * 1000,
     env: webServerEnv,
   },
