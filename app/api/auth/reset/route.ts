@@ -2,14 +2,21 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
-import { clearSessionCookie, hashPassword, hashToken, invalidateAllUserSessions } from "@/lib/server/auth"
+import {
+  clearSessionCookie,
+  clearRefreshCookie,
+  hashPassword,
+  hashToken,
+  invalidateAllUserSessions,
+  revokeRefreshTokenValue,
+} from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { validatePassword } from "@/lib/server/password-policy"
 import { checkRateLimit, getIP, getRateLimitHeaders } from "@/lib/server/rate-limit"
 
 const schema = z.object({
   token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Invalid token"),
-  password: z.string().min(8).max(128),
+  password: z.string().min(1).max(128),
 })
 
 export async function POST(req: NextRequest) {
@@ -40,6 +47,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { token, password } = parsed.data
+  const existingRefreshToken = req.cookies.get("rid")?.value
   const passwordValidation = validatePassword(password)
   if (!passwordValidation.valid) {
     return NextResponse.json({ error: passwordValidation.error }, { status: 400, headers })
@@ -95,6 +103,8 @@ export async function POST(req: NextRequest) {
     },
     { headers }
   )
+  await revokeRefreshTokenValue(existingRefreshToken)
   clearSessionCookie(res, req)
+  clearRefreshCookie(res, req)
   return res
 }

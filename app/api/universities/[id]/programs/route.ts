@@ -6,7 +6,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
-import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
 

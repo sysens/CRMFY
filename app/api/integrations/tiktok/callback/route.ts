@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
       throw new Error("TikTok open_id olinmadi")
     }
 
-    // 3. Save to ChannelAccount (findFirst + upsert by id)
+    // 3. Save to ChannelAccount (workspace-scoped upsert after global ownership check)
     const existingAccount = await prisma.channelAccount.findFirst({
       where: {
         provider: Provider.tiktok,
@@ -112,30 +112,32 @@ export async function GET(req: NextRequest) {
       if (existingAccount.workspaceId !== workspaceId) {
         throw new Error("Bu TikTok akkaunt boshqa workspace'ga ulangan")
       }
+    }
 
-      await prisma.channelAccount.update({
-        where: { id: existingAccount.id },
-        data: {
-          accessTokenEncrypted: encryptSecret(access_token),
-          status: "connected",
-          name: displayName,
+    await prisma.channelAccount.upsert({
+      where: {
+        workspaceId_provider_externalId: {
           workspaceId,
-          userId,
-        },
-      })
-    } else {
-      await prisma.channelAccount.create({
-        data: {
-          workspaceId,
-          userId,
           provider: Provider.tiktok,
           externalId: openId,
-          name: displayName,
-          accessTokenEncrypted: encryptSecret(access_token),
-          status: "connected",
         },
-      })
-    }
+      },
+      update: {
+        accessTokenEncrypted: encryptSecret(access_token),
+        status: "connected",
+        name: displayName,
+        userId,
+      },
+      create: {
+        workspaceId,
+        userId,
+        provider: Provider.tiktok,
+        externalId: openId,
+        name: displayName,
+        accessTokenEncrypted: encryptSecret(access_token),
+        status: "connected",
+      },
+    })
 
     // 4. Redirect back to settings (cookie ni o'chirish bilan)
     const response = NextResponse.redirect(`${origin}/settings?tab=integrations&tiktok=success`)

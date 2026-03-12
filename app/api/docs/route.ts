@@ -19,7 +19,7 @@ function canAccessApiDocs(auth: Awaited<ReturnType<typeof getAuth>>): boolean {
  * OpenAPI specification JSON qaytaradi
  */
 export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
+  const auth = await getAuth(req, { applyWorkspaceScope: false })
   if (!canAccessApiDocs(auth)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

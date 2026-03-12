@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { checkApiRateLimit, getApiRateLimitId, getIP } from '@/lib/server/rate-limit'
-import { getDevelopmentConnectSources, getDevelopmentOrigins } from '@/lib/shared/dev-origins'
+import { getDevelopmentConnectSources } from '@/lib/shared/dev-origins'
 
 /**
  * Proxy middleware for Next.js 16.1.1+
@@ -33,7 +33,7 @@ function getApiRateLimitBucket(pathname: string): string {
   return 'default'
 }
 
-function normalizeOrigin(value: string | undefined): string | null {
+function parseOrigin(value: string | undefined): string | null {
   if (!value) return null
 
   try {
@@ -43,36 +43,6 @@ function normalizeOrigin(value: string | undefined): string | null {
   }
 }
 
-function getAllowedApiOrigin(request: NextRequest): string | null {
-  const requestOrigin = request.headers.get('origin')
-  const normalizedRequestOrigin = normalizeOrigin(requestOrigin ?? undefined)
-
-  if (!normalizedRequestOrigin) {
-    return null
-  }
-
-  const allowedOrigins = new Set<string>([
-    request.nextUrl.origin,
-  ])
-
-  const configuredOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? '')
-    .split(',')
-    .map((origin) => normalizeOrigin(origin.trim()))
-    .filter((origin): origin is string => origin !== null)
-
-  for (const origin of configuredOrigins) {
-    allowedOrigins.add(origin)
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    for (const devOrigin of getDevelopmentOrigins()) {
-      allowedOrigins.add(devOrigin)
-    }
-  }
-
-  return allowedOrigins.has(normalizedRequestOrigin) ? normalizedRequestOrigin : null
-}
-
 function getNormalizedOriginsFromEnv(value: string | undefined): string[] {
   if (!value) {
     return []
@@ -80,7 +50,7 @@ function getNormalizedOriginsFromEnv(value: string | undefined): string[] {
 
   return value
     .split(',')
-    .map((origin) => normalizeOrigin(origin.trim()))
+    .map((origin) => parseOrigin(origin.trim()))
     .filter((origin): origin is string => origin !== null)
 }
 
@@ -139,33 +109,12 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
-  const method = request.method
   const isCsrfTokenRoute = pathname === '/api/auth/csrf'
   const isProduction = process.env.NODE_ENV === 'production'
   const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
   const nonce = generateNonce()
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-nonce', nonce)
-
-  // Handle preflight requests for API routes
-  if (method === 'OPTIONS' && pathname.startsWith('/api')) {
-    const allowedOrigin = getAllowedApiOrigin(request)
-    if (!allowedOrigin) {
-      return NextResponse.json({ error: 'Origin not allowed' }, { status: 403 })
-    }
-
-    return new NextResponse(null, {
-      status: 200,
-      headers: {
-        'Access-Control-Allow-Origin': allowedOrigin,
-        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token, X-API-Key, X-Webform-Submit-Token',
-        'Access-Control-Allow-Credentials': 'true',
-        'Access-Control-Max-Age': '86400',
-        'Vary': 'Origin',
-      },
-    })
-  }
 
   // 1. Security Headers
   const response = NextResponse.next({
@@ -181,18 +130,6 @@ export async function proxy(request: NextRequest) {
   response.headers.set('X-XSS-Protection', '1; mode=block')
   response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
   response.headers.set('x-nonce', nonce)
-  
-  // CORS headers for API routes
-  if (pathname.startsWith('/api')) {
-    const allowedOrigin = getAllowedApiOrigin(request)
-    if (allowedOrigin) {
-      response.headers.set('Access-Control-Allow-Origin', allowedOrigin)
-      response.headers.set('Access-Control-Allow-Credentials', 'true')
-      response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
-      response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token, X-API-Key, X-Webform-Submit-Token')
-      response.headers.set('Vary', 'Origin')
-    }
-  }
   
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api') && !isCsrfTokenRoute) {

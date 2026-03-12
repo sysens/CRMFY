@@ -3,7 +3,15 @@
 import { z } from "zod"
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/server/db"
-import { createSession, verifyPassword, createRefreshToken, SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "@/lib/server/auth"
+import {
+  createSession,
+  verifyPassword,
+  createRefreshToken,
+  revokeRefreshTokenValue,
+  SESSION_COOKIE_NAME,
+  REFRESH_COOKIE_NAME,
+  shouldUseSecureCookies,
+} from "@/lib/server/auth"
 
 const loginSchema = z.object({
   email: z.string().email("Email noto'g'ri"),
@@ -61,6 +69,9 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
     const sessionResult = await createSession(user.id, chosen.workspaceId)
     
     // ✅ cookieStore allaqachon yuqorida e'lon qilingan, qayta e'lon qilmaslik kerak
+    const existingRefreshToken = cookieStore.get(REFRESH_COOKIE_NAME)?.value
+    await revokeRefreshTokenValue(existingRefreshToken)
+
     cookieStore.set({
       name: SESSION_COOKIE_NAME,
       value: sessionResult.session.id,
@@ -82,6 +93,8 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
         path: "/",
         expires: expiresAt,
       })
+    } else {
+      cookieStore.delete(REFRESH_COOKIE_NAME)
     }
 
     return { 

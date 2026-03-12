@@ -1,55 +1,17 @@
-import { redis, getWithCache, deleteWithCache, invalidateLocalCacheKey } from "../redis"
+import { redis, deleteWithCache, invalidateLocalCacheKey } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
 import { isRequestContextCompatible, type RequestContext } from "./request-context"
 
 export const SESSION_TTL_SECONDS = 24 * 60 * 60
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60
-/** Session local cache: 10 min — Redis GET kamayadi (sahifa/API takroriy so‘rovlarda) */
-const SESSION_LOCAL_CACHE_TTL = 10 * 60 * 1000
 const SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000
 
 const SESSION_PREFIX = "session:"
 const REFRESH_PREFIX = "refresh:"
 
-const sessionLocalCache = new Map<string, { value: CachedSession; expiry: number }>()
-const SESSION_LOCAL_CACHE_MAX_SIZE = 2000
-const CLEANUP_INTERVAL = 60 * 1000
-
-function cleanupExpiredEntries(): void {
-  const now = Date.now()
-  for (const [key, entry] of sessionLocalCache.entries()) {
-    if (entry.expiry < now) {
-      sessionLocalCache.delete(key)
-    }
-  }
-}
-
-function cleanupSessionCache(): void {
-  cleanupExpiredEntries()
-  
-  if (sessionLocalCache.size > SESSION_LOCAL_CACHE_MAX_SIZE) {
-    const entries = Array.from(sessionLocalCache.entries())
-    const sorted = entries.sort((a, b) => a[1].expiry - b[1].expiry)
-    const toRemove = sorted.slice(0, sessionLocalCache.size - SESSION_LOCAL_CACHE_MAX_SIZE + 100)
-    toRemove.forEach(([k]) => sessionLocalCache.delete(k))
-  }
-}
-
-let cleanupIntervalId: ReturnType<typeof setInterval> | null = null
-
-function startCleanupInterval(): void {
-  if (cleanupIntervalId) return
-  cleanupIntervalId = setInterval(cleanupExpiredEntries, CLEANUP_INTERVAL)
-  if (typeof cleanupIntervalId === 'object' && 'unref' in cleanupIntervalId) {
-    cleanupIntervalId.unref()
-  }
-}
-
-startCleanupInterval()
-
 export function invalidateSessionCache(sessionId: string): void {
-  sessionLocalCache.delete(sessionId)
+  invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
 }
 
 interface SessionData {
@@ -139,16 +101,9 @@ export async function createRedisSession(
 }
 
 export async function getRedisSession(sessionId: string): Promise<CachedSession | null> {
-  const now = Date.now()
-  const cached = sessionLocalCache.get(sessionId)
-  if (cached && cached.expiry > now) {
-    return cached.value
-  }
-  sessionLocalCache.delete(sessionId)
-
   try {
     const sessionKey = `${SESSION_PREFIX}${sessionId}`
-    const data = await getWithCache<string>(sessionKey, { localTtl: SESSION_LOCAL_CACHE_TTL })
+    const data = await redis.get<string>(sessionKey)
     if (!data) return null
 
     const parsed = typeof data === "string" ? JSON.parse(data) : data
@@ -159,15 +114,8 @@ export async function getRedisSession(sessionId: string): Promise<CachedSession 
       return null
     }
 
-    sessionLocalCache.set(sessionId, { value: session, expiry: now + SESSION_LOCAL_CACHE_TTL })
-    cleanupSessionCache()
-
     return session
   } catch (error) {
-    if (cached && cached.expiry > now - 300000) {
-    logger.warn("[Session] Redis unavailable, using stale cache")
-      return cached.value
-    }
     logger.error({ err: error }, "[Session] Redis error")
     return null
   }
@@ -175,7 +123,7 @@ export async function getRedisSession(sessionId: string): Promise<CachedSession 
 
 export async function deleteRedisSession(sessionId: string): Promise<void> {
   const sessionKey = `${SESSION_PREFIX}${sessionId}`
-  sessionLocalCache.delete(sessionId)
+  invalidateLocalCacheKey(sessionKey)
   const data = await redis.get<string>(sessionKey)
   if (data) {
       try {
@@ -194,9 +142,6 @@ export async function deleteAllUserSessions(userId: string): Promise<void> {
   const sessionIds = await redis.smembers(`user_sessions:${userId}`)
   
   if (sessionIds && sessionIds.length > 0) {
-    for (const sid of sessionIds) {
-      sessionLocalCache.delete(sid)
-    }
     const pipeline = redis.pipeline()
     for (const sid of sessionIds) {
       pipeline.del(`${SESSION_PREFIX}${sid}`)
@@ -207,7 +152,7 @@ export async function deleteAllUserSessions(userId: string): Promise<void> {
 }
 
 export async function extendSession(sessionId: string): Promise<boolean> {
-  sessionLocalCache.delete(sessionId)
+  invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
   const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
   if (!data) return false
 
@@ -234,7 +179,7 @@ export async function updateSessionWorkspace(
   workspace: WorkspaceSessionInfo | null,
   membership: MembershipSessionInfo | null
 ): Promise<boolean> {
-  sessionLocalCache.delete(sessionId)
+  invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
   const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
   if (!data) return false
 
@@ -395,6 +340,24 @@ export async function deleteRefreshToken(tokenHash: string, userId: string): Pro
   await redis.srem(`user_refresh:${userId}`, tokenHash)
 }
 
+export async function deleteRefreshTokenByRawToken(token: string): Promise<void> {
+  const tokenHash = hashRefreshToken(token)
+  const data = await redis.get<string>(`${REFRESH_PREFIX}${tokenHash}`)
+  if (!data) {
+    await redis.del(`${REFRESH_PREFIX}${tokenHash}`)
+    return
+  }
+
+  try {
+    const parsed = typeof data === "string" ? JSON.parse(data) : data
+    const refreshData = parsed as RefreshTokenData
+    await deleteRefreshToken(tokenHash, refreshData.userId)
+  } catch (error) {
+    logger.warn({ err: error }, "[Session] Failed to parse refresh token during deletion")
+    await redis.del(`${REFRESH_PREFIX}${tokenHash}`)
+  }
+}
+
 export async function deleteAllUserRefreshTokens(userId: string): Promise<void> {
   const tokenHashes = await redis.smembers(`user_refresh:${userId}`)
   
@@ -464,14 +427,10 @@ export async function rotateSession(
 
     await redis.sadd(`user_sessions:${oldSession.session.userId}`, newSessionId)
     
-    sessionLocalCache.delete(oldSessionId)
+    invalidateLocalCacheKey(`${SESSION_PREFIX}${oldSessionId}`)
     await redis.del(`${SESSION_PREFIX}${oldSessionId}`)
     await redis.srem(`user_sessions:${oldSession.session.userId}`, oldSessionId)
-
-    sessionLocalCache.set(newSessionId, { 
-      value: newCachedSession, 
-      expiry: Date.now() + SESSION_LOCAL_CACHE_TTL 
-    })
+    invalidateLocalCacheKey(`${SESSION_PREFIX}${newSessionId}`)
 
     return { newSessionId, session: newCachedSession }
     } catch (error) {

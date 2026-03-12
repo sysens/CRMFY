@@ -53,6 +53,7 @@ export {
   
   // Bridge functions
   startTelegramBridge,
+  stopTelegramBridge,
   
   // Config
   telegramChannels,

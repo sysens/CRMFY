@@ -28,6 +28,7 @@ export {
   getAuthBySessionId,
   createSession,
   createRefreshToken,
+  revokeRefreshTokenValue,
   deleteSession,
   invalidateAllUserSessions,
   getAuth,
@@ -36,6 +37,7 @@ export {
   getAuthSession,
   ROLE_RANK,
   type AuthContext,
+  type GetAuthOptions,
 } from "./session"
 
 export {

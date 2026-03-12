@@ -23,6 +23,8 @@ vi.mock('@/lib/server/auth', () => ({
   hashPassword: vi.fn(),
   setSessionCookie: vi.fn(),
   createSession: vi.fn(),
+  clearRefreshCookie: vi.fn(),
+  revokeRefreshTokenValue: vi.fn(),
 }))
 
 vi.mock('@/lib/email-validation', () => ({
@@ -55,7 +57,7 @@ vi.mock('@/lib/server/custom-roles', () => ({
 }))
 
 import { prisma } from '@/lib/server/db'
-import { hashPassword, createSession } from '@/lib/server/auth'
+import { hashPassword, createSession, clearRefreshCookie, revokeRefreshTokenValue } from '@/lib/server/auth'
 import { isAllowedEmailDomain } from '@/lib/email-validation'
 import { validatePassword } from '@/lib/server/password-policy'
 import { rateLimit, getIP } from '@/lib/server/rate-limit'
@@ -79,6 +81,8 @@ const mockPrisma = {
 
 const mockHashPassword = hashPassword as Mock
 const mockCreateSession = createSession as Mock
+const mockClearRefreshCookie = clearRefreshCookie as Mock
+const mockRevokeRefreshTokenValue = revokeRefreshTokenValue as Mock
 const mockIsAllowedEmailDomain = isAllowedEmailDomain as Mock
 const mockValidatePassword = validatePassword as Mock
 const mockRateLimit = rateLimit as Mock
@@ -444,6 +448,48 @@ describe('Register API', () => {
       expect(data.user.id).toBe('user-123')
       expect(data.workspace.id).toBe('workspace-123')
       expect(data.membership.role).toBe('admin')
+    })
+
+    it('revokes stale refresh cookie after successful registration', async () => {
+      const mockRequest = new NextRequest('http://localhost/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'newuser@example.com',
+          password: 'StrongPassword123!',
+          name: 'New User',
+          workspaceName: 'New Workspace',
+        }),
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Test Browser',
+          Cookie: 'rid=legacy-refresh-token',
+        },
+      })
+
+      mockPrisma.user.findUnique.mockResolvedValue(null)
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const mockUser = { id: 'user-123', email: 'newuser@example.com', name: 'New User' }
+        const mockWorkspace = { id: 'workspace-123', name: 'New Workspace' }
+        const mockMembership = { id: 'membership-123', workspaceId: 'workspace-123', userId: 'user-123', role: 'admin' }
+
+        return callback({
+          user: { create: vi.fn().mockResolvedValue(mockUser) },
+          workspace: { create: vi.fn().mockResolvedValue(mockWorkspace) },
+          workspaceMember: { create: vi.fn().mockResolvedValue(mockMembership) },
+        })
+      })
+
+      mockHashPassword.mockResolvedValue('$2a$10$hashedpassword')
+      mockCreateSession.mockResolvedValue({
+        session: { id: 'session-123', expiresAt: new Date() },
+        ipAddress: '127.0.0.1',
+      })
+      mockCreateAuditLog.mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+      expect(result.status).toBe(200)
+      expect(mockRevokeRefreshTokenValue).toHaveBeenCalledWith('legacy-refresh-token')
+      expect(mockClearRefreshCookie).toHaveBeenCalled()
     })
 
     it('should trim whitespace from name and workspace name', async () => {

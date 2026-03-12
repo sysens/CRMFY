@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
-import { createSession, setSessionCookie, verifyPassword, createRefreshToken, setRefreshCookie } from "@/lib/server/auth"
+import {
+  createSession,
+  setSessionCookie,
+  verifyPassword,
+  createRefreshToken,
+  setRefreshCookie,
+  clearRefreshCookie,
+  revokeRefreshTokenValue,
+} from "@/lib/server/auth"
 import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
@@ -60,6 +68,7 @@ export async function POST(req: NextRequest) {
 
   const { email, password, workspaceId, rememberMe } = parsed.data
   const normalizedEmail = email.toLowerCase()
+  const existingRefreshToken = req.cookies.get("rid")?.value
 
   try {
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
@@ -98,6 +107,8 @@ export async function POST(req: NextRequest) {
       invalidateExisting: true,
     })
 
+    await revokeRefreshTokenValue(existingRefreshToken)
+
     const cleanedCustomRoleName = sanitizeCustomRoleName(chosen.customRole?.name ?? null)
 
     const res = NextResponse.json({
@@ -111,6 +122,7 @@ export async function POST(req: NextRequest) {
     })
 
     setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
+    clearRefreshCookie(res, req)
 
     const csrfToken = generateCsrfToken()
     setCsrfCookieOnResponse(res, csrfToken, req)

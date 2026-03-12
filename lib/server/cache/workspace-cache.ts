@@ -217,8 +217,40 @@ export async function invalidateAllWorkspaceCache(workspaceId: string) {
     invalidatePipelinesCache(workspaceId),
     invalidateTemplatesCache(workspaceId),
     invalidateLeadSourcesCache(workspaceId),
+    invalidateUniversitiesCache(workspaceId),
     invalidateConversationsCache(workspaceId),
   ])
+}
+
+export async function getCachedUniversities(workspaceId: string) {
+  const cacheKey = `universities:${workspaceId}`
+
+  const cached = await getCached<Awaited<ReturnType<typeof fetchUniversities>>>(cacheKey)
+  if (cached) return cached
+
+  const universities = await fetchUniversities(workspaceId)
+  await setCached(cacheKey, universities, { ttl: 600 })
+
+  return universities
+}
+
+async function fetchUniversities(workspaceId: string) {
+  return prisma.university.findMany({
+    where: { workspaceId, isActive: true },
+    include: {
+      faculties: { orderBy: { name: "asc" } },
+      programs: {
+        where: { isActive: true },
+        include: { faculty: true },
+        orderBy: [{ name: "asc" }],
+      },
+    },
+    orderBy: { name: "asc" },
+  })
+}
+
+export async function invalidateUniversitiesCache(workspaceId: string) {
+  await invalidateCache(`universities:${workspaceId}`)
 }
 
 interface ConversationCacheFilters {

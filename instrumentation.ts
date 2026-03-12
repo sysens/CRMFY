@@ -1,10 +1,27 @@
 import * as Sentry from "@sentry/nextjs"
 import { logger } from "./lib/server/logger"
 
+function shouldStartTelegramBridgeInWebProcess(): boolean {
+  if (process.env.E2E_TEST_MODE === "1") {
+    return false
+  }
+
+  const explicitOverride = process.env.CRMFY_ENABLE_TELEGRAM_BRIDGE
+  if (explicitOverride === "1" || explicitOverride === "true") {
+    return true
+  }
+
+  if (explicitOverride === "0" || explicitOverride === "false") {
+    return false
+  }
+
+  return process.env.NODE_ENV !== "production"
+}
+
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    if (process.env.E2E_TEST_MODE === '1') {
-      logger.info('[instrumentation] Background integration startup skipped in E2E test mode')
+    if (!shouldStartTelegramBridgeInWebProcess()) {
+      logger.info("[instrumentation] Telegram bridge startup skipped in web process")
       return
     }
 
@@ -18,36 +35,6 @@ export async function register() {
       }
     } catch (error) {
       logger.warn({ err: error }, '[telegram] Bridge initialization skipped')
-    }
-
-    try {
-      const { startTelegramHealthCheck } = await import('./lib/server/telegram-health-check')
-      startTelegramHealthCheck()
-      logger.info('[telegram] Health check started')
-    } catch (error) {
-      logger.warn({ err: error }, '[telegram] Health check initialization skipped')
-    }
-
-    // Telegram media worker - MTProto orqali kelgan media fayllarni avtomatik R2 ga yuklaydi
-    try {
-      const { startTelegramMediaWorker } = await import('./workers/telegram-media.worker')
-      startTelegramMediaWorker()
-      logger.info('[telegram-media] Worker started via instrumentation')
-    } catch (error) {
-      logger.warn({ err: error }, '[telegram-media] Worker initialization skipped')
-    }
-
-    try {
-      if (!process.env.WHATSAPP_SERVICE_URL) {
-        const { initializeAllWhatsAppClients } = await import('./lib/server/whatsapp-client')
-        initializeAllWhatsAppClients()
-          .then(() => logger.info('[whatsapp] WhatsApp Web clients initialized via instrumentation'))
-          .catch((err) => logger.error({ err }, '[whatsapp] Failed to initialize clients in instrumentation'))
-      } else {
-        logger.info('[whatsapp] Local client initialization skipped because WHATSAPP_SERVICE_URL is configured')
-      }
-    } catch (error) {
-      logger.warn({ err: error }, '[whatsapp] Client initialization skipped')
     }
   }
 

@@ -26,7 +26,7 @@ import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden } fro
 import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
-import { getIsolatedPrisma, WorkspaceScopedPrisma } from "./db"
+import { getIsolatedPrisma, WorkspaceScopedPrisma, runWithDbRequestScope } from "./db"
 import { hasPermissionForAuth, Permission } from "./permissions"
 
 export type AuthenticatedContext = AuthContext & {
@@ -128,7 +128,10 @@ export function withAuth<T = Record<string, never>>(
         member: auth.membership!,
         db,
       }
-      response = await handler(req, authenticatedAuth, params)
+      response = await runWithDbRequestScope(
+        { workspaceId: auth.workspace.id },
+        () => handler(req, authenticatedAuth, params)
+      )
       return response
     } catch (error) {
       response = handleApiError(error, "withAuth")
@@ -157,7 +160,14 @@ export function withOptionalAuth<T = Record<string, never>>(
     try {
       const auth = await getAuth(req)
       const params = context ? await context.params : ({} as T)
-      response = await handler(req, auth, params)
+      if (auth?.workspace) {
+        response = await runWithDbRequestScope(
+          { workspaceId: auth.workspace.id },
+          () => handler(req, auth, params)
+        )
+      } else {
+        response = await handler(req, auth, params)
+      }
       return response
     } catch (error) {
       response = handleApiError(error, "withOptionalAuth")

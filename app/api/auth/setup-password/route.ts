@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
-import { hashPassword, hashToken, createSession, setSessionCookie } from "@/lib/server/auth"
+import {
+  hashPassword,
+  hashToken,
+  createSession,
+  setSessionCookie,
+  clearRefreshCookie,
+  revokeRefreshTokenValue,
+} from "@/lib/server/auth"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { validatePassword } from "@/lib/server/password-policy"
 import { logger } from "@/lib/server/logger"
@@ -9,7 +16,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 
 const setupPasswordSchema = z.object({
   token: z.string().min(1, "Token majburiy"),
-  password: z.string().min(8, "Parol kamida 8 ta belgi bo'lishi kerak").max(128),
+  password: z.string().min(1, "Parol majburiy").max(128),
 })
 
 export async function POST(req: NextRequest) {
@@ -19,8 +26,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.errors[0]?.message || "Invalid body" }, { status: 400 })
   }
-  
+
   const { token, password } = parsed.data
+  const existingRefreshToken = req.cookies.get("rid")?.value
 
   // Magic link orqali keladigan so'rovda CSRF cookie bo'lmasligi mumkin.
   // Token borligi endpointni himoya qiladi, shuning uchun CSRF bo'lmasa bloklamaymiz.
@@ -130,7 +138,9 @@ export async function POST(req: NextRequest) {
       userId: setupResult.userId,
       isInvited: setupResult.isInvited
     })
+    await revokeRefreshTokenValue(existingRefreshToken)
     setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
+    clearRefreshCookie(res, req)
     return res
   } catch (err) {
     logger.error({ err }, "Session creation failed during setup-password")

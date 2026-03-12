@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getSession } from '@/lib/server/auth'
+import { getAuth } from '@/lib/server/auth'
 import { checkRateLimit, getIP, getRateLimitHeaders, resolveRateLimitOnError } from '@/lib/server/rate-limit'
 import { logger } from '@/lib/server/logger'
 
@@ -25,9 +25,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const user = await getSession()
+    const auth = await getAuth(req)
     
-    if (!user) {
+    if (!auth) {
       return NextResponse.json(
         { authenticated: false },
         { headers }
@@ -38,10 +38,10 @@ export async function GET(req: NextRequest) {
       {
         authenticated: true,
         user: {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          isAdmin: user.isAdmin,
+          id: auth.user.id,
+          email: auth.user.email,
+          name: auth.user.name,
+          isAdmin: auth.user.isAdmin,
         },
       },
       { headers }

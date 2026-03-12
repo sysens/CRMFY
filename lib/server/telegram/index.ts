@@ -41,7 +41,7 @@ export {
 } from './session'
 
 // Bridge
-export { startTelegramBridge } from './bridge'
+export { startTelegramBridge, stopTelegramBridge } from './bridge'
 
 // Redis (for advanced usage)
 export { getPublisher, closePublisher, isPublisherConnected } from './redis/publisher'

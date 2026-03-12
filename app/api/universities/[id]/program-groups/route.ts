@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import {

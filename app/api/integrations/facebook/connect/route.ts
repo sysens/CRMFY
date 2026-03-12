@@ -209,42 +209,25 @@ export async function POST(req: NextRequest) {
 
       await deleteRedisValue(pagesKey(state))
 
-      const existingAccount = await prisma.channelAccount.findFirst({
+      const account = await prisma.channelAccount.upsert({
         where: {
-          workspaceId,
-          provider: Provider.facebook,
-          externalId: pageId,
-        },
-      })
-
-      if (existingAccount) {
-        const updated = await prisma.channelAccount.update({
-          where: { id: existingAccount.id },
-          data: {
-            userId,
-            accessTokenEncrypted: encryptSecret(resolvedPageToken),
-            status: "connected",
-            credentials: {
-              pageId,
-              pageName: resolvedPageName,
-            },
+          workspaceId_provider_externalId: {
+            workspaceId,
+            provider: Provider.facebook,
+            externalId: pageId,
           },
-        })
-
-        return NextResponse.json({
-          success: true,
-          step: "connected",
-          account: {
-            id: updated.id,
-            name: updated.name,
-            status: updated.status,
+        },
+        update: {
+          userId,
+          name: `Facebook: ${resolvedPageName}`,
+          accessTokenEncrypted: encryptSecret(resolvedPageToken),
+          status: "connected",
+          credentials: {
+            pageId,
             pageName: resolvedPageName,
           },
-        })
-      }
-
-      const account = await prisma.channelAccount.create({
-        data: {
+        },
+        create: {
           workspaceId,
           userId,
           provider: Provider.facebook,

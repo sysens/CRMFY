@@ -110,6 +110,19 @@ describe("Redis Utils", () => {
       const result = await getWithCache<string>("test-key", { skipLocal: true })
       expect(result).toBe("remote-value")
     })
+
+    it("never uses local cache for auth-sensitive session keys", async () => {
+      mockRedisClient.get.mockResolvedValue("remote-session")
+
+      await setWithCache("session:test-session", "cached-session", { localTtl: 1000 })
+
+      const first = await getWithCache<string>("session:test-session")
+      const second = await getWithCache<string>("session:test-session")
+
+      expect(first).toBe("remote-session")
+      expect(second).toBe("remote-session")
+      expect(mockRedisClient.get).toHaveBeenCalledTimes(2)
+    })
   })
 
   describe("setWithCache", () => {

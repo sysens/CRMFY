@@ -25,7 +25,7 @@ const createUserSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = await getAuth(req)
+    const auth = await getAuth(req, { applyWorkspaceScope: false })
     if (!auth || !auth.user.isAdmin) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }

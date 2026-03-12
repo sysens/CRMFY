@@ -37,6 +37,7 @@ vi.mock('@/lib/server/auth', () => ({
 vi.mock('@/lib/server/db', () => ({
   getIsolatedPrisma: getIsolatedPrismaMock,
   prisma: {},
+  runWithDbRequestScope: vi.fn(async (_scope: { workspaceId: string }, fn: () => Promise<unknown>) => fn()),
 }))
 
 vi.mock('@/lib/server/csrf', () => ({

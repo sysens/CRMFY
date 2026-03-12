@@ -17,6 +17,14 @@ const services: ServiceConfig[] = [
       APP_URL: "http://127.0.0.1:3000",
       NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
       TELEGRAM_SERVICE_URL: "http://127.0.0.1:3002",
+      WHATSAPP_SERVICE_URL: "http://127.0.0.1:3001",
+    },
+  },
+  {
+    name: "whatsapp",
+    script: "dev:whatsapp:raw",
+    env: {
+      PORT: "3001",
     },
   },
   {
@@ -118,7 +126,7 @@ async function shutdown(reason: string, exitCode = 0) {
   process.exit(exitCode)
 }
 
-process.stdout.write("[dev] Starting web on http://127.0.0.1:3000 and telegram-service on http://127.0.0.1:3002\n")
+process.stdout.write("[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001 and telegram-service on http://127.0.0.1:3002\n")
 
 for (const { service, process: child } of running) {
   void child.exited.then((code) => {

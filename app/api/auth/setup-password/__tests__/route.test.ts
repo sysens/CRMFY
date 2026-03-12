@@ -14,6 +14,8 @@ const {
   txWorkspaceMemberCount,
   createSession,
   setSessionCookie,
+  clearRefreshCookie,
+  revokeRefreshTokenValue,
   ensureWorkspaceAdminRole,
   transactionMock,
 } = vi.hoisted(() => ({
@@ -27,6 +29,8 @@ const {
   txWorkspaceMemberCount: vi.fn(),
   createSession: vi.fn(),
   setSessionCookie: vi.fn(),
+  clearRefreshCookie: vi.fn(),
+  revokeRefreshTokenValue: vi.fn(),
   ensureWorkspaceAdminRole: vi.fn(),
   transactionMock: vi.fn(),
 }))
@@ -40,6 +44,8 @@ vi.mock('@/lib/server/auth', () => ({
   hashToken: vi.fn(() => 'hashed-token'),
   createSession,
   setSessionCookie,
+  clearRefreshCookie,
+  revokeRefreshTokenValue,
 }))
 
 vi.mock('@/lib/server/custom-roles', () => ({
@@ -172,5 +178,23 @@ describe('POST /api/auth/setup-password', () => {
       invalidateExisting: true,
     })
     expect(setSessionCookie).toHaveBeenCalledOnce()
+  })
+
+  it('revokes stale refresh cookie after successful setup', async () => {
+    const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
+      method: 'POST',
+      headers: {
+        Cookie: 'rid=legacy-refresh-token',
+      },
+      body: JSON.stringify({
+        token: 'valid-token',
+        password: 'StrongPass!123',
+      }),
+    })
+
+    const res = await POST(req)
+    expect(res.status).toBe(200)
+    expect(revokeRefreshTokenValue).toHaveBeenCalledWith('legacy-refresh-token')
+    expect(clearRefreshCookie).toHaveBeenCalledOnce()
   })
 })

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
-import { hashPassword, setSessionCookie, createSession } from "@/lib/server/auth"
+import { hashPassword, setSessionCookie, createSession, clearRefreshCookie, revokeRefreshTokenValue } from "@/lib/server/auth"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { validatePassword } from "@/lib/server/password-policy"
@@ -14,7 +14,7 @@ import { logger } from "@/lib/server/logger"
 
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),
-  password: z.string().min(8),
+  password: z.string().min(1).max(128),
   name: z.string().min(1).max(120).optional(),
   workspaceName: z.string().min(1).max(120).optional(),
 })
@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
   const normalizedEmail = email // Already normalized by schema
   const cleanName = name?.trim()
   const cleanWorkspaceName = workspaceName?.trim()
+  const existingRefreshToken = req.cookies.get("rid")?.value
 
   const passwordValidation = validatePassword(password)
 
@@ -116,6 +117,8 @@ export async function POST(req: NextRequest) {
     membership: { role: membership.role, customRoleName: "admin", displayRole: "admin" },
   })
 
+  await revokeRefreshTokenValue(existingRefreshToken)
   setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
+  clearRefreshCookie(res, req)
   return res
 }

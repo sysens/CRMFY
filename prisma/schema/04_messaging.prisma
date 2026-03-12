@@ -89,6 +89,7 @@ model ChannelAccount {
   @@index([workspaceId, userId])
   @@index([provider, externalId])
   @@unique([workspaceId, id])
+  @@unique([workspaceId, provider, externalId])
 }
 
 model TelegramSession {

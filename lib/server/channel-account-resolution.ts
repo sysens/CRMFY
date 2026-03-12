@@ -67,7 +67,7 @@ export async function resolveConnectedAccountResolution(
   }
 
   return {
-    account: accounts[0] ?? null,
+    account: accounts.length === 1 ? (accounts[0] ?? null) : null,
     matchCount: accounts.length,
     workspaceCount: workspaceIds.length,
     duplicateInWorkspace: accounts.length > 1,

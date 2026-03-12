@@ -8,6 +8,13 @@ export {
   getCircuitBreakerStatus,
   withRetry,
 } from "../db/client"
+export {
+  runWithDbRequestScope,
+  getDbRequestScope,
+  enterDbRequestScope,
+  clearDbRequestScope,
+  type DbRequestScope,
+} from "../db/request-scope"
 
 export {
   cachedQuery,

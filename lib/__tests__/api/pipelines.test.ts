@@ -60,6 +60,7 @@ vi.mock('@/lib/server/db', () => ({
     },
   },
   getIsolatedPrisma: vi.fn(() => ({})),
+  runWithDbRequestScope: vi.fn(async (_scope: { workspaceId: string }, fn: () => Promise<unknown>) => fn()),
 }))
 
 vi.mock('@/lib/server/csrf', () => ({

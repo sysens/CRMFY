@@ -21,6 +21,8 @@ vi.mock('@/lib/server/auth', () => ({
   verifyPassword: vi.fn(),
   createRefreshToken: vi.fn(),
   setRefreshCookie: vi.fn(),
+  clearRefreshCookie: vi.fn(),
+  revokeRefreshTokenValue: vi.fn(),
 }))
 
 vi.mock('@/lib/server/rate-limit', () => ({
@@ -44,6 +46,7 @@ vi.mock('@/lib/server/csrf', () => ({
 }))
 
 import { validateCsrfToken } from '@/lib/server/csrf'
+import { clearRefreshCookie, revokeRefreshTokenValue } from '@/lib/server/auth'
 
 describe('POST /api/auth/login', () => {
   beforeEach(() => {
@@ -226,5 +229,80 @@ describe('POST /api/auth/login', () => {
     expect(data.user).toBeDefined()
     expect(data.user.email).toBe('test@example.com')
     expect(data.workspace).toBeDefined()
+  })
+
+  it('revokes stale refresh cookie before issuing a new session', async () => {
+    const { rateLimit } = await import('@/lib/server/rate-limit')
+    const { prisma } = await import('@/lib/server/db')
+    const { verifyPassword, createSession } = await import('@/lib/server/auth')
+
+    vi.mocked(rateLimit).mockResolvedValue({
+      isAllowed: true,
+      reset: 900,
+      resetAt: new Date(Date.now() + 900000),
+      remaining: 4,
+    })
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({
+      id: 'user-1',
+      email: 'test@example.com',
+      passwordHash: 'hashed-password',
+      name: 'Test User',
+      isAdmin: false,
+      createdAt: new Date(),
+      avatarUrl: null,
+      pendingEmail: null,
+      dashboardConfig: null,
+      kanbanSettings: null,
+      emailVerificationToken: null,
+      emailVerificationExpires: null,
+    })
+    vi.mocked(verifyPassword).mockResolvedValue(true)
+    vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([{
+      id: 'member-1',
+      userId: 'user-1',
+      workspaceId: 'workspace-1',
+      role: Role.custom,
+      createdAt: new Date(),
+      branchId: null,
+      departmentId: null,
+      customRoleId: null,
+      lastAssignedAt: null,
+      workspace: {
+        id: 'workspace-1',
+        name: 'Test Workspace',
+        createdAt: new Date(),
+        expiresAt: null,
+        isPaid: false,
+        hasBranches: false,
+        trialEndsAt: null,
+        autoAssignLeads: false,
+      },
+    } as WorkspaceMember & { workspace: Workspace }])
+    vi.mocked(createSession).mockResolvedValue({
+      session: {
+        id: 'session-1',
+        expiresAt: new Date(Date.now() + 86400000),
+      },
+      ipAddress: '127.0.0.1',
+      userAgent: 'test-agent',
+    })
+
+    const req = new NextRequest('http://localhost:3000/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'x-csrf-token': 'test-token',
+        'Cookie': 'csrf_token=test-token; rid=old-refresh-token',
+      },
+      body: JSON.stringify({
+        email: 'test@example.com',
+        password: 'correct-password',
+      }),
+    })
+
+    const response = await POST(req)
+    expect(response.status).toBe(200)
+    expect(vi.mocked(revokeRefreshTokenValue)).toHaveBeenCalledWith('old-refresh-token')
+    expect(vi.mocked(clearRefreshCookie)).toHaveBeenCalled()
   })
 })

@@ -37,9 +37,11 @@ vi.mock('@/lib/server/password-policy', () => ({
 
 vi.mock('@/lib/server/auth', () => ({
   clearSessionCookie: vi.fn(),
+  clearRefreshCookie: vi.fn(),
   hashPassword: vi.fn(async () => 'hashed-password'),
   hashToken: vi.fn(() => 'hashed-reset-token'),
   invalidateAllUserSessions: vi.fn(async () => undefined),
+  revokeRefreshTokenValue: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/server/db', () => ({

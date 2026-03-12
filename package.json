@@ -11,6 +11,8 @@
     "dev:web:raw": "next dev",
     "dev:telegram": "bun run prisma:ensure && bun run dev:telegram:raw",
     "dev:telegram:raw": "tsx watch telegram-service/server.ts",
+    "dev:whatsapp": "bun run prisma:ensure && bun run dev:whatsapp:raw",
+    "dev:whatsapp:raw": "bun run scripts/run-whatsapp-service.ts",
     "build": "bun run prisma:ensure && next build",
     "start": "next start",
     "start:runtime": "bun run validate:runtime && next start",

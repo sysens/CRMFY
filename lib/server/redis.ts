@@ -42,6 +42,16 @@ export async function withRedisOperationTimeout<T>(
 const localCache = new Map<string, { value: unknown; expiry: number }>()
 const LOCAL_CACHE_MAX_SIZE = 1000
 const LOCAL_CACHE_DEFAULT_TTL = 120000
+const AUTH_SENSITIVE_CACHE_PREFIXES = [
+  "session:",
+  "refresh:",
+  "user_sessions:",
+  "user_refresh:",
+] as const
+
+function shouldBypassLocalCache(key: string): boolean {
+  return AUTH_SENSITIVE_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))
+}
 
 function cleanupLocalCache(): void {
   if (localCache.size <= LOCAL_CACHE_MAX_SIZE) return
@@ -63,8 +73,9 @@ export async function getWithCache<T>(
   options?: { localTtl?: number; skipLocal?: boolean }
 ): Promise<T | null> {
   const { localTtl = LOCAL_CACHE_DEFAULT_TTL, skipLocal = false } = options || {}
+  const useLocalCache = !skipLocal && !shouldBypassLocalCache(key)
 
-  if (!skipLocal) {
+  if (useLocalCache) {
     const cached = localCache.get(key)
     if (cached && cached.expiry > Date.now()) {
       return cached.value as T
@@ -76,7 +87,7 @@ export async function getWithCache<T>(
     const value = await redis.get<T>(key)
     redisHealthy = true
 
-    if (value !== null && !skipLocal) {
+    if (value !== null && useLocalCache) {
       localCache.set(key, { value, expiry: Date.now() + localTtl })
       cleanupLocalCache()
     }
@@ -96,12 +107,17 @@ export async function setWithCache(
 ): Promise<void> {
   const { ex, localTtl = LOCAL_CACHE_DEFAULT_TTL } = options || {}
   const stringValue = typeof value === "string" ? value : JSON.stringify(value)
+  const useLocalCache = !shouldBypassLocalCache(key)
 
-  localCache.set(key, {
-    value,
-    expiry: Date.now() + Math.min(localTtl, (ex || 3600) * 1000),
-  })
-  cleanupLocalCache()
+  if (useLocalCache) {
+    localCache.set(key, {
+      value,
+      expiry: Date.now() + Math.min(localTtl, (ex || 3600) * 1000),
+    })
+    cleanupLocalCache()
+  } else {
+    localCache.delete(key)
+  }
 
   try {
     if (ex) {

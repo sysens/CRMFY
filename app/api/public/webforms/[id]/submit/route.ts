@@ -221,10 +221,14 @@ export async function POST(
           : null
     )
 
-    const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform")
-
     const result = await prisma.$transaction(async (tx) => {
-      const existing = await findContactByIdentifiers({ workspaceId: webform.workspaceId, email, phone })
+      const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform", tx)
+      const existing = await findContactByIdentifiers({
+        workspaceId: webform.workspaceId,
+        email,
+        phone,
+        db: tx,
+      })
 
       let contactId: string
       if (existing) {

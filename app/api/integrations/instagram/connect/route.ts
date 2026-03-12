@@ -241,46 +241,27 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      const existingAccount = await prisma.channelAccount.findFirst({
+      const account = await prisma.channelAccount.upsert({
         where: {
-          workspaceId,
-          provider: Provider.instagram,
-          externalId: instagramAccountId,
-        },
-      })
-
-      if (existingAccount) {
-        const updated = await prisma.channelAccount.update({
-          where: { id: existingAccount.id },
-          data: {
-            userId,
-            accessTokenEncrypted: encryptSecret(selectedAccount.pageAccessToken),
-            status: "connected",
-            credentials: {
-              igUserId: instagramAccountId,
-              instagramAccountId,
-              pageId: selectedAccount.pageId,
-              username: selectedAccount.username,
-            },
+          workspaceId_provider_externalId: {
+            workspaceId,
+            provider: Provider.instagram,
+            externalId: instagramAccountId,
           },
-        })
-
-        await deleteRedisValue(selectionKey(selectionTicket))
-
-        return NextResponse.json({
-          success: true,
-          step: "connected",
-          account: {
-            id: updated.id,
-            name: updated.name,
-            status: updated.status,
+        },
+        update: {
+          userId,
+          name: `Instagram @${selectedAccount.username}`,
+          accessTokenEncrypted: encryptSecret(selectedAccount.pageAccessToken),
+          status: "connected",
+          credentials: {
+            igUserId: instagramAccountId,
+            instagramAccountId,
+            pageId: selectedAccount.pageId,
             username: selectedAccount.username,
           },
-        })
-      }
-
-      const account = await prisma.channelAccount.create({
-        data: {
+        },
+        create: {
           workspaceId,
           userId,
           provider: Provider.instagram,

@@ -62,6 +62,7 @@ vi.mock('@/lib/server/auth', () => ({
   setRefreshCookie: vi.fn(),
   clearSessionCookie: vi.fn(),
   clearRefreshCookie: vi.fn(),
+  revokeRefreshTokenValue: vi.fn(),
   deleteSession: vi.fn(),
   getSessionId: vi.fn(),
   hashPassword: vi.fn(),

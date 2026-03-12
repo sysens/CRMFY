@@ -3,7 +3,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { invalidateUniversitiesCache } from "@/lib/server/cached-queries"
+import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import {
   CustomFieldValidationError,
   assertRequiredCustomFields,

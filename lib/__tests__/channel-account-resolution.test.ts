@@ -32,7 +32,7 @@ describe("channel-account-resolution", () => {
     vi.clearAllMocks()
   })
 
-  it("returns newest account when duplicates exist in the same workspace", async () => {
+  it("fails closed when duplicates exist in the same workspace", async () => {
     findMany.mockResolvedValue([
       buildChannelAccount({
         id: "account-new",
@@ -53,7 +53,7 @@ describe("channel-account-resolution", () => {
       externalIds: ["external-1"],
     })
 
-    expect(resolution.account?.id).toBe("account-new")
+    expect(resolution.account).toBeNull()
     expect(resolution.duplicateInWorkspace).toBe(true)
     expect(resolution.workspaceCount).toBe(1)
     expect(resolution.matchCount).toBe(2)

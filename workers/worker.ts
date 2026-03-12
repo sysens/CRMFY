@@ -14,6 +14,9 @@ import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
 import { logger } from "../lib/server/logger"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob, type PdfProcessingJob } from "../lib/server/pdf-processing"
+import { startTelegramHealthCheck, stopTelegramHealthCheck } from "../lib/server/telegram-health-check"
+import { startTelegramMediaWorker, stopTelegramMediaWorker } from "./telegram-media.worker"
+import { startTelegramBridge, stopTelegramBridge } from "../lib/server/telegram-client"
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
@@ -88,6 +91,9 @@ webhookWorker.start()
 timeBasedWorker.start()
 pdfWorker.start()
 outboundWorker.start()
+startTelegramHealthCheck()
+startTelegramMediaWorker()
+void startTelegramBridge()
 
 logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
 logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
@@ -95,6 +101,8 @@ logger.info({ queue: WEBHOOK_DELIVERY_QUEUE }, "[webhooks] listening on queue")
 logger.info({ queue: OUTBOUND_MESSAGE_QUEUE }, "[outbound] listening on queue")
 logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] listening on queue")
 logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
+logger.info("[telegram] Health check started via worker")
+logger.info("[telegram-media] Worker started via worker runtime")
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -128,7 +136,9 @@ setInterval(async () => {
 }, 24 * 60 * 60 * 1000)
 
 async function shutdown() {
-  // stopHealthCheck()
+  await stopTelegramBridge().catch(() => {})
+  await stopTelegramHealthCheck().catch(() => {})
+  stopTelegramMediaWorker()
   await Promise.allSettled([
     worker.close(),
     inboundWorker.close(),

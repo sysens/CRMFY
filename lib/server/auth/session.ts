@@ -31,6 +31,7 @@ import {
   createRefreshTokenRedis,
   validateRefreshToken,
   deleteRefreshToken,
+  deleteRefreshTokenByRawToken,
   deleteAllUserRefreshTokens,
   updateSessionWorkspace,
   needsSessionRotation,
@@ -46,6 +47,7 @@ import {
 } from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
 import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
+import { clearDbRequestScope, enterDbRequestScope } from "../db/request-scope"
 
 interface AuthUser {
   id: string
@@ -87,6 +89,10 @@ export interface AuthContext {
   user: AuthUser
   workspace: AuthWorkspace | null
   membership: AuthMembership | null
+}
+
+export interface GetAuthOptions {
+  applyWorkspaceScope?: boolean
 }
 
 interface CreateSessionOptions {
@@ -379,9 +385,21 @@ export async function getSession() {
   }
 }
 
+function applyDbScopeForAuth(auth: AuthContext | null, options?: GetAuthOptions): void {
+  if (options?.applyWorkspaceScope === false) {
+    clearDbRequestScope()
+    return
+  }
+
+  if (auth?.workspace?.id) {
+    enterDbRequestScope({ workspaceId: auth.workspace.id })
+  }
+}
+
 export async function getAuthBySessionId(
   sessionId: string,
-  requestContext?: RequestContext | null
+  requestContext?: RequestContext | null,
+  options?: GetAuthOptions
 ): Promise<AuthContext | null> {
   if (isRedisBackedSessionId(sessionId)) {
     try {
@@ -407,14 +425,18 @@ export async function getAuthBySessionId(
           await deleteRedisSession(sessionId)
           return null
         }
-        return cachedToAuthContext(syncedCached)
+        const authContext = cachedToAuthContext(syncedCached)
+        applyDbScopeForAuth(authContext, options)
+        return authContext
       }
     } catch (error) {
       logger.warn({ err: error, sessionId }, "[Session] Redis lookup failed in getAuthBySessionId, trying DB fallback")
     }
   }
 
-  return getDbAuthBySessionId(sessionId, requestContext)
+  const authContext = await getDbAuthBySessionId(sessionId, requestContext)
+  applyDbScopeForAuth(authContext, options)
+  return authContext
 }
 
 export async function createSession(
@@ -537,6 +559,11 @@ export async function createRefreshToken(userId: string, req?: NextRequest) {
   return createRefreshTokenRedis(userId, ipAddress, userAgent)
 }
 
+export async function revokeRefreshTokenValue(refreshToken?: string | null): Promise<void> {
+  if (!refreshToken) return
+  await deleteRefreshTokenByRawToken(refreshToken)
+}
+
 export async function deleteSession(sessionId: string) {
   await Promise.allSettled([
     deleteRedisSession(sessionId),
@@ -578,7 +605,7 @@ function validateSessionContext(cached: CachedSession, req: NextRequest): { vali
   return { valid: true }
 }
 
-export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
+export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promise<AuthContext | null> {
   const sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value
 
   if (sessionId) {
@@ -617,10 +644,14 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
               } catch (error) {
                 logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
               }
-              return cachedToAuthContext(rotated.session)
+              const authContext = cachedToAuthContext(rotated.session)
+              applyDbScopeForAuth(authContext, options)
+              return authContext
             }
           }
-          return cachedToAuthContext(syncedCached)
+          const authContext = cachedToAuthContext(syncedCached)
+          applyDbScopeForAuth(authContext, options)
+          return authContext
         }
       } catch (error) {
         logger.warn({ err: error, sessionId }, "[Session] Redis auth lookup failed, trying DB fallback")
@@ -629,6 +660,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
 
     const dbAuth = await getDbAuthBySessionId(sessionId, extractRequestContext(req))
     if (dbAuth) {
+      applyDbScopeForAuth(dbAuth, options)
       return dbAuth
     }
   }
@@ -724,7 +756,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     logger.warn({ err: error, userId: user.id }, "Failed to set refresh session cookie")
   }
 
-  return {
+  const authContext: AuthContext = {
     session: {
       id: sessionData.id,
       userId: user.id,
@@ -757,6 +789,9 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
       customRoleName: cleanedCustomRoleName,
     } : null,
   }
+
+  applyDbScopeForAuth(authContext, options)
+  return authContext
 }
 
 export async function switchWorkspace(sessionId: string, workspaceId: string, userId: string): Promise<boolean> {
