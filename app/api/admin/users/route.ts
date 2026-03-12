@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { prisma } from "@/lib/server/db"
 import { resolveAppUrl } from "@/lib/server/app-url"
-import { getAuth, createResetToken, hashPassword } from "@/lib/server/auth"
-import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
+import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
-import crypto from "crypto"
+import { createAdminManagedUser } from "@/lib/server/services/admin/admin-user.service"
 
 function sanitizeText(text: string): string {
   return text.replace(/[<>&"']/g, (char) => {
@@ -44,56 +42,22 @@ export async function POST(req: NextRequest) {
     const { email: sanitizedEmail, name: rawName, hasBranches } = parsed.data
     const name = rawName ? sanitizeText(rawName.slice(0, 100)) : null
 
-    const existingUser = await prisma.user.findUnique({
-      where: { email: sanitizedEmail }
-    })
-
-    if (existingUser) {
-      return NextResponse.json({ error: "Foydalanuvchi allaqachon mavjud" }, { status: 400 })
-    }
-
-    const dummyPassword = crypto.randomBytes(32).toString('hex')
-    const passwordHash = await hashPassword(dummyPassword)
-
-    const user = await prisma.user.create({
-      data: {
+    let createdUser: { userId: string; magicLinkToken: string }
+    try {
+      createdUser = await createAdminManagedUser({
         email: sanitizedEmail,
         name,
-        passwordHash,
-        isAdmin: false
-      }
-    })
-
-    const workspace = await prisma.workspace.create({
-      data: {
-        name: name ? `${name}'s Workspace` : "My Workspace",
         hasBranches: !!hasBranches,
-        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+      })
+    } catch (error) {
+      if (error instanceof Error && error.message === "USER_ALREADY_EXISTS") {
+        return NextResponse.json({ error: "Foydalanuvchi allaqachon mavjud" }, { status: 400 })
       }
-    })
-
-    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
-    await prisma.workspaceMember.create({
-      data: {
-        workspaceId: workspace.id,
-        userId: user.id,
-        role: 'admin',
-        customRoleId: adminRole.id,
-      }
-    })
-
-    const { token, tokenHash, expiresAt } = createResetToken(60)
-
-    await prisma.onboardingToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        expiresAt
-      }
-    })
+      throw error
+    }
 
     const appUrl = resolveAppUrl(req)
-    const magicLink = `${appUrl}/setup-password?token=${token}`
+    const magicLink = `${appUrl}/setup-password?token=${createdUser.magicLinkToken}`
 
     const emailResult = await sendEmail({
       to: sanitizedEmail,
@@ -114,12 +78,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         warning: "Foydalanuvchi yaratildi, lekin email yuborishda xatolik yuz berdi: " + emailResult.error,
-        userId: user.id,
+        userId: createdUser.userId,
         magicLink
       })
     }
 
-    return NextResponse.json({ success: true, userId: user.id })
+    return NextResponse.json({ success: true, userId: createdUser.userId })
   } catch (error) {
     return handleApiError(error, "Admin user creation")
   }

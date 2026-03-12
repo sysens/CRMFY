@@ -13,6 +13,7 @@ import { logger } from "@/lib/server/logger"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
+import { protectWebhookRequest } from "@/lib/server/webhook-security"
 
 const mediaSchema = z.object({
   id: z.string(),
@@ -212,6 +213,16 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const protectionResponse = await protectWebhookRequest(req, {
+    provider: "whatsapp",
+    maxBodyBytes: 256 * 1024,
+    maxRequests: 180,
+    windowSeconds: 60,
+  })
+  if (protectionResponse) {
+    return protectionResponse
+  }
+
   const rawBody = await req.text()
   const signature = req.headers.get("x-hub-signature-256") || ""
   const appSecret = process.env.WHATSAPP_APP_SECRET || process.env.FACEBOOK_APP_SECRET

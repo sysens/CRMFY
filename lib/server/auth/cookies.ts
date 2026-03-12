@@ -14,7 +14,6 @@ interface CookieOptions {
 }
 
 const LOCAL_HOST_PATTERN = /^(localhost|127\.0\.0\.1|::1)$/i
-const PRIVATE_IP_PATTERN = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})$/
 
 function parseBooleanEnv(value?: string): boolean | null {
   if (!value) return null
@@ -37,9 +36,8 @@ function extractHostName(hostHeader?: string | null): string | null {
   return host || null
 }
 
-function isLocalOrPrivateHost(hostname: string): boolean {
+function isLocalDevelopmentHost(hostname: string): boolean {
   if (LOCAL_HOST_PATTERN.test(hostname)) return true
-  if (PRIVATE_IP_PATTERN.test(hostname)) return true
   if (hostname.endsWith(".local")) return true
   return false
 }
@@ -68,7 +66,7 @@ export function shouldUseSecureCookies(req?: NextRequest): boolean {
     const urlHost = req.nextUrl?.hostname?.toLowerCase() ?? null
     const hostName = headerHost ?? urlHost
 
-    if (hostName && isLocalOrPrivateHost(hostName)) {
+    if (hostName && isLocalDevelopmentHost(hostName)) {
       return false
     }
 

@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
@@ -66,12 +67,15 @@ export function UniversityLogoUploadField({
       <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex items-center gap-3">
           {value ? (
-            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border/70 bg-background">
-              <img
+            <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border/70 bg-background">
+              <Image
                 src={value}
                 alt="Universitet logosi"
-                className="h-full w-full object-cover"
+                fill
+                sizes="56px"
+                className="object-cover"
                 loading="lazy"
+                unoptimized
               />
             </div>
           ) : (

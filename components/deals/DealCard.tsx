@@ -5,11 +5,28 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { Deal } from './types'
-import { useQueryClient } from '@tanstack/react-query'
 import { LABEL_OVERDUE_BADGE, LABEL_VALUE_NOT_SET, ARIA_SELECT_DEAL } from './constants'
 import { formatCurrencyValue } from '@/lib/currency'
 
 import { useDebounce } from '@/lib/client/hooks'
+
+const prefetchedDealIds = new Set<string>()
+
+async function prefetchDealDetails(dealId: string): Promise<void> {
+  if (prefetchedDealIds.has(dealId)) {
+    return
+  }
+
+  prefetchedDealIds.add(dealId)
+  try {
+    const res = await fetch(`/api/deals/${dealId}`, { credentials: 'same-origin' })
+    if (!res.ok) {
+      prefetchedDealIds.delete(dealId)
+    }
+  } catch {
+    prefetchedDealIds.delete(dealId)
+  }
+}
 
 export const DealCard = ({
   deal,
@@ -20,24 +37,15 @@ export const DealCard = ({
   isSelected?: boolean
   onSelect?: (id: string, selected: boolean) => void
 }) => {
-  const queryClient = useQueryClient()
   const [isHovering, setIsHovering] = React.useState(false)
 
   const debouncedHover = useDebounce(isHovering, 300)
 
   React.useEffect(() => {
     if (debouncedHover) {
-      queryClient.prefetchQuery({
-        queryKey: ['deal', deal.id],
-        queryFn: async () => {
-          const res = await fetch(`/api/deals/${deal.id}`)
-          if (!res.ok) throw new Error('Failed to fetch deal')
-          return res.json()
-        },
-        staleTime: 30000,
-      })
+      void prefetchDealDetails(deal.id)
     }
-  }, [debouncedHover, deal.id, queryClient])
+  }, [debouncedHover, deal.id])
 
   const handleMouseEnter = () => setIsHovering(true)
   const handleMouseLeave = () => setIsHovering(false)

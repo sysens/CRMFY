@@ -5,6 +5,7 @@ import crypto from "crypto"
 import { prisma } from "@/lib/server/db"
 import { captureError } from "@/lib/server/monitoring"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
+import { protectWebhookRequest } from "@/lib/server/webhook-security"
 import {
   telegramUpdateSchema,
   isDuplicateError,
@@ -13,6 +14,7 @@ import {
   saveIncomingMessage,
   getMediaInfo,
 } from "@/lib/server/services/telegram.service"
+import { resolveTelegramWebhookAccount } from "@/lib/server/telegram/webhook-resolution"
 
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[]
@@ -29,166 +31,21 @@ function secureCompare(a: string, b: string): boolean {
   }
 }
 
-function pickString(source: JsonObject | null, ...keys: string[]): string | null {
-  if (!source) return null
-  for (const key of keys) {
-    const value = source[key]
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim()
-    }
-  }
-  return null
-}
-
-async function resolveTelegramWebhookAccount(params: {
-  chatId: string
-  hintedChannelAccountId: string | null
-  hintedWorkspaceId: string | null
-}): Promise<
-  | {
-      account: {
-        id: string
-        workspaceId: string
-        userId: string | null
-      }
-      resolution: "hint" | "identity" | "conversation" | "single-active"
-    }
-  | {
-      account: null
-      resolution: "none" | "ambiguous"
-      candidateWorkspaceIds: string[]
-      activeAccountCount: number
-    }
-> {
-  if (params.hintedChannelAccountId) {
-    const hintedAccount = await prisma.channelAccount.findFirst({
-      where: {
-        id: params.hintedChannelAccountId,
-        provider: Provider.telegram,
-        status: { in: ["connected", "active"] },
-        ...(params.hintedWorkspaceId ? { workspaceId: params.hintedWorkspaceId } : {}),
-      },
-      select: {
-        id: true,
-        workspaceId: true,
-        userId: true,
-      },
-    })
-
-    if (hintedAccount) {
-      return {
-        account: hintedAccount,
-        resolution: "hint",
-      }
-    }
-  }
-
-  const [existingIdentities, existingConversations] = await Promise.all([
-    prisma.contactIdentity.findMany({
-      where: {
-        provider: Provider.telegram,
-        externalId: params.chatId,
-        workspace: {
-          channelAccounts: {
-            some: {
-              provider: Provider.telegram,
-              status: { in: ["connected", "active"] },
-            },
-          },
-        },
-      },
-      select: {
-        workspaceId: true,
-      },
-    }),
-    prisma.conversation.findMany({
-      where: {
-        externalChatId: params.chatId,
-        channelAccount: {
-          provider: Provider.telegram,
-          status: { in: ["connected", "active"] },
-        },
-      },
-      select: {
-        workspaceId: true,
-      },
-    }),
-  ])
-
-  const candidateWorkspaceIds = Array.from(
-    new Set([
-      ...existingIdentities.map((identity) => identity.workspaceId),
-      ...existingConversations.map((conversation) => conversation.workspaceId),
-      ...(params.hintedWorkspaceId ? [params.hintedWorkspaceId] : []),
-    ])
-  )
-
-  if (candidateWorkspaceIds.length === 1) {
-    const account = await prisma.channelAccount.findFirst({
-      where: {
-        workspaceId: candidateWorkspaceIds[0],
-        provider: Provider.telegram,
-        status: { in: ["connected", "active"] },
-      },
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        workspaceId: true,
-        userId: true,
-      },
-    })
-
-    if (account) {
-      return {
-        account,
-        resolution: existingIdentities.length > 0 ? "identity" : "conversation",
-      }
-    }
-  }
-
-  if (candidateWorkspaceIds.length > 1) {
-    return {
-      account: null,
-      resolution: "ambiguous",
-      candidateWorkspaceIds,
-      activeAccountCount: 0,
-    }
-  }
-
-  const activeAccounts = await prisma.channelAccount.findMany({
-    where: {
-      provider: Provider.telegram,
-      status: { in: ["connected", "active"] },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 2,
-    select: {
-      id: true,
-      workspaceId: true,
-      userId: true,
-    },
-  })
-
-  if (activeAccounts.length === 1 && activeAccounts[0]) {
-    return {
-      account: activeAccounts[0],
-      resolution: "single-active",
-    }
-  }
-
-  return {
-    account: null,
-    resolution: activeAccounts.length > 1 ? "ambiguous" : "none",
-    candidateWorkspaceIds,
-    activeAccountCount: activeAccounts.length,
-  }
-}
-
 export async function POST(req: NextRequest, { params }: { params: Promise<{ secret: string }> }) {
   const { secret } = await params
   const secretEnv = process.env.TELEGRAM_WEBHOOK_SECRET
   if (!secretEnv || !secureCompare(secret, secretEnv)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  const protectionResponse = await protectWebhookRequest(req, {
+    provider: "telegram",
+    maxBodyBytes: 128 * 1024,
+    maxRequests: 120,
+    windowSeconds: 60,
+  })
+  if (protectionResponse) {
+    return protectionResponse
   }
 
   const rawPayload = (await req.json().catch((): null => null)) as JsonObject | null
@@ -215,28 +72,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   if (!rl.isAllowed) {
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
   }
-  const hintedChannelAccountId =
-    pickString(rawPayload, "channelAccountId", "accountId") ??
-    pickString(
-      rawPayload && typeof rawPayload.meta === "object" && !Array.isArray(rawPayload.meta)
-        ? (rawPayload.meta as JsonObject)
-        : null,
-      "channelAccountId",
-      "accountId"
-    )
-  const hintedWorkspaceId =
-    pickString(rawPayload, "workspaceId") ??
-    pickString(
-      rawPayload && typeof rawPayload.meta === "object" && !Array.isArray(rawPayload.meta)
-        ? (rawPayload.meta as JsonObject)
-        : null,
-      "workspaceId"
-    )
-
   const accountResolution = await resolveTelegramWebhookAccount({
     chatId,
-    hintedChannelAccountId,
-    hintedWorkspaceId,
+    hintedChannelAccountId: null,
+    hintedWorkspaceId: null,
   })
   const account = accountResolution.account
 

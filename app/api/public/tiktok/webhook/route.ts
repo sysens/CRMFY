@@ -8,6 +8,7 @@ import { logger } from "@/lib/server/logger"
 import { processTikTokWebhook } from "@/lib/server/tiktok-client"
 import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
+import { protectWebhookRequest } from "@/lib/server/webhook-security"
 
 function isDuplicateError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
@@ -70,6 +71,16 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const protectionResponse = await protectWebhookRequest(req, {
+      provider: "tiktok",
+      maxBodyBytes: 128 * 1024,
+      maxRequests: 120,
+      windowSeconds: 60,
+    })
+    if (protectionResponse) {
+      return protectionResponse
+    }
+
     const rawBody = await req.text()
     const signature =
       req.headers.get("tiktok-signature") ||

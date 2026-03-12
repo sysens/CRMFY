@@ -4,6 +4,7 @@ import { Provider } from "@prisma/client"
 import { processFacebookWebhook } from "@/lib/server/meta-client"
 import { logger } from "@/lib/server/logger"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
+import { protectWebhookRequest } from "@/lib/server/webhook-security"
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams
@@ -30,6 +31,16 @@ import { verifyMetaSignature } from "@/lib/server/webhook-verification"
 
 export async function POST(req: NextRequest) {
   try {
+    const protectionResponse = await protectWebhookRequest(req, {
+      provider: "facebook",
+      maxBodyBytes: 128 * 1024,
+      maxRequests: 120,
+      windowSeconds: 60,
+    })
+    if (protectionResponse) {
+      return protectionResponse
+    }
+
     const rawBody = await req.text()
     const signature = req.headers.get("x-hub-signature-256") || ""
     const appSecret = process.env.FACEBOOK_APP_SECRET

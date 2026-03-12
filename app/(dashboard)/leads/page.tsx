@@ -1,16 +1,5 @@
-'use client';
-
-import dynamic from 'next/dynamic';
-import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
-
-const LeadsBoard = dynamic(
-  () => import('@/components/leads/LeadsBoard').then((mod) => mod.LeadsBoard),
-  {
-    ssr: false,
-    loading: () => <BoardLoadingSkeleton title="Lidlar" />,
-  },
-);
+import { LeadsBoard } from '@/components/leads/LeadsBoard'
 
 export default function LeadsPage() {
-  return <LeadsBoard />;
+  return <LeadsBoard />
 }

@@ -11,6 +11,7 @@ import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
+import { protectWebhookRequest } from "@/lib/server/webhook-security"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -212,6 +213,16 @@ import { verifyMetaSignature } from "@/lib/server/webhook-verification"
 
 export async function POST(req: NextRequest) {
   try {
+    const protectionResponse = await protectWebhookRequest(req, {
+      provider: "instagram",
+      maxBodyBytes: 192 * 1024,
+      maxRequests: 120,
+      windowSeconds: 60,
+    })
+    if (protectionResponse) {
+      return protectionResponse
+    }
+
     const rawBody = await req.text()
     const signature = req.headers.get("x-hub-signature-256") || ""
     const appSecret = process.env.FACEBOOK_APP_SECRET || process.env.INSTAGRAM_APP_SECRET

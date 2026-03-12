@@ -62,6 +62,10 @@ describe("telegram webhook resolution", () => {
     vi.clearAllMocks()
     process.env.TELEGRAM_WEBHOOK_SECRET = "secret"
     rateLimit.mockResolvedValue({ isAllowed: true })
+    findContactIdentities.mockResolvedValue([])
+    findConversations.mockResolvedValue([])
+    findFirstChannelAccount.mockResolvedValue(null)
+    findManyChannelAccounts.mockResolvedValue([])
     safeParse.mockReturnValue({
       success: true,
       data: {
@@ -94,12 +98,14 @@ describe("telegram webhook resolution", () => {
     delete process.env.TELEGRAM_WEBHOOK_SECRET
   })
 
-  it("accepts an explicit channelAccountId hint for first-contact messages", async () => {
-    findFirstChannelAccount.mockResolvedValueOnce({
-      id: "account-1",
-      workspaceId: "ws-1",
-      userId: "user-1",
-    })
+  it("ignores forged payload hints and resolves the single active telegram account", async () => {
+    findManyChannelAccounts.mockResolvedValueOnce([
+      {
+        id: "account-1",
+        workspaceId: "ws-1",
+        userId: "user-1",
+      },
+    ])
 
     const { POST } = await import("@/app/api/public/telegram/webhook/[secret]/route")
 
@@ -121,11 +127,11 @@ describe("telegram webhook resolution", () => {
     )
 
     expect(response.status).toBe(200)
-    expect(findFirstChannelAccount).toHaveBeenCalledWith(
+    expect(findFirstChannelAccount).not.toHaveBeenCalled()
+    expect(findManyChannelAccounts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          id: "account-1",
-          workspaceId: "ws-1",
+          provider: "telegram",
         }),
       })
     )

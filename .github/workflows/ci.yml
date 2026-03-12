@@ -34,6 +34,9 @@ jobs:
       - name: Unit and integration tests
         run: bun run test
 
+      - name: Coverage gate
+        run: bun run test:coverage
+
       - name: Build
         env:
           DISABLE_SENTRY_BUILD: "1"
