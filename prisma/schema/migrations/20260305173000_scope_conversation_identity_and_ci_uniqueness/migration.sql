@@ -119,7 +119,7 @@ duplicate_universities AS (
 UPDATE "CustomFieldValue" c
 SET "entityId" = d.keeper_id
 FROM duplicate_universities d
-WHERE c."entityType" = 'university'
+WHERE c."entityType"::text = 'university'
   AND c."entityId" = d."id";
 
 WITH ranked_universities AS (
