@@ -19,7 +19,7 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 ### Prerequisites
 
 - Node.js 18+
-- Bun (recommended) or npm
+- Bun 1.3.9
 
 ### Installation
 
@@ -76,11 +76,12 @@ Education sector uchun professional CRM tizimi. Talabalar, arizalar, visa jarayo
 
 ## Architecture
 
- CRMFY uses a **Domain-Driven Design (DDD)** approach with a Hexagonal-like architecture:
- - **Domain Services**: Located in `lib/server/services/{domain}/`.
- - **Repository Pattern**: Data access is separated from business logic.
- - **Event-Driven**: Uses Redis Pub/Sub for cross-service communication (e.g., Telegram Bridge).
- - **Modular**: Each domain (Contact, Deal, Task) is self-contained with its own Types, Repository, and Service.
+CRMFY uses a **hybrid modular service architecture**:
+- **Domain Services**: Core business logic lives in `lib/server/services/{domain}/`.
+- **Repository Pattern**: Critical data-access logic is being centralized behind repositories/services, but some legacy/admin routes still use direct Prisma queries and are migrated incrementally.
+- **API Handler Wrappers**: Newer protected routes should prefer `withAuth` / `withPublic` wrappers from `lib/server/api-handler.ts` for auth, CSRF, rate limiting, and workspace-scoped access.
+- **Event-Driven**: Redis Pub/Sub is used for cross-service communication (for example Telegram bridge and realtime jobs).
+- **Modular Prisma Schema**: Database models remain split by domain under `prisma/schema/`.
 
 ## Project Structure
 

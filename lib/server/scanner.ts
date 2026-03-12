@@ -4,6 +4,16 @@ import { logger } from "./logger"
  * Placeholder for virus scanning. 
  * In production, you would connect this to a ClamAV REST API or a similar service.
  */
+interface ScannerResult {
+  safe?: boolean
+  infected?: boolean
+  error?: string
+}
+
+function canBypassAntivirusInCurrentEnv(): boolean {
+  return process.env.NODE_ENV !== "production" || process.env.ALLOW_UNSCANNED_UPLOADS === "1"
+}
+
 export async function scanFile(buffer: Buffer, _filename: string): Promise<{ safe: boolean; error?: string }> {
   // 1. Basic check: File size (CRM limit 20MB)
   if (buffer.length > 20 * 1024 * 1024) {
@@ -25,17 +35,31 @@ export async function scanFile(buffer: Buffer, _filename: string): Promise<{ saf
       const response = await fetch(`${clamavUrl}/scan`, {
         method: "POST",
         body: new Uint8Array(buffer),
-        headers: { "Content-Type": "application/octet-stream" }
+        headers: { "Content-Type": "application/octet-stream" },
       })
-      const result = await response.json()
-      if (!result.safe) {
-        return { safe: false, error: "Faylda virus aniqlandi!" }
+
+      if (!response.ok) {
+        logger.error(
+          { status: response.status, statusText: response.statusText },
+          "ClamAV scan HTTP error"
+        )
+        return { safe: false, error: "Xavfsizlik tekshiruvida xatolik yuz berdi" }
       }
-      } catch (e) {
-        logger.error({ err: e }, "ClamAV scan failed")
-      // Fail open or closed depending on security policy. 
-      // For CRM, we might want to fail closed if security is paramount.
+
+      const result = (await response.json()) as ScannerResult
+      if (result.safe !== true || result.infected === true) {
+        return { safe: false, error: result.error || "Faylda virus aniqlandi!" }
+      }
+    } catch (error) {
+      logger.error({ err: error }, "ClamAV scan failed")
       return { safe: false, error: "Xavfsizlik tekshiruvida xatolik yuz berdi" }
+    }
+  }
+
+  if (!canBypassAntivirusInCurrentEnv()) {
+    return {
+      safe: false,
+      error: "Faylni yuklash uchun antivirus tekshiruvi majburiy. Iltimos, tizim administratoriga murojaat qiling.",
     }
   }
 

@@ -1,9 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { prisma, getCircuitBreakerStatus } from "@/lib/server/db/client"
-import { redis } from "@/lib/server/redis"
 import { logger } from "@/lib/server/logger"
-import { getPusherInstance } from "@/lib/server/pusher"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 
 export const dynamic = "force-dynamic"
@@ -47,6 +44,9 @@ const LATENCY_THRESHOLDS = {
 }
 
 async function checkDatabase(): Promise<HealthCheck> {
+  const [{ prisma, getCircuitBreakerStatus }] = await Promise.all([
+    import("@/lib/server/db/client"),
+  ])
   const cbStatus = getCircuitBreakerStatus()
   if (!cbStatus.canRetry) {
     return {
@@ -74,6 +74,9 @@ async function checkDatabase(): Promise<HealthCheck> {
 }
 
 async function checkRedis(): Promise<HealthCheck> {
+  const [{ redis }] = await Promise.all([
+    import("@/lib/server/redis"),
+  ])
   const start = Date.now()
   try {
     await redis.ping()
@@ -112,6 +115,9 @@ async function checkMemory(): Promise<HealthCheck> {
 }
 
 async function checkPusher(): Promise<HealthCheck> {
+  const [{ getPusherInstance }] = await Promise.all([
+    import("@/lib/server/pusher"),
+  ])
   const pusher = getPusherInstance()
   if (!pusher) {
     return { status: "degraded", error: "Pusher not configured" }

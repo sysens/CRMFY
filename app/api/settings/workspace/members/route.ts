@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { resolveAppUrl } from "@/lib/server/app-url"
-import { getAuth, hashPassword, createResetToken, invalidateAllUserSessions } from "@/lib/server/auth"
+import { hashPassword, createResetToken, invalidateAllUserSessions } from "@/lib/server/auth"
 import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
-import { validateCsrfToken } from "@/lib/server/csrf"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { Prisma, Role } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
@@ -131,18 +130,7 @@ async function resolveRoleAssignment(
   throw new Error("Custom role tanlanmagan")
 }
 
-export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  if (!(await hasResourceActionForAuth(auth, "members", "view"))) {
-    return NextResponse.json({ error: "Missing permission: members:view" }, { status: 403 })
-  }
-
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
   try {
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: auth.workspace.id },
@@ -165,24 +153,9 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     return handleApiError(error, "Fetching workspace members")
   }
-}
+}, { requireCsrf: false, requiredPermission: "workspace:manage" })
 
-export async function POST(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  if (!(await hasResourceActionForAuth(auth, "members", "create"))) {
-    return NextResponse.json({ error: "Missing permission: members:create" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
+export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     const body = await req.json().catch(() => null)
     const parsed = addMemberSchema.safeParse(body)
@@ -319,24 +292,9 @@ export async function POST(req: NextRequest) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}
+}, { requiredPermission: "workspace:manage" })
 
-export async function PATCH(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  if (!(await hasResourceActionForAuth(auth, "members", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: members:edit" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
+export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     const body = await req.json().catch(() => null)
     const parsed = updateMemberSchema.safeParse(body)
@@ -461,24 +419,9 @@ export async function PATCH(req: NextRequest) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}
+}, { requiredPermission: "workspace:manage" })
 
-export async function DELETE(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  if (!(await hasResourceActionForAuth(auth, "members", "delete"))) {
-    return NextResponse.json({ error: "Missing permission: members:delete" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     const { searchParams } = new URL(req.url)
     const memberId = searchParams.get("id")
@@ -516,4 +459,4 @@ export async function DELETE(req: NextRequest) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}
+}, { requiredPermission: "workspace:manage" })

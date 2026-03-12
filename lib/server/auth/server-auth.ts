@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { cookies, headers } from "next/headers"
 import { getRedisSession, extendSession, CachedSession } from "./redis-session"
 import { SESSION_COOKIE_NAME } from "./cookies"
@@ -14,8 +15,18 @@ export interface ServerAuthResult {
   membership: CachedSession["membership"] | null
 }
 
-function getCacheKey(sessionId: string): string {
-  return `auth:${sessionId}`
+function getRequestContextFingerprint(context: ReturnType<typeof extractRequestContext>): string {
+  return createHash("sha256")
+    .update(`${context.ipAddress}|${context.userAgent}`)
+    .digest("hex")
+    .slice(0, 16)
+}
+
+function getCacheKey(
+  sessionId: string,
+  context: ReturnType<typeof extractRequestContext>
+): string {
+  return `auth:${sessionId}:${getRequestContextFingerprint(context)}`
 }
 
 export async function getServerSideAuth(): Promise<ServerAuthResult> {
@@ -33,7 +44,8 @@ export async function getServerSideAuth(): Promise<ServerAuthResult> {
     }
   }
 
-  const cacheKey = getCacheKey(sessionId)
+  const currentContext = extractRequestContext({ headers: requestHeaders })
+  const cacheKey = getCacheKey(sessionId, currentContext)
   const now = Date.now()
   const cached = REQUEST_AUTH_CACHE.get(cacheKey)
   
@@ -53,8 +65,6 @@ export async function getServerSideAuth(): Promise<ServerAuthResult> {
       membership: null,
     }
   }
-
-  const currentContext = extractRequestContext({ headers: requestHeaders })
   const isContextValid = isRequestContextCompatible(
     {
       ipAddress: redisSession.session.ipAddress,
@@ -103,8 +113,14 @@ export async function getServerSideAuth(): Promise<ServerAuthResult> {
 
 export function clearAuthCache(sessionId?: string) {
   if (sessionId) {
-    REQUEST_AUTH_CACHE.delete(getCacheKey(sessionId))
-  } else {
-    REQUEST_AUTH_CACHE.clear()
+    const prefix = `auth:${sessionId}:`
+    for (const cacheKey of REQUEST_AUTH_CACHE.keys()) {
+      if (cacheKey.startsWith(prefix)) {
+        REQUEST_AUTH_CACHE.delete(cacheKey)
+      }
+    }
+    return
   }
+
+  REQUEST_AUTH_CACHE.clear()
 }

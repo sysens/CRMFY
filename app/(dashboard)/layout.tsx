@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { cookies, headers } from 'next/headers'
+import { Providers } from '@/components/Providers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 import { extractRequestContext } from '@/lib/server/auth/request-context'
@@ -52,8 +53,10 @@ export default async function DashboardLayout({
   }
 
   return (
-    <DashboardShell user={auth.user} workspace={auth.workspace}>
-      {children}
-    </DashboardShell>
+    <Providers>
+      <DashboardShell user={auth.user} workspace={auth.workspace}>
+        {children}
+      </DashboardShell>
+    </Providers>
   )
 }

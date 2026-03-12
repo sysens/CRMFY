@@ -2,9 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SWRConfig } from 'swr';
-import { useState, useEffect } from 'react';
-import '@/lib/client/offline-sync';
-import { getAuthToken } from '@/lib/client/api';
+import { useState } from 'react';
 
 /** SWR: bir xil so'rov qisqa vaqt ichida takrorlanmasin, fokusda avtomatik yangilanish kamroq bo'lsin */
 const swrDefaults = {
@@ -21,10 +19,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
     },
   }));
-
-  useEffect(() => {
-    getAuthToken().catch(() => {});
-  }, []);
 
   return (
     <SWRConfig value={swrDefaults}>

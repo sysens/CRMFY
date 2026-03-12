@@ -1,12 +1,7 @@
+import Image from "next/image"
 import Link from "next/link"
-import { HeroAuroraBackground } from "@/components/HeroAuroraBackground"
-import GradualBlur from "@/components/GradualBlur"
 import ThemeToggle from "@/components/ThemeToggle"
-import MagicBento from "@/components/MagicBento"
-import CardSwap, { Card } from "@/components/CardSwap"
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion"
-import BlurText from "@/components/BlurText"
-import LogoLoop from "@/components/LogoLoop"
 import { AiFillInstagram, AiFillTikTok } from "react-icons/ai";
 import { SiFacebook, SiTelegram  } from "react-icons/si";
 import { IoLogoWhatsapp } from "react-icons/io";
@@ -42,6 +37,33 @@ const workflowSteps = [
   {
     title: "Kanal va jarayonlarni ishga tushiring",
     description: "Messengerlarni ulang, ariza va talaba oqimini boshqaring, xabarlarni CRM ichidan yuriting.",
+  },
+]
+
+const moduleCards = [
+  {
+    title: "Inbox",
+    description: "Telegram, WhatsApp, Instagram, Facebook va TikTok chatlarini bitta joyda boshqaring.",
+  },
+  {
+    title: "Bitimlar",
+    description: "Voronkalar, bosqichlar, drag-drop va avtomatlashtirish bilan savdo jarayonini yuriting.",
+  },
+  {
+    title: "Kontaktlar",
+    description: "Kontaktlar bazasi, identifikatorlar, manbalar va arxivni bitta CRM ichida ushlang.",
+  },
+  {
+    title: "Talabalar",
+    description: "Lidlar, arizalar, viza holati, deadline va to'lov oqimlarini bir joyda kuzating.",
+  },
+  {
+    title: "Universitetlar",
+    description: "Universitet, fakultet va dasturlar katalogi bilan agentlik jarayonini standartlashtiring.",
+  },
+  {
+    title: "Analitika",
+    description: "Dashboard, KPI, hisobot va workflow bilan qaror qabul qilishni tezlashtiring.",
   },
 ]
 
@@ -109,6 +131,8 @@ const faqItems = [
   },
 ]
 
+const salesContactUrl = process.env.NEXT_PUBLIC_CONTACT_URL?.trim() || "/login"
+
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -143,18 +167,12 @@ export default function LandingPage() {
         </header>
 
         <main>
-        <section className="relative -mt-16 min-h-112 overflow-hidden border-b border-border/60 bg-background pt-16 md:min-h-128">
-          <HeroAuroraBackground />
-          <div className="pointer-events-none absolute inset-0 z-1 bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.1),transparent_55%)]" />
+        <section className="relative -mt-16 overflow-hidden border-b border-border/60 bg-background pt-16">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.12),transparent_55%)]" />
           <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
             <div className="relative">
               <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
-                <BlurText
-                  text="Chatlar, bitimlar va talabalarni bir joyda boshqaring"
-                  delay={200}
-                  animateBy="words"
-                  direction="top"
-                />
+                Chatlar, bitimlar va talabalarni bir joyda boshqaring
               </h1>
               <p className="mt-5 max-w-xl text-base text-muted-foreground sm:text-lg">
                 CRMFY nafaqat inbox, balki ta'lim agentligi uchun ariza, talaba, universitet, vazifa,
@@ -185,71 +203,31 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="min-h-[400px] relative w-full" style={{ height: 400 }}>
-              <CardSwap
-                cardDistance={60}
-                verticalDistance={70}
-                delay={5000}
-                pauseOnHover={false}
-              >
-                <Card>
-                  <div className="border-b border-border">
-                    <h3 className="flex items-center p-2">
-                      <BiSolidDashboard className="mr-2" /> Dashboard
-                    </h3>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              {[
+                { title: "Dashboard", src: "/dashboard.png", alt: "Dashboard preview" },
+                { title: "Bitimlar", src: "/deals.png", alt: "Deals preview" },
+                { title: "Kontaktlar", src: "/contacts.png", alt: "Contacts preview" },
+              ].map((preview) => (
+                <article key={preview.title} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                  <div className="flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-semibold">
+                    <BiSolidDashboard className="size-4 text-primary" />
+                    {preview.title}
                   </div>
-                  <div className='relative' style={{flex: '1 1 0% !important'}}>
-                  <img
-                    src="/dashboard.png"
-                    alt="Dashboard"
-                    className="absolute inp-2 set-0 w-full h-full block"
+                  <div className="relative aspect-[16/10] bg-muted/30">
+                    <Image
+                      src={preview.src}
+                      alt={preview.alt}
+                      fill
+                      className="object-cover p-2"
+                      sizes="(max-width: 1024px) 100vw, 40vw"
                     />
                   </div>
-                </Card>
-                <Card>
-                  <div className="border-b border-border">
-                    <h3 className="flex items-center p-2">
-                      <BiSolidDashboard className="mr-2" /> Bitimlar
-                    </h3>
-                  </div>
-                  <div className='relative' style={{flex: '1 1 0% !important'}}>
-                  <img
-                    src="/deals.png"
-                    alt="Bitimlar"
-                      className="absolute p-2 inset-0 w-full h-full block"
-                    />
-                  </div>
-                </Card>
-                <Card>
-                  <div className="border-b border-border">
-                    <h3 className="flex items-center p-2">
-                      <BiSolidDashboard className="mr-2" /> Kontaktlar
-                    </h3>
-                  </div>
-                  <div className='relative' style={{flex: '1 1 0% !important'}}>
-                    <img
-                      src="/contacts.png"
-                      alt="Kontaktlar"
-                      className="absolute p-2 inset-0 w-full h-full block"
-                    />
-                  </div>
-                  
-                </Card>
-              </CardSwap>
+                </article>
+              ))}
             </div>
 
           </div>
-
-          <GradualBlur
-            target="page"
-            position="bottom"
-            height="7rem"
-            strength={2}
-            divCount={5}
-            curve="bezier"
-            exponential
-            opacity={1}
-          />
         </section>
 
         <section id="imkoniyatlar" className="mx-auto w-full max-w-7xl px-4 py-14 md:px-6 md:py-20">
@@ -279,20 +257,13 @@ export default function LandingPage() {
                 ko'rsatilgan.
               </p>
             </div>
-            <div className="mt-10 flex justify-center">
-              <MagicBento
-                textAutoHide={true}
-                enableStars={true}
-                enableSpotlight={true}
-                enableBorderGlow={true}
-                enableTilt={false}
-                enableMagnetism={false}
-                clickEffect={true}
-                spotlightRadius={400}
-                particleCount={12}
-                // glowColor="0, 159, 241"
-                disableAnimations={false}
-              />
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {moduleCards.map((card) => (
+                <article key={card.title} className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                  <h3 className="text-lg font-semibold">{card.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{card.description}</p>
+                </article>
+              ))}
             </div>
           </div>
         </section>
@@ -326,19 +297,19 @@ export default function LandingPage() {
               Siz ishlatadigan asosiy messenger va ijtimoiy tarmoqlarni CRMFYga ulash mumkin.
             </p>
 
-            <div style={{ height: '200px', position: 'relative', overflow: 'hidden'}}>
-              {/* Basic horizontal loop */}
-              <LogoLoop
-                logos={socLogos}
-                speed={100}
-                direction="left"
-                logoHeight={60}
-                gap={60}
-                hoverSpeed={0}
-                scaleOnHover
-                fadeOut
-                ariaLabel="Qo'llab-quvvatlanadigan kanallar"
-              />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {socLogos.map((logo) => (
+                <a
+                  key={logo.title}
+                  href={logo.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-4 text-sm font-medium transition-colors hover:bg-accent"
+                >
+                  <span className="text-2xl text-primary">{logo.node}</span>
+                  <span>{logo.title}</span>
+                </a>
+              ))}
             </div>
           </div>
         </section>
@@ -378,7 +349,7 @@ export default function LandingPage() {
                     <p className="text-xs opacity-90">3 oy oldindan: 450$</p>
                   </div>
                   <Link
-                    href="https://t.me/your_telegram_handle"
+                    href={salesContactUrl}
                     className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
                   >
                     Aloqa
@@ -411,7 +382,7 @@ export default function LandingPage() {
                     <p className="text-xs opacity-90">3 oy davomida</p>
                   </div>
                   <Link
-                    href="https://t.me/your_telegram_handle"
+                    href={salesContactUrl}
                     className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
                   >
                     Aloqa
@@ -444,7 +415,7 @@ export default function LandingPage() {
                     <p className="text-xs opacity-90">To'lov bir marta amalga oshiriladi</p>
                   </div>
                   <Link
-                    href="https://t.me/your_telegram_handle"
+                    href={salesContactUrl}
                     className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
                   >
                     Aloqa
