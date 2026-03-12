@@ -5,6 +5,7 @@ import { IORedisAdapter } from "./ioredis-adapter"
 import type { RedisClientLike } from "./types"
 
 let redisInstance: RedisClientLike | null = null
+let rawRedisInstance: IORedis | null = null
 
 function createIoredisClient(redisUrl: string): RedisClientLike {
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
@@ -22,6 +23,8 @@ function createIoredisClient(redisUrl: string): RedisClientLike {
     logger.warn({ err }, "Redis connection error")
   })
 
+  rawRedisInstance = client
+
   return new IORedisAdapter(client)
 }
 
@@ -35,4 +38,20 @@ export function getRedisClient(): RedisClientLike {
 
   redisInstance = createIoredisClient(redisUrl)
   return redisInstance
+}
+
+export async function disconnectRedisClient(): Promise<void> {
+  const client = rawRedisInstance
+  rawRedisInstance = null
+  redisInstance = null
+
+  if (!client) {
+    return
+  }
+
+  try {
+    await client.quit()
+  } catch {
+    client.disconnect(false)
+  }
 }

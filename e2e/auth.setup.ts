@@ -59,26 +59,16 @@ interface PlaywrightStorageState {
 
 async function generateAuthState(): Promise<PlaywrightStorageState> {
   await new Promise<void>((resolve, reject) => {
-    const child =
-      process.platform === 'win32'
-        ? spawn(process.env.ComSpec || 'cmd.exe', ['/c', 'bun', 'run', 'scripts/generate-e2e-auth-state.ts'], {
-            cwd: process.cwd(),
-            env: {
-              ...process.env,
-              E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
-              PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
-            },
-            stdio: 'inherit',
-          })
-        : spawn('bun', ['run', 'scripts/generate-e2e-auth-state.ts'], {
-            cwd: process.cwd(),
-            env: {
-              ...process.env,
-              E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
-              PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
-            },
-            stdio: 'inherit',
-          })
+    const tsxCliPath = path.resolve(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs')
+    const child = spawn(process.execPath, [tsxCliPath, 'scripts/generate-e2e-auth-state.ts'], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        E2E_AUTH_STATE_PATH: AUTH_STATE_PATH,
+        PLAYWRIGHT_BASE_URL: process.env.PLAYWRIGHT_BASE_URL || DEFAULT_APP_URL,
+      },
+      stdio: 'inherit',
+    })
 
     child.once('error', reject)
     child.once('exit', (code) => {
