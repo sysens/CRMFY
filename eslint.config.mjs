@@ -93,6 +93,8 @@ export default [
       '.next-e2e-local-*',
       'dist',
       '.next-build*',
+      'coverage',
+      'coverage/**',
       'playwright-report',
       'test-results',
       '*.config.js',
