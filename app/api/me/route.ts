@@ -135,6 +135,7 @@ export async function PATCH(req: NextRequest) {
       name: updatedUser.name,
       avatarUrl: updatedUser.avatarUrl,
       isAdmin: updatedUser.isAdmin,
+      createdAt: updatedUser.createdAt.toISOString(),
     })
 
     return jsonSuccess({

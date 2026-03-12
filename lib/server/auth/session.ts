@@ -38,6 +38,7 @@ import {
   CachedSession,
   SESSION_TTL_SECONDS,
 } from "./redis-session"
+import { cachedToAuthContext } from "./session-mapping"
 import {
   extractRequestContext,
   isRequestContextCompatible,
@@ -252,42 +253,6 @@ async function getDbAuthBySessionId(
   }
 }
 
-function cachedToAuthContext(cached: CachedSession): AuthContext {
-  return {
-    session: {
-      id: cached.session.id,
-      userId: cached.session.userId,
-      workspaceId: cached.session.workspaceId,
-      ipAddress: cached.session.ipAddress,
-      userAgent: cached.session.userAgent,
-      expiresAt: new Date(cached.session.expiresAt),
-    },
-    user: {
-      id: cached.user.id,
-      email: cached.user.email,
-      name: cached.user.name,
-      avatarUrl: cached.user.avatarUrl,
-      isAdmin: cached.user.isAdmin,
-      createdAt: new Date(),
-    },
-    workspace: cached.workspace ? {
-      id: cached.workspace.id,
-      name: cached.workspace.name,
-      hasBranches: cached.workspace.hasBranches,
-      autoAssignLeads: cached.workspace.autoAssignLeads ?? false,
-      createdAt: new Date(),
-    } : null,
-    membership: cached.membership ? {
-      workspaceId: cached.membership.workspaceId,
-      userId: cached.membership.userId,
-      role: cached.membership.role as Role,
-      branchId: cached.membership.branchId,
-      customRoleId: cached.membership.customRoleId ?? null,
-      customRoleName: sanitizeCustomRoleName(cached.membership.customRoleName ?? null),
-    } : null,
-  }
-}
-
 async function syncCachedMembership(
   sessionId: string,
   cached: CachedSession
@@ -326,6 +291,7 @@ async function syncCachedMembership(
       name: membership.workspace.name,
       hasBranches: membership.workspace.hasBranches,
       autoAssignLeads: membership.workspace.autoAssignLeads ?? false,
+      createdAt: membership.workspace.createdAt.toISOString(),
     }
     const membershipInfo = {
       workspaceId: membership.workspaceId,
@@ -502,6 +468,7 @@ export async function createSession(
     name: user.name,
     avatarUrl: user.avatarUrl,
     isAdmin: user.isAdmin,
+    createdAt: user.createdAt.toISOString(),
   }
 
   const workspaceInfo = workspace ? {
@@ -509,6 +476,7 @@ export async function createSession(
     name: workspace.name,
     hasBranches: workspace.hasBranches,
     autoAssignLeads: workspace.autoAssignLeads,
+    createdAt: workspace.createdAt.toISOString(),
   } : null
 
   const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
@@ -712,6 +680,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     name: user.name,
     avatarUrl: user.avatarUrl,
     isAdmin: user.isAdmin,
+    createdAt: user.createdAt.toISOString(),
   }
 
   const workspaceInfo = workspace ? {
@@ -719,6 +688,7 @@ export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
     name: workspace.name,
     hasBranches: workspace.hasBranches,
     autoAssignLeads: workspace.autoAssignLeads,
+    createdAt: workspace.createdAt.toISOString(),
   } : null
 
   const cleanedCustomRoleName = sanitizeCustomRoleName(membership?.customRole?.name ?? null)
@@ -808,6 +778,7 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     id: membership.workspace.id,
     name: membership.workspace.name,
     hasBranches: membership.workspace.hasBranches,
+    createdAt: membership.workspace.createdAt.toISOString(),
   }
 
   const cleanedCustomRoleName = sanitizeCustomRoleName(membership.customRole?.name ?? null)

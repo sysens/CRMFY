@@ -1,5 +1,4 @@
-import { TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
-import type { Prisma } from "@prisma/client"
+import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -36,6 +35,8 @@ import { logger } from "@/lib/server/logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
+
+type DbClient = Prisma.TransactionClient | typeof prisma
 
 async function serializeContact(workspaceId: string, contactId: string) {
   return serializeEntityWithCustomFields(
@@ -170,23 +171,28 @@ function normalizeContactInput(body: ContactRequestBody) {
   return { email, phone, name, identities }
 }
 
-async function resolveLeadSource(workspaceId: string, leadSourceId?: string, leadSource?: string): Promise<string | null> {
+async function resolveLeadSourceWithDb(
+  workspaceId: string,
+  db: DbClient,
+  leadSourceId?: string,
+  leadSource?: string,
+): Promise<string | null> {
   if (leadSourceId) {
-    const source = await getLeadSourceByIdOrSlug(workspaceId, leadSourceId)
+    const source = await getLeadSourceByIdOrSlug(workspaceId, leadSourceId, db)
     if (!source) throw new Error("Lead source not found")
     return source.id
   }
   if (leadSource) {
-    const source = await ensureLeadSource(workspaceId, slugifyLeadSource(leadSource), leadSource)
+    const source = await ensureLeadSource(workspaceId, slugifyLeadSource(leadSource), leadSource, db)
     return source.id
   }
   return null
 }
 
-async function validateContactRequest(body: ContactRequestBody, workspaceId: string) {
+async function validateContactRequest(body: ContactRequestBody, workspaceId: string, db: DbClient = prisma) {
   const { email, phone, name, identities } = normalizeContactInput(body)
-  const leadSourceIdValue = await resolveLeadSource(workspaceId, body.leadSourceId, body.leadSource)
-  const dedupedContact = await findContactByIdentifiers({ workspaceId, email, phone, identities })
+  const leadSourceIdValue = await resolveLeadSourceWithDb(workspaceId, db, body.leadSourceId, body.leadSource)
+  const dedupedContact = await findContactByIdentifiers({ workspaceId, email, phone, identities, db })
 
   await assertNoIdentifierConflicts({
     workspaceId,
@@ -194,6 +200,7 @@ async function validateContactRequest(body: ContactRequestBody, workspaceId: str
     email,
     phone,
     identities,
+    db,
   })
 
   return { email, phone, name, identities, leadSourceIdValue, dedupedContact }
@@ -204,8 +211,8 @@ async function validateContactRequest(body: ContactRequestBody, workspaceId: str
  * Extracted to separate business logic from HTTP handling
  */
 async function createOrUpdateContact(
+  db: DbClient,
   workspaceId: string,
-  userId: string,
   body: {
     email?: string | null
     phone?: string | null
@@ -249,23 +256,13 @@ async function createOrUpdateContact(
   let contactId: string
 
   if (dedupedContact) {
-    const updated = await prisma.contact.update({
+    const updated = await db.contact.update({
       where: { id: dedupedContact.id, workspaceId },
       data: Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
     })
     contactId = updated.id
-    createAuditLog({
-        action: AuditAction.UPDATE,
-        entityType: "contact",
-        entityId: contactId,
-        payload: { ...data, deduped: true },
-        userId,
-        workspaceId,
-      }).catch((err) => {
-        logger.error({ err, contactId, workspaceId }, "Failed to create audit log for contact update")
-      })
   } else {
-    const created = await prisma.contact.create({
+    const created = await db.contact.create({
       data: {
         workspaceId,
         name,
@@ -280,29 +277,17 @@ async function createOrUpdateContact(
       },
     })
     contactId = created.id
-
-    Promise.all([
-        createAuditLog({
-          action: AuditAction.CREATE,
-          entityType: "contact",
-          entityId: contactId,
-          payload: data,
-          userId,
-          workspaceId,
-        }),
-        recordTimelineEvent({
-          workspaceId,
-          entityType: TimelineEntityType.contact,
-          entityId: contactId,
-          type: "contact.created",
-          payload: { name: body.name, email, phone },
-        }),
-      ]).catch((err) => {
-        logger.error({ err, contactId, workspaceId }, "Failed to create audit log or timeline event for contact creation")
-      })
   }
 
-  return { contactId, isDeduped: Boolean(dedupedContact) }
+  return {
+    contactId,
+    isDeduped: Boolean(dedupedContact),
+    auditAction: dedupedContact ? AuditAction.UPDATE : AuditAction.CREATE,
+    auditPayload: dedupedContact ? { ...data, deduped: true } : data,
+    timelinePayload: dedupedContact
+      ? null
+      : { name: body.name, email, phone },
+  }
 }
 
 /**
@@ -310,6 +295,7 @@ async function createOrUpdateContact(
  * Extracted to separate concerns and improve error handling
  */
 async function handleContactRelations(
+  db: DbClient,
   workspaceId: string,
   contactId: string,
   identities: ContactIdentityInput[],
@@ -319,24 +305,24 @@ async function handleContactRelations(
     value: string | number | boolean | Date | string[] | number[] | Record<string, string | number | boolean | null> | null
   }>
 ) {
-  const identityPromise = identities.length
-    ? upsertIdentitiesForContact(workspaceId, contactId, identities).catch((err) => {
-      if (err instanceof IdentityConflictError) throw err
-    })
-    : Promise.resolve()
+  if (identities.length > 0) {
+    await upsertIdentitiesForContact(workspaceId, contactId, identities, db)
+  }
 
-  const customFieldPromise = customFields?.length
-      ? upsertCustomFieldValues({
+  if (customFields?.length) {
+    await upsertCustomFieldValues({
         workspaceId,
         entityType: CustomFieldEntityType.contact,
         entityId: contactId,
         values: customFields,
         serviceTypeKey,
+        db,
       })
-      : Promise.resolve()
+  }
+}
 
-  await identityPromise
-  await customFieldPromise
+function isPrismaUniqueConflict(error: unknown): error is Prisma.PrismaClientKnownRequestError {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 export async function POST(req: NextRequest) {
@@ -383,62 +369,95 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const validated = await validateContactRequest(body, workspaceId)
-    const hasServiceTypeInput = body.serviceTypeId !== undefined
-    const serviceType = await resolveServiceTypeContext({
-      workspaceId,
-      serviceTypeId: hasServiceTypeInput ? body.serviceTypeId : undefined,
-      fallbackServiceTypeId: hasServiceTypeInput ? null : validated.dedupedContact?.serviceTypeId ?? null,
-    })
+    const writeResult = await prisma.$transaction(async (tx) => {
+      const validated = await validateContactRequest(body, workspaceId, tx)
+      const hasServiceTypeInput = body.serviceTypeId !== undefined
+      const serviceType = await resolveServiceTypeContext({
+        workspaceId,
+        serviceTypeId: hasServiceTypeInput ? body.serviceTypeId : undefined,
+        fallbackServiceTypeId: hasServiceTypeInput ? null : validated.dedupedContact?.serviceTypeId ?? null,
+        db: tx,
+      })
 
-    const hasEducationInput =
-      body.universityId !== undefined || body.facultyId !== undefined || body.programId !== undefined
-    const educationPreference = hasEducationInput
-      ? await resolveEducationPreference({
-          workspaceId,
-          universityId: body.universityId,
-          facultyId: body.facultyId,
-          programId: body.programId,
-        })
-      : {
-          universityId: validated.dedupedContact?.universityId ?? null,
-          facultyId: validated.dedupedContact?.facultyId ?? null,
-          programId: validated.dedupedContact?.programId ?? null,
-        }
+      const hasEducationInput =
+        body.universityId !== undefined || body.facultyId !== undefined || body.programId !== undefined
+      const educationPreference = hasEducationInput
+        ? await resolveEducationPreference({
+            workspaceId,
+            universityId: body.universityId,
+            facultyId: body.facultyId,
+            programId: body.programId,
+            db: tx,
+          })
+        : {
+            universityId: validated.dedupedContact?.universityId ?? null,
+            facultyId: validated.dedupedContact?.facultyId ?? null,
+            programId: validated.dedupedContact?.programId ?? null,
+          }
 
-    await assertRequiredCustomFields({
-      workspaceId,
-      entityType: CustomFieldEntityType.contact,
-      entityId: validated.dedupedContact?.id,
-      values: body.customFields ?? [],
-      serviceTypeKey: serviceType.key,
+      await assertRequiredCustomFields({
+        workspaceId,
+        entityType: CustomFieldEntityType.contact,
+        entityId: validated.dedupedContact?.id,
+        values: body.customFields ?? [],
+        serviceTypeKey: serviceType.key,
+        db: tx,
+      })
+      const result = await createOrUpdateContact(
+        tx,
+        workspaceId,
+        {
+          ...body,
+          serviceTypeId: serviceType.id,
+          universityId: educationPreference.universityId,
+          facultyId: educationPreference.facultyId,
+          programId: educationPreference.programId,
+        },
+        validated
+      )
+      await handleContactRelations(
+        tx,
+        workspaceId,
+        result.contactId,
+        validated.identities,
+        serviceType.key,
+        body.customFields
+      )
+      return result
     })
-    const { contactId, isDeduped } = await createOrUpdateContact(
-      workspaceId,
-      auth.user.id,
-      {
-        ...body,
-        serviceTypeId: serviceType.id,
-        universityId: educationPreference.universityId,
-        facultyId: educationPreference.facultyId,
-        programId: educationPreference.programId,
-      },
-      validated
-    )
-    await handleContactRelations(
-      workspaceId,
-      contactId,
-      validated.identities,
-      serviceType.key,
-      body.customFields
-    )
     await invalidateEntityCache("contacts", workspaceId)
 
-    const result = await serializeContact(workspaceId, contactId)
-    return NextResponse.json({ contact: result, deduped: isDeduped })
+    createAuditLog({
+      action: writeResult.auditAction,
+      entityType: "contact",
+      entityId: writeResult.contactId,
+      payload: writeResult.auditPayload,
+      userId: auth.user.id,
+      workspaceId,
+    }).catch((err) => {
+      logger.error({ err, contactId: writeResult.contactId, workspaceId }, "Failed to create audit log for contact write")
+    })
+
+    if (writeResult.timelinePayload) {
+      recordTimelineEvent({
+        workspaceId,
+        entityType: TimelineEntityType.contact,
+        entityId: writeResult.contactId,
+        type: "contact.created",
+        payload: writeResult.timelinePayload,
+      }).catch((err) => {
+        logger.error({ err, contactId: writeResult.contactId, workspaceId }, "Failed to create contact timeline event")
+      })
+    }
+
+    const result = await serializeContact(workspaceId, writeResult.contactId)
+    return NextResponse.json({ contact: result, deduped: writeResult.isDeduped })
   } catch (err) {
     if (err instanceof IdentityConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 })
+    }
+    if (isPrismaUniqueConflict(err)) {
+      return NextResponse.json({ error: "Kontakt identifikatori allaqachon mavjud" }, { status: 409 })
     }
     if (err instanceof Error && err.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(err) }, { status: 400 })

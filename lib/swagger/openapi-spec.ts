@@ -70,7 +70,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
       sessionAuth: {
         type: 'apiKey',
         in: 'cookie',
-        name: 'session',
+        name: 'sid',
         description: 'Session cookie autentifikatsiya',
       },
       csrfToken: {
@@ -447,7 +447,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 schema: {
                   type: 'object',
                   properties: {
-                    token: { type: 'string' },
+                    csrfToken: { type: 'string' },
                   },
                 },
               },

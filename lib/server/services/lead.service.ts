@@ -80,6 +80,8 @@ export interface LeadUpdateInput {
   status?: string
 }
 
+type DbClient = Prisma.TransactionClient | typeof prisma
+
 export class LeadService {
   async findMany(filters: LeadFilters) {
     const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
@@ -171,11 +173,11 @@ export class LeadService {
     return lead ? mapLeadStatus(lead) : null
   }
 
-  async create(input: LeadCreateInput) {
+  async create(input: LeadCreateInput, db: DbClient = prisma, options?: { skipLogging?: boolean }) {
     const { workspaceId, ...data } = input
     const normalizedStatus = normalizeLeadStageId(data.status)
 
-    const lead = await prisma.lead.create({
+    const lead = await db.lead.create({
       data: {
         ...data,
         workspaceId,
@@ -191,12 +193,14 @@ export class LeadService {
       },
     })
 
-    logger.info({
-      type: "business_event",
-      event: "lead_created",
-      leadId: lead.id,
-      workspaceId,
-    })
+    if (!options?.skipLogging) {
+      logger.info({
+        type: "business_event",
+        event: "lead_created",
+        leadId: lead.id,
+        workspaceId,
+      })
+    }
 
     return mapLeadStatus(lead)
   }

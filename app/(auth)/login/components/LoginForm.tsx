@@ -7,7 +7,6 @@
 'use client'
 
 import { useCallback, useEffect, useRef } from 'react'
-import { useSearchParams } from 'next/navigation'
 import { detectCapsLock } from '@/lib/client/validation'
 import { toast } from 'sonner'
 import {
@@ -32,7 +31,6 @@ import { useLoginSubmit } from '../hooks/useLoginSubmit'
 import { useMultiTabSync } from '../hooks/useMultiTabSync'
 
 // Components
-import { LoginSkeleton } from './LoginSkeleton'
 import { LoginAlerts } from './LoginAlerts'
 import { EmailField } from './EmailField'
 import { PasswordField } from './PasswordField'
@@ -42,9 +40,13 @@ import { LoginSubmitButton } from './LoginSubmitButton'
 // Constants
 import { DEFAULT_RETURN_URL } from '../constants'
 
-export function LoginForm() {
-  const searchParams = useSearchParams()
-  const returnUrl = searchParams?.get('returnUrl')?.trim() || DEFAULT_RETURN_URL
+interface LoginFormProps {
+  initialReturnUrl?: string
+  resetStatus?: string
+}
+
+export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
+  const returnUrl = initialReturnUrl?.trim() || DEFAULT_RETURN_URL
   const submitAttempted = useRef<boolean>(false)
   const resetToastShown = useRef(false)
   const lastErrorToast = useRef<string | null>(null)
@@ -129,11 +131,11 @@ export function LoginForm() {
 
   useEffect(() => {
     if (resetToastShown.current) return
-    if (searchParams?.get('reset') !== 'success') return
+    if (resetStatus !== 'success') return
 
     resetToastShown.current = true
     toast.success("Parol yangilandi. Endi yangi parol bilan kiring.")
-  }, [searchParams])
+  }, [resetStatus])
 
   useEffect(() => {
     if (!error) {
@@ -229,21 +231,21 @@ export function LoginForm() {
     }
   }, [dismissError])
 
-  // Loading skeleton
-  if (checkingSession) {
-    return <LoginSkeleton />
-  }
-
   // Forma maydonlari faqat real blok holatlarda o‘chiriladi
   // (loading, rate-limit yoki lokal brute-force blok). CSRF yuklanayotganda
   // foydalanuvchiga email/parol kiritishga ruxsat beramiz.
-  const isDisabled = loading || retryAfter > 0 || localBlocked
+  const isDisabled = checkingSession || loading || retryAfter > 0 || localBlocked
 
   return (
     <Card className="w-full max-w-md mx-auto" onKeyDown={handleKeyDown}>
-      <CardHeader className="text-center">
+        <CardHeader className="text-center">
         <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
         <CardDescription>Ta&apos;lim agentligingiz hisobiga kiring</CardDescription>
+        {checkingSession ? (
+          <p className="text-muted-foreground text-xs" aria-live="polite">
+            Sessiya tekshirilmoqda...
+          </p>
+        ) : null}
       </CardHeader>
 
       <form onSubmit={handleFormSubmit} name="login-form" autoComplete="on" noValidate>

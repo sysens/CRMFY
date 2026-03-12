@@ -37,6 +37,24 @@ interface LeadSearchResult {
   rank: number
 }
 
+export type NavigationItemId =
+  | "nav-dashboard"
+  | "nav-deals"
+  | "nav-contacts"
+  | "nav-leads"
+  | "nav-inbox"
+  | "nav-tasks"
+  | "nav-settings"
+  | "nav-analytics"
+
+export interface GlobalSearchScope {
+  contacts: boolean
+  deals: boolean
+  tasks: boolean
+  leads: boolean
+  navigationIds: readonly NavigationItemId[]
+}
+
 function sanitizeSearchQuery(query: string): string {
   const sanitized = query
     .replace(/[^\w\s\u0400-\u04FF@.-]/g, "")
@@ -248,7 +266,7 @@ export interface GlobalSearchResults {
   navigation: Array<{ id: string; title: string; link: string }>
 }
 
-const NAVIGATION_ITEMS = [
+const NAVIGATION_ITEMS: ReadonlyArray<{ id: NavigationItemId; title: string; link: string }> = [
   { id: "nav-dashboard", title: "Dashboard", link: "/dashboard" },
   { id: "nav-deals", title: "Bitimlar", link: "/deals" },
   { id: "nav-contacts", title: "Kontaktlar", link: "/contacts" },
@@ -262,7 +280,8 @@ const NAVIGATION_ITEMS = [
 export async function globalSearch(
   workspaceId: string,
   query: string,
-  limit = 10
+  limit = 10,
+  scope?: GlobalSearchScope
 ): Promise<GlobalSearchResults> {
   if (!query || query.length < 1) {
     return {
@@ -274,15 +293,33 @@ export async function globalSearch(
     }
   }
 
+  const resolvedScope: GlobalSearchScope = scope ?? {
+    contacts: true,
+    deals: true,
+    tasks: true,
+    leads: true,
+    navigationIds: NAVIGATION_ITEMS.map((item) => item.id),
+  }
+
   const [contactsResult, dealsResult, tasksResult, leadsResult] = await Promise.all([
-    searchContacts(workspaceId, query, limit),
-    searchDeals(workspaceId, query, limit),
-    searchTasks(workspaceId, query, limit),
-    searchLeads(workspaceId, query, limit),
+    resolvedScope.contacts
+      ? searchContacts(workspaceId, query, limit)
+      : Promise.resolve({ items: [], total: 0 }),
+    resolvedScope.deals
+      ? searchDeals(workspaceId, query, limit)
+      : Promise.resolve({ items: [], total: 0 }),
+    resolvedScope.tasks
+      ? searchTasks(workspaceId, query, limit)
+      : Promise.resolve({ items: [], total: 0 }),
+    resolvedScope.leads
+      ? searchLeads(workspaceId, query, limit)
+      : Promise.resolve({ items: [], total: 0 }),
   ])
 
   const lowerQuery = query.toLowerCase()
+  const allowedNavigationIds = new Set<NavigationItemId>(resolvedScope.navigationIds)
   const navigation = NAVIGATION_ITEMS.filter(item =>
+    allowedNavigationIds.has(item.id) &&
     item.title.toLowerCase().includes(lowerQuery)
   )
 

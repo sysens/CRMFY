@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
-import LoginPage from "../page"
+import { LoginForm } from "../components/LoginForm"
 
 import type { LoginFormData, LoginFormErrors } from "../types"
 import type { PasswordStrengthResult } from "../types"
@@ -22,9 +22,6 @@ vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => ({
     push: mockPush,
     refresh: mockRefresh,
-  })),
-  useSearchParams: vi.fn(() => ({
-    get: vi.fn(() => null),
   })),
 }))
 
@@ -185,24 +182,25 @@ function setupHookMocks(overrides?: {
   vi.mocked(useMultiTabSync).mockImplementation(() => {})
 }
 
-describe("LoginPage", () => {
+describe("LoginForm", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setupHookMocks()
   })
 
-  it("session tekshiruv paytida skeleton ko'rsatadi", () => {
+  it("session tekshiruv paytida formani disabled holatda ko'rsatadi", () => {
     setupHookMocks({ checkingSession: true })
 
-    render(<LoginPage />)
+    render(<LoginForm />)
 
     expect(screen.getByText("CRMFY")).toBeInTheDocument()
-    expect(screen.getByText("Yuklanmoqda...")).toBeInTheDocument()
-    expect(screen.getByRole("status", { name: "Login forma yuklanmoqda" })).toBeInTheDocument()
+    expect(screen.getByText("Sessiya tekshirilmoqda...")).toBeInTheDocument()
+    expect(screen.getByLabelText("Email manzili")).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeDisabled()
   })
 
   it("asosiy login formani render qiladi", () => {
-    render(<LoginPage />)
+    render(<LoginForm />)
 
     expect(screen.getByText("Ta'lim agentligingiz hisobiga kiring")).toBeInTheDocument()
     expect(screen.getByLabelText("Email manzili")).toBeInTheDocument()
@@ -219,9 +217,8 @@ describe("LoginPage", () => {
       csrfLoading: false,
     })
 
-    render(<LoginPage />)
+    render(<LoginForm />)
 
-    expect(screen.getByRole("alert", { name: "" })).toBeInTheDocument()
     expect(screen.getByText("Xavfsizlik xatosi. Sahifani yangilang.")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Qayta urinish" })).toBeInTheDocument()
   })
@@ -229,7 +226,7 @@ describe("LoginPage", () => {
   it("offline bo'lsa submitni disabled qiladi va ogohlantirish chiqaradi", () => {
     setupHookMocks({ isOnline: false })
 
-    render(<LoginPage />)
+    render(<LoginForm />)
 
     expect(screen.getByText("Internet aloqasi yo'q")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeDisabled()
@@ -240,7 +237,7 @@ describe("LoginPage", () => {
       error: "Invalid credentials",
     })
 
-    render(<LoginPage />)
+    render(<LoginForm />)
 
     expect(screen.getByText("Invalid credentials")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Xatoni nusxalash" })).toBeInTheDocument()
@@ -252,7 +249,7 @@ describe("LoginPage", () => {
       csrfToken: "",
     })
 
-    render(<LoginPage />)
+    render(<LoginForm />)
 
     expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeDisabled()
   })

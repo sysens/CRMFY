@@ -177,6 +177,10 @@ export class TaskService {
 
 export const taskService = new TaskService()
 
+function buildTaskReminderDedupeKey(taskId: string, reminderAt: Date | null): string {
+  return `task_reminder:${taskId}:${reminderAt ? reminderAt.toISOString() : "none"}`
+}
+
 export async function processTaskReminders(): Promise<number> {
   const now = new Date()
   
@@ -190,6 +194,7 @@ export async function processTaskReminders(): Promise<number> {
     select: {
       id: true,
       title: true,
+      reminderAt: true,
       dueAt: true,
       workspaceId: true,
       ownerId: true,
@@ -209,18 +214,29 @@ export async function processTaskReminders(): Promise<number> {
     .map(task => ({
       workspaceId: task.workspaceId,
       userId: task.ownerId!,
+      dedupeKey: buildTaskReminderDedupeKey(task.id, task.reminderAt),
       type: "task_reminder",
       title: "Vazifa eslatmasi",
       body: `"${task.title}" vazifasi uchun eslatma`,
       link: `/tasks?id=${task.id}`,
     }))
 
-  if (notifications.length > 0) {
-    await prisma.notification.createMany({
-      data: notifications,
-      skipDuplicates: true,
+  await prisma.$transaction(async (tx) => {
+    if (notifications.length > 0) {
+      await tx.notification.createMany({
+        data: notifications,
+        skipDuplicates: true,
+      })
+    }
+
+    await tx.task.updateMany({
+      where: {
+        id: { in: taskIds },
+        reminderSent: false,
+      },
+      data: { reminderSent: true },
     })
-  }
+  })
 
   for (const task of tasksToRemind.filter(t => t.ownerId)) {
     try {
@@ -236,11 +252,6 @@ export async function processTaskReminders(): Promise<number> {
       logger.warn({ err, taskId: task.id }, "[task] Failed to send realtime task reminder")
     }
   }
-
-  await prisma.task.updateMany({
-    where: { id: { in: taskIds } },
-    data: { reminderSent: true },
-  })
 
   logger.info({
     type: "business_event",

@@ -89,6 +89,7 @@ export async function PATCH(req: NextRequest) {
         name: updated.name,
         hasBranches: updated.hasBranches,
         autoAssignLeads: updated.autoAssignLeads ?? false,
+        createdAt: updated.createdAt.toISOString(),
       }, auth.membership ? {
         workspaceId: auth.membership.workspaceId,
         userId: auth.membership.userId,

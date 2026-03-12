@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs";
+import { getDevelopmentOrigins } from "./lib/shared/dev-origins";
 
 const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
 const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
@@ -41,7 +42,7 @@ const nextConfig: NextConfig = {
     ],
   },
 
-  allowedDevOrigins: ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://192.168.111.10:3000'],
+  allowedDevOrigins: getDevelopmentOrigins(),
   transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
     root: path.join(__dirname)

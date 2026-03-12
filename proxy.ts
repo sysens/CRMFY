@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { checkApiRateLimit, getApiRateLimitId, getIP } from '@/lib/server/rate-limit'
+import { getDevelopmentConnectSources, getDevelopmentOrigins } from '@/lib/shared/dev-origins'
 
 /**
  * Proxy middleware for Next.js 16.1.1+
@@ -64,7 +65,7 @@ function getAllowedApiOrigin(request: NextRequest): string | null {
   }
 
   if (process.env.NODE_ENV !== 'production') {
-    for (const devOrigin of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://192.168.111.10:3000']) {
+    for (const devOrigin of getDevelopmentOrigins()) {
       allowedOrigins.add(devOrigin)
     }
   }
@@ -112,17 +113,7 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
   }
 
   if (!isProduction) {
-    for (const devSource of [
-      'ws://localhost:*',
-      'wss://localhost:*',
-      'ws://127.0.0.1:*',
-      'wss://127.0.0.1:*',
-      'ws://192.168.111.10:*',
-      'wss://192.168.111.10:*',
-      'http://localhost:*',
-      'http://127.0.0.1:*',
-      'http://192.168.111.10:*',
-    ]) {
+    for (const devSource of getDevelopmentConnectSources()) {
       connectSources.add(devSource)
     }
   }

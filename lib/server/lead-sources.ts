@@ -1,4 +1,8 @@
+import { Prisma } from "@prisma/client"
+
 import { prisma } from "./db"
+
+type DbClient = Prisma.TransactionClient | typeof prisma
 
 export function slugifyLeadSource(input: string): string {
   return input
@@ -8,12 +12,17 @@ export function slugifyLeadSource(input: string): string {
     .replace(/^-+|-+$/g, "")
 }
 
-export async function ensureLeadSource(workspaceId: string, slug: string, name?: string) {
+export async function ensureLeadSource(
+  workspaceId: string,
+  slug: string,
+  name?: string,
+  db: DbClient = prisma,
+) {
   const normalizedSlug = slugifyLeadSource(slug)
-  const existing = await prisma.leadSource.findFirst({ where: { workspaceId, slug: normalizedSlug } })
+  const existing = await db.leadSource.findFirst({ where: { workspaceId, slug: normalizedSlug } })
   if (existing) {
     if (existing.deletedAt || !existing.active || (name && existing.name !== name)) {
-      return prisma.leadSource.update({
+      return db.leadSource.update({
         where: { id: existing.id, workspaceId },
         data: {
           deletedAt: null,
@@ -25,19 +34,34 @@ export async function ensureLeadSource(workspaceId: string, slug: string, name?:
     return existing
   }
 
-  const created = await prisma.leadSource.create({
-    data: {
-      workspaceId,
-      slug: normalizedSlug,
-      name: name ?? slug,
-      active: true,
-    },
-  })
-  return created
+  try {
+    return await db.leadSource.create({
+      data: {
+        workspaceId,
+        slug: normalizedSlug,
+        name: name ?? slug,
+        active: true,
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const conflict = await db.leadSource.findFirst({
+        where: {
+          workspaceId,
+          slug: normalizedSlug,
+          deletedAt: null,
+        },
+      })
+      if (conflict) {
+        return conflict
+      }
+    }
+    throw error
+  }
 }
 
-export async function getLeadSourceByIdOrSlug(workspaceId: string, idOrSlug: string) {
-  return prisma.leadSource.findFirst({
+export async function getLeadSourceByIdOrSlug(workspaceId: string, idOrSlug: string, db: DbClient = prisma) {
+  return db.leadSource.findFirst({
     where: {
       workspaceId,
       deletedAt: null,

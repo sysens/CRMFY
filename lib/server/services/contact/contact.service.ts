@@ -4,8 +4,10 @@ import * as repo from "./contact.repository"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
+import { prisma } from "@/lib/server/db"
 
 const CACHE_TTL = 300
+type DbClient = Prisma.TransactionClient | typeof prisma
 
 // --- Helper Functions ---
 
@@ -304,10 +306,12 @@ export async function assertNoIdentifierConflicts(params: {
   email?: string | null
   phone?: string | null
   identities?: ContactIdentityInput[]
+  db?: DbClient
 }) {
+  const db = params.db ?? prisma
   const normalizedEmail = normalizeEmail(params.email ?? null)
   if (normalizedEmail) {
-    const conflict = await repo.findContactByEmail(params.workspaceId, normalizedEmail, params.contactId)
+    const conflict = await repo.findContactByEmail(params.workspaceId, normalizedEmail, params.contactId, db)
     if (conflict) {
       throw new IdentityConflictError("Email already used by another contact")
     }
@@ -315,7 +319,7 @@ export async function assertNoIdentifierConflicts(params: {
 
   const normalizedPhone = normalizePhone(params.phone ?? null)
   if (normalizedPhone) {
-    const conflict = await repo.findContactByPhone(params.workspaceId, normalizedPhone, params.contactId)
+    const conflict = await repo.findContactByPhone(params.workspaceId, normalizedPhone, params.contactId, db)
     if (conflict) {
       throw new IdentityConflictError("Phone already used by another contact")
     }
@@ -332,7 +336,7 @@ export async function assertNoIdentifierConflicts(params: {
   }
 
   if (identityFilters.length) {
-    const conflict = await repo.findContactByIdentityFilters(params.workspaceId, identityFilters, params.contactId)
+    const conflict = await repo.findContactByIdentityFilters(params.workspaceId, identityFilters, params.contactId, db)
     if (conflict) {
       throw new IdentityConflictError("Identity already linked to another contact")
     }
@@ -344,7 +348,9 @@ export async function findContactByIdentifiers(params: {
   email?: string | null
   phone?: string | null
   identities?: ContactIdentityInput[]
+  db?: DbClient
 }): Promise<Contact | null> {
+  const db = params.db ?? prisma
   const email = normalizeEmail(params.email)
   const phone = normalizePhone(params.phone)
 
@@ -363,7 +369,7 @@ export async function findContactByIdentifiers(params: {
   })
 
   if (identityFilters.length > 0) {
-    const identity = await repo.findIdentityWithContact(params.workspaceId, identityFilters)
+    const identity = await repo.findIdentityWithContact(params.workspaceId, identityFilters, db)
     if (identity?.contact) {
       return identity.contact
     }
@@ -377,31 +383,64 @@ export async function findContactByIdentifiers(params: {
     return null
   }
 
-  return repo.findContactByOrFilters(params.workspaceId, orFilters)
+  return repo.findContactByOrFilters(params.workspaceId, orFilters, db)
 }
 
 export async function upsertIdentitiesForContact(
   workspaceId: string,
   contactId: string,
   identities: ContactIdentityInput[],
+  db: DbClient = prisma,
 ): Promise<void> {
   for (const ident of identities) {
     const normalizedIdentityPhone = normalizePhone(ident.phone)
 
-    const existingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId)
+    const existingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
 
     if (existingExternal && existingExternal.contactId !== contactId) {
       throw new IdentityConflictError("Identity already linked to another contact")
     }
 
     if (normalizedIdentityPhone) {
-      const conflict = await repo.findIdentityByPhone(workspaceId, ident.provider, normalizedIdentityPhone, contactId)
+      const conflict = await repo.findIdentityByPhone(workspaceId, ident.provider, normalizedIdentityPhone, contactId, db)
       if (conflict) {
         throw new IdentityConflictError("Identity phone already linked to another contact")
       }
     }
 
-    await repo.upsertIdentity(workspaceId, contactId, ident, normalizedIdentityPhone)
+    try {
+      if (existingExternal) {
+        await repo.updateIdentityById(existingExternal.id, ident, normalizedIdentityPhone, db)
+      } else {
+        await repo.createIdentity(workspaceId, contactId, ident, normalizedIdentityPhone, db)
+      }
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        const conflictingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
+        if (conflictingExternal) {
+          if (conflictingExternal.contactId !== contactId) {
+            throw new IdentityConflictError("Identity already linked to another contact")
+          }
+
+          await repo.updateIdentityById(conflictingExternal.id, ident, normalizedIdentityPhone, db)
+          continue
+        }
+
+        if (normalizedIdentityPhone) {
+          const conflictingPhone = await repo.findIdentityByPhone(
+            workspaceId,
+            ident.provider,
+            normalizedIdentityPhone,
+            contactId,
+            db,
+          )
+          if (conflictingPhone) {
+            throw new IdentityConflictError("Identity phone already linked to another contact")
+          }
+        }
+      }
+      throw error
+    }
   }
 }
 

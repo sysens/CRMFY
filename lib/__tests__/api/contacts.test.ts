@@ -17,26 +17,49 @@ interface MockContact {
   workspaceId?: string
 }
 
+type PrismaMock = {
+  $transaction: ReturnType<typeof vi.fn>
+  contact: {
+    findMany: ReturnType<typeof vi.fn>
+    findUnique: ReturnType<typeof vi.fn>
+    findFirst: ReturnType<typeof vi.fn>
+    create: ReturnType<typeof vi.fn>
+    update: ReturnType<typeof vi.fn>
+    delete: ReturnType<typeof vi.fn>
+    count: ReturnType<typeof vi.fn>
+  }
+  customFieldValue: {
+    findMany: ReturnType<typeof vi.fn>
+  }
+  workspaceMember: {
+    findUnique: ReturnType<typeof vi.fn>
+    findMany: ReturnType<typeof vi.fn>
+  }
+}
+
+const prismaMock: PrismaMock = {
+  $transaction: vi.fn(async <T>(callback: (tx: PrismaMock) => Promise<T>) => callback(prismaMock)),
+  contact: {
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    count: vi.fn(),
+  },
+  customFieldValue: {
+    findMany: vi.fn(),
+  },
+  workspaceMember: {
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+  },
+}
+
 // Mock dependencies
 vi.mock('@/lib/server/db', () => ({
-  prisma: {
-    contact: {
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      findFirst: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-      count: vi.fn(),
-    },
-    customFieldValue: {
-      findMany: vi.fn(),
-    },
-    workspaceMember: {
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-    },
-  },
+  prisma: prismaMock,
 }))
 
 vi.mock('@/lib/server/auth', () => ({
@@ -276,6 +299,45 @@ describe('Contacts API', () => {
       const response = await POST(req)
 
       expect(response.status).toBe(400)
+    })
+
+    it('should return conflict when identity write fails after base contact persistence', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+      const contactsModule = await import('@/lib/server/contacts')
+
+      const mockAuth: MockAuthContext = {
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'admin', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      }
+      vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(prisma.contact.create).mockResolvedValue({
+        id: 'contact-1',
+        name: 'New Contact',
+        email: 'new@test.com',
+        phone: '+998901234567',
+      } as Contact)
+      vi.mocked(contactsModule.upsertIdentitiesForContact).mockRejectedValue(
+        new contactsModule.IdentityConflictError('Identity already linked to another contact')
+      )
+
+      const req = new NextRequest('http://localhost:3000/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'valid-token' },
+        body: JSON.stringify({
+          name: 'New Contact',
+          phone: '+998901234567',
+          identities: [{ provider: 'telegram', externalId: 'tg:1', username: 'user1' }],
+        }),
+      })
+
+      const { POST } = await import('@/app/api/contacts/route')
+      const response = await POST(req)
+
+      expect(response.status).toBe(409)
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1)
     })
   })
 

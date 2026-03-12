@@ -3,17 +3,18 @@ import { z } from "zod"
 import { CustomFieldEntityType, Provider } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { findContactByIdentifiers, upsertIdentitiesForContact } from "@/lib/server/contacts"
+import { findContactByIdentifiers, IdentityConflictError, upsertIdentitiesForContact } from "@/lib/server/contacts"
 import { leadService } from "@/lib/server/services/lead.service"
 import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import {
   assertRequiredCustomFields,
   getCustomFieldValidationMessage,
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { badRequest, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
+import { badRequest, conflict, forbidden, jsonSuccess, handleApiError } from "@/lib/server/responses"
 import {
   getEntityPreferenceErrorMessage,
   resolveEducationPreference,
@@ -172,82 +173,96 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           ]
         : []
 
-    let contactId: string | null = null
-    if (sanitizedPhone || sanitizedEmail || identities.length > 0) {
-      const matchedContact = await findContactByIdentifiers({
+    const lead = await prisma.$transaction(async (tx) => {
+      let contactId: string | null = null
+
+      if (sanitizedPhone || sanitizedEmail || identities.length > 0) {
+        const matchedContact = await findContactByIdentifiers({
+          workspaceId: auth.workspace.id,
+          phone: sanitizedPhone,
+          email: sanitizedEmail,
+          identities,
+          db: tx,
+        })
+
+        if (matchedContact) {
+          contactId = matchedContact.id
+
+          await tx.contact.update({
+            where: { id: matchedContact.id, workspaceId: auth.workspace.id },
+            data: {
+              ...(matchedContact.name ? {} : { name: fullName || title || null }),
+              ...(matchedContact.phone ? {} : { phone: sanitizedPhone }),
+              ...(matchedContact.email ? {} : { email: sanitizedEmail }),
+              ...(matchedContact.leadSourceId ? {} : { leadSourceId: scopedLeadSourceId }),
+              ...(matchedContact.serviceTypeId ? {} : { serviceTypeId: serviceType.id }),
+              ...(matchedContact.universityId ? {} : { universityId: educationPreference.universityId }),
+              ...(matchedContact.facultyId ? {} : { facultyId: educationPreference.facultyId }),
+              ...(matchedContact.programId ? {} : { programId: educationPreference.programId }),
+            },
+          })
+        } else {
+          const createdContact = await tx.contact.create({
+            data: {
+              workspaceId: auth.workspace.id,
+              ownerId: finalOwnerId,
+              name: fullName || title || null,
+              phone: sanitizedPhone,
+              email: sanitizedEmail,
+              leadSourceId: scopedLeadSourceId,
+              serviceTypeId: serviceType.id,
+              universityId: educationPreference.universityId,
+              facultyId: educationPreference.facultyId,
+              programId: educationPreference.programId,
+            },
+            select: { id: true },
+          })
+          contactId = createdContact.id
+        }
+
+        if (contactId && identities.length > 0) {
+          await upsertIdentitiesForContact(auth.workspace.id, contactId, identities, tx)
+        }
+      }
+
+      const createdLead = await leadService.create({
         workspaceId: auth.workspace.id,
+        contactId,
+        title: title ? sanitizeText(title) : null,
+        firstName: sanitizedFirstName,
+        lastName: sanitizedLastName,
+        name: fullName || null,
         phone: sanitizedPhone,
         email: sanitizedEmail,
-        identities,
-      })
+        serviceTypeId: serviceType.id,
+        universityId: educationPreference.universityId,
+        facultyId: educationPreference.facultyId,
+        programId: educationPreference.programId,
+        leadSourceId: scopedLeadSourceId,
+        ownerId: finalOwnerId,
+        status: normalizedStatus,
+      }, tx, { skipLogging: true })
 
-      if (matchedContact) {
-        contactId = matchedContact.id
-
-        await prisma.contact.update({
-          where: { id: matchedContact.id },
-          data: {
-            ...(matchedContact.name ? {} : { name: fullName || title || null }),
-            ...(matchedContact.phone ? {} : { phone: sanitizedPhone }),
-            ...(matchedContact.email ? {} : { email: sanitizedEmail }),
-            ...(matchedContact.leadSourceId ? {} : { leadSourceId: scopedLeadSourceId }),
-            ...(matchedContact.serviceTypeId ? {} : { serviceTypeId: serviceType.id }),
-            ...(matchedContact.universityId ? {} : { universityId: educationPreference.universityId }),
-            ...(matchedContact.facultyId ? {} : { facultyId: educationPreference.facultyId }),
-            ...(matchedContact.programId ? {} : { programId: educationPreference.programId }),
-          },
+      if (customFields.length > 0) {
+        await upsertCustomFieldValues({
+          workspaceId: auth.workspace.id,
+          entityType: CustomFieldEntityType.lead,
+          entityId: createdLead.id,
+          values: customFields,
+          serviceTypeKey: serviceType.key,
+          db: tx,
         })
-      } else {
-        const createdContact = await prisma.contact.create({
-          data: {
-            workspaceId: auth.workspace.id,
-            ownerId: finalOwnerId,
-            name: fullName || title || null,
-            phone: sanitizedPhone,
-            email: sanitizedEmail,
-            leadSourceId: scopedLeadSourceId,
-            serviceTypeId: serviceType.id,
-            universityId: educationPreference.universityId,
-            facultyId: educationPreference.facultyId,
-            programId: educationPreference.programId,
-          },
-          select: { id: true },
-        })
-        contactId = createdContact.id
       }
 
-      if (contactId && identities.length > 0) {
-        await upsertIdentitiesForContact(auth.workspace.id, contactId, identities)
-      }
-    }
-
-    const lead = await leadService.create({
-      workspaceId: auth.workspace.id,
-      contactId,
-      title: title ? sanitizeText(title) : null,
-      firstName: sanitizedFirstName,
-      lastName: sanitizedLastName,
-      name: fullName || null,
-      phone: sanitizedPhone,
-      email: sanitizedEmail,
-      serviceTypeId: serviceType.id,
-      universityId: educationPreference.universityId,
-      facultyId: educationPreference.facultyId,
-      programId: educationPreference.programId,
-      leadSourceId: scopedLeadSourceId,
-      ownerId: finalOwnerId,
-      status: normalizedStatus,
+      return createdLead
     })
 
-    if (customFields.length > 0) {
-      await upsertCustomFieldValues({
-        workspaceId: auth.workspace.id,
-        entityType: CustomFieldEntityType.lead,
-        entityId: lead.id,
-        values: customFields,
-        serviceTypeKey: serviceType.key,
-      })
-    }
+    logger.info({
+      type: "business_event",
+      event: "lead_created",
+      leadId: lead.id,
+      workspaceId: auth.workspace.id,
+    })
 
     const serializedLead = await serializeEntityWithCustomFields(
       CustomFieldEntityType.lead,
@@ -257,6 +272,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     return jsonSuccess(serializedLead ?? lead)
   } catch (err) {
+    if (err instanceof IdentityConflictError) {
+      return conflict(err.message)
+    }
     if (err instanceof Error) {
       const preferenceError = getEntityPreferenceErrorMessage(err)
       if (preferenceError !== "Invalid entity preference input") {

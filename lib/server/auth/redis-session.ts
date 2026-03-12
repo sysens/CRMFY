@@ -69,6 +69,7 @@ interface UserSessionInfo {
   name: string | null
   avatarUrl: string | null
   isAdmin: boolean
+  createdAt: string
 }
 
 interface WorkspaceSessionInfo {
@@ -76,6 +77,7 @@ interface WorkspaceSessionInfo {
   name: string
   hasBranches: boolean
   autoAssignLeads?: boolean
+  createdAt: string
 }
 
 interface MembershipSessionInfo {
@@ -240,6 +242,11 @@ export async function updateSessionWorkspace(
     const parsed = typeof data === "string" ? JSON.parse(data) : data
     const session = parsed as CachedSession
     session.workspace = workspace
+      ? {
+          ...workspace,
+          createdAt: workspace.createdAt || session.workspace?.createdAt || new Date().toISOString(),
+        }
+      : null
     session.membership = membership
     session.session.workspaceId = workspace?.id ?? null
 
@@ -273,7 +280,10 @@ export async function updateSessionUser(
   try {
     const parsed = typeof data === "string" ? JSON.parse(data) : data
     const session = parsed as CachedSession
-    session.user = user
+    session.user = {
+      ...user,
+      createdAt: user.createdAt || session.user.createdAt || new Date().toISOString(),
+    }
 
     const remainingTtl = Math.max(
       0,

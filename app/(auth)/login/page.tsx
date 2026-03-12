@@ -1,14 +1,23 @@
-/**
- * Login Page - Refactored Version
- * 
- * Modular struktura bilan qayta yozilgan login sahifasi
- * Clean Architecture tamoyillariga rioya qilgan holda
- */
-
-'use client'
-
 import { LoginForm } from './components/LoginForm'
 
-export default function LoginPage() {
-  return <LoginForm />
+interface LoginPageProps {
+  searchParams?: Promise<{
+    returnUrl?: string | string[]
+    reset?: string | string[]
+  }>
+}
+
+function resolveSingleSearchParam(value?: string | string[]): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = searchParams ? await searchParams : undefined
+
+  return (
+    <LoginForm
+      initialReturnUrl={resolveSingleSearchParam(params?.returnUrl)}
+      resetStatus={resolveSingleSearchParam(params?.reset)}
+    />
+  )
 }

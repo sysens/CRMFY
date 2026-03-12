@@ -15,9 +15,11 @@ import { Prisma, Contact, ContactIdentity, CustomFieldEntityType, Provider } fro
 import { prisma } from "@/lib/server/db"
 import { ContactIdentityInput, ContactFilters } from "./contact.types"
 
+type DbClient = Prisma.TransactionClient | typeof prisma
+
 // --- Read Operations ---
 
-export async function findContacts(filters: ContactFilters) {
+export async function findContacts(filters: ContactFilters, db: DbClient = prisma) {
   const {
     workspaceId,
     q,
@@ -49,7 +51,7 @@ export async function findContacts(filters: ContactFilters) {
   }
 
   const [contacts, total] = await Promise.all([
-    prisma.contact.findMany({
+    db.contact.findMany({
       where,
       select: {
         id: true,
@@ -77,7 +79,7 @@ export async function findContacts(filters: ContactFilters) {
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     }),
-    prisma.contact.count({ where }),
+    db.contact.count({ where }),
   ])
 
   return { contacts, total, take }
@@ -90,8 +92,8 @@ export async function findContactIds(_filters: ContactFilters) {
   return []
 }
 
-export async function findCustomFieldValues(workspaceId: string, contactIds: string[]) {
-  return prisma.customFieldValue.findMany({
+export async function findCustomFieldValues(workspaceId: string, contactIds: string[], db: DbClient = prisma) {
+  return db.customFieldValue.findMany({
     where: {
       entityType: CustomFieldEntityType.contact,
       entityId: { in: contactIds },
@@ -119,8 +121,8 @@ export async function findCustomFieldValues(workspaceId: string, contactIds: str
   })
 }
 
-export async function findContactById(id: string, workspaceId: string) {
-  return prisma.contact.findFirst({
+export async function findContactById(id: string, workspaceId: string, db: DbClient = prisma) {
+  return db.contact.findFirst({
     where: { id, workspaceId, deletedAt: null },
     include: {
       owner: { select: { id: true, name: true, email: true } },
@@ -130,8 +132,13 @@ export async function findContactById(id: string, workspaceId: string) {
   })
 }
 
-export async function findContactByEmail(workspaceId: string, email: string, excludeId?: string): Promise<Contact | null> {
-  return prisma.contact.findFirst({
+export async function findContactByEmail(
+  workspaceId: string,
+  email: string,
+  excludeId?: string,
+  db: DbClient = prisma,
+): Promise<Contact | null> {
+  return db.contact.findFirst({
     where: {
       workspaceId,
       email,
@@ -141,8 +148,13 @@ export async function findContactByEmail(workspaceId: string, email: string, exc
   })
 }
 
-export async function findContactByPhone(workspaceId: string, phone: string, excludeId?: string): Promise<Contact | null> {
-  return prisma.contact.findFirst({
+export async function findContactByPhone(
+  workspaceId: string,
+  phone: string,
+  excludeId?: string,
+  db: DbClient = prisma,
+): Promise<Contact | null> {
+  return db.contact.findFirst({
     where: {
       workspaceId,
       phone,
@@ -155,9 +167,10 @@ export async function findContactByPhone(workspaceId: string, phone: string, exc
 export async function findContactByIdentityFilters(
   workspaceId: string,
   filters: Prisma.ContactIdentityWhereInput[],
-  excludeContactId?: string
+  excludeContactId?: string,
+  db: DbClient = prisma,
 ): Promise<ContactIdentity | null> {
-  return prisma.contactIdentity.findFirst({
+  return db.contactIdentity.findFirst({
     where: {
       workspaceId,
       OR: filters,
@@ -168,16 +181,18 @@ export async function findContactByIdentityFilters(
 
 export async function findContactByOrFilters(
   workspaceId: string,
-  orFilters: Prisma.ContactWhereInput[]
+  orFilters: Prisma.ContactWhereInput[],
+  db: DbClient = prisma,
 ): Promise<Contact | null> {
-  return prisma.contact.findFirst({ where: { workspaceId, deletedAt: null, OR: orFilters } })
+  return db.contact.findFirst({ where: { workspaceId, deletedAt: null, OR: orFilters } })
 }
 
 export async function findIdentityWithContact(
   workspaceId: string,
-  filters: Prisma.ContactIdentityWhereInput[]
+  filters: Prisma.ContactIdentityWhereInput[],
+  db: DbClient = prisma,
 ) {
-  return prisma.contactIdentity.findFirst({
+  return db.contactIdentity.findFirst({
     where: { workspaceId, OR: filters, contact: { deletedAt: null } },
     include: { contact: true },
   })
@@ -186,9 +201,10 @@ export async function findIdentityWithContact(
 export async function findIdentityByProvider(
   workspaceId: string,
   provider: Provider, // Provider enum
-  externalId: string
+  externalId: string,
+  db: DbClient = prisma,
 ) {
-  return prisma.contactIdentity.findUnique({
+  return db.contactIdentity.findUnique({
     where: {
       workspaceId_provider_externalId: {
         workspaceId,
@@ -203,9 +219,10 @@ export async function findIdentityByPhone(
   workspaceId: string,
   provider: Provider,
   phone: string,
-  excludeContactId: string
+  excludeContactId: string,
+  db: DbClient = prisma,
 ) {
-  return prisma.contactIdentity.findFirst({
+  return db.contactIdentity.findFirst({
     where: {
       workspaceId,
       provider,
@@ -217,8 +234,8 @@ export async function findIdentityByPhone(
 
 // --- Write Operations ---
 
-export async function createContact(data: Prisma.ContactUncheckedCreateInput) {
-  return prisma.contact.create({
+export async function createContact(data: Prisma.ContactUncheckedCreateInput, db: DbClient = prisma) {
+  return db.contact.create({
     data,
     include: {
       owner: { select: { id: true, name: true, email: true } },
@@ -239,8 +256,13 @@ export async function createContact(data: Prisma.ContactUncheckedCreateInput) {
   })
 }
 
-export async function updateContact(id: string, workspaceId: string, data: Prisma.ContactUpdateInput) {
-  return prisma.contact.update({
+export async function updateContact(
+  id: string,
+  workspaceId: string,
+  data: Prisma.ContactUpdateInput,
+  db: DbClient = prisma,
+) {
+  return db.contact.update({
     where: { id, workspaceId },
     data,
     include: {
@@ -251,43 +273,37 @@ export async function updateContact(id: string, workspaceId: string, data: Prism
   })
 }
 
-export async function deleteContact(id: string, workspaceId: string) {
-  return prisma.contact.delete({ where: { id, workspaceId } })
+export async function deleteContact(id: string, workspaceId: string, db: DbClient = prisma) {
+  return db.contact.delete({ where: { id, workspaceId } })
 }
 
-export async function softDeleteContact(id: string, workspaceId: string) {
-  return prisma.contact.update({
+export async function softDeleteContact(id: string, workspaceId: string, db: DbClient = prisma) {
+  return db.contact.update({
     where: { id, workspaceId },
     data: { deletedAt: new Date() },
   })
 }
 
-export async function archiveContact(id: string, workspaceId: string) {
-  return prisma.contact.update({
+export async function archiveContact(id: string, workspaceId: string, db: DbClient = prisma) {
+  return db.contact.update({
     where: { id, workspaceId },
     data: { archivedAt: new Date() },
   })
 }
 
-export async function createCustomFieldValues(data: Prisma.CustomFieldValueCreateManyInput[]) {
-  return prisma.customFieldValue.createMany({ data })
+export async function createCustomFieldValues(data: Prisma.CustomFieldValueCreateManyInput[], db: DbClient = prisma) {
+  return db.customFieldValue.createMany({ data })
 }
 
-export async function upsertIdentity(
+export async function createIdentity(
   workspaceId: string,
   contactId: string,
   identity: ContactIdentityInput,
-  normalizedPhone?: string | null
+  normalizedPhone?: string | null,
+  db: DbClient = prisma,
 ) {
-  await prisma.contactIdentity.upsert({
-    where: {
-      workspaceId_provider_externalId: {
-        workspaceId,
-        provider: identity.provider,
-        externalId: identity.externalId,
-      },
-    },
-    create: {
+  await db.contactIdentity.create({
+    data: {
       workspaceId,
       contactId,
       provider: identity.provider,
@@ -295,8 +311,39 @@ export async function upsertIdentity(
       username: identity.username ?? undefined,
       phone: normalizedPhone ?? undefined,
     },
-    update: {
-      contactId,
+  })
+}
+
+export async function updateIdentityById(
+  id: string,
+  identity: ContactIdentityInput,
+  normalizedPhone?: string | null,
+  db: DbClient = prisma,
+) {
+  await db.contactIdentity.update({
+    where: { id },
+    data: {
+      username: identity.username ?? undefined,
+      phone: normalizedPhone ?? undefined,
+    },
+  })
+}
+
+export async function updateIdentityForContact(
+  workspaceId: string,
+  identity: ContactIdentityInput,
+  normalizedPhone?: string | null,
+  db: DbClient = prisma,
+) {
+  await db.contactIdentity.update({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId,
+        provider: identity.provider,
+        externalId: identity.externalId,
+      },
+    },
+    data: {
       username: identity.username ?? undefined,
       phone: normalizedPhone ?? undefined,
     },
@@ -306,9 +353,10 @@ export async function upsertIdentity(
 export async function bulkUpdateContacts(
   workspaceId: string,
   contactIds: string[],
-  data: Prisma.ContactUncheckedUpdateManyInput
+  data: Prisma.ContactUncheckedUpdateManyInput,
+  db: DbClient = prisma,
 ) {
-  return prisma.contact.updateMany({
+  return db.contact.updateMany({
     where: {
       id: { in: contactIds },
       workspaceId,
@@ -318,8 +366,8 @@ export async function bulkUpdateContacts(
   })
 }
 
-export async function searchContacts(workspaceId: string, query: string, limit = 20) {
-  return prisma.contact.findMany({
+export async function searchContacts(workspaceId: string, query: string, limit = 20, db: DbClient = prisma) {
+  return db.contact.findMany({
     where: {
       workspaceId,
       deletedAt: null,
@@ -345,7 +393,7 @@ export async function findContactsForExport(workspaceId: string, filters: {
   ownerId?: string
   leadSourceId?: string
   includeArchived?: boolean
-}) {
+}, db: DbClient = prisma) {
   const where: Prisma.ContactWhereInput = {
     workspaceId,
     deletedAt: null,
@@ -354,7 +402,7 @@ export async function findContactsForExport(workspaceId: string, filters: {
     ...(!filters.includeArchived && { archivedAt: null }),
   }
 
-  return prisma.contact.findMany({
+  return db.contact.findMany({
     where,
     include: {
       owner: { select: { id: true, name: true, email: true } },
@@ -365,7 +413,7 @@ export async function findContactsForExport(workspaceId: string, filters: {
   })
 }
 
-export async function findContactsWithMetadata(workspaceId: string, filters: ContactFilters) {
+export async function findContactsWithMetadata(workspaceId: string, filters: ContactFilters, db: DbClient = prisma) {
   const { q, ownerId, leadSourceId, includeArchived, page = 1, limit = 50 } = filters
 
   const where: Prisma.ContactWhereInput = {
@@ -384,7 +432,7 @@ export async function findContactsWithMetadata(workspaceId: string, filters: Con
   }
 
   const [contacts, total] = await Promise.all([
-    prisma.contact.findMany({
+    db.contact.findMany({
       where,
       include: {
         owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
@@ -405,7 +453,7 @@ export async function findContactsWithMetadata(workspaceId: string, filters: Con
       skip: (page - 1) * limit,
       take: limit,
     }),
-    prisma.contact.count({ where }),
+    db.contact.count({ where }),
   ])
 
   return { contacts, total }
