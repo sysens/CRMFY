@@ -81,6 +81,8 @@ vi.mock('@/lib/server/lead-sources', () => ({
   slugifyLeadSource: vi.fn((value: string) => value.toLowerCase()),
 }))
 
+const routeModulePromise = import('@/app/api/contacts/list-with-metadata/route')
+
 describe('Contacts list-with-metadata route', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -89,7 +91,7 @@ describe('Contacts list-with-metadata route', () => {
   it('rejects another owner filter when contacts:view_all is missing', async () => {
     const req = new NextRequest('http://localhost:3000/api/contacts/list-with-metadata?ownerId=user-2')
 
-    const { GET } = await import('@/app/api/contacts/list-with-metadata/route')
+    const { GET } = await routeModulePromise
     const response = await GET(req)
 
     expect(response.status).toBe(403)

@@ -29,6 +29,18 @@ function rewriteIfNeeded(filePath, nextContents) {
   }
 }
 
+function shouldIgnoreCleanupError(error) {
+  if (!(error instanceof Error)) {
+    return false
+  }
+
+  return (
+    "code" in error &&
+    typeof error.code === "string" &&
+    ["EPERM", "EBUSY", "ENOTEMPTY"].includes(error.code)
+  )
+}
+
 export function cleanupGeneratedNextFiles() {
   if (existsSync(nextEnvPath)) {
     rewriteIfNeeded(nextEnvPath, sanitizeNextEnv(readFileSync(nextEnvPath, "utf8")))
@@ -47,7 +59,13 @@ export function cleanupGeneratedNextFiles() {
       continue
     }
 
-    rmSync(path.resolve(projectRoot, entry.name), { recursive: true, force: true })
+    try {
+      rmSync(path.resolve(projectRoot, entry.name), { recursive: true, force: true })
+    } catch (error) {
+      if (!shouldIgnoreCleanupError(error)) {
+        throw error
+      }
+    }
   }
 }
 

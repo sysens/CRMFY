@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs"
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles-core"
 
 export interface AdminFixtureResult {
+  userId: string
   email: string
   password: string
   workspaceId: string
@@ -156,6 +157,7 @@ async function ensureAdminFixtureOnce(prisma: PrismaClient): Promise<AdminFixtur
   }
 
   return {
+    userId: user.id,
     email: ADMIN_EMAIL,
     password: ADMIN_PASSWORD,
     workspaceId: workspace.id,
