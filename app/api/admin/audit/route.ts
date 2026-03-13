@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Prisma } from "@prisma/client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { forbidden } from "@/lib/server/responses"
@@ -13,6 +12,12 @@ import {
 
 const REDACTED_VALUE = "[REDACTED]"
 const MAX_REDACTION_DEPTH = 6
+
+type AuditLogListWhere = {
+  workspaceId: string
+  action?: string
+  entityType?: string
+}
 
 function tryParseStructuredJson(value: string): RedactableJsonValue | null {
   const trimmed = value.trim()
@@ -110,7 +115,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const action = url.searchParams.get("action")?.trim()
   const entityType = url.searchParams.get("entityType")?.trim()
 
-  const where: Prisma.AuditLogWhereInput = { workspaceId }
+  const where: AuditLogListWhere = { workspaceId }
   if (action) where.action = action
   if (entityType) where.entityType = entityType
 
