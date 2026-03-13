@@ -1,6 +1,7 @@
 import { StageType } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 
 export const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 
@@ -323,7 +324,7 @@ export async function deleteLeadStage(params: {
   const fallbackStageId = DEFAULT_LEAD_STAGES[0]?.id ?? "NEW"
   const now = new Date()
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx: TransactionClient) => {
     const moved = await tx.lead.updateMany({
       where: {
         workspaceId: params.workspaceId,

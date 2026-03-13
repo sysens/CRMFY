@@ -6,6 +6,7 @@ import {
 } from "@/lib/program-degrees"
 
 import { prisma } from "./db"
+import type { TransactionClient } from "./db/transaction-client"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
@@ -99,7 +100,7 @@ export async function createProgramDegree(params: {
     throw new Error("program_degree_required")
   }
 
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     await ensureWorkspaceProgramDegrees(params.workspaceId, tx)
 
     const existing = await tx.programDegreeOption.findFirst({
@@ -147,7 +148,7 @@ export async function updateProgramDegree(params: {
     throw new Error("program_degree_required")
   }
 
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     await ensureWorkspaceProgramDegrees(params.workspaceId, tx)
 
     const current = await tx.programDegreeOption.findFirst({
@@ -256,7 +257,7 @@ export async function deleteProgramDegree(params: {
   workspaceId: string
   degreeId: string
 }): Promise<{ id: string; linkedProgramCount: number }> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     await ensureWorkspaceProgramDegrees(params.workspaceId, tx)
 
     const current = await tx.programDegreeOption.findFirst({

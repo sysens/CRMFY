@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache, getCachedUniversities } from "@/lib/server/cache/workspace-cache"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   CustomFieldValidationError,
   assertRequiredCustomFields,
@@ -191,7 +192,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   let universityId: string | null = null
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx: TransactionClient) => {
       const existing = await tx.university.findFirst({
         where: {
           workspaceId,

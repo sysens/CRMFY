@@ -4,6 +4,7 @@ import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 import type { AuthContext } from "./auth"
 import { prisma } from "./db"
+import type { TransactionClient } from "./db/transaction-client"
 import { canAccessEntity, hasResourceActionForAuth } from "./permissions"
 import { ensureDefaultServiceTypes, getServiceTypeByKey } from "./service-types"
 
@@ -422,7 +423,7 @@ export async function upsertCustomFieldValues(params: {
   if (!values || values.length === 0) return
 
   if (db === prisma) {
-    await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx: TransactionClient) => {
       await persistCustomFieldValues(tx, workspaceId, entityType, entityId, values, serviceTypeKey)
     })
     return

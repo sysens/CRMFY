@@ -4,6 +4,7 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { ensureCustomRole, ensureWorkspaceAdminRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
@@ -89,7 +90,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Role with this name already exists")
   }
 
-  const role = await prisma.$transaction(async (tx) => {
+  const role = await prisma.$transaction(async (tx: TransactionClient) => {
     const newRole = await ensureCustomRole(auth.workspace.id, {
       name: parsed.data.name,
       description: parsed.data.description,
@@ -143,7 +144,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
     }
 
-    await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx: TransactionClient) => {
       await tx.permission.deleteMany({
         where: { roleId, workspaceId: auth.workspace.id },
       })

@@ -4,6 +4,7 @@ import { z } from "zod"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 
 import { prisma } from "./db"
+import type { TransactionClient } from "./db/transaction-client"
 import { assertProgramDegreeExists } from "./program-degrees"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
@@ -151,7 +152,7 @@ export async function createProgramGroup(params: {
   universityId: string
   payload: ProgramGroupPayloadInput
 }) {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     await assertSupportedCurrency(params.payload.currency)
     await assertFacultyBelongsToUniversity({
       db: tx,
@@ -202,7 +203,7 @@ export async function updateProgramGroup(params: {
   representativeProgramId: string
   payload: ProgramGroupUpdateInput
 }) {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     await assertSupportedCurrency(params.payload.currency)
     await assertFacultyBelongsToUniversity({
       db: tx,
@@ -321,7 +322,7 @@ export async function deleteProgramGroup(params: {
   representativeProgramId: string
   payload: ProgramGroupDeleteInput
 }) {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     const sourceProgramIds = Array.from(new Set(params.payload.sourceProgramIds))
     if (!sourceProgramIds.includes(params.representativeProgramId)) {
       throw new Error("program_group_invalid_source")

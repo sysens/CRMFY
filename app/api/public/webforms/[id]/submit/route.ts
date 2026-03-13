@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
@@ -221,7 +222,7 @@ export async function POST(
           : null
     )
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx: TransactionClient) => {
       const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform", tx)
       const existing = await findContactByIdentifiers({
         workspaceId: webform.workspaceId,

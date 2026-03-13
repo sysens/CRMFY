@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export const dynamic = "force-dynamic"
@@ -86,7 +87,7 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
   if (lead.email) matchBy.email = lead.email
 
   try {
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx: TransactionClient) => {
       let contactId = lead.contactId
 
       if (!contactId && (matchBy.phone || matchBy.email)) {

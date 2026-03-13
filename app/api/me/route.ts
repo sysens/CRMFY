@@ -6,6 +6,7 @@ import { getAuth, sanitizeAuth, clearSessionCookie, hashPassword, createResetTok
 import { updateSessionUser } from "@/lib/server/auth/redis-session"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
@@ -111,7 +112,7 @@ export async function PATCH(req: NextRequest) {
       emailVerificationSent = true
     }
 
-    const updatedUser = await prisma.$transaction(async (tx) => {
+    const updatedUser = await prisma.$transaction(async (tx: TransactionClient) => {
       const user = await tx.user.update({
         where: { id: auth.user.id },
         data,

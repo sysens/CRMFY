@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { forbidden, badRequest } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
@@ -35,7 +36,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const workspaceId = auth.workspace.id
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx: TransactionClient) => {
     const deleteResult = await permanentlyDeleteTrashItems(tx, type, itemIds, workspaceId)
 
     await createAuditLog({

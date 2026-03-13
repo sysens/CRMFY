@@ -4,6 +4,7 @@ import { CustomFieldEntityType } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { invalidateDealCache } from "@/lib/server/cache"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { findContactByIdentifiers, type ContactIdentityInput } from "@/lib/server/contacts"
 import {
   assertRequiredCustomFields,
@@ -216,7 +217,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Missing permission: contacts:create" }, { status: 403 })
   }
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx: TransactionClient) => {
     let contact = preResolvedContact
       ? await tx.contact.findUnique({ where: { id: preResolvedContact.id } })
       : null

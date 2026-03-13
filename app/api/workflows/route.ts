@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 
@@ -283,7 +284,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Faol workflow uchun kamida bitta qadam bo'lishi kerak")
   }
 
-  const workflow = await prisma.$transaction(async (tx) => {
+  const workflow = await prisma.$transaction(async (tx: TransactionClient) => {
     const newWorkflow = await tx.workflow.create({
       data: {
         workspaceId: auth.workspace.id,
@@ -369,7 +370,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     }
   }
 
-  const workflow = await prisma.$transaction(async (tx) => {
+  const workflow = await prisma.$transaction(async (tx: TransactionClient) => {
     await tx.workflow.update({
       where: { id },
       data: {

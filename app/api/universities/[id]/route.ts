@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   CustomFieldValidationError,
   assertRequiredCustomFields,
@@ -105,7 +106,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       serviceTypeKey: UNIVERSITY_SERVICE_TYPE_KEY,
     })
 
-    await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx: TransactionClient) => {
       const { customFields, ...updateData } = parsed.data
 
       if (Object.keys(updateData).length > 0) {

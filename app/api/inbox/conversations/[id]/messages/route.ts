@@ -8,6 +8,7 @@ import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { logger } from "@/lib/server/logger"
 import {
   enqueueOutboundMessage,
@@ -188,7 +189,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
 
   const mediaGroupId = attachments.length > 1 ? `group-${randomUUID()}` : null
-  const createdMessages = await prisma.$transaction(async (tx) => {
+  const createdMessages = await prisma.$transaction(async (tx: TransactionClient) => {
     const selectedMessages: SelectedMessage[] = []
 
     if (attachments.length > 0) {

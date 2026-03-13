@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   createSession,
   hashPassword,
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
   let setupResult: SetupPasswordResult
 
   try {
-    setupResult = await prisma.$transaction(async (tx) => {
+    setupResult = await prisma.$transaction(async (tx: TransactionClient) => {
       const claimed = await tx.onboardingToken.updateMany({
         where: {
           tokenHash,

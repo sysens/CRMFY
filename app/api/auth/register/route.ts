@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { hashPassword, setSessionCookie, createSession, clearRefreshCookie, revokeRefreshTokenValue } from "@/lib/server/auth"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
 
   let user, workspace, membership
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx: TransactionClient) => {
       const user = await tx.user.create({ data: { email: normalizedEmail, passwordHash, name: cleanName } })
       const workspace = await tx.workspace.create({ data: { name: workspaceLabel, trialEndsAt } })
       const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)

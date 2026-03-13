@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { StageFilters, StageCreateInput } from "./stage.types"
 
 const stageMigrationSelect = {
@@ -120,7 +121,7 @@ export async function executeStageDeletion(input: {
   fallbackStatus: string | null
   closeMovedDeals: boolean
 }): Promise<{ movedDealIds: string[] }> {
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     const movedDeals: DealIdRecord[] =
       input.fallbackStageId === null
         ? []
@@ -174,7 +175,7 @@ export async function repairDeletedStageDealReferences(
     return { movedDealIds: [], affectedPipelineIds: [] }
   }
 
-  return prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx: TransactionClient) => {
     const movedDealIds: string[] = []
     const affectedPipelineIds = new Set<string>()
     const repairedAt = new Date()

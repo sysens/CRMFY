@@ -5,6 +5,7 @@ import { CustomFieldEntityType, Provider } from "@prisma/client"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { findContactByIdentifiers, IdentityConflictError, upsertIdentitiesForContact } from "@/lib/server/contacts"
 import { leadService } from "@/lib/server/services/lead.service"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
@@ -173,7 +174,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           ]
         : []
 
-    const lead = await prisma.$transaction(async (tx) => {
+    const lead = await prisma.$transaction(async (tx: TransactionClient) => {
       let contactId: string | null = null
 
       if (sanitizedPhone || sanitizedEmail || identities.length > 0) {

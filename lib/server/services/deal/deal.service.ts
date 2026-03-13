@@ -1,5 +1,6 @@
 import { Prisma, CustomFieldEntityType, TimelineEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
 import { logger } from "@/lib/server/logger"
@@ -79,7 +80,7 @@ export class DealService {
       ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     }
 
-    const deal = await prisma.$transaction(async (tx) => {
+    const deal = await prisma.$transaction(async (tx: TransactionClient) => {
       const newDeal = await tx.deal.create({
         data: createData,
         include: {

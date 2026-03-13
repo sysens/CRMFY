@@ -6,6 +6,7 @@ import { resolveAppUrl } from "@/lib/server/app-url"
 import { createResetToken } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { checkRateLimit, getIP, getRateLimitHeaders, resolveRateLimitOnError } from "@/lib/server/rate-limit"
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest) {
       if (user) {
         const { token, tokenHash, expiresAt } = createResetToken(60)
 
-        await prisma.$transaction(async (tx) => {
+        await prisma.$transaction(async (tx: TransactionClient) => {
           await tx.passwordResetToken.updateMany({
             where: {
               userId: user.id,

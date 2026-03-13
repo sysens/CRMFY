@@ -4,6 +4,7 @@ import { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task.types"
 import { logger } from "@/lib/server/logger"
 import { DateRangeStrategyFactory } from "./date-range-strategy"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { sendRealtimeNotification } from "@/lib/server/pusher"
 
 // --- Helper Functions ---
@@ -221,7 +222,7 @@ export async function processTaskReminders(): Promise<number> {
       link: `/tasks?id=${task.id}`,
     }))
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx: TransactionClient) => {
     if (notifications.length > 0) {
       await tx.notification.createMany({
         data: notifications,

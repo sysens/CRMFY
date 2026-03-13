@@ -5,6 +5,7 @@ import { hashPassword, createResetToken, invalidateAllUserSessions } from "@/lib
 import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { Prisma } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
@@ -263,7 +264,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       }
     }
 
-    const member = await prisma.$transaction(async (tx) => {
+    const member = await prisma.$transaction(async (tx: TransactionClient) => {
       const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
 
       return tx.workspaceMember.create({
@@ -356,7 +357,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       }
     }
 
-    const member = await prisma.$transaction(async (tx) => {
+    const member = await prisma.$transaction(async (tx: TransactionClient) => {
       const updateData: {
         role?: WorkspaceRole
         customRoleId?: string | null

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   clearSessionCookie,
   clearRefreshCookie,
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
 
   const passwordHash = await hashPassword(password)
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx: TransactionClient) => {
     await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } })
     await tx.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } })
     await tx.passwordResetToken.deleteMany({

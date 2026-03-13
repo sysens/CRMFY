@@ -15,6 +15,7 @@ import {
   upsertIdentitiesForContact,
   type ContactIdentityInput,
 } from "@/lib/server/contacts"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   assertRequiredCustomFields,
   getCustomFieldValidationMessage,
@@ -369,7 +370,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const writeResult = await prisma.$transaction(async (tx) => {
+    const writeResult = await prisma.$transaction(async (tx: TransactionClient) => {
       const validated = await validateContactRequest(body, workspaceId, tx)
       const hasServiceTypeInput = body.serviceTypeId !== undefined
       const serviceType = await resolveServiceTypeContext({

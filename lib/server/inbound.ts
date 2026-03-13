@@ -1,4 +1,5 @@
 import { prisma } from "./db"
+import type { TransactionClient } from "./db/transaction-client"
 import { createQueue, createWorker } from "./queue"
 import { redis } from "./redis"
 import { Prisma, Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/client"
@@ -82,7 +83,7 @@ export async function processInboundMessage(job: InboundMessageJob) {
   }
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx: TransactionClient) => {
       let existingIdentity = await tx.contactIdentity.findUnique({
         where: {
           workspaceId_provider_externalId: {
