@@ -1,6 +1,6 @@
 import { prisma } from "./db"
 import { redis } from "./redis"
-import { Role } from "@prisma/client"
+import { Role } from "@/lib/shared/workspace-role"
 
 /**
  * Lead'larni agentlarga aqlli taqsimlash (Auto-assignment).

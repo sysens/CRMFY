@@ -1,4 +1,4 @@
-import { Prisma, Role } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -8,6 +8,7 @@ import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { requireRole } from "@/lib/server/tenant"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { Role } from "@/lib/shared/workspace-role"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),

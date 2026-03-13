@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Prisma, Role } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { forbidden } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
+import { Role } from "@/lib/shared/workspace-role"
 import {
   isSensitiveKey,
   sanitizeSensitiveJson,

@@ -1,4 +1,3 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -9,6 +8,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { redis } from "@/lib/server/redis"
 import { findTelegramAccountForUser } from "@/lib/server/telegram-accounts"
 import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
+import { Role } from "@/lib/shared/workspace-role"
 
 const REDIS_KEY_PREFIX = "tg_client:"
 const REDIS_SESSION_ID_PREFIX = "tg_session_id:"

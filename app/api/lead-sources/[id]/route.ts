@@ -1,4 +1,3 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -8,6 +7,7 @@ import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { requireRole } from "@/lib/server/tenant"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { Role } from "@/lib/shared/workspace-role"
 
 interface RouteParams {
   params: Promise<{ id: string }>

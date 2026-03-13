@@ -1,5 +1,5 @@
-import { Role } from "@prisma/client"
 import { prisma } from "../db"
+import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
 export interface UserWithMemberships {
   id: string
@@ -11,7 +11,7 @@ export interface UserWithMemberships {
   memberships: Array<{
     workspaceId: string
     userId: string
-    role: Role
+    role: WorkspaceRole
     branchId: string | null
     customRoleId: string | null
     customRole?: {
@@ -30,7 +30,7 @@ export interface UserWithMemberships {
 export interface MembershipWithWorkspace {
   workspaceId: string
   userId: string
-  role: Role
+  role: WorkspaceRole
   branchId: string | null
   customRoleId: string | null
   customRole?: {

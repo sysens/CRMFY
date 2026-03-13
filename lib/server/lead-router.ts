@@ -1,5 +1,5 @@
 import { prisma } from "./db"
-import { Role } from "@prisma/client"
+import { Role } from "@/lib/shared/workspace-role"
 
 export async function distributeLead(workspaceId: string, dealId: string) {
   // Find all eligible members (agents) in the workspace

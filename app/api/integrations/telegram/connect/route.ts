@@ -1,4 +1,3 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -9,6 +8,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
 import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-code"
 import { handleVerify2FA } from "@/lib/server/telegram/auth/handlers/verify-2fa"
+import { Role } from "@/lib/shared/workspace-role"
 
 const sendCodeSchema = z.object({
   step: z.literal("send_code"),

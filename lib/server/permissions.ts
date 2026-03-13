@@ -1,9 +1,9 @@
-import { Role } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 import { getAuth, AuthContext } from "./auth"
 import { prisma } from "./db"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
+import { Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 
 export type Permission = 
   | "workspace:manage"
@@ -30,7 +30,7 @@ export type Permission =
   | "tasks:delete_all"
   | "audit:view"
 
-const ROLE_PERMISSIONS: Partial<Record<Role, Permission[]>> = {
+const ROLE_PERMISSIONS: Partial<Record<WorkspaceRole, Permission[]>> = {
   admin: [
     "workspace:manage",
     "contacts:view_all",
@@ -90,15 +90,15 @@ const LEGACY_RESOURCE_FALLBACKS: Record<string, string[]> = {
   lead_stages: ["stages"],
 }
 
-export function hasPermission(role: Role, permission: Permission): boolean {
+export function hasPermission(role: WorkspaceRole, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
 }
 
-export function getRolePermissions(role: Role): Permission[] {
+export function getRolePermissions(role: WorkspaceRole): Permission[] {
   return ROLE_PERMISSIONS[role] ?? []
 }
 
-async function resolveEffectiveMembership(auth: AuthContext): Promise<{ role: Role; customRoleId: string | null } | null> {
+async function resolveEffectiveMembership(auth: AuthContext): Promise<{ role: WorkspaceRole; customRoleId: string | null } | null> {
   if (!auth.workspace || !auth.membership) return null
 
   try {
@@ -131,7 +131,7 @@ async function resolveEffectiveMembership(auth: AuthContext): Promise<{ role: Ro
 
 async function resolveCustomRolePermission(
   workspaceId: string,
-  role: Role,
+  role: WorkspaceRole,
   customRoleId: string | null,
   permission: Permission
 ): Promise<boolean | null> {
@@ -149,7 +149,7 @@ async function resolveCustomRolePermission(
 
 async function resolveResourceActionPermission(
   workspaceId: string,
-  role: Role,
+  role: WorkspaceRole,
   customRoleId: string | null,
   resource: string,
   action: string

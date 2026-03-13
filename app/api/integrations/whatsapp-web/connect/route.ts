@@ -1,4 +1,4 @@
-import { Provider, Role } from "@prisma/client"
+import { Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -15,6 +15,7 @@ import {
   isWhatsAppServiceConfigured,
 } from "@/lib/server/whatsapp-service"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
+import { Role } from "@/lib/shared/workspace-role"
 
 const connectSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),

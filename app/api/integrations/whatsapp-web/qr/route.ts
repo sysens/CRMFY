@@ -1,9 +1,9 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
+import { Role } from "@/lib/shared/workspace-role"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Role } from "@prisma/client"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { requireRole } from "@/lib/server/tenant"
+import { Role } from "@/lib/shared/workspace-role"
 
 export const dynamic = "force-dynamic"
 

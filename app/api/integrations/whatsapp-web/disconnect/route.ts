@@ -1,4 +1,3 @@
-import { Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -9,6 +8,7 @@ import { disconnectClient } from "@/lib/server/whatsapp-client"
 import { disconnectWhatsApp, isWhatsAppServiceConfigured } from "@/lib/server/whatsapp-service"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { logger } from "@/lib/server/logger"
+import { Role } from "@/lib/shared/workspace-role"
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)

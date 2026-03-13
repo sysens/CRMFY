@@ -5,11 +5,12 @@ import { hashPassword, createResetToken, invalidateAllUserSessions } from "@/lib
 import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { Prisma, Role } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { ROLE_VALUES, Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import crypto from "crypto"
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
@@ -43,9 +44,9 @@ function sanitizeCustomRoleForResponse<T extends { customRoleId?: string | null;
 }
 
 const roleInputSchema = z.union([
-  z.nativeEnum(Role),
+  z.enum(ROLE_VALUES),
   z.object({
-    type: z.enum(["admin", "custom"]),
+    type: z.enum(ROLE_VALUES),
     customRoleId: z.string().optional().nullable(),
     customRoleName: z.string().trim().min(1).max(50).optional().nullable(),
   }),
@@ -69,7 +70,7 @@ async function resolveRoleAssignment(
   workspaceId: string,
   roleInput: z.infer<typeof roleInputSchema>,
   tx: Prisma.TransactionClient
-): Promise<{ role: Role; customRoleId: string | null }> {
+): Promise<{ role: WorkspaceRole; customRoleId: string | null }> {
   const isAdminRoleName = (name?: string | null) =>
     (name ?? "").trim().toLowerCase() === "admin"
   const isLegacyReservedRoleName = (name?: string | null) =>
@@ -357,7 +358,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
     const member = await prisma.$transaction(async (tx) => {
       const updateData: {
-        role?: Role
+        role?: WorkspaceRole
         customRoleId?: string | null
         branchId?: string | null
         departmentId?: string | null

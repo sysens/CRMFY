@@ -1,7 +1,8 @@
-import { PrismaClient, Prisma, Role, StageType } from "@prisma/client"
+import { PrismaClient, Prisma, StageType } from "@prisma/client"
 import bcrypt from "bcryptjs"
 
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles-core"
+import { Role } from "../../lib/shared/workspace-role"
 
 export interface AdminFixtureResult {
   userId: string

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { Role } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { forbidden, badRequest } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { restoreTrashItems, isValidTrashType } from "@/lib/server/trash"
+import { Role } from "@/lib/shared/workspace-role"
 
 const restoreSchema = z.object({
   itemIds: z.array(z.string()).min(1).max(100),

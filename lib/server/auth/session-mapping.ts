@@ -1,7 +1,6 @@
-import { Role } from "@prisma/client"
-
 import type { AuthContext } from "./session"
 import type { CachedSession } from "./redis-session"
+import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
 export function cachedToAuthContext(cached: CachedSession): AuthContext {
   return {
@@ -34,7 +33,7 @@ export function cachedToAuthContext(cached: CachedSession): AuthContext {
       ? {
           workspaceId: cached.membership.workspaceId,
           userId: cached.membership.userId,
-          role: cached.membership.role as Role,
+          role: cached.membership.role as WorkspaceRole,
           branchId: cached.membership.branchId,
           customRoleId: cached.membership.customRoleId ?? null,
           customRoleName: cached.membership.customRoleName?.trim() || null,

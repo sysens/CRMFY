@@ -1,4 +1,4 @@
-import type { Role } from "@prisma/client"
+import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
 export interface ApiResponse<T> {
   data?: T
@@ -33,7 +33,7 @@ export interface Workspace {
 export interface WorkspaceMember {
   workspaceId: string
   userId: string
-  role: Role
+  role: WorkspaceRole
   customRoleId?: string | null
   customRoleName?: string | null
   displayRole?: string

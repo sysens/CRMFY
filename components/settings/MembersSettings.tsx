@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
-import { Role } from '@prisma/client'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -27,6 +26,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
+import { Role, type WorkspaceRole } from '@/lib/shared/workspace-role'
 
 interface CustomRole {
   id: string
@@ -37,7 +37,7 @@ interface CustomRole {
 
 interface Member {
   id: string
-  role: Role
+  role: WorkspaceRole
   customRoleId?: string | null
   customRole?: CustomRole | null
   branchId: string | null
@@ -80,7 +80,7 @@ const MembersSettings = () => {
   const [departments, setDepartments] = useState<Department[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [currentUserRole, setCurrentUserRole] = useState<Role | null>(null)
+  const [currentUserRole, setCurrentUserRole] = useState<WorkspaceRole | null>(null)
   const [membersPermissions, setMembersPermissions] = useState<Record<string, boolean>>({})
   const [workspaceHasBranches, setWorkspaceHasBranches] = useState(true)
 
@@ -150,7 +150,7 @@ const MembersSettings = () => {
         setWorkspaceHasBranches(data.workspace.hasBranches)
       }
       if (data.membership?.role) {
-        setCurrentUserRole(data.membership.role as Role)
+        setCurrentUserRole(data.membership.role as WorkspaceRole)
       }
     } catch {
       setCurrentUserRole(null)
@@ -420,7 +420,7 @@ const MembersSettings = () => {
     }
   }
 
-  const getRoleIcon = (role: Role) => {
+  const getRoleIcon = (role: WorkspaceRole) => {
     if (role === Role.admin) {
       return <ShieldAlert className="h-4 w-4 text-red-500" />
     }

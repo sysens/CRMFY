@@ -4,7 +4,7 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { Provider, Role } from "@prisma/client"
+import { Provider } from "@prisma/client"
 import { requireRole } from "@/lib/server/tenant"
 import {
   buildFacebookOAuthUrl,
@@ -16,6 +16,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { deleteRedisValue, getRedisValue, setRedisValue } from "@/lib/server/redis"
 import * as crypto from "crypto"
 import { logger } from "@/lib/server/logger"
+import { Role } from "@/lib/shared/workspace-role"
 
 const initiateSchema = z.object({
   step: z.literal("initiate"),

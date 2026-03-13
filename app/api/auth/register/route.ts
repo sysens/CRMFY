@@ -1,4 +1,4 @@
-import { Prisma, Role } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -11,6 +11,7 @@ import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { logger } from "@/lib/server/logger"
+import { Role } from "@/lib/shared/workspace-role"
 
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),

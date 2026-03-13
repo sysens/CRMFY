@@ -17,7 +17,6 @@
  * - switchWorkspace() - Workspace almashtirish
  */
 
-import { Role } from "@prisma/client"
 import { NextRequest } from "next/server"
 import { cookies } from "next/headers"
 
@@ -47,6 +46,7 @@ import {
 } from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
 import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
+import { Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import { clearDbRequestScope, enterDbRequestScope } from "../db/request-scope"
 
 interface AuthUser {
@@ -69,7 +69,7 @@ interface AuthWorkspace {
 interface AuthMembership {
   workspaceId: string
   userId: string
-  role: Role
+  role: WorkspaceRole
   branchId: string | null
   customRoleId?: string | null
   customRoleName?: string | null
@@ -111,7 +111,7 @@ function sanitizeCustomRoleName(name?: string | null): string | null {
   return normalized
 }
 
-function getDisplayRole(role: Role, customRoleName?: string | null): string | undefined {
+function getDisplayRole(role: WorkspaceRole, customRoleName?: string | null): string | undefined {
   if (role === Role.admin) return "admin"
   return sanitizeCustomRoleName(customRoleName) ?? undefined
 }
@@ -871,7 +871,7 @@ export function sanitizeAuth(auth: AuthContext) {
   }
 }
 
-export const ROLE_RANK: Record<Role, number> = {
+export const ROLE_RANK: Record<WorkspaceRole, number> = {
   custom: 1,
   admin: 2,
 } as const
