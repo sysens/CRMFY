@@ -23,6 +23,39 @@ interface TrashItem {
   displayName: string
 }
 
+interface ContactTrashRow {
+  id: string
+  deletedAt: Date | null
+  name: string | null
+  email: string | null
+  phone: string | null
+}
+
+interface DealTrashRow {
+  id: string
+  deletedAt: Date | null
+  title: string | null
+}
+
+interface TaskTrashRow {
+  id: string
+  deletedAt: Date | null
+  title: string | null
+  type: string | null
+}
+
+interface NamedTrashRow {
+  id: string
+  deletedAt: Date | null
+  name: string | null
+}
+
+interface NoteTrashRow {
+  id: string
+  deletedAt: Date | null
+  body: string | null
+}
+
 const ALL_TRASH_ITEM_TYPES: readonly TrashItemType[] = [
   "contact",
   "deal",
@@ -48,6 +81,19 @@ function normalizeTrashSearchValue(value: string): string {
   return value.trim().toLocaleLowerCase()
 }
 
+function mapTrashRows<T extends { id: string; deletedAt: Date | null }>(
+  rows: T[],
+  type: TrashItemType,
+  getDisplayName: (row: T) => string
+): TrashItem[] {
+  return rows.map((row) => ({
+    id: row.id,
+    deletedAt: row.deletedAt,
+    type,
+    displayName: getDisplayName(row),
+  }))
+}
+
 async function fetchDeletedTrashItems(
   workspaceId: string,
   requestedTypes: TrashItemType[]
@@ -66,13 +112,8 @@ async function fetchDeletedTrashItems(
           email: true,
           phone: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "contact" as const,
-          displayName: row.name || row.email || row.phone || "Nomsiz kontakt",
-        }))
+      }).then((rows: ContactTrashRow[]) =>
+        mapTrashRows(rows, "contact", (row) => row.name || row.email || row.phone || "Nomsiz kontakt")
       )
     )
   }
@@ -87,13 +128,8 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           title: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "deal" as const,
-          displayName: row.title || "Nomsiz bitim",
-        }))
+      }).then((rows: DealTrashRow[]) =>
+        mapTrashRows(rows, "deal", (row) => row.title || "Nomsiz bitim")
       )
     )
   }
@@ -109,13 +145,8 @@ async function fetchDeletedTrashItems(
           title: true,
           type: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "task" as const,
-          displayName: row.title || String(row.type) || "Nomsiz vazifa",
-        }))
+      }).then((rows: TaskTrashRow[]) =>
+        mapTrashRows(rows, "task", (row) => row.title || String(row.type) || "Nomsiz vazifa")
       )
     )
   }
@@ -130,13 +161,8 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           name: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "pipeline" as const,
-          displayName: row.name || "Nomsiz voronka",
-        }))
+      }).then((rows: NamedTrashRow[]) =>
+        mapTrashRows(rows, "pipeline", (row) => row.name || "Nomsiz voronka")
       )
     )
   }
@@ -151,13 +177,8 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           name: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "stage" as const,
-          displayName: row.name || "Nomsiz bosqich",
-        }))
+      }).then((rows: NamedTrashRow[]) =>
+        mapTrashRows(rows, "stage", (row) => row.name || "Nomsiz bosqich")
       )
     )
   }
@@ -172,13 +193,8 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           name: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "webform" as const,
-          displayName: row.name || "Nomsiz veb-forma",
-        }))
+      }).then((rows: NamedTrashRow[]) =>
+        mapTrashRows(rows, "webform", (row) => row.name || "Nomsiz veb-forma")
       )
     )
   }
@@ -193,13 +209,10 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           body: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "note" as const,
-          displayName: row.body ? `${row.body.substring(0, 50)}${row.body.length > 50 ? "..." : ""}` : "Bo'sh eslatma",
-        }))
+      }).then((rows: NoteTrashRow[]) =>
+        mapTrashRows(rows, "note", (row) =>
+          row.body ? `${row.body.substring(0, 50)}${row.body.length > 50 ? "..." : ""}` : "Bo'sh eslatma"
+        )
       )
     )
   }
@@ -214,13 +227,8 @@ async function fetchDeletedTrashItems(
           deletedAt: true,
           name: true,
         },
-      }).then((rows) =>
-        rows.map((row) => ({
-          id: row.id,
-          deletedAt: row.deletedAt,
-          type: "lead" as const,
-          displayName: row.name || "Nomsiz lid",
-        }))
+      }).then((rows: NamedTrashRow[]) =>
+        mapTrashRows(rows, "lead", (row) => row.name || "Nomsiz lid")
       )
     )
   }
