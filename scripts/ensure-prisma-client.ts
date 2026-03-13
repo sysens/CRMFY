@@ -43,7 +43,7 @@ if (!existsSync(prismaBinPath)) {
 
 console.warn("[prisma:ensure] Prisma client is stale (copyEngine=false). Regenerating...")
 
-execFileSync(prismaBinPath, ["generate", "--schema=prisma/schema"], {
+execFileSync(prismaBinPath, ["generate"], {
   cwd: projectRoot,
   stdio: "inherit",
   env: buildGenerateEnv(),

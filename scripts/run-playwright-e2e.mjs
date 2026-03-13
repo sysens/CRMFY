@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { resolve } from "node:path"
 import { cleanupGeneratedNextFiles } from "./cleanup-next-generated-files.mjs"
 
-const playwrightArgs = process.argv.slice(2)
+const playwrightArgs = process.argv.slice(2).filter((arg) => arg !== "--")
 const playwrightCliPath = resolve(process.cwd(), "node_modules", "playwright", "cli.js")
 
 function buildE2EDatabaseUrl(baseUrl) {
