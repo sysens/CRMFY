@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server"
-import { Prisma, Provider } from "@prisma/client"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { forbidden, jsonSuccess } from "@/lib/server/responses"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { CHANNEL_PROVIDER, type ChannelProvider } from "@/lib/constants"
 import {
   isSensitiveKey,
   sanitizeSensitiveJson,
@@ -13,6 +13,23 @@ import {
 
 const REDACTED_VALUE = "[REDACTED]"
 const MAX_REDACTION_DEPTH = 6
+const WEBHOOK_PROVIDERS: readonly ChannelProvider[] = [
+  CHANNEL_PROVIDER.TELEGRAM,
+  CHANNEL_PROVIDER.WHATSAPP,
+  CHANNEL_PROVIDER.INSTAGRAM,
+  CHANNEL_PROVIDER.FACEBOOK,
+  CHANNEL_PROVIDER.TIKTOK,
+]
+
+type WebhookLogWhere = {
+  workspaceId: string
+  provider?: ChannelProvider
+  status?: string | { in: string[] }
+  OR?: Array<
+    | { externalEventId: { contains: string; mode: "insensitive" } }
+    | { message: { contains: string; mode: "insensitive" } }
+  >
+}
 
 function tryParseStructuredJson(value: string): RedactableJsonValue | null {
   const trimmed = value.trim()
@@ -110,6 +127,10 @@ function normalizeWebhookStatusFilter(status: string | null): string[] | null {
   }
 }
 
+function isWebhookProvider(value: string): value is ChannelProvider {
+  return WEBHOOK_PROVIDERS.includes(value as ChannelProvider)
+}
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return forbidden("Ruxsat yo'q")
@@ -125,9 +146,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const statusValues = normalizeWebhookStatusFilter(url.searchParams.get("status"))
   const query = url.searchParams.get("q")?.trim()
 
-  const where: Prisma.WebhookLogWhereInput = { workspaceId }
-  if (providerParam && Object.values(Provider).includes(providerParam as Provider)) {
-    where.provider = providerParam as Provider
+  const where: WebhookLogWhere = { workspaceId }
+  if (providerParam && isWebhookProvider(providerParam)) {
+    where.provider = providerParam
   }
   if (statusValues) {
     where.status = statusValues.length === 1 ? statusValues[0] : { in: statusValues }
