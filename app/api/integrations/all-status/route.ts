@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"

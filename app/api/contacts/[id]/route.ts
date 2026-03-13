@@ -1,4 +1,3 @@
-import { CustomFieldEntityType, Prisma, Provider, TimelineEntityType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -28,6 +27,7 @@ import {
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
+import { CustomFieldEntityType, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const identitySchema = z.object({
   provider: z.nativeEnum(Provider),
@@ -237,7 +237,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         }
 
     // Composite workspace relations uchun scalar FK update ishlatamiz.
-    type ContactUpdateWithRandevu = Prisma.ContactUncheckedUpdateInput & {
+    type ContactUpdateWithRandevu = {
+      name?: string | null
+      phone?: string | null
+      email?: string | null
+      ownerId?: string | null
+      serviceTypeId?: string | null
+      universityId?: string | null
+      facultyId?: string | null
+      programId?: string | null
+      archivedAt?: Date | null
+      leadSourceId?: string | null
       randevuRegistrationNumber?: string
       randevuDocumentNumber?: string
       randevuPhone?: string

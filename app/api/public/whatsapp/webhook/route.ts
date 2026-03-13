@@ -1,4 +1,4 @@
-import { Direction, MessageStatus, Provider, TimelineEntityType, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -14,6 +14,13 @@ import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
 import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import {
+  Direction,
+  MessageStatus,
+  Provider,
+  TimelineEntityType,
+} from "@/lib/shared/prisma-enums"
+import type { JsonObject } from "@/lib/shared/json"
 
 const mediaSchema = z.object({
   id: z.string(),
@@ -70,7 +77,7 @@ const webhookSchema = z.object({
 })
 
 function isDuplicateError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 async function recordWebhookLog(params: {
@@ -79,7 +86,7 @@ async function recordWebhookLog(params: {
   status: string
   deduped?: boolean
   message?: string
-  metadata?: Record<string, unknown>
+  metadata?: JsonObject
 }) {
   const log = await prisma.webhookLog.create({
     data: {
@@ -89,7 +96,7 @@ async function recordWebhookLog(params: {
       status: params.status,
       deduped: params.deduped ?? false,
       message: params.message,
-      metadata: params.metadata as Prisma.InputJsonValue,
+      metadata: params.metadata ?? undefined,
     },
   })
 

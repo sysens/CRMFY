@@ -15,6 +15,10 @@ const bulkDeleteSchema = z.object({
   ids: z.array(z.string()).min(1).max(MAX_BULK_ITEMS),
 })
 
+interface BulkDeleteContactRow {
+  id: string
+}
+
 export async function PATCH(req: NextRequest) {
   const check = await checkPermission(req, "contacts:edit_all")
   if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
@@ -104,12 +108,12 @@ export async function DELETE(req: NextRequest) {
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
 
-  const contacts = await prisma.contact.findMany({
+  const contacts = (await prisma.contact.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
     select: { id: true }
-  })
+  })) as BulkDeleteContactRow[]
 
-  const results = await Promise.all(contacts.map(contact =>
+  const results = await Promise.all(contacts.map((contact: BulkDeleteContactRow) =>
     prisma.contact.delete({
       where: { id: contact.id, workspaceId },
     })

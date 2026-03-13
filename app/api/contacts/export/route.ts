@@ -9,6 +9,25 @@ import { escapeCsvCell } from "@/lib/shared/csv"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
+interface ExportWorkspaceAdminRow {
+  userId: string
+}
+
+interface ExportContactRow {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  createdAt: Date
+  leadSource: {
+    name: string
+  } | null
+  owner: {
+    name: string | null
+    email: string
+  } | null
+}
+
 export async function GET(req: NextRequest) {
   const check = await checkPermission(req, "contacts:export")
   if (check.error) return NextResponse.json({ error: check.error }, { status: check.status })
@@ -107,18 +126,18 @@ export async function GET(req: NextRequest) {
       },
     })
 
-      const admins = await prisma.workspaceMember.findMany({
+      const admins = (await prisma.workspaceMember.findMany({
         where: {
           workspaceId,
           role: "admin",
           userId: { not: userId },
         },
         include: { user: { select: { id: true, email: true } } },
-      })
+      })) as ExportWorkspaceAdminRow[]
 
     if (admins.length > 0) {
       await prisma.notification.createMany({
-        data: admins.map(admin => ({
+        data: admins.map((admin: ExportWorkspaceAdminRow) => ({
           userId: admin.userId,
           workspaceId,
           type: "security_alert",
@@ -145,7 +164,7 @@ export async function GET(req: NextRequest) {
         const take = 1000
 
         while (true) {
-          const contacts = await prisma.contact.findMany({
+          const contacts = (await prisma.contact.findMany({
             where: {
               workspaceId,
               deletedAt: null,
@@ -155,20 +174,20 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
             skip,
             take,
-          })
+          })) as ExportContactRow[]
 
           if (contacts.length === 0) break
 
           const chunk = contacts
-            .map(c => {
+            .map((contact: ExportContactRow) => {
               const row = [
-                c.id,
-                c.name || "",
-                c.email || "",
-                c.phone || "",
-                c.leadSource?.name || "",
-                c.owner?.name || c.owner?.email || "",
-                c.createdAt.toISOString(),
+                contact.id,
+                contact.name || "",
+                contact.email || "",
+                contact.phone || "",
+                contact.leadSource?.name || "",
+                contact.owner?.name || contact.owner?.email || "",
+                contact.createdAt.toISOString(),
               ]
               return row.map((cell) => escapeCsvCell(cell)).join(",")
             })

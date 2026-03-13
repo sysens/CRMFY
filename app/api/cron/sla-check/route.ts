@@ -4,6 +4,13 @@ import { prisma } from "@/lib/server/db"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 
+interface BreachedConversationRow {
+  id: string
+  workspaceId: string
+  externalChatId: string
+  assignedUserId: string | null
+}
+
 export async function GET(req: NextRequest) {
   const authError = verifyCronAuth(req)
   if (authError) return authError
@@ -11,7 +18,7 @@ export async function GET(req: NextRequest) {
   try {
     const now = new Date()
     
-    const breached = await prisma.conversation.findMany({
+    const breached = (await prisma.conversation.findMany({
       where: {
         slaBreachAt: { lt: now },
         slaStatus: "ok",
@@ -23,13 +30,13 @@ export async function GET(req: NextRequest) {
         externalChatId: true,
         assignedUserId: true,
       }
-    })
+    })) as BreachedConversationRow[]
 
     if (breached.length === 0) {
       return NextResponse.json({ processed: 0 })
     }
 
-    const breachedIds = breached.map(c => c.id)
+    const breachedIds = breached.map((conversation: BreachedConversationRow) => conversation.id)
 
     await prisma.conversation.updateMany({
       where: { id: { in: breachedIds } },
@@ -37,14 +44,14 @@ export async function GET(req: NextRequest) {
     })
 
     const notifications = breached
-      .filter(conv => conv.assignedUserId)
-      .map(conv => ({
-        workspaceId: conv.workspaceId,
-        userId: conv.assignedUserId!,
+      .filter((conversation: BreachedConversationRow) => conversation.assignedUserId)
+      .map((conversation: BreachedConversationRow) => ({
+        workspaceId: conversation.workspaceId,
+        userId: conversation.assignedUserId!,
         type: "sla_breach",
         title: "SLA Breach",
-        body: `Conversation ${conv.externalChatId} has breached SLA!`,
-        link: `/inbox?id=${conv.id}`
+        body: `Conversation ${conversation.externalChatId} has breached SLA!`,
+        link: `/inbox?id=${conversation.id}`
       }))
 
     if (notifications.length > 0) {
@@ -54,12 +61,12 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    for (const conv of breached) {
-      broadcastRealtime(conv.workspaceId, {
+    for (const conversation of breached) {
+      broadcastRealtime(conversation.workspaceId, {
         type: "sla.breached",
         payload: {
-          conversationId: conv.id,
-          externalChatId: conv.externalChatId
+          conversationId: conversation.id,
+          externalChatId: conversation.externalChatId
         }
       })
     }

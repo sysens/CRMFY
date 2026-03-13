@@ -1,4 +1,4 @@
-import { StageType } from "@prisma/client"
+import { StageType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"

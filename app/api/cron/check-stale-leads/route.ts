@@ -3,6 +3,21 @@ import { prisma } from "@/lib/server/db"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { logger } from "@/lib/server/logger"
 
+interface StaleStageRow {
+  id: string
+  name: string
+  maxInactiveDays: number
+}
+
+interface PotentialStaleDealRow {
+  id: string
+  title: string
+  stageId: string
+  stageChangedAt: Date
+  workspaceId: string
+  ownerId: string | null
+}
+
 function buildStaleDealNotificationDedupeKey(deal: {
   id: string
   stageId: string
@@ -16,7 +31,7 @@ export async function GET(req: NextRequest) {
   if (authError) return authError
 
   try {
-    const stages = await prisma.stage.findMany({
+    const stages = (await prisma.stage.findMany({
       where: { 
         deletedAt: null,
         maxInactiveDays: { gt: 0 }
@@ -26,21 +41,21 @@ export async function GET(req: NextRequest) {
         name: true,
         maxInactiveDays: true,
       }
-    })
+    })) as StaleStageRow[]
 
     if (stages.length === 0) {
       return NextResponse.json({ success: true, alertedCount: 0 })
     }
 
-    const stageIds = stages.map(s => s.id)
-    const stageMap = new Map(stages.map(s => [s.id, s]))
+    const stageIds = stages.map((stage: StaleStageRow) => stage.id)
+    const stageMap = new Map(stages.map((stage: StaleStageRow) => [stage.id, stage] as const))
 
     const now = new Date()
-    const maxDays = Math.max(...stages.map(s => s.maxInactiveDays))
+    const maxDays = Math.max(...stages.map((stage: StaleStageRow) => stage.maxInactiveDays))
     const oldestLimitDate = new Date()
     oldestLimitDate.setDate(oldestLimitDate.getDate() - maxDays)
 
-    const potentialStaleDeals = await prisma.deal.findMany({
+    const potentialStaleDeals = (await prisma.deal.findMany({
       where: {
         stageId: { in: stageIds },
         status: "open",
@@ -56,7 +71,7 @@ export async function GET(req: NextRequest) {
         workspaceId: true,
         ownerId: true,
       }
-    })
+    })) as PotentialStaleDealRow[]
 
     const notifications: {
       workspaceId: string

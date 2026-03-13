@@ -1,6 +1,6 @@
 import crypto from "crypto"
 
-import { Prisma, Provider } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
@@ -9,9 +9,10 @@ import { processTikTokWebhook } from "@/lib/server/tiktok-client"
 import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
 import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 function isDuplicateError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

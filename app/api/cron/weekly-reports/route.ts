@@ -4,16 +4,20 @@ import { generateBatchWeeklySummaries } from "@/lib/server/reports"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { logger } from "@/lib/server/logger"
 
+interface WorkspaceIdRow {
+  id: string
+}
+
 export async function GET(req: NextRequest) {
   const authError = verifyCronAuth(req)
   if (authError) return authError
 
   try {
-    const workspaces = await prisma.workspace.findMany({
+    const workspaces = (await prisma.workspace.findMany({
       select: { id: true },
-    })
+    })) as WorkspaceIdRow[]
 
-    const workspaceIds = workspaces.map(w => w.id)
+    const workspaceIds = workspaces.map((workspace: WorkspaceIdRow) => workspace.id)
     
     await generateBatchWeeklySummaries(workspaceIds)
 

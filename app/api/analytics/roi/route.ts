@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server"
-import { type Provider } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
@@ -42,14 +41,25 @@ interface MarketingSpendGroupRow {
   }
 }
 
+type RoiProvider =
+  | "telegram"
+  | "whatsapp"
+  | "instagram"
+  | "facebook"
+  | "tiktok"
+  | "amocrm"
+  | "sleekflow"
+  | "email"
+  | "webhook"
+
 interface LeadLikeRecord {
   leadSourceId: string | null
   utmSource: string | null
   contactLeadSourceId: string | null
-  provider: Provider | null
+  provider: RoiProvider | null
 }
 
-const PROVIDER_LABELS: Record<Provider, string> = {
+const PROVIDER_LABELS: Record<RoiProvider, string> = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
   instagram: "Instagram",

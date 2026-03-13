@@ -4,7 +4,7 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
   buildInstagramOAuthUrl,
@@ -56,6 +56,11 @@ type PendingInstagramSelection = {
   userId: string
   expiresAt: number
   accounts: PendingInstagramSelectionAccount[]
+}
+
+interface InstagramPageSummary {
+  id: string
+  name: string
 }
 
 export async function POST(req: NextRequest) {
@@ -152,13 +157,14 @@ export async function POST(req: NextRequest) {
       )
 
       const { pages, instagramAccounts } = await getInstagramBusinessAccounts(longLivedToken.access_token)
+      const pageSummaries = pages as InstagramPageSummary[]
 
       if (instagramAccounts.length === 0) {
         return NextResponse.json({
           success: false,
           step: "no_accounts",
           error: "Instagram Business akkaunt topilmadi. Facebook Page ga Instagram Business akkaunt ulang.",
-          pages: pages.map(p => ({ id: p.id, name: p.name })),
+          pages: pageSummaries.map((page: InstagramPageSummary) => ({ id: page.id, name: page.name })),
         })
       }
 

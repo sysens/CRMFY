@@ -5,11 +5,28 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
-import { Prisma } from "@prisma/client"
 import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 import { escapeCsvCell } from "@/lib/shared/csv"
 
 const LARGE_EXPORT_THRESHOLD = 5000
+
+interface ExportDealAdminRow {
+  userId: string
+}
+
+interface ExportDealRow {
+  id: string
+  title: string
+  valueCents: number
+  currency: string
+  status: string
+  priority: string
+  createdAt: Date
+  pipeline: { name: string } | null
+  stage: { name: string } | null
+  contact: { name: string | null; email: string | null } | null
+  owner: { name: string | null; email: string } | null
+}
 
 export async function GET(req: NextRequest) {
   const check = await checkPermission(req, "deals:export")
@@ -47,7 +64,7 @@ export async function GET(req: NextRequest) {
         })()
       : undefined
 
-  const where: Prisma.DealWhereInput = {
+  const where = {
     workspaceId,
     deletedAt: null,
     ...(ownerScope ? { ownerId: ownerScope } : {}),
@@ -56,22 +73,19 @@ export async function GET(req: NextRequest) {
     ...(stageId ? { stageId } : {}),
     ...(leadSourceId ? { contact: { is: { leadSourceId } } } : {}),
     ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
-    ...(
-      showClosed === false
-        ? { stage: { stageType: "normal" } }
-        : {}
-    ),
-  }
-
-  if (search) {
-    where.OR = [
-      { title: { contains: search, mode: "insensitive" } },
-      { contact: { is: { name: { contains: search, mode: "insensitive" } } } },
-      { contact: { is: { email: { contains: search, mode: "insensitive" } } } },
-      { contact: { is: { phone: { contains: search, mode: "insensitive" } } } },
-      { owner: { is: { name: { contains: search, mode: "insensitive" } } } },
-      { owner: { is: { email: { contains: search, mode: "insensitive" } } } },
-    ]
+    ...(showClosed === false ? { stage: { stageType: "normal" } } : {}),
+    ...(search
+      ? {
+          OR: [
+            { title: { contains: search, mode: "insensitive" } },
+            { contact: { is: { name: { contains: search, mode: "insensitive" } } } },
+            { contact: { is: { email: { contains: search, mode: "insensitive" } } } },
+            { contact: { is: { phone: { contains: search, mode: "insensitive" } } } },
+            { owner: { is: { name: { contains: search, mode: "insensitive" } } } },
+            { owner: { is: { email: { contains: search, mode: "insensitive" } } } },
+          ],
+        }
+      : {}),
   }
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
@@ -154,18 +168,18 @@ export async function GET(req: NextRequest) {
       },
     })
 
-      const admins = await prisma.workspaceMember.findMany({
+      const admins = (await prisma.workspaceMember.findMany({
         where: {
           workspaceId,
           role: "admin",
           userId: { not: userId },
         },
         include: { user: { select: { id: true, email: true } } },
-      })
+      })) as ExportDealAdminRow[]
 
     if (admins.length > 0) {
       await prisma.notification.createMany({
-        data: admins.map(admin => ({
+        data: admins.map((admin: ExportDealAdminRow) => ({
           userId: admin.userId,
           workspaceId,
           type: "security_alert",
@@ -203,7 +217,7 @@ export async function GET(req: NextRequest) {
         const take = 1000
 
         while (true) {
-          const deals = await prisma.deal.findMany({
+          const deals = (await prisma.deal.findMany({
             where,
             include: {
               pipeline: { select: { name: true } },
@@ -214,24 +228,24 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
             skip,
             take,
-          })
+          })) as ExportDealRow[]
 
           if (deals.length === 0) break
 
           const chunk = deals
-            .map((d) => {
+            .map((deal: ExportDealRow) => {
               const row = [
-                d.id,
-                d.title,
-                d.valueCents / 100,
-                d.currency,
-                d.status,
-                d.priority,
-                d.pipeline?.name || "",
-                d.stage?.name || "",
-                d.contact?.name || d.contact?.email || "",
-                d.owner?.name || d.owner?.email || "",
-                d.createdAt.toISOString(),
+                deal.id,
+                deal.title,
+                deal.valueCents / 100,
+                deal.currency,
+                deal.status,
+                deal.priority,
+                deal.pipeline?.name || "",
+                deal.stage?.name || "",
+                deal.contact?.name || deal.contact?.email || "",
+                deal.owner?.name || deal.owner?.email || "",
+                deal.createdAt.toISOString(),
               ]
               return row.map((cell) => escapeCsvCell(cell)).join(",")
             })

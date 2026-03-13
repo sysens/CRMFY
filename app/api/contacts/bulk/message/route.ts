@@ -4,7 +4,7 @@ import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { Direction, MessageStatus, Provider } from "@prisma/client"
+import { Direction, MessageStatus, Provider } from "@/lib/shared/prisma-enums"
 import { logger } from "@/lib/server/logger"
 
 const bulkMessageSchema = z.object({
@@ -19,6 +19,21 @@ interface SendResult {
   error?: string
   messageId?: string
   conversationId?: string
+}
+
+interface BulkMessageContact {
+  id: string
+  conversations: Array<{
+    id: string
+    channelAccountId: string
+    externalChatId: string
+    channelAccount: {
+      id: string
+      provider: Provider
+      accessTokenEncrypted: string | null
+      externalId: string | null
+    } | null
+  }>
 }
 
 type TelegramMessagingModule = typeof import("@/lib/server/telegram-client")
@@ -128,7 +143,7 @@ export async function POST(req: NextRequest) {
   const { contactIds, text, provider: preferredProvider } = parsed.data
   const workspaceId = auth.workspace.id
 
-  const contacts = await prisma.contact.findMany({
+  const contacts = (await prisma.contact.findMany({
     where: {
       id: { in: contactIds },
       workspaceId,
@@ -152,7 +167,7 @@ export async function POST(req: NextRequest) {
         },
       },
     },
-  })
+  })) as BulkMessageContact[]
 
   const results: SendResult[] = []
   let successCount = 0

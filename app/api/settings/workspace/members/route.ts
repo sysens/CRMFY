@@ -6,7 +6,6 @@ import { ensureCustomRole, ensureWorkspaceAdminRole } from "@/lib/server/custom-
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { Prisma } from "@prisma/client"
 import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
@@ -70,7 +69,7 @@ const updateMemberSchema = z.object({
 async function resolveRoleAssignment(
   workspaceId: string,
   roleInput: z.infer<typeof roleInputSchema>,
-  tx: Prisma.TransactionClient
+  tx: TransactionClient
 ): Promise<{ role: WorkspaceRole; customRoleId: string | null }> {
   const isAdminRoleName = (name?: string | null) =>
     (name ?? "").trim().toLowerCase() === "admin"

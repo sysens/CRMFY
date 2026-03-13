@@ -1,4 +1,4 @@
-import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -20,6 +20,7 @@ import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
 import { normalizeProgramDegreeName } from "@/lib/program-degrees"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 const facultyInputSchema = z.union([
   z.string().trim().min(2).max(200),
@@ -275,7 +276,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (error instanceof CustomFieldValidationError) {
       return badRequest(getCustomFieldValidationMessage(error))
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
       return badRequest("University with this name already exists")
     }
     throw error

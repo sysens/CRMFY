@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { VisaAppStatus, Prisma } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { VisaAppStatus } from "@/lib/shared/prisma-enums"
 
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
@@ -115,7 +115,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         visaApplicationId: visaApp.id,
         type: parsed.data.type,
         description: parsed.data.description,
-        metadata: parsed.data.metadata as Prisma.InputJsonValue ?? Prisma.JsonNull,
+        metadata: parsed.data.metadata ?? undefined,
       },
     })
 

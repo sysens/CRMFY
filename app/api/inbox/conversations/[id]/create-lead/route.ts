@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { getAuth } from "@/lib/server/auth"
 import { invalidateDealCache } from "@/lib/server/cache"

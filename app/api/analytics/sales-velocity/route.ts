@@ -9,6 +9,11 @@ interface StageDealStat {
   daysInStage: number
 }
 
+interface StageRow {
+  id: string
+  name: string
+}
+
 interface StageVelocityAccumulator {
   totalDays: number
   count: number
@@ -86,7 +91,7 @@ export async function GET(_req: NextRequest) {
     stageVelocity[deal.stageId] = current
   }
 
-  const stageStats = stages.map((stage) => {
+  const stageStats = (stages as StageRow[]).map((stage: StageRow) => {
     const velocity = stageVelocity[stage.id]
     const avgDays = velocity && velocity.count > 0 ? velocity.totalDays / velocity.count : 0
     const deals = velocity

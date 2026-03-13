@@ -3,10 +3,17 @@ import { pathToFileURL } from "node:url"
 import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-process.env.NEXT_DISABLE_TURBOPACK = process.env.NEXT_DISABLE_TURBOPACK ?? "1"
-
 const nextCliPath = resolve(process.cwd(), "node_modules", "next", "dist", "bin", "next")
-const nextArgs = ["build", "--webpack", ...process.argv.slice(2)]
+const forwardedArgs = process.argv.slice(2)
+const hasExplicitBundlerFlag = forwardedArgs.some(
+  (arg) => arg === "--webpack" || arg === "--turbo" || arg === "--turbopack"
+)
+const shouldUseWebpack =
+  process.env.NEXT_FORCE_WEBPACK === "1" ||
+  process.env.NEXT_BUILD_ENGINE === "webpack" ||
+  process.env.NEXT_DISABLE_TURBOPACK === "1"
+const bundlerArgs = hasExplicitBundlerFlag ? [] : shouldUseWebpack ? ["--webpack"] : ["--turbopack"]
+const nextArgs = ["build", ...bundlerArgs, ...forwardedArgs]
 const buildHeapMb = process.env.NEXT_BUILD_HEAP_MB ?? "6144"
 
 if (process.env.CRMFY_NEXT_BUILD_REEXEC !== "1") {
@@ -19,6 +26,7 @@ if (process.env.CRMFY_NEXT_BUILD_REEXEC !== "1") {
       env: {
         ...process.env,
         CRMFY_NEXT_BUILD_REEXEC: "1",
+        ...(shouldUseWebpack ? {} : { NEXT_DISABLE_TURBOPACK: "0" }),
       },
       stdio: "inherit",
     }

@@ -1,4 +1,4 @@
-import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -17,6 +17,7 @@ import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/respo
 import { serializeUniversityWithMetrics } from "@/lib/server/universities"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 const universityUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
@@ -131,7 +132,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     if (error instanceof CustomFieldValidationError) {
       return badRequest(getCustomFieldValidationMessage(error))
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
       return badRequest("University with this name already exists")
     }
     throw error

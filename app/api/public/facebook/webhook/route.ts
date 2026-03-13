@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { processFacebookWebhook } from "@/lib/server/meta-client"
 import { logger } from "@/lib/server/logger"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"

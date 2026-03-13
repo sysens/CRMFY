@@ -5,7 +5,6 @@ import useSWR, { mutate } from 'swr'
 import { 
   Calendar, Clock, Check, AlertTriangle, Plus, Loader2, Trash2 
 } from 'lucide-react'
-import { DeadlineType } from '@prisma/client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -21,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { DeadlineType } from '@/lib/shared/prisma-enums'
 
 interface DeadlineTrackerResponse {
   deadlines: Deadline[]

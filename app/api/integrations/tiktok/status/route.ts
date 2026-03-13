@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {

@@ -9,7 +9,7 @@
 
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ReportType } from "@prisma/client"
+import { ReportType } from "@/lib/shared/prisma-enums"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
@@ -72,7 +72,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       },
     })
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
       return badRequest("Faculty with this name already exists")
     }
     throw error

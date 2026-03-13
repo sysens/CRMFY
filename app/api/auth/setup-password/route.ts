@@ -55,13 +55,20 @@ export async function POST(req: NextRequest) {
   const ipAddress = resolveIpAddress(req)
   const userAgent = req.headers.get("user-agent")
 
-  interface SetupPasswordResult {
-    userId: string
-    isInvited: boolean
-    requiresWorkspace: boolean
-    sessionId: string
-    sessionExpiresAt: Date
+interface SetupPasswordResult {
+  userId: string
+  isInvited: boolean
+  requiresWorkspace: boolean
+  sessionId: string
+  sessionExpiresAt: Date
+}
+
+interface SessionCreationFallbackResult {
+  session: {
+    id: string
+    expiresAt: Date
   }
+}
 
   let setupResult: SetupPasswordResult
 
@@ -125,7 +132,7 @@ export async function POST(req: NextRequest) {
           })
         : await createSession(onboardingToken.userId, workspaceId, req, {
             invalidateExisting: true,
-          }).then((result) => ({
+          }).then((result: SessionCreationFallbackResult) => ({
             id: result.session.id,
             expiresAt: result.session.expiresAt,
           }))

@@ -14,6 +14,7 @@ import {
 import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
+import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
 // Route segment config for Next.js
 export const runtime = 'nodejs'
@@ -27,6 +28,18 @@ const schema = z.object({
 })
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+type LoginMembership = {
+  workspaceId: string
+  role: WorkspaceRole
+  workspace: {
+    id: string
+    name: string
+  }
+  customRole: {
+    name: string | null
+  } | null
+}
 
 function sanitizeCustomRoleName(name?: string | null): string | null {
   const normalized = (name ?? "").trim()
@@ -81,7 +94,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
     }
 
-    const memberships = await prisma.workspaceMember.findMany({
+    const memberships = (await prisma.workspaceMember.findMany({
       where: { userId: user.id },
       include: {
         workspace: true,
@@ -89,7 +102,7 @@ export async function POST(req: NextRequest) {
           select: { name: true },
         },
       },
-    })
+    })) as LoginMembership[]
 
     if (memberships.length === 0) {
       return NextResponse.json({ error: "User has no workspaces" }, { status: 400 })

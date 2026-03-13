@@ -10,6 +10,32 @@ const updateWorkspaceSchema = z.object({
   expiresAt: z.string().datetime().nullable().optional(),
 })
 
+interface MembershipWorkspaceRow {
+  workspaceId: string
+}
+
+interface MembershipUserRow {
+  userId: string
+}
+
+interface UserIdRow {
+  id: string
+}
+
+interface WorkspaceMemberCountRow {
+  workspaceId: string
+  _count: {
+    _all: number
+  }
+}
+
+interface UserMembershipCountRow {
+  userId: string
+  _count: {
+    _all: number
+  }
+}
+
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const auth = await getAuth(req, { applyWorkspaceScope: false })
@@ -77,7 +103,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         return NextResponse.json({ error: "Admin cannot be deleted" }, { status: 403 })
       }
 
-      const workspaceIds = user.memberships.map(m => m.workspaceId)
+      const workspaceIds = user.memberships.map(
+        (membership: MembershipWorkspaceRow) => membership.workspaceId
+      )
 
       await prisma.$transaction([
         prisma.auditLog.updateMany({ where: { userId: id }, data: { userId: null } }),
@@ -97,9 +125,16 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
           _count: { _all: true },
         })
 
-        const memberCountMap = new Map(memberCounts.map(mc => [mc.workspaceId, mc._count._all]))
+        const memberCountMap = new Map(
+          memberCounts.map((memberCount: WorkspaceMemberCountRow) => [
+            memberCount.workspaceId,
+            memberCount._count._all,
+          ])
+        )
         
-        const orphanWorkspaceIds = workspaceIds.filter(wsId => (memberCountMap.get(wsId) || 0) === 0)
+        const orphanWorkspaceIds = workspaceIds.filter(
+          (workspaceIdValue: string) => (memberCountMap.get(workspaceIdValue) || 0) === 0
+        )
         
         if (orphanWorkspaceIds.length > 0) {
           await prisma.workspace.deleteMany({
@@ -116,7 +151,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         where: { workspaceId: id },
         select: { userId: true }
       })
-      const userIds = members.map(m => m.userId)
+      const userIds = members.map((member: MembershipUserRow) => member.userId)
 
       await prisma.workspace.delete({ where: { id } })
 
@@ -127,9 +162,16 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
           _count: { _all: true },
         })
 
-        const membershipCountMap = new Map(userMembershipCounts.map(umc => [umc.userId, umc._count._all]))
+        const membershipCountMap = new Map(
+          userMembershipCounts.map((userMembershipCount: UserMembershipCountRow) => [
+            userMembershipCount.userId,
+            userMembershipCount._count._all,
+          ])
+        )
         
-        const orphanUserIds = userIds.filter(userId => (membershipCountMap.get(userId) || 0) === 0)
+        const orphanUserIds = userIds.filter(
+          (userIdValue: string) => (membershipCountMap.get(userIdValue) || 0) === 0
+        )
         
         if (orphanUserIds.length > 0) {
           const nonAdminOrphanUsers = await prisma.user.findMany({
@@ -142,7 +184,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
           
           if (nonAdminOrphanUsers.length > 0) {
             await prisma.user.deleteMany({
-              where: { id: { in: nonAdminOrphanUsers.map(u => u.id) } }
+              where: {
+                id: {
+                  in: nonAdminOrphanUsers.map((userRecord: UserIdRow) => userRecord.id),
+                },
+              }
             }).catch(() => {})
           }
         }

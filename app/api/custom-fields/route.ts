@@ -11,7 +11,7 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 
 const upsertSchema = z.object({

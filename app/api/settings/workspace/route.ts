@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server"
-import { Prisma } from "@prisma/client"
 import { z } from "zod"
 
 import { getAuth, sanitizeAuth } from "@/lib/server/auth"
@@ -63,7 +62,7 @@ export async function PATCH(req: NextRequest) {
 
     const { name, autoAssignLeads } = parsed.data
     
-      const updateData: Prisma.WorkspaceUpdateInput = {}
+      const updateData: { name?: string; autoAssignLeads?: boolean } = {}
       if (name !== undefined) updateData.name = name
       if (autoAssignLeads !== undefined) updateData.autoAssignLeads = autoAssignLeads
 

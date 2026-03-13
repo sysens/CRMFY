@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -63,13 +62,14 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     : conversation.lastMessageAt
 
   try {
-    const readWhere: Prisma.ConversationWhereInput = {
+    const readWhere = {
       id: conversation.id,
       unreadCount: { gt: 0 },
-    }
-
-    if (requestedCutoff) {
-      readWhere.OR = [{ lastMessageAt: { lte: requestedCutoff } }, { lastMessageAt: null }]
+      ...(requestedCutoff
+        ? {
+            OR: [{ lastMessageAt: { lte: requestedCutoff } }, { lastMessageAt: null }],
+          }
+        : {}),
     }
 
     const updated = await prisma.conversation.updateMany({

@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -108,7 +107,11 @@ export async function PUT(
   
     const webform = await prisma.webform.update({
       where: { id },
-      data: { ...rest, pipelineId, stageId } as Prisma.WebformUpdateInput,
+      data: {
+        ...rest,
+        ...(pipelineId !== undefined ? { pipelineId } : {}),
+        ...(stageId !== undefined ? { stageId } : {}),
+      },
       include: { pipeline: true, stage: true },
     })
   

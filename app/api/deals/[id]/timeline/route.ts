@@ -1,4 +1,4 @@
-import { TimelineEntityType } from "@prisma/client"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"

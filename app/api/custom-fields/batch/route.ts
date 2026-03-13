@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -35,6 +35,12 @@ const batchSchema = z.object({
   })),
 })
 
+interface CustomFieldDefinitionServiceTypeRow {
+  serviceType: {
+    key: string
+  } | null
+}
+
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
@@ -64,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   let resolvedServiceTypeKey = serviceTypeKey ?? GENERAL_SERVICE_TYPE_KEY
   if (!serviceTypeKey) {
-    const definitions = await prisma.customFieldDefinition.findMany({
+    const definitions = (await prisma.customFieldDefinition.findMany({
       where: {
         workspaceId,
         entityType,
@@ -78,10 +84,14 @@ export async function POST(req: NextRequest) {
           },
         },
       },
-    })
+    })) as CustomFieldDefinitionServiceTypeRow[]
 
     const detectedKeys = Array.from(
-      new Set(definitions.map((definition) => definition.serviceType.key))
+      new Set(
+        definitions
+          .map((definition: CustomFieldDefinitionServiceTypeRow) => definition.serviceType?.key)
+          .filter((key): key is string => Boolean(key))
+      )
     )
     if (detectedKeys.length === 1) {
       resolvedServiceTypeKey = detectedKeys[0]

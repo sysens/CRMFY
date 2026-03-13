@@ -1,4 +1,4 @@
-import { Prisma, TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -32,12 +32,35 @@ import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/
 import { contactService } from "@/lib/server/services/contact/contact.service"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
 import { logger } from "@/lib/server/logger"
+import {
+  CustomFieldEntityType,
+  TimelineEntityType,
+} from "@/lib/shared/prisma-enums"
 
 import { recordTimelineEvent } from "@/lib/server/events"
 import { checkRateLimit, getIP } from "@/lib/server/rate-limit"
 import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/schemas"
 
-type DbClient = Prisma.TransactionClient | typeof prisma
+type DbClient = TransactionClient | typeof prisma
+
+type ContactDedupedUpdateData = {
+  name?: string
+  phone?: string | null
+  email?: string | null
+  deletedAt?: null
+  ownerId?: string | null
+  serviceTypeId?: string
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
+  archivedAt?: Date | null
+  leadSourceId?: string
+  utmSource?: string
+  utmMedium?: string
+  utmCampaign?: string
+  utmTerm?: string
+  utmContent?: string
+}
 
 async function serializeContact(workspaceId: string, contactId: string) {
   return serializeEntityWithCustomFields(
@@ -151,11 +174,44 @@ interface ContactRequestBody {
   leadSourceId?: string
   leadSource?: string
   ownerId?: string
+  customFields?: Array<{
+    fieldId: string
+    value:
+      | string
+      | number
+      | boolean
+      | Date
+      | string[]
+      | number[]
+      | Record<string, string | number | boolean | null>
+      | null
+  }>
   utmSource?: string
   utmMedium?: string
   utmCampaign?: string
   utmTerm?: string
   utmContent?: string
+}
+
+function toContactRequestBody(
+  payload: Omit<ContactRequestBody, "identities"> & {
+    identities?: Array<{
+      provider?: unknown
+      externalId?: unknown
+      username?: unknown
+      phone?: unknown
+    }>
+  }
+): ContactRequestBody {
+  return {
+    ...payload,
+    identities: payload.identities?.map((identity) => ({
+      provider: typeof identity.provider === "string" ? identity.provider : "",
+      externalId: typeof identity.externalId === "string" ? identity.externalId : "",
+      username: typeof identity.username === "string" ? identity.username : null,
+      phone: typeof identity.phone === "string" ? identity.phone : null,
+    })),
+  }
 }
 
 function normalizeContactInput(body: ContactRequestBody) {
@@ -232,8 +288,6 @@ async function createOrUpdateContact(
   validated: Awaited<ReturnType<typeof validateContactRequest>>
 ) {
   const { email, phone, name, leadSourceIdValue, dedupedContact } = validated
-
-  type ContactDedupedUpdateData = Prisma.ContactUncheckedUpdateInput
 
   const data: ContactDedupedUpdateData = {
     name,
@@ -322,8 +376,8 @@ async function handleContactRelations(
   }
 }
 
-function isPrismaUniqueConflict(error: unknown): error is Prisma.PrismaClientKnownRequestError {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+function isPrismaUniqueConflict(error: unknown): error is PrismaClientKnownRequestError {
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 export async function POST(req: NextRequest) {
@@ -346,7 +400,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const body = parsed.data
+  const body = toContactRequestBody(parsed.data)
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
   const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")

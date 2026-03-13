@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { CustomFieldEntityType, Provider } from "@prisma/client"
+import { CustomFieldEntityType, Provider } from "@/lib/shared/prisma-enums"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { findContactByIdentifiers, IdentityConflictError, upsertIdentitiesForContact } from "@/lib/server/contacts"

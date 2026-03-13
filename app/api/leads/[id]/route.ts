@@ -7,7 +7,7 @@ import { leadService } from "@/lib/server/services/lead.service"
 import { sanitizeEmail, sanitizePhoneNumber, sanitizeText } from "@/lib/server/sanitize"
 import { isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { z } from "zod"
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import {
   assertRequiredCustomFields,

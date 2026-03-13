@@ -1,4 +1,3 @@
-import { CustomFieldEntityType, Prisma, TimelineEntityType } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -22,6 +21,7 @@ import { getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-so
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { DealStatus, getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const jsonValueSchema = z.union([
   z.string(),
@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }, { status: 409 })
   }
 
-  const data: Prisma.DealUpdateInput = {
+  const data: Record<string, unknown> = {
     version: { increment: 1 }
   }
   const hasEducationInput =

@@ -1,4 +1,4 @@
-import { TimelineEntityType, CustomFieldEntityType } from "@prisma/client"
+import { TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"

@@ -1,4 +1,4 @@
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
 

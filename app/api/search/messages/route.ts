@@ -1,13 +1,21 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
+type MessageConversationScope =
+  | { assignedUserId: string }
+  | {
+      AND: [
+        { assignedUserId: null },
+        { channelAccount: { userId: string } },
+      ]
+    }
+
 function buildMessageConversationScope(
   userId: string,
   restrictToCurrentUser: boolean,
-): Prisma.ConversationWhereInput | undefined {
+): { OR: MessageConversationScope[] } | undefined {
   if (!restrictToCurrentUser) {
     return undefined
   }

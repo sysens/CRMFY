@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
@@ -7,6 +7,102 @@ import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { getServiceTypeByKey } from "@/lib/server/service-types"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
 import { contactSearchSchema } from "@/lib/validations/schemas"
+
+interface ContactListIdentityRow {
+  id: string
+  provider: string
+  externalId: string
+  username: string | null
+  phone: string | null
+}
+
+interface ContactListOwnerRow {
+  id: string
+  name: string | null
+  email: string
+  avatarUrl: string | null
+}
+
+interface ContactListLeadSourceRow {
+  id: string
+  name: string
+  slug: string
+}
+
+interface ContactListServiceTypeRow {
+  id: string
+  key: string
+  name: string
+}
+
+interface ContactListNamedRelationRow {
+  id: string
+  name: string
+}
+
+interface ContactListProgramRow extends ContactListNamedRelationRow {
+  degree: string | null
+}
+
+interface ContactListRow {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  avatarUrl: string | null
+  archivedAt: Date | null
+  createdAt: Date
+  ownerId: string | null
+  serviceTypeId: string | null
+  universityId: string | null
+  facultyId: string | null
+  programId: string | null
+  leadSourceId: string | null
+  workspaceId: string
+  identities: ContactListIdentityRow[]
+  owner: ContactListOwnerRow | null
+  leadSource: ContactListLeadSourceRow | null
+  serviceType: ContactListServiceTypeRow | null
+  university: ContactListNamedRelationRow | null
+  faculty: ContactListNamedRelationRow | null
+  program: ContactListProgramRow | null
+}
+
+interface ContactCustomFieldDefinitionRow {
+  id: string
+  key: string
+  label: string
+  type: string
+  optionsJson: unknown
+  required: boolean
+  order: number
+}
+
+interface ContactCustomFieldValueRow {
+  id: string
+  entityId: string
+  valueString: string | null
+  valueNumber: number | null
+  valueBool: boolean | null
+  valueDate: Date | null
+  valueJson: unknown
+  fieldId: string
+  field: {
+    id: string
+    key: string
+    label: string
+    type: string
+    optionsJson: unknown
+  } | null
+}
+
+interface WorkspaceMemberMetadataRow {
+  user: {
+    id: string
+    name: string | null
+    email: string
+  }
+}
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
@@ -33,34 +129,34 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const effectiveOwnerId = canViewAllContacts ? ownerId : auth.user.id
 
-  const where: Prisma.ContactWhereInput = {
+  const where = {
     workspaceId,
     deletedAt: null,
     ...(includeArchived ? {} : { archivedAt: null }),
     ...(effectiveOwnerId ? { ownerId: effectiveOwnerId } : {}),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q, mode: "insensitive" } },
+            { phone: { contains: q, mode: "insensitive" } },
+            { email: { contains: q, mode: "insensitive" } },
+            {
+              identities: {
+                some: {
+                  OR: [
+                    { externalId: { contains: q, mode: "insensitive" } },
+                    { username: { contains: q, mode: "insensitive" } },
+                    { phone: { contains: q, mode: "insensitive" } },
+                  ],
+                },
+              },
+            },
+          ],
+        }
+      : {}),
+    ...(leadSource ? { leadSource: { slug: slugifyLeadSource(leadSource) } } : {}),
+    ...(leadSourceId ? { leadSourceId } : {}),
   }
-
-  if (q) {
-    where.OR = [
-      { name: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-      {
-        identities: {
-          some: {
-            OR: [
-              { externalId: { contains: q, mode: "insensitive" } },
-              { username: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q, mode: "insensitive" } },
-            ],
-          },
-        },
-      },
-    ]
-  }
-
-  if (leadSource) where.leadSource = { slug: slugifyLeadSource(leadSource) }
-  if (leadSourceId) where.leadSourceId = leadSourceId
 
   const total = await prisma.contact.count({ where })
   const totalPages = total === 0 ? 1 : Math.ceil(total / limit)
@@ -144,7 +240,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       orderBy: { createdAt: "desc" },
       take,
       skip,
-    }),
+    }) as Promise<ContactListRow[]>,
     prisma.leadSource.findMany({
       where: { workspaceId, active: true },
       select: { id: true, name: true, slug: true },
@@ -164,12 +260,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           },
         },
       },
-    }),
+    }) as Promise<WorkspaceMemberMetadataRow[]>,
   ])
 
-  const contactIds = contacts.map((c) => c.id)
+  const contactIds = contacts.map((contact: ContactListRow) => contact.id)
   const customFieldDefinitions = generalServiceType
-    ? await prisma.customFieldDefinition.findMany({
+    ? ((await prisma.customFieldDefinition.findMany({
         where: {
           workspaceId,
           entityType: CustomFieldEntityType.contact,
@@ -186,12 +282,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           order: true,
         },
         orderBy: { order: "asc" },
-      })
+      })) as ContactCustomFieldDefinitionRow[])
     : []
 
   const customFieldsData =
     contactIds.length > 0
-      ? await prisma.customFieldValue.findMany({
+      ? ((await prisma.customFieldValue.findMany({
           where: {
             workspaceId,
             entityType: CustomFieldEntityType.contact,
@@ -216,10 +312,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
               },
             },
           },
-        })
+        })) as ContactCustomFieldValueRow[])
       : []
 
-  const cfByContact = new Map<string, typeof customFieldsData>()
+  const cfByContact = new Map<string, ContactCustomFieldValueRow[]>()
   for (const cf of customFieldsData) {
     const list = cfByContact.get(cf.entityId) || []
     list.push(cf)
@@ -227,9 +323,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   return NextResponse.json({
-    contacts: contacts.map((c) => ({
-      ...c,
-      customFields: cfByContact.get(c.id) || [],
+    contacts: contacts.map((contact: ContactListRow) => ({
+      ...contact,
+      customFields: cfByContact.get(contact.id) || [],
     })),
     total,
     page: currentPage,

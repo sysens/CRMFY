@@ -1,20 +1,14 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { Prisma } from "@prisma/client"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
 
-type WorkflowJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | WorkflowJsonValue[]
-  | { [key: string]: WorkflowJsonValue }
+type WorkflowJsonValue = JsonValue
 
 const WORKFLOW_TRIGGER_TYPES = [
   "deal_created",
@@ -93,13 +87,13 @@ const workflowUpdateSchema = z.object({
 type WorkflowNodeInput = {
   id: string
   type: WorkflowNodeType
-  config: Record<string, WorkflowJsonValue>
+  config: JsonObject
   position: { x: number; y: number }
   nextNodes: string[]
 }
 
 function getStringConfigValue(
-  config: Record<string, WorkflowJsonValue>,
+  config: JsonObject,
   key: string
 ): string | null {
   const value = config[key]
@@ -107,7 +101,7 @@ function getStringConfigValue(
 }
 
 function getNumberConfigValue(
-  config: Record<string, WorkflowJsonValue>,
+  config: JsonObject,
   key: string
 ): number | null {
   const value = config[key]
@@ -290,7 +284,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         workspaceId: auth.workspace.id,
         name: parsed.data.name,
         description: parsed.data.description,
-        trigger: parsed.data.trigger as Prisma.InputJsonValue,
+        trigger: parsed.data.trigger,
         isActive: parsed.data.isActive,
       },
     })
@@ -301,8 +295,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           id: node.id,
           workflowId: newWorkflow.id,
           type: node.type,
-          config: node.config as Prisma.InputJsonValue,
-          position: node.position as Prisma.InputJsonValue,
+          config: node.config,
+          position: node.position,
           nextNodes: node.nextNodes,
         })),
       })
@@ -359,7 +353,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     const normalizedNodes: WorkflowNodeInput[] = existingNodes.map((node) => ({
       id: node.id,
       type: node.type as WorkflowNodeType,
-      config: node.config as Record<string, WorkflowJsonValue>,
+      config: node.config as JsonObject,
       position: node.position as { x: number; y: number },
       nextNodes: node.nextNodes,
     }))
@@ -376,7 +370,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       data: {
         name: parsed.data.name,
         description: parsed.data.description,
-        trigger: parsed.data.trigger as Prisma.InputJsonValue,
+        trigger: parsed.data.trigger,
         isActive: parsed.data.isActive,
       },
     })
@@ -390,8 +384,8 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
             id: node.id,
             workflowId: id,
             type: node.type,
-            config: node.config as Prisma.InputJsonValue,
-            position: node.position as Prisma.InputJsonValue,
+            config: node.config,
+            position: node.position,
             nextNodes: node.nextNodes,
           })),
         })

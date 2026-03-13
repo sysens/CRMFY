@@ -1,4 +1,4 @@
-import { CustomFieldEntityType, CustomFieldType } from "@prisma/client"
+import { CustomFieldEntityType, CustomFieldType } from "@/lib/shared/prisma-enums"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 

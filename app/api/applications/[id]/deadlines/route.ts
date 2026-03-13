@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { DeadlineType } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { DeadlineType } from "@/lib/shared/prisma-enums"
 
 const deadlineCreateSchema = z.object({
   type: z.nativeEnum(DeadlineType),

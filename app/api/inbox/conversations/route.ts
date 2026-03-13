@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -41,6 +40,15 @@ interface ConversationWhereOptions {
   userId?: string
 }
 
+type ConversationAssignmentScope =
+  | { assignedUserId: string }
+  | {
+      AND: [
+        { assignedUserId: null },
+        { channelAccount: { userId: string } },
+      ]
+    }
+
 function buildConversationWhere({
   workspaceId,
   contactId,
@@ -49,8 +57,8 @@ function buildConversationWhere({
   includeArchived,
   restrictToCurrentUser,
   userId,
-}: ConversationWhereOptions): Prisma.ConversationWhereInput {
-  const where: Prisma.ConversationWhereInput = {
+}: ConversationWhereOptions) {
+  const baseWhere = {
     workspaceId,
     deletedAt: null,
     blockedAt: null,
@@ -60,22 +68,23 @@ function buildConversationWhere({
     ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
   }
 
-  if (restrictToCurrentUser && userId) {
-    where.OR = [
-      { assignedUserId: userId },
-      {
-        AND: [
-          { assignedUserId: null },
-          { channelAccount: { userId } },
-        ],
-      },
-    ]
-  }
-
-  return where
+  return restrictToCurrentUser && userId
+    ? {
+        ...baseWhere,
+        OR: [
+          { assignedUserId: userId },
+          {
+            AND: [
+              { assignedUserId: null },
+              { channelAccount: { userId } },
+            ],
+          },
+        ] as ConversationAssignmentScope[],
+      }
+    : baseWhere
 }
 
-async function fetchAvailableProviders(where: Prisma.ConversationWhereInput): Promise<string[]> {
+async function fetchAvailableProviders(where: ReturnType<typeof buildConversationWhere>): Promise<string[]> {
   const providerRows = await prisma.conversation.findMany({
     where,
     distinct: ['channelAccountId'],
@@ -99,7 +108,7 @@ async function fetchAvailableProviders(where: Prisma.ConversationWhereInput): Pr
   return Array.from(providers).sort((left, right) => left.localeCompare(right))
 }
 
-async function fetchConversationCounts(where: Prisma.ConversationWhereInput): Promise<{
+async function fetchConversationCounts(where: ReturnType<typeof buildConversationWhere>): Promise<{
   totalCount: number
   unreadConversationCount: number
 }> {

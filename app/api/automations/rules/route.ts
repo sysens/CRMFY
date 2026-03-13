@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -8,6 +7,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { recordAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import type { JsonObject } from "@/lib/shared/json"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const triggerCreateSchema = z.discriminatedUnion("triggerType", [
@@ -38,6 +38,13 @@ const createSchema = z.intersection(
   triggerCreateSchema,
 )
 
+type AutomationRuleListWhere = {
+  workspaceId: string
+  pipelineId?: string
+  stageId?: string
+  enabled?: boolean
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
@@ -53,10 +60,12 @@ export async function GET(req: NextRequest) {
   const stageId = searchParams.get("stageId")
   const enabled = searchParams.get("enabled")
 
-  const where: Record<string, string | boolean | null> = { workspaceId: auth.workspace.id }
-  if (pipelineId) where.pipelineId = pipelineId
-  if (stageId) where.stageId = stageId
-  if (enabled !== null) where.enabled = enabled === "true"
+  const where: AutomationRuleListWhere = {
+    workspaceId: auth.workspace.id,
+    ...(pipelineId ? { pipelineId } : {}),
+    ...(stageId ? { stageId } : {}),
+    ...(enabled !== null ? { enabled: enabled === "true" } : {}),
+  }
 
   const rules = await prisma.automationRule.findMany({
     where,
@@ -98,13 +107,13 @@ export async function POST(req: NextRequest) {
       pipelineId: pipelineId ?? null,
       stageId: stageId ?? null,
       triggerType,
-      triggerConfigJson: triggerConfigJson as Prisma.InputJsonValue,
+      triggerConfigJson,
       enabled,
       actions: {
         create: actions.map((action, index) => ({
           workspaceId: auth.workspace!.id,
           type: action.type,
-          configJson: action.configJson as Prisma.InputJsonValue,
+          configJson: action.configJson as JsonObject,
           order: action.order ?? index,
         })),
       },

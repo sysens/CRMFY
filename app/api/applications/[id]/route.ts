@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, PaymentType, PaymentStatus } from "@prisma/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { ApplicationStatus, PaymentStatus, PaymentType, VisaStatus } from "@/lib/shared/prisma-enums"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),

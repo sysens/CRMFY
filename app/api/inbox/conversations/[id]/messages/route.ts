@@ -1,5 +1,4 @@
 import { randomUUID } from "crypto"
-import { Prisma, Provider } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -16,6 +15,7 @@ import {
 } from "@/lib/server/outbound"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 type RouteParams = { params: Promise<{ id: string }> }
 
@@ -25,6 +25,28 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.instagram,
   Provider.tiktok,
 ])
+
+type SelectedMessage = {
+  id: string
+  direction: string
+  text: string | null
+  mediaUrl: string | null
+  mediaType: string | null
+  mediaGroupId: string | null
+  status: string
+  createdAt: Date
+  externalMessageId: string | null
+  callType: string | null
+  callDurationSeconds: number | null
+}
+
+type ConversationUpdateData = {
+  lastMessageAt: Date
+  unreadCount: number
+  slaStatus: string
+  slaBreachAt: null
+  firstResponseAt?: Date
+}
 
 const messageSelect = {
   id: true,
@@ -38,9 +60,7 @@ const messageSelect = {
   externalMessageId: true,
   callType: true,
   callDurationSeconds: true,
-} satisfies Prisma.MessageSelect
-
-type SelectedMessage = Prisma.MessageGetPayload<{ select: typeof messageSelect }>
+}
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
@@ -227,7 +247,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   })
   const latestCreatedMessage = createdMessages[createdMessages.length - 1]!
 
-  const updateData: Prisma.ConversationUpdateInput = {
+  const updateData: ConversationUpdateData = {
     lastMessageAt: latestCreatedMessage.createdAt,
     unreadCount: 0,
     slaStatus: "ok",

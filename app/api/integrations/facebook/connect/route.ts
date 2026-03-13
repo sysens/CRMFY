@@ -4,7 +4,7 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { requireRole } from "@/lib/server/tenant"
 import {
   buildFacebookOAuthUrl,
@@ -45,6 +45,12 @@ const connectSchema = z.discriminatedUnion("step", [
 const STATE_TTL_SECONDS = 10 * 60
 const stateKey = (state: string) => `oauth:facebook:state:${state}`
 const pagesKey = (state: string) => `oauth:facebook:pages:${state}`
+
+interface FacebookPageSelectionRow {
+  id: string
+  name: string
+  access_token: string
+}
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
@@ -139,7 +145,7 @@ export async function POST(req: NextRequest) {
         "facebook"
       )
 
-      const pages = await getFacebookPages(longLivedToken.access_token)
+      const pages = (await getFacebookPages(longLivedToken.access_token)) as FacebookPageSelectionRow[]
 
       if (pages.length === 0) {
         return NextResponse.json({
@@ -155,7 +161,11 @@ export async function POST(req: NextRequest) {
           workspaceId,
           userId,
           userAccessToken: longLivedToken.access_token,
-          pages: pages.map(p => ({ id: p.id, name: p.name, accessToken: p.access_token })),
+          pages: pages.map((page: FacebookPageSelectionRow) => ({
+            id: page.id,
+            name: page.name,
+            accessToken: page.access_token,
+          })),
           expiresAt: Date.now() + STATE_TTL_SECONDS * 1000,
         },
         STATE_TTL_SECONDS
@@ -164,9 +174,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         step: "select_page",
-        pages: pages.map(p => ({
-          id: p.id,
-          name: p.name,
+        pages: pages.map((page: FacebookPageSelectionRow) => ({
+          id: page.id,
+          name: page.name,
         })),
         state,
       })

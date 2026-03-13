@@ -44,7 +44,6 @@ RUN --mount=type=secret,id=sentry_auth_token,required=false \
     R2_PUBLIC_DOMAIN="$R2_PUBLIC_DOMAIN" \
     SENTRY_ORG="$SENTRY_ORG" \
     SENTRY_PROJECT="$SENTRY_PROJECT" \
-    NEXT_DISABLE_TURBOPACK=1 \
     bun run build
 RUN cd telegram-service && bun run build
 

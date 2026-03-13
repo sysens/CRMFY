@@ -1,4 +1,4 @@
-import { TaskType, TimelineEntityType } from "@prisma/client"
+import { TaskType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 

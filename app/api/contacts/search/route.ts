@@ -1,4 +1,4 @@
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -11,6 +11,44 @@ const SearchSchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
 })
+
+interface ContactSearchIdentityRow {
+  id: string
+  provider: string
+  externalId: string
+  username: string | null
+  phone: string | null
+}
+
+interface ContactSearchRow {
+  id: string
+  workspaceId: string
+  name: string | null
+  phone: string | null
+  email: string | null
+  createdAt: Date
+  deletedAt: Date | null
+  archivedAt: Date | null
+  identities: ContactSearchIdentityRow[]
+}
+
+interface ContactSearchCustomFieldRow {
+  id: string
+  entityId: string
+  valueString: string | null
+  valueNumber: number | null
+  valueBool: boolean | null
+  valueDate: Date | null
+  valueJson: unknown
+  fieldId: string
+  field: {
+    id: string
+    key: string
+    label: string
+    type: string
+    optionsJson: unknown
+  } | null
+}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -45,7 +83,7 @@ export async function GET(req: NextRequest) {
         orderBy: { createdAt: "desc" },
         skip,
         take: limit,
-      })
+      }) as Promise<ContactSearchRow[]>
     ])
     return NextResponse.json({ contacts, total, page, limit })
   }
@@ -79,22 +117,22 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
       skip,
       take: limit,
-    })
+    }) as Promise<ContactSearchRow[]>
   ])
 
-  const ids = contacts.map((c) => c.id)
+  const ids = contacts.map((contact: ContactSearchRow) => contact.id)
   const customFields = ids.length
-    ? await prisma.customFieldValue.findMany({
+    ? ((await prisma.customFieldValue.findMany({
         where: {
           workspaceId: auth.workspace.id,
           entityType: CustomFieldEntityType.contact,
           entityId: { in: ids },
         },
         include: { field: true },
-      })
+      })) as ContactSearchCustomFieldRow[])
     : []
 
-  const cfByContact = new Map<string, typeof customFields>()
+  const cfByContact = new Map<string, ContactSearchCustomFieldRow[]>()
   for (const cf of customFields) {
     const list = cfByContact.get(cf.entityId) || []
     list.push(cf)
@@ -102,6 +140,9 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json({
-    contacts: contacts.map((c) => ({ ...c, customFields: cfByContact.get(c.id) || [] })),
+    contacts: contacts.map((contact: ContactSearchRow) => ({
+      ...contact,
+      customFields: cfByContact.get(contact.id) || [],
+    })),
   })
 }

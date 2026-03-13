@@ -31,6 +31,18 @@ type WebhookLogWhere = {
   >
 }
 
+interface WebhookLogRow {
+  id: string
+  workspaceId: string
+  provider: ChannelProvider
+  externalEventId: string
+  status: string
+  deduped: boolean
+  message: string | null
+  metadata: RedactableJsonValue | null
+  createdAt: Date
+}
+
 function tryParseStructuredJson(value: string): RedactableJsonValue | null {
   const trimmed = value.trim()
   if (!trimmed) {
@@ -170,10 +182,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     }),
   ])
 
-  const logs = rawLogs.map((log) => ({
+  const logs = (rawLogs as WebhookLogRow[]).map((log) => ({
     ...log,
     metadata: log.metadata
-      ? sanitizeSensitiveJson(normalizeSensitiveValue(log.metadata as RedactableJsonValue), {
+      ? sanitizeSensitiveJson(normalizeSensitiveValue(log.metadata), {
           maxStringLength: 400,
           maxArrayLength: 25,
         })

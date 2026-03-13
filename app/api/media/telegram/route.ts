@@ -6,7 +6,7 @@ import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
 import { logger } from "@/lib/server/logger"
 import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 const REDIS_URL = process.env.REDIS_URL
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""

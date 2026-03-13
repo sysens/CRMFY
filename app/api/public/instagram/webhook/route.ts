@@ -1,4 +1,4 @@
-import { Direction, MessageStatus, Provider, TimelineEntityType, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -12,6 +12,14 @@ import { decryptSecret } from "@/lib/server/crypto"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
 import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import {
+  Direction,
+  MessageStatus,
+  Provider,
+  TimelineEntityType,
+} from "@/lib/shared/prisma-enums"
+import type { JsonObject } from "@/lib/shared/json"
 
 const messageSchema = z.object({
   mid: z.string(),
@@ -46,7 +54,7 @@ const webhookSchema = z.object({
 })
 
 function isDuplicateError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 function inferMimeTypeFromAttachmentType(type: string | undefined): string | undefined {
@@ -93,7 +101,7 @@ async function ensureInstagramContactIdentity(params: {
   const leadSource = await ensureLeadSource(params.workspaceId, "instagram", "Instagram")
 
   try {
-    return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    return await prisma.$transaction(async (tx: TransactionClient) => {
       const identityInTransaction = await tx.contactIdentity.findUnique({
         where: {
           workspaceId_provider_externalId: {
@@ -161,7 +169,7 @@ async function recordWebhookLog(params: {
   status: string
   deduped?: boolean
   message?: string
-  metadata?: Record<string, unknown>
+  metadata?: JsonObject
 }) {
   const log = await prisma.webhookLog.create({
     data: {
@@ -171,7 +179,7 @@ async function recordWebhookLog(params: {
       status: params.status,
       deduped: params.deduped ?? false,
       message: params.message,
-      metadata: params.metadata as Prisma.InputJsonValue,
+      metadata: params.metadata ?? undefined,
     },
   })
 

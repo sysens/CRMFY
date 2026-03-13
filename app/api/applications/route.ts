@@ -1,10 +1,19 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { ApplicationStatus, VisaStatus, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden, conflict } from "@/lib/server/responses"
+import { ApplicationStatus, VisaStatus } from "@/lib/shared/prisma-enums"
+
+type ApplicationListWhere = {
+  workspaceId: string
+  contactId?: string
+  universityId?: string
+  status?: ApplicationStatus
+  visaStatus?: VisaStatus
+}
 
 const applicationCreateSchema = z.object({
   contactId: z.string().cuid(),
@@ -39,7 +48,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const skip = (page - 1) * limit
   const workspaceId = auth.workspace.id
 
-  const where: Prisma.ApplicationWhereInput = { workspaceId }
+  const where: ApplicationListWhere = { workspaceId }
   if (contactId) where.contactId = contactId
   if (universityId) where.universityId = universityId
   if (status) where.status = status
@@ -165,7 +174,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return jsonSuccess({ application }, 201)
   } catch (error) {
     if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error instanceof PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
       return conflict("Bu talaba uchun ushbu dastur bo'yicha faol ariza allaqachon mavjud")

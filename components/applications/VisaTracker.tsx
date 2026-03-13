@@ -5,7 +5,6 @@ import useSWR, { mutate } from 'swr'
 import { 
   Plane, Calendar, MapPin, Clock, Check, X, Plus, Loader2, AlertCircle 
 } from 'lucide-react'
-import { VisaAppStatus } from '@prisma/client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -19,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { VisaAppStatus } from '@/lib/shared/prisma-enums'
 
 interface VisaTrackerResponse {
   visaApplication: VisaApplication | null
