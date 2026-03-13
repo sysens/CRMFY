@@ -19,6 +19,20 @@ type AuditLogListWhere = {
   entityType?: string
 }
 
+type AuditLogRow = {
+  id: string
+  action: string
+  entityType: string | null
+  entityId: string | null
+  payload: RedactableJsonValue | null
+  ipAddress: string | null
+  createdAt: Date
+  user: {
+    name: string | null
+    email: string
+  } | null
+}
+
 function tryParseStructuredJson(value: string): RedactableJsonValue | null {
   const trimmed = value.trim()
   if (!trimmed) {
@@ -119,7 +133,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (action) where.action = action
   if (entityType) where.entityType = entityType
 
-  const [total, rawLogs] = await prisma.$transaction([
+  const [total, rawLogs] = (await prisma.$transaction([
     prisma.auditLog.count({ where }),
     prisma.auditLog.findMany({
       where,
@@ -137,7 +151,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       take: limit,
       skip: offset,
     }),
-  ])
+  ])) as [number, AuditLogRow[]]
 
   const logs = rawLogs.map((log) => ({
     ...log,
