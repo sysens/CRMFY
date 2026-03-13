@@ -18,7 +18,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-import { Prisma } from '@prisma/client';
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
 
 interface WebhookLog {
   id: string;
@@ -27,7 +28,7 @@ interface WebhookLog {
   status: string;
   deduped: boolean;
   message: string | null;
-  metadata: Prisma.JsonValue;
+  metadata: JsonValue;
   createdAt: string;
 }
 
