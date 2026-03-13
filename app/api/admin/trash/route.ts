@@ -6,6 +6,229 @@ import { requireRole } from "@/lib/server/tenant"
 
 export const dynamic = "force-dynamic"
 
+type TrashItemType =
+  | "contact"
+  | "deal"
+  | "task"
+  | "pipeline"
+  | "stage"
+  | "webform"
+  | "note"
+  | "lead"
+
+interface TrashItem {
+  id: string
+  deletedAt: Date | null
+  type: TrashItemType
+  displayName: string
+}
+
+const ALL_TRASH_ITEM_TYPES: readonly TrashItemType[] = [
+  "contact",
+  "deal",
+  "task",
+  "pipeline",
+  "stage",
+  "webform",
+  "note",
+  "lead",
+]
+
+function resolveTrashTypes(filterType: string): TrashItemType[] {
+  if (filterType === "all") {
+    return [...ALL_TRASH_ITEM_TYPES]
+  }
+
+  return ALL_TRASH_ITEM_TYPES.includes(filterType as TrashItemType)
+    ? [filterType as TrashItemType]
+    : [...ALL_TRASH_ITEM_TYPES]
+}
+
+function normalizeTrashSearchValue(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+async function fetchDeletedTrashItems(
+  workspaceId: string,
+  requestedTypes: TrashItemType[]
+): Promise<TrashItem[]> {
+  const jobs: Array<Promise<TrashItem[]>> = []
+
+  if (requestedTypes.includes("contact")) {
+    jobs.push(
+      prisma.contact.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          name: true,
+          email: true,
+          phone: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "contact" as const,
+          displayName: row.name || row.email || row.phone || "Nomsiz kontakt",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("deal")) {
+    jobs.push(
+      prisma.deal.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          title: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "deal" as const,
+          displayName: row.title || "Nomsiz bitim",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("task")) {
+    jobs.push(
+      prisma.task.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          title: true,
+          type: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "task" as const,
+          displayName: row.title || String(row.type) || "Nomsiz vazifa",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("pipeline")) {
+    jobs.push(
+      prisma.pipeline.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          name: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "pipeline" as const,
+          displayName: row.name || "Nomsiz voronka",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("stage")) {
+    jobs.push(
+      prisma.stage.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          name: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "stage" as const,
+          displayName: row.name || "Nomsiz bosqich",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("webform")) {
+    jobs.push(
+      prisma.webform.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          name: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "webform" as const,
+          displayName: row.name || "Nomsiz veb-forma",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("note")) {
+    jobs.push(
+      prisma.note.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          body: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "note" as const,
+          displayName: row.body ? `${row.body.substring(0, 50)}${row.body.length > 50 ? "..." : ""}` : "Bo'sh eslatma",
+        }))
+      )
+    )
+  }
+
+  if (requestedTypes.includes("lead")) {
+    jobs.push(
+      prisma.lead.findMany({
+        where: { workspaceId, deletedAt: { not: null } },
+        orderBy: { deletedAt: "desc" },
+        select: {
+          id: true,
+          deletedAt: true,
+          name: true,
+        },
+      }).then((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          deletedAt: row.deletedAt,
+          type: "lead" as const,
+          displayName: row.name || "Nomsiz lid",
+        }))
+      )
+    )
+  }
+
+  const results = await Promise.all(jobs)
+  return results.flat()
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -28,32 +251,11 @@ export async function GET(req: NextRequest) {
     ? Math.min(Math.max(Math.floor(limitParam), 1), 100)
     : 25
 
-  // Fetch all soft-deleted items from different models
-  const [contacts, deals, tasks, pipelines, stages, webforms, notes, leads] = await Promise.all([
-    prisma.contact.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.deal.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.task.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.pipeline.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.stage.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.webform.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.note.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-    prisma.lead.findMany({ where: { workspaceId, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
-  ])
-
-  const items = [
-    ...contacts.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "contact", displayName: i.name || i.email || i.phone || "Nomsiz kontakt" })),
-    ...deals.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "deal", displayName: i.title || "Nomsiz bitim" })),
-    ...tasks.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "task", displayName: i.title || String(i.type) || "Nomsiz vazifa" })),
-    ...pipelines.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "pipeline", displayName: i.name || "Nomsiz voronka" })),
-    ...stages.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "stage", displayName: i.name || "Nomsiz bosqich" })),
-    ...webforms.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "webform", displayName: i.name || "Nomsiz veb-forma" })),
-    ...notes.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "note", displayName: i.body ? (i.body.substring(0, 50) + (i.body.length > 50 ? "..." : "")) : "Bo'sh eslatma" })),
-    ...leads.map(i => ({ id: i.id, deletedAt: i.deletedAt, type: "lead", displayName: i.name || "Nomsiz lid" })),
-  ]
+  const items = (await fetchDeletedTrashItems(workspaceId, resolveTrashTypes(filterType)))
     .filter((item) => {
       const matchesType = filterType === "all" || item.type === filterType
       const matchesSearch =
-        search.length === 0 || item.displayName.toLocaleLowerCase().includes(search)
+        search.length === 0 || item.displayName.toLocaleLowerCase().includes(normalizeTrashSearchValue(search))
       return matchesType && matchesSearch
     })
     .sort((a, b) => (b.deletedAt?.getTime() || 0) - (a.deletedAt?.getTime() || 0))

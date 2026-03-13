@@ -1,5 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+
+import { isSentryTestSurfaceEnabled } from "@/lib/shared/sentry-test-surface";
+
 export const dynamic = "force-dynamic";
 
 class SentryExampleAPIError extends Error {
@@ -11,7 +14,7 @@ class SentryExampleAPIError extends Error {
 
 // A faulty API route to test Sentry's error monitoring
 export function GET() {
-  if (process.env.NODE_ENV === "production") {
+  if (!isSentryTestSurfaceEnabled()) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 

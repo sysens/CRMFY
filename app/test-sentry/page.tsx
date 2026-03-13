@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation"
 
+import { isSentryTestSurfaceEnabled } from "@/lib/shared/sentry-test-surface"
+
 import { TestSentryPageClient } from "./TestSentryPageClient"
 
 export default function TestSentryPage() {
-  if (process.env.NODE_ENV === "production") {
+  if (!isSentryTestSurfaceEnabled()) {
     notFound()
   }
 

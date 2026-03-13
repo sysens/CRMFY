@@ -8,12 +8,19 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 export function TestSentryPageClient() {
-  const handleClick = () => {
+  const handleClick = async () => {
     const eventId = Sentry.captureException(new Error("Manual test error from button"))
-    if (eventId) {
+    if (!eventId) {
+      toast.error("Xatoni Sentry'ga yuborib bo'lmadi")
+      return
+    }
+
+    const flushed = await Sentry.flush(2000)
+    if (flushed) {
       toast.success("Xato Sentry'ga yuborildi")
       return
     }
+
     toast.error("Xatoni Sentry'ga yuborib bo'lmadi")
   }
 

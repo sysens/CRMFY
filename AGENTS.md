@@ -19,3 +19,4 @@ CRMFY - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integrats
 - Clean Architecture tamoyillari
 - Katta e'tibor xavfsizlikka (CSP, Validation)
 - Performance optimizatsiyasi (Caching)
+- `bun run e2e` yoki Playwright E2E testlarini assistant o'zi ishga tushirmaydi; foydalanuvchi ishga tushiradi va natijani yuboradi. Assistant E2E natijasi asosida fix qiladi.
