@@ -43,10 +43,12 @@ function SetupPasswordForm() {
         body: JSON.stringify({ token, password })
       })
 
-      const data = await res.json()
+      const data = await res.json() as { error?: string; requiresWorkspace?: boolean }
       if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi')
 
-      router.push('/dashboard')
+      const nextUrl = data.requiresWorkspace ? '/onboarding/workspace' : '/dashboard'
+      router.replace(nextUrl)
+      router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {

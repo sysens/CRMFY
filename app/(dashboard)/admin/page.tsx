@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Shield, Activity, Trash2, Webhook } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,25 +11,29 @@ export default function WorkspaceAdminPage() {
       title: "Workspace sozlamalari",
       description: "A'zolar, rollar va ish maydoni konfiguratsiyasini boshqaring.",
       icon: Shield,
-      status: "Asosiy"
+      status: "Asosiy",
+      href: "/settings"
     },
     {
       title: "Audit jurnali",
       description: "Kim, qachon va nimani o'zgartirganini kuzating.",
       icon: Activity,
-      status: "Kuzatuv"
+      status: "Kuzatuv",
+      href: "/admin/audit"
     },
     {
       title: "Webhook jurnallari",
       description: "Tashqi provayderlardan kelgan eventlar holatini tekshiring.",
       icon: Webhook,
-      status: "Integratsiya"
+      status: "Integratsiya",
+      href: "/admin/webhooks"
     },
     {
       title: "Axlat qutisi",
       description: "O'chirilgan elementlarni tiklash yoki butunlay tozalash.",
       icon: Trash2,
-      status: "Recovery"
+      status: "Recovery",
+      href: "/admin/trash"
     },
   ];
 
@@ -44,20 +49,22 @@ export default function WorkspaceAdminPage() {
         {items.map((item) => {
           const Icon = item.icon;
           return (
-            <Card key={item.title} className="border-border/70 bg-card/95 shadow-none">
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
-                    <Icon className="h-5 w-5 text-primary" />
+            <Link key={item.title} href={item.href} className="block">
+              <Card className="border-border/70 bg-card/95 shadow-none transition-colors hover:bg-accent/40">
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
+                      <Icon className="h-5 w-5 text-primary" />
+                    </div>
+                    <Badge variant="secondary">{item.status}</Badge>
                   </div>
-                  <Badge variant="secondary">{item.status}</Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <CardTitle className="text-base">{item.title}</CardTitle>
-                <CardDescription>{item.description}</CardDescription>
-              </CardContent>
-            </Card>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  <CardTitle className="text-base">{item.title}</CardTitle>
+                  <CardDescription>{item.description}</CardDescription>
+                </CardContent>
+              </Card>
+            </Link>
           );
         })}
       </div>

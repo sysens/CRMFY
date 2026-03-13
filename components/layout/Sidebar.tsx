@@ -15,6 +15,7 @@ import {
   Users,
   Zap,
   ListTodo,
+  Webhook,
 } from 'lucide-react'
 import Image from 'next/image'
 
@@ -56,7 +57,9 @@ export type View =
   | 'contacts'
   | 'universities'
   | 'settings'
+  | 'admin'
   | 'administrator'
+  | 'webhooks'
   | 'trash'
   | 'audit'
   | 'analytics'
@@ -255,8 +258,10 @@ export function Sidebar({
     ]
 
     if (isWorkspaceAdmin) {
+      baseItems.push({ icon: ShieldCheck, label: 'Admin panel', id: 'admin' })
       baseItems.push({ icon: Trash2, label: 'Savatcha', id: 'trash' })
       baseItems.push({ icon: History, label: 'Audit logi', id: 'audit' })
+      baseItems.push({ icon: Webhook, label: 'Webhook loglari', id: 'webhooks' })
     }
 
     if (isAdmin) {

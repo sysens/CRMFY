@@ -104,7 +104,7 @@ describe('Logout API', () => {
         membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
       mockGetAuth.mockResolvedValue(mockAuth)
-      mockCreateAuditLog.mockResolvedValue(undefined)
+      mockCreateAuditLog.mockResolvedValue(null)
 
       const result = await POST(mockRequest)
 
@@ -127,7 +127,7 @@ describe('Logout API', () => {
         membership: null,
       }
       mockGetAuth.mockResolvedValue(mockAuth)
-      mockCreateAuditLog.mockResolvedValue(undefined)
+      mockCreateAuditLog.mockResolvedValue(null)
 
       const result = await POST(mockRequest)
 
@@ -266,7 +266,7 @@ describe('Logout API', () => {
       mockGetAuth.mockResolvedValue(mockAuth)
       mockGetSessionId.mockReturnValue('session-123')
       mockDeleteSession.mockResolvedValue(undefined)
-      mockCreateAuditLog.mockResolvedValue(undefined)
+      mockCreateAuditLog.mockResolvedValue(null)
       mockClearCsrfToken.mockResolvedValue(undefined)
 
       const result = await POST(mockRequest)

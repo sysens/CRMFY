@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test'
 import { AUTH_STATE_PATH } from './auth-state'
 
 test.describe('Dashboard Access Control', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
   test('should redirect to login when not authenticated', async ({ page }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(/login/, { timeout: 15_000 })

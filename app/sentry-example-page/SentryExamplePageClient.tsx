@@ -49,15 +49,7 @@ export function SentryExamplePageClient() {
         <h1>sentry-example-page</h1>
 
         <p className="description">
-          Click the button below, and view the sample error on the Sentry{" "}
-          <a
-            target="_blank"
-            rel="noreferrer noopener"
-            href="https://cyberacademy.sentry.io/issues/?project=4510741220622336"
-          >
-            Issues Page
-          </a>
-          . For more details about setting up Sentry,{" "}
+          Click the button below to send a sample error to your configured Sentry project. For more details about setting up Sentry,{" "}
           <a
             target="_blank"
             rel="noreferrer noopener"

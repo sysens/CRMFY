@@ -1,9 +1,17 @@
 import { redirect } from 'next/navigation'
+import type { Metadata } from 'next'
 import { cookies, headers } from 'next/headers'
 import { Providers } from '@/components/Providers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 import { extractRequestContext } from '@/lib/server/auth/request-context'
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+}
 
 async function getAuthData() {
   const cookieStore = await cookies()

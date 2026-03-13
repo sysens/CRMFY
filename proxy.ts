@@ -3,13 +3,6 @@ import type { NextRequest } from 'next/server'
 import { checkApiRateLimit, getApiRateLimitId, getIP } from '@/lib/server/rate-limit'
 import { getDevelopmentConnectSources } from '@/lib/shared/dev-origins'
 
-/**
- * Proxy middleware for Next.js 16.1.1+
- */
-export async function middleware(request: NextRequest) {
-  return await proxy(request);
-}
-
 function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
   if (
     pathname === '/api/dashboard/stats' ||

@@ -156,6 +156,7 @@ model Deal {
   createdAt     DateTime       @default(now())
   closedAt      DateTime?
   stageChangedAt DateTime      @default(now())
+  boardOrder    Int            @default(0)
   version       Int            @default(1)
   utmSource     String?
   utmMedium     String?
@@ -188,6 +189,7 @@ model Deal {
   @@index([workspaceId, closedAt])
   @@index([workspaceId, ownerId, status])
   @@index([workspaceId, stageId, stageChangedAt(sort: Desc)])
+  @@index([workspaceId, stageId, boardOrder])
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([stageId, workspaceId, deletedAt])
   @@index([branchId])
@@ -224,6 +226,7 @@ model Lead {
   deletedAt     DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  boardOrder    Int       @default(0)
   utmSource     String?
   utmMedium     String?
   utmCampaign   String?
@@ -249,6 +252,7 @@ model Lead {
   @@index([leadSourceId])
   @@index([status])
   @@index([workspaceId, status, deletedAt])
+  @@index([workspaceId, status, boardOrder])
   @@index([workspaceId, serviceTypeId])
   @@index([workspaceId, universityId])
   @@index([workspaceId, facultyId])

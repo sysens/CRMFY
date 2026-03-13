@@ -4,6 +4,35 @@ import { getAuth } from "@/lib/server/auth";
 import { logger } from "@/lib/server/logger";
 import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions";
 
+const WEEKDAY_INDEX_BY_NAME: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+}
+
+function createTimeZoneFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    hour: "2-digit",
+    hour12: false,
+  })
+}
+
+function extractHeatmapBucket(createdAt: Date, formatter: Intl.DateTimeFormat): { day: number; hour: number } {
+  const parts = formatter.formatToParts(createdAt)
+  const weekdayPart = parts.find((part) => part.type === "weekday")?.value ?? "Mon"
+  const hourPart = parts.find((part) => part.type === "hour")?.value ?? "00"
+  return {
+    day: WEEKDAY_INDEX_BY_NAME[weekdayPart] ?? 0,
+    hour: Number.parseInt(hourPart, 10) || 0,
+  }
+}
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await getAuth(req);
@@ -21,6 +50,13 @@ export async function GET(req: NextRequest) {
       }
       const workspaceId = auth.workspace.id;
       const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all");
+      const requestedTimeZone = new URL(req.url).searchParams.get("timeZone")?.trim() || "UTC";
+      let formatter: Intl.DateTimeFormat;
+      try {
+        formatter = createTimeZoneFormatter(requestedTimeZone);
+      } catch {
+        return NextResponse.json({ error: "Invalid time zone" }, { status: 400 });
+      }
       const rangeStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     // Calculate activity heatmap based on message timestamps
@@ -71,10 +107,7 @@ export async function GET(req: NextRequest) {
     const heatmap: Record<string, number> = {};
 
     activities.forEach((activity) => {
-      const date = new Date(activity.createdAt);
-      const jsDay = date.getDay(); // 0=Sunday, 1=Monday, ...
-      const day = jsDay === 0 ? 6 : jsDay - 1; // Convert: 0=Monday, 6=Sunday
-      const hour = date.getHours(); // 0-23
+      const { day, hour } = extractHeatmapBucket(new Date(activity.createdAt), formatter);
       const key = `${day}-${hour}`;
       heatmap[key] = (heatmap[key] || 0) + 1;
     });

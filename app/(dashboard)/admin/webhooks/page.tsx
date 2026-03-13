@@ -34,6 +34,7 @@ interface WebhookLog {
 export default function WebhookLogsPage() {
   const [logs, setLogs] = useState<WebhookLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState<string>('all');
@@ -44,6 +45,7 @@ export default function WebhookLogsPage() {
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setErrorMessage(null);
     try {
       const params = new URLSearchParams({
         limit: limit.toString(),
@@ -59,10 +61,15 @@ export default function WebhookLogsPage() {
         setLogs(data.logs);
         setTotal(data.total);
       } else {
-        toast.error('Webhook loglarni yuklashda xatolik');
+        const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
+        const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
+        setErrorMessage(nextError);
+        toast.error(nextError);
       }
     } catch {
-      toast.error('Webhook loglarni yuklashda xatolik');
+      const nextError = 'Webhook loglarni yuklashda xatolik'
+      setErrorMessage(nextError);
+      toast.error(nextError);
     } finally {
       setLoading(false);
     }
@@ -163,6 +170,11 @@ export default function WebhookLogsPage() {
           </div>
         </CardHeader>
         <CardContent>
+          {errorMessage ? (
+            <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {errorMessage}
+            </div>
+          ) : null}
           <div className="rounded-lg border border-border/70">
             <Table>
               <TableHeader>

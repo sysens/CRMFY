@@ -1,5 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
+import type { ReactNode } from "react"
 import ThemeToggle from "@/components/ThemeToggle"
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion"
 import { AiFillInstagram, AiFillTikTok } from "react-icons/ai";
@@ -86,7 +87,7 @@ const socLogos = [
   {
     node: <SiTelegram className="hover:text-[#0088cc]" />,
     title: "Telegram",
-    href: "https://telegram.com",
+    href: "https://telegram.org",
   },
   {
     node: <AiFillTikTok className="hover:text-[#524c4c]" />,
@@ -131,7 +132,38 @@ const faqItems = [
   },
 ]
 
-const salesContactUrl = process.env.NEXT_PUBLIC_CONTACT_URL?.trim() || "/login"
+const DEFAULT_SALES_CONTACT_URL = "mailto:support@crmfy.uz"
+const salesContactUrl = process.env.NEXT_PUBLIC_CONTACT_URL?.trim() || DEFAULT_SALES_CONTACT_URL
+
+function SalesContactLink({
+  className,
+  children,
+}: {
+  className: string
+  children: ReactNode
+}) {
+  const isProtocolLink = /^[a-z][a-z0-9+.-]*:/i.test(salesContactUrl)
+  const isExternalHttpLink = /^https?:\/\//i.test(salesContactUrl)
+
+  if (isProtocolLink || isExternalHttpLink) {
+    return (
+      <a
+        href={salesContactUrl}
+        className={className}
+        rel={isExternalHttpLink ? "noreferrer" : undefined}
+        target={isExternalHttpLink ? "_blank" : undefined}
+      >
+        {children}
+      </a>
+    )
+  }
+
+  return (
+    <Link href={salesContactUrl} className={className}>
+      {children}
+    </Link>
+  )
+}
 
 export default function LandingPage() {
   return (
@@ -346,14 +378,11 @@ export default function LandingPage() {
                 <div className="mt-auto flex items-center justify-between border-t border-border/60 bg-primary px-8 py-5 text-primary-foreground">
                   <div>
                     <p className="text-2xl font-bold tracking-tight">50$ <span className="text-base font-normal opacity-90">/ oy</span></p>
-                    <p className="text-xs opacity-90">3 oy oldindan: 450$</p>
+                    <p className="text-xs opacity-90">3 oy oldindan: 150$</p>
                   </div>
-                  <Link
-                    href={salesContactUrl}
-                    className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
-                  >
+                  <SalesContactLink className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white">
                     Aloqa
-                  </Link>
+                  </SalesContactLink>
                 </div>
               </article>
 
@@ -381,12 +410,9 @@ export default function LandingPage() {
                     <p className="text-2xl font-bold tracking-tight">700$</p>
                     <p className="text-xs opacity-90">3 oy davomida</p>
                   </div>
-                  <Link
-                    href={salesContactUrl}
-                    className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
-                  >
+                  <SalesContactLink className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white">
                     Aloqa
-                  </Link>
+                  </SalesContactLink>
                 </div>
               </article>
 
@@ -414,12 +440,9 @@ export default function LandingPage() {
                     <p className="text-2xl font-bold tracking-tight">2100$</p>
                     <p className="text-xs opacity-90">To'lov bir marta amalga oshiriladi</p>
                   </div>
-                  <Link
-                    href={salesContactUrl}
-                    className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white"
-                  >
+                  <SalesContactLink className="inline-flex items-center justify-center rounded-full bg-primary-foreground px-5 py-2 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-white">
                     Aloqa
-                  </Link>
+                  </SalesContactLink>
                 </div>
               </article>
             </div>

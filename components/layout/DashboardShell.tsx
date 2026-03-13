@@ -64,6 +64,10 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       { prefix: '/university', view: 'universities' },
       { prefix: '/settings/universities', view: 'universities' },
       { prefix: '/settings', view: 'settings' },
+      { prefix: '/admin/webhooks', view: 'webhooks' },
+      { prefix: '/admin/trash', view: 'trash' },
+      { prefix: '/admin/audit', view: 'audit' },
+      { prefix: '/admin', view: 'admin' },
       { prefix: '/administrator', view: 'administrator' },
       { prefix: '/analytics', view: 'analytics' },
     ]
@@ -82,7 +86,11 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       case 'contacts': return 'Contacts'
       case 'universities': return 'Universitetlar'
       case 'settings': return 'Sozlamalar'
+      case 'admin': return 'Workspace boshqaruvi'
       case 'administrator': return 'System Admin'
+      case 'webhooks': return 'Admin panel'
+      case 'trash': return 'Savatcha'
+      case 'audit': return 'Audit logi'
       case 'analytics': return 'Analytics'
       default: return 'Dashboard'
     }
@@ -98,7 +106,9 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       contacts: '/contacts',
       universities: '/university',
       settings: '/settings',
+      admin: '/admin',
       administrator: '/administrator',
+      webhooks: '/admin/webhooks',
       analytics: '/analytics',
       trash: '/admin/trash',
       audit: '/admin/audit',

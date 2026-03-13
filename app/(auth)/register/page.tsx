@@ -58,7 +58,7 @@ export default function RegisterPage() {
         return
       }
 
-      router.push('/dashboard')
+      router.replace('/dashboard')
       router.refresh()
     } catch {
       setError('Network error. Please try again.')
@@ -112,10 +112,10 @@ export default function RegisterPage() {
               id="password"
               type="password"
               required
-              minLength={8}
+              minLength={12}
               value={formData.password}
               onChange={(e) => setFormData((prev) => ({ ...prev, password: e.target.value }))}
-              placeholder="Kamida 8 ta belgi"
+              placeholder="Kamida 12 ta belgi, katta-kichik harf, raqam va maxsus belgi"
             />
           </div>
 

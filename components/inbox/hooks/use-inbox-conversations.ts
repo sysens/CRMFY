@@ -68,32 +68,6 @@ function reorderWithConversationOnTop(
   return next
 }
 
-function mergeConversations(
-  existing: Conversation[],
-  incoming: Conversation[]
-): Conversation[] {
-  if (existing.length === 0) {
-    return incoming
-  }
-
-  const seenConversationIds = new Set<string>()
-  const merged: Conversation[] = []
-
-  for (const conversation of incoming) {
-    seenConversationIds.add(conversation.id)
-    merged.push(conversation)
-  }
-
-  for (const conversation of existing) {
-    if (seenConversationIds.has(conversation.id)) {
-      continue
-    }
-    merged.push(conversation)
-  }
-
-  return merged
-}
-
 function appendConversations(
   existing: Conversation[],
   incoming: Conversation[]
@@ -160,8 +134,8 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
           )
         )
         await mutate(
-          (prev) => ({
-            conversations: mergeConversations(prev?.conversations ?? [], nextPage.conversations),
+          () => ({
+            conversations: nextPage.conversations,
             nextCursor: nextPage.nextCursor,
             availableProviders: nextPage.availableProviders,
             totalCount: nextPage.totalCount,
@@ -183,8 +157,8 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
     try {
       const page = await fetchConversationPage(buildPaginatedConversationsUrl(key, null))
       await mutate(
-        (prev) => ({
-          conversations: mergeConversations(prev?.conversations ?? [], page.conversations),
+        () => ({
+          conversations: page.conversations,
           nextCursor: page.nextCursor,
           availableProviders: page.availableProviders,
           totalCount: page.totalCount,

@@ -59,6 +59,7 @@ type LeadRecord = {
   utmCampaign: string | null
   utmTerm: string | null
   utmContent: string | null
+  boardOrder: number
 }
 
 describe("Lead Service", () => {
@@ -94,6 +95,7 @@ describe("Lead Service", () => {
           utmCampaign: null,
           utmTerm: null,
           utmContent: null,
+          boardOrder: 0,
         },
         {
           id: "lead-2",
@@ -120,6 +122,7 @@ describe("Lead Service", () => {
           utmCampaign: null,
           utmTerm: null,
           utmContent: null,
+          boardOrder: 1,
         },
       ]
 
@@ -162,6 +165,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadCreate.mockResolvedValue(newLead)
@@ -205,6 +209,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadUpdate.mockResolvedValue(updatedLead)
@@ -243,6 +248,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadFindFirst.mockResolvedValue(mockLead)
@@ -284,6 +290,7 @@ describe("Lead Service", () => {
           utmCampaign: null,
           utmTerm: null,
           utmContent: null,
+          boardOrder: 0,
         },
         {
           id: "lead-2",
@@ -310,6 +317,7 @@ describe("Lead Service", () => {
           utmCampaign: null,
           utmTerm: null,
           utmContent: null,
+          boardOrder: 1,
         },
       ]
 
@@ -391,6 +399,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       const mockContact = {
@@ -452,6 +461,7 @@ describe("Lead Service", () => {
         closedAt: null,
         stageChangedAt: new Date(),
         version: 1,
+        boardOrder: 0,
         utmSource: null,
         utmMedium: null,
         utmCampaign: null,
@@ -516,6 +526,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadUpdate.mockResolvedValue(convertedLead)
@@ -640,6 +651,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadUpdate.mockResolvedValue(assignedLead)
@@ -678,6 +690,7 @@ describe("Lead Service", () => {
         utmCampaign: null,
         utmTerm: null,
         utmContent: null,
+        boardOrder: 0,
       }
 
       mockPrismaLeadUpdate.mockResolvedValue(reassignedLead)

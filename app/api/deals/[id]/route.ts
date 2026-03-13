@@ -50,6 +50,7 @@ const updateSchema = z.object({
   facultyId: z.string().trim().min(1).nullable().optional(),
   programId: z.string().trim().min(1).nullable().optional(),
   valueCents: z.number().int().optional(),
+  boardOrder: z.number().int().min(0).optional(),
   currency: z.string().trim().min(1).max(10).optional(),
   status: z.string().trim().min(1).optional(),
   leadSource: z.string().trim().nullable().optional(),
@@ -225,10 +226,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     if (targetStageId !== deal.stageId || targetPipelineId !== deal.pipelineId) {
+      const nextBoardOrder =
+        body.boardOrder !== undefined
+          ? body.boardOrder
+          : ((await prisma.deal.aggregate({
+              where: {
+                workspaceId,
+                stageId: targetStageId,
+                deletedAt: null,
+              },
+              _max: { boardOrder: true },
+            }))._max.boardOrder ?? -1) + 1
       data.stage = { connect: { id: targetStageId } }
       data.pipeline = { connect: { id: targetPipelineId } }
       data.stageChangedAt = new Date()
+      data.boardOrder = nextBoardOrder
       stageChanged = true
+    }
+
+    if (body.boardOrder !== undefined && !stageChanged) {
+      data.boardOrder = body.boardOrder
     }
 
     Object.assign(data, leadSourceUpdate, contactUpdate, autoOwnerUpdate, ownerUpdate)

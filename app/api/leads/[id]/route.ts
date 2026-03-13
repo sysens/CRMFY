@@ -35,6 +35,7 @@ const updateLeadSchema = z.object({
   name: z.string().trim().max(255).optional(),
   phone: z.string().trim().max(50).optional(),
   email: z.string().trim().email().max(255).optional().nullable(),
+  boardOrder: z.number().int().min(0).optional(),
   serviceTypeId: z.string().trim().min(1).optional().nullable(),
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),

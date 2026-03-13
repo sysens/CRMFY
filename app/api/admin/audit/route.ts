@@ -4,27 +4,92 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { forbidden } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
+import {
+  isSensitiveKey,
+  sanitizeSensitiveJson,
+  type RedactableJsonValue,
+} from "@/lib/shared/redaction"
 
-type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
-type JsonObject = { [key: string]: JsonValue }
+const REDACTED_VALUE = "[REDACTED]"
+const MAX_REDACTION_DEPTH = 6
 
-const REDACTED_KEYS = new Set(["password", "passwordHash", "token", "secret", "accessToken", "refreshToken", "authorization"])
-
-function sanitizePayload(value: JsonValue, depth: number = 0): JsonValue {
-  if (depth > 6) return "[depth-limited]"
-  if (typeof value === "string") {
-    return value.length > 800 ? `${value.slice(0, 800)}...[truncated]` : value
+function tryParseStructuredJson(value: string): RedactableJsonValue | null {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
   }
-  if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => sanitizePayload(item, depth + 1))
+
+  const looksStructured =
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+
+  if (!looksStructured) {
+    return null
   }
-  if (value && typeof value === "object") {
-    const output: JsonObject = {}
-    for (const [key, child] of Object.entries(value)) {
-      output[key] = REDACTED_KEYS.has(key) ? "[REDACTED]" : sanitizePayload(child as JsonValue, depth + 1)
+
+  try {
+    return JSON.parse(trimmed) as RedactableJsonValue
+  } catch {
+    return null
+  }
+}
+
+function getNamedValueKey(
+  record: Record<string, RedactableJsonValue>
+): string | null {
+  for (const key of ["name", "key", "header", "field"]) {
+    const value = record[key]
+    if (typeof value === "string" && value.trim()) {
+      return value
     }
-    return output
   }
+
+  return null
+}
+
+function normalizeSensitiveValue(
+  value: RedactableJsonValue,
+  depth = 0
+): RedactableJsonValue {
+  if (depth > MAX_REDACTION_DEPTH) {
+    return "[depth-limited]"
+  }
+
+  if (typeof value === "string") {
+    const parsed = tryParseStructuredJson(value)
+    return parsed === null ? value : normalizeSensitiveValue(parsed, depth + 1)
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => normalizeSensitiveValue(entry, depth + 1))
+  }
+
+  if (value && typeof value === "object") {
+    const record = value as Record<string, RedactableJsonValue>
+    const headerLikeKey = getNamedValueKey(record)
+    const nextRecord: Record<string, RedactableJsonValue> = {}
+
+    for (const [key, child] of Object.entries(record)) {
+      if (isSensitiveKey(key)) {
+        nextRecord[key] = REDACTED_VALUE
+        continue
+      }
+
+      if (
+        headerLikeKey &&
+        isSensitiveKey(headerLikeKey) &&
+        (key === "value" || key === "values")
+      ) {
+        nextRecord[key] = REDACTED_VALUE
+        continue
+      }
+
+      nextRecord[key] = normalizeSensitiveValue(child, depth + 1)
+    }
+
+    return nextRecord
+  }
+
   return value
 }
 
@@ -70,7 +135,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const logs = rawLogs.map((log) => ({
     ...log,
-    payload: log.payload ? sanitizePayload(log.payload as JsonValue) : null,
+    payload: log.payload
+      ? sanitizeSensitiveJson(normalizeSensitiveValue(log.payload as RedactableJsonValue))
+      : null,
   }))
 
   return NextResponse.json({ logs, total })

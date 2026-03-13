@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import useSWR from 'swr';
 import { RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   DndContext,
   closestCenter,
@@ -153,7 +154,7 @@ export default function DashboardPage() {
   const { stats, isLoading, refresh } = useDashboardData({
     pipelineId, branchId, period, startDate, endDate
   });
-  const { config, setConfig, fetchConfig, saveConfig, saveConfigSilently } = useDashboardConfig();
+  const { config, setConfig, configError, fetchConfig, saveConfig, saveConfigSilently } = useDashboardConfig();
   const { data: meData } = useSWR<{ workspace?: { id: string } }>(
     '/api/me',
     (url: string) => api.request<{ workspace?: { id: string } }>(url),
@@ -210,19 +211,29 @@ export default function DashboardPage() {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (over && active.id !== over.id) {
-      setConfig((items) => {
-        const oldIndex = items.findIndex((item) => item.id === active.id);
-        const newIndex = items.findIndex((item) => item.id === over.id);
-        const newConfig = arrayMove(items, oldIndex, newIndex);
-        if (dragSaveTimeoutRef.current) {
-          clearTimeout(dragSaveTimeoutRef.current);
-        }
-        dragSaveTimeoutRef.current = setTimeout(() => {
-          dragSaveTimeoutRef.current = null;
-          void saveConfigSilently(newConfig);
-        }, 350);
-        return newConfig;
-      });
+      const oldIndex = config.findIndex((item) => item.id === active.id);
+      const newIndex = config.findIndex((item) => item.id === over.id);
+      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) {
+        return;
+      }
+
+      const previousConfig = config;
+      const newConfig = arrayMove(config, oldIndex, newIndex);
+      setConfig(newConfig);
+
+      if (dragSaveTimeoutRef.current) {
+        clearTimeout(dragSaveTimeoutRef.current);
+      }
+      dragSaveTimeoutRef.current = setTimeout(() => {
+        dragSaveTimeoutRef.current = null;
+        void (async () => {
+          const saved = await saveConfigSilently(newConfig);
+          if (!saved) {
+            setConfig(previousConfig);
+            toast.error("Dashboard tartibi saqlanmadi, oldingi holat tiklandi");
+          }
+        })();
+      }, 350);
     }
   };
 
@@ -275,6 +286,20 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {configError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
+          <CardContent className="flex items-center justify-between gap-3 p-4">
+            <div className="text-sm text-amber-700 dark:text-amber-300">
+              {configError}
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void fetchConfig()}>
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Qayta urinish
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <DashboardFilters
             period={period}

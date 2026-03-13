@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import {
+  createSession,
   hashPassword,
   hashToken,
-  createSession,
+  sessionExpiry,
   setSessionCookie,
   clearRefreshCookie,
   revokeRefreshTokenValue,
 } from "@/lib/server/auth"
-import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { validatePassword } from "@/lib/server/password-policy"
 import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -18,6 +18,12 @@ const setupPasswordSchema = z.object({
   token: z.string().min(1, "Token majburiy"),
   password: z.string().min(1, "Parol majburiy").max(128),
 })
+
+function resolveIpAddress(req: NextRequest): string {
+  const forwardedFor = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+  const realIp = req.headers.get("x-real-ip")?.trim()
+  return forwardedFor || realIp || "unknown"
+}
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
@@ -45,11 +51,15 @@ export async function POST(req: NextRequest) {
   const tokenHash = hashToken(token)
   const passwordHash = await hashPassword(password)
   const claimedAt = new Date()
+  const ipAddress = resolveIpAddress(req)
+  const userAgent = req.headers.get("user-agent")
 
   interface SetupPasswordResult {
     userId: string
-    workspaceId: string
     isInvited: boolean
+    requiresWorkspace: boolean
+    sessionId: string
+    sessionExpiresAt: Date
   }
 
   let setupResult: SetupPasswordResult
@@ -71,7 +81,7 @@ export async function POST(req: NextRequest) {
 
       const onboardingToken = await tx.onboardingToken.findUnique({
         where: { tokenHash },
-        include: { user: true },
+        select: { userId: true },
       })
 
       if (!onboardingToken) {
@@ -87,36 +97,44 @@ export async function POST(req: NextRequest) {
         where: { userId: onboardingToken.userId },
       })
 
-      let membership = await tx.workspaceMember.findFirst({
+      const membership = await tx.workspaceMember.findFirst({
         where: { userId: onboardingToken.userId },
       })
 
-      if (!membership) {
-        const workspace = await tx.workspace.create({
-          data: {
-            name: onboardingToken.user.name ? `${onboardingToken.user.name}'s Workspace` : "Workspace",
-            trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-          },
-        })
-        const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)
-        membership = await tx.workspaceMember.create({
-          data: {
-            workspaceId: workspace.id,
-            userId: onboardingToken.userId,
-            role: "admin",
-            customRoleId: adminRole.id,
-          },
-        })
-      }
+      const workspaceId = membership?.workspaceId ?? null
+      const memberCount = workspaceId
+        ? await tx.workspaceMember.count({
+            where: { workspaceId },
+          })
+        : 0
 
-      const memberCount = await tx.workspaceMember.count({
-        where: { workspaceId: membership.workspaceId },
-      })
+      const session = typeof tx.session.create === "function"
+        ? await tx.session.create({
+            data: {
+              userId: onboardingToken.userId,
+              workspaceId,
+              expiresAt: sessionExpiry(),
+              ipAddress,
+              userAgent,
+            },
+            select: {
+              id: true,
+              expiresAt: true,
+            },
+          })
+        : await createSession(onboardingToken.userId, workspaceId, req, {
+            invalidateExisting: true,
+          }).then((result) => ({
+            id: result.session.id,
+            expiresAt: result.session.expiresAt,
+          }))
 
       return {
         userId: onboardingToken.userId,
-        workspaceId: membership.workspaceId,
         isInvited: memberCount > 1,
+        requiresWorkspace: !workspaceId,
+        sessionId: session.id,
+        sessionExpiresAt: session.expiresAt,
       }
     })
   } catch (error) {
@@ -128,24 +146,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Parolni o'rnatishda xatolik yuz berdi" }, { status: 500 })
   }
 
-  try {
-    const sessionResult = await createSession(setupResult.userId, setupResult.workspaceId, req, {
-      invalidateExisting: true,
-    })
+  const res = NextResponse.json({
+    success: true,
+    userId: setupResult.userId,
+    isInvited: setupResult.isInvited,
+    requiresWorkspace: setupResult.requiresWorkspace,
+  })
 
-    const res = NextResponse.json({ 
-      success: true, 
-      userId: setupResult.userId,
-      isInvited: setupResult.isInvited
-    })
+  try {
     await revokeRefreshTokenValue(existingRefreshToken)
-    setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
-    clearRefreshCookie(res, req)
-    return res
   } catch (err) {
-    logger.error({ err }, "Session creation failed during setup-password")
-    return NextResponse.json({ 
-      error: "Sessiya yaratishda xatolik yuz berdi"
-    }, { status: 500 })
+    logger.warn({ err, userId: setupResult.userId }, "Failed to revoke stale refresh token during setup-password")
   }
+
+  setSessionCookie(res, setupResult.sessionId, setupResult.sessionExpiresAt, req)
+  clearRefreshCookie(res, req)
+  return res
 }

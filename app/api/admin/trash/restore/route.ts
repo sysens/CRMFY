@@ -45,7 +45,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       userId: auth.user.id,
       workspaceId,
       payload: { restoredIds: itemIds, type }
-    })
+    }, { db: tx, strict: true })
 
     return updateResult
   })

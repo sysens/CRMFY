@@ -44,6 +44,7 @@ function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfi
 
 export function useDashboardConfig() {
   const [config, setConfig] = useState<DashboardWidgetConfig[]>(DEFAULT_CONFIG)
+  const [configError, setConfigError] = useState<string | null>(null)
   const inFlightRef = useRef<Promise<void> | null>(null)
   const nextAllowedFetchAtRef = useRef<number>(0)
 
@@ -61,6 +62,7 @@ export function useDashboardConfig() {
     const fetchPromise = (async () => {
       try {
         const data = await api.request<{ layout?: StoredWidgetConfig[] }>('/api/me/dashboard-config')
+        setConfigError(null)
         if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
           setConfig(mergeWithDefault(data.layout))
         } else {
@@ -72,8 +74,7 @@ export function useDashboardConfig() {
           nextAllowedFetchAtRef.current = Date.now() + retryAfterSeconds * 1000
           return
         }
-        console.error('Failed to fetch dashboard config:', error)
-        setConfig(DEFAULT_CONFIG)
+        setConfigError("Dashboard tartibini yuklab bo'lmadi")
       }
     })().finally(() => {
       inFlightRef.current = null
@@ -84,36 +85,39 @@ export function useDashboardConfig() {
   }, [])
 
   const persistConfig = useCallback(
-    async (newConfig: DashboardWidgetConfig[], options?: { silent?: boolean }) => {
+    async (
+      newConfig: DashboardWidgetConfig[],
+      options?: { silent?: boolean }
+    ): Promise<boolean> => {
       try {
         await api.request<{ success: boolean }>('/api/me/dashboard-config', {
           method: 'POST',
           body: JSON.stringify({ layout: newConfig }),
         })
         setConfig(newConfig)
+        setConfigError(null)
         if (!options?.silent) {
           toast.success('Dashboard ko\'rinishi saqlandi')
         }
+        return true
       } catch {
+        setConfigError("Dashboard tartibini saqlab bo'lmadi")
         if (!options?.silent) {
           toast.error('Dashboard ko\'rinishini saqlashda xatolik')
         }
+        return false
       }
     },
     []
   )
 
   const saveConfig = useCallback(async (newConfig: DashboardWidgetConfig[]) => {
-    await persistConfig(newConfig)
+    return persistConfig(newConfig)
   }, [persistConfig])
 
   const saveConfigSilently = useCallback(async (newConfig: DashboardWidgetConfig[]) => {
-    try {
-      await persistConfig(newConfig, { silent: true })
-    } catch {
-      // silent mode
-    }
+    return persistConfig(newConfig, { silent: true })
   }, [persistConfig])
 
-  return { config, setConfig, fetchConfig, saveConfig, saveConfigSilently }
+  return { config, setConfig, configError, fetchConfig, saveConfig, saveConfigSilently }
 }

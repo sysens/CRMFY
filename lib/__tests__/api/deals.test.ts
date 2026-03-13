@@ -298,6 +298,7 @@ describe('Deals API', () => {
         closedAt: null,
         stageChangedAt: new Date(),
         version: 1,
+        boardOrder: 0,
         utmSource: null,
         utmMedium: null,
         utmCampaign: null,

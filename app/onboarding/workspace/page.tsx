@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation'
 import { cookies, headers } from 'next/headers'
-import { prisma } from '@/lib/server/db'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 import { extractRequestContext } from '@/lib/server/auth/request-context'
 import WorkspaceForm from './WorkspaceForm'
@@ -23,12 +22,7 @@ export default async function OnboardingWorkspacePage() {
     redirect('/login')
   }
 
-  const existingMembership = await prisma.workspaceMember.findFirst({
-    where: { userId: auth.user.id },
-    include: { workspace: true }
-  })
-
-  if (existingMembership?.workspace) {
+  if (auth.membership) {
     redirect('/dashboard')
   }
 

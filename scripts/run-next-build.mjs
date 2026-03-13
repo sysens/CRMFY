@@ -1,29 +1,12 @@
-import { spawn } from "node:child_process"
+import { pathToFileURL } from "node:url"
 import { resolve } from "node:path"
 
+process.env.NEXT_DISABLE_TURBOPACK = process.env.NEXT_DISABLE_TURBOPACK ?? "1"
+
 const nextCliPath = resolve(process.cwd(), "node_modules", "next", "dist", "bin", "next")
+const nextCliUrl = pathToFileURL(nextCliPath).href
 const nextArgs = ["build", "--webpack", ...process.argv.slice(2)]
-const env = {
-  ...process.env,
-  NEXT_DISABLE_TURBOPACK: process.env.NEXT_DISABLE_TURBOPACK ?? "1",
-}
 
-const child = spawn(process.execPath, [nextCliPath, ...nextArgs], {
-  cwd: process.cwd(),
-  env,
-  stdio: "inherit",
-})
+process.argv = [process.execPath, nextCliPath, ...nextArgs]
 
-child.on("exit", (code, signal) => {
-  if (signal) {
-    process.kill(process.pid, signal)
-    return
-  }
-
-  process.exit(code ?? 1)
-})
-
-child.on("error", (error) => {
-  console.error(error)
-  process.exit(1)
-})
+await import(nextCliUrl)

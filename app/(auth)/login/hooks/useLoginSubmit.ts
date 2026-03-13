@@ -53,6 +53,16 @@ interface LoginApiErrorResponse {
   retryAfter?: number
 }
 
+function shouldCountFailedAttempt(status: number, errorMessage: string): boolean {
+  const normalized = errorMessage.toLowerCase()
+  return (
+    status === 401 ||
+    normalized.includes("invalid credentials") ||
+    normalized.includes("email yoki parol") ||
+    normalized.includes("noto'g'ri")
+  )
+}
+
 export function useLoginSubmit({
   csrfToken,
   csrfError,
@@ -198,11 +208,12 @@ export function useLoginSubmit({
     }
 
     // Request timeout with cancellation
-    abortControllerRef.current = new AbortController()
+    const requestController = new AbortController()
+    abortControllerRef.current = requestController
+    let timedOut = false
     const timeoutId = setTimeout(() => {
-      abortControllerRef.current?.abort()
-      setError("So'rov vaqti tugadi. Iltimos, qaytadan urinib ko'ring.")
-      setLoading(false)
+      timedOut = true
+      requestController.abort()
     }, REQUEST_TIMEOUT_MS)
 
     try {
@@ -218,6 +229,7 @@ export function useLoginSubmit({
           'Content-Type': 'application/json',
           'x-csrf-token': csrfToken,
         },
+        signal: requestController.signal,
         body: JSON.stringify({
           ...formData,
           email: formData.email.trim().toLowerCase(),
@@ -225,13 +237,15 @@ export function useLoginSubmit({
       })
 
       clearTimeout(timeoutId)
+      abortControllerRef.current = undefined
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as LoginApiErrorResponse
         const errorMessage = payload.error || "Tizimga kirishda xatolik yuz berdi."
 
-        // Add to local attempts
-        onAddAttempt()
+        if (shouldCountFailedAttempt(response.status, errorMessage)) {
+          onAddAttempt()
+        }
         
         // Network error differentiation
         if (errorMessage.includes('Database') || errorMessage.includes('connection')) {
@@ -290,9 +304,9 @@ export function useLoginSubmit({
         const safeReturnUrl = sanitizeReturnUrl(returnUrl || DEFAULT_RETURN_URL)
 
         if (typeof window !== 'undefined') {
-          window.location.href = safeReturnUrl
+          window.location.replace(safeReturnUrl)
         } else {
-          router.push(safeReturnUrl)
+          router.replace(safeReturnUrl)
           router.refresh()
         }
       } catch (routerError) {
@@ -309,7 +323,10 @@ export function useLoginSubmit({
       // Better error differentiation
       if (error instanceof Error) {
         if (error.name === 'AbortError') {
-          setError("So'rov bekor qilindi.")
+          if (timedOut) {
+            setError("So'rov vaqti tugadi. Iltimos, qaytadan urinib ko'ring.")
+          }
+          return
         } else if (error.message.includes('fetch')) {
           setError("Tarmoq xatosi. Internetingizni tekshiring.")
         } else {
@@ -322,6 +339,10 @@ export function useLoginSubmit({
         extra: { formData: { email: formData.email } }
       })
     } finally {
+      clearTimeout(timeoutId)
+      if (abortControllerRef.current === requestController) {
+        abortControllerRef.current = undefined
+      }
       setLoading(false)
       submitAttempted.current = true
     }

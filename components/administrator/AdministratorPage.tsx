@@ -13,6 +13,7 @@ import { UserCreateForm } from './UserCreateForm'
 import { User, DeleteModalState } from './types'
 import { api } from '@/lib/client/api'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 
 // Phase 3: Code Splitting - Dynamic imports for modals
 const UserDeleteModal = dynamic(
@@ -24,7 +25,7 @@ const UserDeleteModal = dynamic(
 )
 
 export function AdministratorPage() {
-  const { users, smtpConfigured, isLoading, isUnauthorized, mutate } = useUsers()
+  const { users, smtpConfigured, isLoading, isUnauthorized, isError, errorMessage, mutate } = useUsers()
   const [deleteModal, setDeleteModal] = useState<DeleteModalState>({ open: false, user: null })
   
   const { deleteUser, isDeleting } = useDeleteUser((userId) => {
@@ -87,6 +88,20 @@ export function AdministratorPage() {
           Yangilash
         </Button>
       </div>
+
+      {isError && !isUnauthorized ? (
+        <Card className="border-destructive/30 bg-destructive/5 shadow-sm">
+          <CardContent className="flex items-center justify-between gap-3 p-4">
+            <p className="text-sm text-destructive">
+              {errorMessage || "Administrator ma'lumotlarini yuklab bo'lmadi"}
+            </p>
+            <Button type="button" variant="outline" onClick={() => mutate()}>
+              <RefreshCw className="h-4 w-4" />
+              Qayta urinish
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <UserCreateForm 
         smtpConfigured={smtpConfigured} 

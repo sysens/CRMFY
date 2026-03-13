@@ -7,6 +7,28 @@ import type { DragStartEvent, DragOverEvent, DragEndEvent, DragCancelEvent } fro
 import { arrayMove } from '@dnd-kit/sortable'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
+interface DealBoardOrderUpdate {
+  id: string
+  boardOrder: number
+}
+
+async function persistDealOrderUpdates(updates: DealBoardOrderUpdate[]) {
+  const responses = await Promise.all(
+    updates.map((update) =>
+      fetchWithCsrf(`/api/deals/${update.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ boardOrder: update.boardOrder }),
+      })
+    )
+  )
+
+  const failedResponse = responses.find((response) => !response.ok)
+  if (failedResponse) {
+    throw new Error(`Deal reorder failed with status ${failedResponse.status}`)
+  }
+}
+
 interface UseDealDragDropReturn {
   activeDeal: Deal | null
   dragSourceColumnId: string | null
@@ -164,14 +186,13 @@ export function useDealDragDrop(
         return
       }
 
+      const reorderedDeals = arrayMove(snapshotSourceColumn.deals, activeIndex, overIndex)
       setColumns(
         snapshot.map((column) =>
           column.id === sourceColumnId
             ? {
                 ...column,
-                deals: [
-                  ...arrayMove(snapshotSourceColumn.deals, activeIndex, overIndex),
-                ],
+                deals: [...reorderedDeals],
               }
             : {
                 ...column,
@@ -207,6 +228,36 @@ export function useDealDragDrop(
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
       restoreSnapshotWithReorder()
+      const snapshot = dragColumnsSnapshotRef.current
+      const sourceColumn = snapshot?.find((column) => column.id === sourceColumnId)
+      if (!snapshot || !sourceColumn) {
+        cleanupDragState()
+        return
+      }
+
+      const activeIndex = sourceColumn.deals.findIndex((deal) => deal.id === activeId)
+      const overIndex = overId
+        ? sourceColumn.deals.findIndex((deal) => deal.id === overId)
+        : -1
+
+      if (activeIndex >= 0 && overIndex >= 0 && activeIndex !== overIndex) {
+        const reorderedDeals = arrayMove(sourceColumn.deals, activeIndex, overIndex)
+        try {
+          await persistDealOrderUpdates(
+            reorderedDeals.map((deal, index) => ({
+              id: deal.id,
+              boardOrder: index,
+            }))
+          )
+          await fetchBoard()
+        } catch (err) {
+          Sentry.captureException(err, {
+            tags: { component: 'DealsBoard', action: 'reorder-column' },
+            extra: { sourceColumnId, dealId: activeId, overId },
+          })
+          await fetchBoard()
+        }
+      }
     } else if (sourceColumnId && !overColumnId) {
       restoreSnapshot()
     }

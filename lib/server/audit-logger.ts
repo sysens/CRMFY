@@ -1,5 +1,5 @@
 import { prisma } from "./db"
-import type { Prisma } from "@prisma/client"
+import type { AuditLog as AuditLogModel, Prisma } from "@prisma/client"
 import { logger } from "./logger"
 import { getIP } from "./rate-limit"
 
@@ -17,6 +17,13 @@ export interface AuditLogParams {
   req?: Request
   ipAddress?: string
   userAgent?: string | null
+}
+
+export type AuditDbClient = Prisma.TransactionClient | typeof prisma
+
+export interface AuditLogOptions {
+  db?: AuditDbClient
+  strict?: boolean
 }
 
 interface FieldDiff {
@@ -58,10 +65,14 @@ export enum AuditAction {
   READ = "READ",
 }
 
-export async function recordAuditLog(params: AuditLogParams) {
+export async function recordAuditLog(
+  params: AuditLogParams,
+  options: AuditLogOptions = {}
+): Promise<AuditLogModel | null> {
   try {
     const ipAddress = params.ipAddress || (params.req ? getIP(params.req) : "unknown")
     const userAgent = params.userAgent || params.req?.headers.get("user-agent") || "unknown"
+    const db = options.db ?? prisma
 
     let finalPayload: AuditPayload = params.payload || {}
     
@@ -72,7 +83,7 @@ export async function recordAuditLog(params: AuditLogParams) {
       }
     }
 
-    return await prisma.auditLog.create({
+    return await db.auditLog.create({
       data: {
         workspaceId: params.workspaceId,
         userId: params.userId,
@@ -86,9 +97,16 @@ export async function recordAuditLog(params: AuditLogParams) {
     })
   } catch (error) {
     logger.error({ err: error }, "Failed to record audit log")
+    if (options.strict) {
+      throw error
+    }
+    return null
   }
 }
 
-export async function createAuditLog(params: AuditLogParams) {
-  return recordAuditLog(params)
+export async function createAuditLog(
+  params: AuditLogParams,
+  options: AuditLogOptions = {}
+) {
+  return recordAuditLog(params, options)
 }

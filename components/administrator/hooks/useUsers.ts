@@ -35,6 +35,7 @@ export function useUsers() {
     smtpConfigured: data?.smtpConfigured ?? true,
     isLoading,
     isError: error,
+    errorMessage: error instanceof Error ? error.message : null,
     isUnauthorized: error?.message === 'Unauthorized',
     mutate,
   }

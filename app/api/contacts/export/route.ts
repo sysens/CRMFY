@@ -5,6 +5,7 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
+import { escapeCsvCell } from "@/lib/shared/csv"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -136,7 +137,9 @@ export async function GET(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        controller.enqueue(encoder.encode(headers.join(",") + "\n"))
+        controller.enqueue(
+          encoder.encode(headers.map((cell) => escapeCsvCell(cell)).join(",") + "\n")
+        )
 
         let skip = 0
         const take = 1000
@@ -167,7 +170,7 @@ export async function GET(req: NextRequest) {
                 c.owner?.name || c.owner?.email || "",
                 c.createdAt.toISOString(),
               ]
-              return row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+              return row.map((cell) => escapeCsvCell(cell)).join(",")
             })
             .join("\n") + "\n"
 

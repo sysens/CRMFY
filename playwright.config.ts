@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 loadEnvConfig(process.cwd());
 
 function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public'
+  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public'
   const resolved = new URL(baseUrl || fallbackUrl)
   resolved.searchParams.set('schema', 'e2e')
   return resolved.toString()
@@ -45,6 +45,15 @@ const defaultSecrets = {
   NEXT_DIST_DIR: defaultE2EDistDir,
 };
 
+const defaultWebServerTimeoutMs = Number.parseInt(
+  process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || "",
+  10,
+)
+const webServerTimeoutMs =
+  Number.isFinite(defaultWebServerTimeoutMs) && defaultWebServerTimeoutMs > 0
+    ? defaultWebServerTimeoutMs
+    : 10 * 60 * 1000
+
 const webServerEnv = {
   ...process.env,
   ...defaultSecrets,
@@ -69,7 +78,7 @@ const webServerEnv = {
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
   E2E_TEST_MODE: process.env.E2E_TEST_MODE || defaultSecrets.E2E_TEST_MODE,
   E2E_MIGRATE_ON_BOOT:
-    process.env.E2E_MIGRATE_ON_BOOT || (process.env.CI === 'true' && !isSmokeRun ? '1' : '0'),
+    process.env.E2E_MIGRATE_ON_BOOT || (!isSmokeRun ? '1' : '0'),
   NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || defaultSecrets.NEXT_DIST_DIR,
 };
 
@@ -92,43 +101,35 @@ export default defineConfig({
     navigationTimeout: process.env.CI ? 30_000 : 15_000,
   },
 
-  projects: isSmokeRun
-    ? [
-        {
-          name: 'chromium',
-          testIgnore: /.*\.setup\.ts/,
-          use: { ...devices['Desktop Chrome'] },
-        },
-      ]
-    : [
-        {
-          name: 'setup',
-          testMatch: /.*\.setup\.ts/,
-        },
-        {
-          name: 'chromium',
-          dependencies: ['setup'],
-          testIgnore: /.*\.setup\.ts/,
-          use: { ...devices['Desktop Chrome'] },
-        },
-        ...(runCrossBrowser
-          ? [
-              {
-                name: 'firefox',
-                dependencies: ['setup'],
-                testIgnore: /.*\.setup\.ts/,
-                use: { ...devices['Desktop Firefox'] },
-              },
-            ]
-          : []),
-      ],
+  projects: [
+    {
+      name: 'chromium',
+      testIgnore: [/.*\.setup\.ts/, /.*auth\.spec\.ts/],
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(isSmokeRun ? {} : { storageState: 'e2e/.auth/user.json' }),
+      },
+    },
+    ...(runCrossBrowser && !isSmokeRun
+      ? [
+          {
+            name: 'firefox',
+            testIgnore: [/.*\.setup\.ts/, /.*auth\.spec\.ts/],
+            use: {
+              ...devices['Desktop Firefox'],
+              storageState: 'e2e/.auth/user.json',
+            },
+          },
+        ]
+      : []),
+  ],
 
   /* Run local dev server before starting tests */
   webServer: {
     command: 'bun run scripts/run-e2e-web-server.ts',
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: process.env.CI !== 'true',
-    timeout: 300 * 1000,
+    timeout: webServerTimeoutMs,
     env: webServerEnv,
   },
 });

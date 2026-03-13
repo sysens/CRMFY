@@ -9,8 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 export function TestSentryPageClient() {
   const handleClick = () => {
-    Sentry.captureException(new Error("Manual test error from button"))
-    toast.success("Xato Sentry'ga yuborildi")
+    const eventId = Sentry.captureException(new Error("Manual test error from button"))
+    if (eventId) {
+      toast.success("Xato Sentry'ga yuborildi")
+      return
+    }
+    toast.error("Xatoni Sentry'ga yuborib bo'lmadi")
   }
 
   return (

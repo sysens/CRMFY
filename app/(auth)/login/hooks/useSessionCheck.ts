@@ -32,26 +32,26 @@ export function useSessionCheck({ returnUrl }: UseSessionCheckProps): UseSession
 
   useEffect(() => {
     let isMounted = true
+    let activeController: AbortController | null = null
     
     const checkExistingSession = async (retries = SESSION_CHECK_RETRIES): Promise<void> => {
       if (!isMounted) return
-      
-      try {
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS)
 
+      const controller = new AbortController()
+      activeController = controller
+      const timeoutId = setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS)
+
+      try {
         const res = await fetch('/api/auth/session', {
           signal: controller.signal
         })
-        
-        clearTimeout(timeoutId)
 
         if (!isMounted) return
 
         if (res.ok) {
           const data: SessionResponse = await res.json()
           if (data.authenticated && isMounted) {
-            router.push(safeReturnUrl)
+            router.replace(safeReturnUrl)
             return
           }
         }
@@ -63,16 +63,22 @@ export function useSessionCheck({ returnUrl }: UseSessionCheckProps): UseSession
         }
         // Silently fail - user can still login
       } finally {
-        if (isMounted) {
-          setCheckingSession(false)
+        clearTimeout(timeoutId)
+        if (activeController === controller) {
+          activeController = null
         }
+      }
+
+      if (isMounted) {
+        setCheckingSession(false)
       }
     }
     
-    checkExistingSession()
+    void checkExistingSession()
     
     return () => {
       isMounted = false
+      activeController?.abort()
     }
   }, [router, safeReturnUrl])
 

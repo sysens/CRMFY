@@ -18,9 +18,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
+import { sanitizeSensitiveJson, type RedactableJsonValue } from '@/lib/shared/redaction';
 
-type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 type JsonObject = { [key: string]: JsonValue }
+type JsonValue = RedactableJsonValue
 
 interface AuditLog {
   id: string;
@@ -40,32 +41,14 @@ export default function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [entityType, setEntityType] = useState('');
   const [action, setAction] = useState('');
   const limit = 20;
-  const REDACTED_KEYS = new Set(['password', 'passwordHash', 'token', 'secret', 'accessToken', 'refreshToken', 'authorization'])
-
-  const sanitizePayload = (value: JsonValue, depth: number = 0): JsonValue => {
-    if (depth > 6) return '[depth-limited]'
-    if (typeof value === 'string') {
-      return value.length > 400 ? `${value.slice(0, 400)}...[truncated]` : value
-    }
-    if (Array.isArray(value)) {
-      return value.slice(0, 30).map((entry) => sanitizePayload(entry, depth + 1))
-    }
-    if (value && typeof value === 'object') {
-      const sanitized: { [key: string]: JsonValue } = {}
-      for (const [key, val] of Object.entries(value)) {
-        sanitized[key] = REDACTED_KEYS.has(key) ? '[REDACTED]' : sanitizePayload(val as JsonValue, depth + 1)
-      }
-      return sanitized
-    }
-    return value
-  }
-
     const fetchLogs = useCallback(async () => {
       setLoading(true);
+      setErrorMessage(null);
       try {
         const params = new URLSearchParams();
         params.set('limit', limit.toString());
@@ -80,10 +63,14 @@ export default function AuditLogPage() {
           setLogs(data.logs);
           setTotal(data.total);
         } else {
-          toast.error(data.error || 'Loglarni yuklashda xatolik');
+          const nextError = data.error || 'Loglarni yuklashda xatolik';
+          setErrorMessage(nextError);
+          toast.error(nextError);
         }
       } catch {
-        toast.error('Loglarni yuklashda xatolik');
+        const nextError = 'Loglarni yuklashda xatolik';
+        setErrorMessage(nextError);
+        toast.error(nextError);
       } finally {
         setLoading(false);
       }
@@ -129,12 +116,19 @@ export default function AuditLogPage() {
     };
 
     const parseDetails = (payload: JsonObject | null): string => {
-      if (!payload) return '-';
-      try {
-        return JSON.stringify(sanitizePayload(payload), null, 2);
-      } catch {
-        return '-';
-      }
+    if (!payload) return '-';
+    try {
+      return JSON.stringify(
+        sanitizeSensitiveJson(payload as RedactableJsonValue, {
+          maxStringLength: 400,
+          maxArrayLength: 30,
+        }),
+        null,
+        2
+      );
+    } catch {
+      return '-';
+    }
     };
 
   return (
@@ -197,6 +191,11 @@ export default function AuditLogPage() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
+          {errorMessage ? (
+            <div className="border-b border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+              {errorMessage}
+            </div>
+          ) : null}
           <div className="overflow-x-auto">
             <Table>
               <TableHeader className="bg-muted/50">

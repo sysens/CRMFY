@@ -4,6 +4,7 @@ import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 
 const workspaceSchema = z.object({
   name: z.string().trim().min(1, "Workspace nomi majburiy").max(100),
@@ -28,18 +29,19 @@ export async function POST(req: NextRequest) {
 
   const { name } = parsed.data
 
-  // Check if user already has a workspace (e.g. created by admin)
-  const existingMembership = await prisma.workspaceMember.findFirst({
-    where: { userId: auth.user.id },
-    include: { workspace: true }
-  })
+  const activeWorkspaceId = auth.membership?.workspaceId ?? auth.workspace?.id ?? null
 
-  let workspace;
+  let workspace
 
-  if (existingMembership) {
+  if (activeWorkspaceId) {
+    const canManageWorkspace = await hasPermissionForAuth(auth, "workspace:manage")
+    if (!canManageWorkspace) {
+      return NextResponse.json({ error: "Workspace nomini o'zgartirishga ruxsat yo'q" }, { status: 403 })
+    }
+
     // Update existing workspace
     workspace = await prisma.workspace.update({
-      where: { id: existingMembership.workspaceId },
+      where: { id: activeWorkspaceId },
       data: { name }
     })
   } else {

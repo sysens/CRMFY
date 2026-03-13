@@ -10,6 +10,7 @@ import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 
 const moveSchema = z.object({
   stageId: z.string().min(1),
+  boardOrder: z.number().int().min(0).optional(),
 })
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -41,7 +42,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   try {
-    const updatedDeal = await dealService.moveStage(id, workspaceId, parsed.data.stageId, auth.user.id)
+    const updatedDeal = await dealService.moveStage(
+      id,
+      workspaceId,
+      parsed.data.stageId,
+      auth.user.id,
+      parsed.data.boardOrder
+    )
     const result = await serializeDeal(workspaceId, updatedDeal.id)
     return NextResponse.json({ deal: result })
   } catch (error) {

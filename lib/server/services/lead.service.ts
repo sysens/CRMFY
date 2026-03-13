@@ -61,6 +61,7 @@ export interface LeadCreateInput {
   leadSourceId?: string
   ownerId: string
   status?: string
+  boardOrder?: number
 }
 
 export interface LeadUpdateInput {
@@ -78,11 +79,27 @@ export interface LeadUpdateInput {
   leadSourceId?: string | null
   ownerId?: string
   status?: string
+  boardOrder?: number
 }
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
 export class LeadService {
+  private async getNextBoardOrder(workspaceId: string, status: string, db: DbClient = prisma) {
+    const result = await db.lead.aggregate({
+      where: {
+        workspaceId,
+        status,
+        deletedAt: null,
+      },
+      _max: {
+        boardOrder: true,
+      },
+    })
+
+    return (result._max.boardOrder ?? -1) + 1
+  }
+
   async findMany(filters: LeadFilters) {
     const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
     const statusFilterIds = getLeadStageFilterIds(status)
@@ -122,7 +139,7 @@ export class LeadService {
           faculty: { select: { id: true, name: true } },
           program: { select: { id: true, name: true, degree: true } },
         },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }, { id: "desc" }],
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
         take,
       }),
@@ -176,12 +193,18 @@ export class LeadService {
   async create(input: LeadCreateInput, db: DbClient = prisma, options?: { skipLogging?: boolean }) {
     const { workspaceId, ...data } = input
     const normalizedStatus = normalizeLeadStageId(data.status)
+    const targetStatus = normalizedStatus || "NEW"
+    const boardOrder =
+      typeof data.boardOrder === "number" && Number.isInteger(data.boardOrder) && data.boardOrder >= 0
+        ? data.boardOrder
+        : await this.getNextBoardOrder(workspaceId, targetStatus, db)
 
     const lead = await db.lead.create({
       data: {
         ...data,
         workspaceId,
-        status: normalizedStatus || "NEW",
+        status: targetStatus,
+        boardOrder,
       },
       include: {
         owner: { select: { id: true, name: true, email: true } },
@@ -209,13 +232,27 @@ export class LeadService {
     const normalizedStatus = input.status !== undefined
       ? normalizeLeadStageId(input.status) ?? input.status
       : undefined
+    const existingLead = await prisma.lead.findFirst({
+      where: { id, workspaceId, deletedAt: null },
+      select: { status: true },
+    })
+
+    if (!existingLead) {
+      throw new Error("Lead not found")
+    }
+
+    const data: Prisma.LeadUpdateInput = {
+      ...input,
+      status: normalizedStatus,
+    }
+
+    if (normalizedStatus && normalizedStatus !== existingLead.status && input.boardOrder === undefined) {
+      data.boardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
+    }
 
     const lead = await prisma.lead.update({
       where: { id, workspaceId },
-      data: {
-        ...input,
-        status: normalizedStatus,
-      },
+      data,
       include: {
         owner: { select: { id: true, name: true, email: true } },
         leadSource: { select: { id: true, name: true, slug: true } },
@@ -263,9 +300,10 @@ export class LeadService {
 
   async updateStatus(id: string, workspaceId: string, status: string) {
     const normalizedStatus = normalizeLeadStageId(status) ?? status
+    const nextBoardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
     const lead = await prisma.lead.update({
       where: { id, workspaceId },
-      data: { status: normalizedStatus },
+      data: { status: normalizedStatus, boardOrder: nextBoardOrder },
     })
 
     logger.info({
@@ -305,7 +343,7 @@ export class LeadService {
           select: { id: true }
         }
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
     })
 
     const mappedLeads = leads.map(l => ({
@@ -339,7 +377,7 @@ export class LeadService {
         owner: { select: { id: true, name: true, avatarUrl: true } },
         leadSource: { select: { id: true, name: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
     })
 
     const normalizedLeads = leads.map((lead) => mapLeadStatus(lead))

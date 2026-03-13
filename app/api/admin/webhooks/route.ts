@@ -5,6 +5,94 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { forbidden, jsonSuccess } from "@/lib/server/responses"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
+import {
+  isSensitiveKey,
+  sanitizeSensitiveJson,
+  type RedactableJsonValue,
+} from "@/lib/shared/redaction"
+
+const REDACTED_VALUE = "[REDACTED]"
+const MAX_REDACTION_DEPTH = 6
+
+function tryParseStructuredJson(value: string): RedactableJsonValue | null {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  const looksStructured =
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+
+  if (!looksStructured) {
+    return null
+  }
+
+  try {
+    return JSON.parse(trimmed) as RedactableJsonValue
+  } catch {
+    return null
+  }
+}
+
+function getNamedValueKey(
+  record: Record<string, RedactableJsonValue>
+): string | null {
+  for (const key of ["name", "key", "header", "field"]) {
+    const value = record[key]
+    if (typeof value === "string" && value.trim()) {
+      return value
+    }
+  }
+
+  return null
+}
+
+function normalizeSensitiveValue(
+  value: RedactableJsonValue,
+  depth = 0
+): RedactableJsonValue {
+  if (depth > MAX_REDACTION_DEPTH) {
+    return "[depth-limited]"
+  }
+
+  if (typeof value === "string") {
+    const parsed = tryParseStructuredJson(value)
+    return parsed === null ? value : normalizeSensitiveValue(parsed, depth + 1)
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((entry) => normalizeSensitiveValue(entry, depth + 1))
+  }
+
+  if (value && typeof value === "object") {
+    const record = value as Record<string, RedactableJsonValue>
+    const headerLikeKey = getNamedValueKey(record)
+    const nextRecord: Record<string, RedactableJsonValue> = {}
+
+    for (const [key, child] of Object.entries(record)) {
+      if (isSensitiveKey(key)) {
+        nextRecord[key] = REDACTED_VALUE
+        continue
+      }
+
+      if (
+        headerLikeKey &&
+        isSensitiveKey(headerLikeKey) &&
+        (key === "value" || key === "values")
+      ) {
+        nextRecord[key] = REDACTED_VALUE
+        continue
+      }
+
+      nextRecord[key] = normalizeSensitiveValue(child, depth + 1)
+    }
+
+    return nextRecord
+  }
+
+  return value
+}
 
 function normalizeWebhookStatusFilter(status: string | null): string[] | null {
   if (!status || status === "all") return null
@@ -51,7 +139,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ]
   }
 
-  const [total, logs] = await prisma.$transaction([
+  const [total, rawLogs] = await prisma.$transaction([
     prisma.webhookLog.count({ where }),
     prisma.webhookLog.findMany({
       where,
@@ -60,6 +148,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       skip: offset,
     }),
   ])
+
+  const logs = rawLogs.map((log) => ({
+    ...log,
+    metadata: log.metadata
+      ? sanitizeSensitiveJson(normalizeSensitiveValue(log.metadata as RedactableJsonValue), {
+          maxStringLength: 400,
+          maxArrayLength: 25,
+        })
+      : null,
+  }))
 
   return jsonSuccess({ logs, total })
 })

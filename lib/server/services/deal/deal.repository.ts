@@ -70,6 +70,21 @@ export async function findStage(id: string, pipelineId: string) {
   })
 }
 
+export async function findMaxBoardOrderForStage(workspaceId: string, stageId: string) {
+  const result = await prisma.deal.aggregate({
+    where: {
+      workspaceId,
+      stageId,
+      deletedAt: null,
+    },
+    _max: {
+      boardOrder: true,
+    },
+  })
+
+  return result._max.boardOrder ?? -1
+}
+
 export async function findStages(pipelineId: string) {
   return prisma.stage.findMany({
     where: { pipelineId, deletedAt: null },
@@ -137,7 +152,7 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
       program: { select: { id: true, name: true, degree: true } },
       _count: { select: { tasks: { where: { isDone: false } } } },
     },
-    orderBy: [{ stageChangedAt: "desc" }, { id: "desc" }],
+    orderBy: [{ boardOrder: "asc" }, { stageChangedAt: "desc" }, { id: "desc" }],
     take: limit + 1,
   })
 }

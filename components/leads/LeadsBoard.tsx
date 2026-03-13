@@ -52,6 +52,7 @@ import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
+import { escapeCsvCell } from '@/lib/shared/csv'
 
 interface Lead {
   id: string
@@ -89,8 +90,20 @@ interface LeadColumn {
   leads: Lead[]
 }
 
-function escapeCsvValue(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`
+interface LeadBoardOrderUpdate {
+  id: string
+  boardOrder: number
+}
+
+async function persistLeadOrderUpdates(updates: LeadBoardOrderUpdate[]) {
+  await Promise.all(
+    updates.map((update) =>
+      api.request(`/api/leads/${update.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ boardOrder: update.boardOrder }),
+      })
+    )
+  )
 }
 
 const DroppableColumnBody = ({ column, children }: { column: LeadColumn; children: React.ReactNode }) => {
@@ -436,6 +449,34 @@ const LeadsBoardInner = () => {
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
       restoreSnapshotWithReorder()
+      const snapshot = dragColumnsSnapshotRef.current
+      const sourceColumn = snapshot?.find((column) => column.id === sourceColumnId)
+      if (!snapshot || !sourceColumn) {
+        cleanupDragState()
+        return
+      }
+
+      const activeIndex = sourceColumn.leads.findIndex((lead) => lead.id === activeId)
+      const overIndex = overId
+        ? sourceColumn.leads.findIndex((lead) => lead.id === overId)
+        : -1
+
+      if (activeIndex >= 0 && overIndex >= 0 && activeIndex !== overIndex) {
+        const reorderedLeads = arrayMove(sourceColumn.leads, activeIndex, overIndex)
+        try {
+          await persistLeadOrderUpdates(
+            reorderedLeads.map((lead, index) => ({
+              id: lead.id,
+              boardOrder: index,
+            }))
+          )
+          await fetchBoard()
+        } catch (err) {
+          console.error('[LeadsBoard] Lid tartibini saqlashda xatolik:', err)
+          await fetchBoard()
+          toast.error("Lid tartibini saqlab bo'lmadi")
+        }
+      }
     } else if (sourceColumnId) {
       restoreDragSnapshot()
     }
@@ -466,7 +507,7 @@ const LeadsBoardInner = () => {
       ['ID', 'Bosqich', 'Sarlavha', 'F.I.O', 'Telefon', 'Email', "Mas'ul", 'Yaratilgan'],
       ...rows,
     ]
-      .map((row) => row.map((cell) => escapeCsvValue(String(cell))).join(','))
+      .map((row) => row.map((cell) => escapeCsvCell(cell)).join(','))
       .join('\n')
 
     const blob = new Blob([csvRows], { type: 'text/csv;charset=utf-8;' })

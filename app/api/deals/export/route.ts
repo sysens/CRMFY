@@ -7,6 +7,7 @@ import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
 import { Prisma } from "@prisma/client"
 import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
+import { escapeCsvCell } from "@/lib/shared/csv"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -232,7 +233,7 @@ export async function GET(req: NextRequest) {
                 d.owner?.name || d.owner?.email || "",
                 d.createdAt.toISOString(),
               ]
-              return row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+              return row.map((cell) => escapeCsvCell(cell)).join(",")
             })
             .join("\n") + "\n"
 

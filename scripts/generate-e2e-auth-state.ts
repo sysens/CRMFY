@@ -1,13 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { loadEnvConfig } from "@next/env"
-import { addMilliseconds } from "date-fns"
+import { PrismaClient } from "@prisma/client"
 
 loadEnvConfig(process.cwd())
 
 function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public"
+  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public"
   const resolved = new URL(baseUrl || fallbackUrl)
   resolved.searchParams.set("schema", "e2e")
   return resolved.toString()
@@ -15,6 +16,9 @@ function buildE2EDatabaseUrl(baseUrl?: string): string {
 
 const DEFAULT_OUTPUT_PATH = process.env.E2E_AUTH_STATE_PATH?.trim() || "e2e/.auth/user.json"
 const DEFAULT_APP_URL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000"
+const E2E_SESSION_IP_ADDRESS = "127.0.0.1"
+const E2E_SESSION_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
 process.env.DATABASE_URL =
   process.env.E2E_DATABASE_URL || buildE2EDatabaseUrl(process.env.DATABASE_URL)
@@ -62,20 +66,51 @@ export async function generateE2EAuthState(
     { CSRF_TOKEN_NAME, generateCsrfToken },
     { SESSION_COOKIE_NAME },
     { ensureAdminFixture },
-    { prisma },
+    { createRedisSession, deleteAllUserSessions, deleteAllUserRefreshTokens },
+    { disconnectRedisClient },
   ] = await Promise.all([
     import("@/lib/server/csrf"),
     import("@/lib/server/auth/cookies"),
     import("@/scripts/lib/create-admin-fixture"),
-    import("@/lib/server/db"),
+    import("@/lib/server/auth/redis-session"),
+    import("@/lib/server/redis/client"),
   ])
+
+  const prisma = new PrismaClient({
+    datasourceUrl: process.env.DIRECT_URL || process.env.DATABASE_URL,
+  })
 
   const outputPath = options.outputPath?.trim() || DEFAULT_OUTPUT_PATH
   const defaultAppUrl = options.appUrl?.trim() || DEFAULT_APP_URL
 
   try {
     const fixture = await ensureAdminFixture()
-    const expiresAt = addMilliseconds(new Date(), 24 * 60 * 60 * 1000)
+    const user = await prisma.user.findUnique({
+      where: { id: fixture.userId },
+      include: {
+        memberships: {
+          where: { workspaceId: fixture.workspaceId },
+          include: {
+            workspace: true,
+            customRole: {
+              select: { id: true, name: true },
+            },
+          },
+          take: 1,
+        },
+      },
+    })
+
+    if (!user) {
+      throw new Error(`E2E auth bootstrap user not found: ${fixture.userId}`)
+    }
+
+    const membership = user.memberships[0] ?? null
+    if (!membership) {
+      throw new Error(`E2E auth bootstrap membership not found: ${fixture.workspaceId}`)
+    }
+
+    const workspace = membership.workspace
 
     await prisma.session.deleteMany({
       where: {
@@ -84,22 +119,45 @@ export async function generateE2EAuthState(
       },
     })
 
-    const sessionRecord = await prisma.session.create({
-      data: {
-        userId: fixture.userId,
-        workspaceId: fixture.workspaceId,
-        expiresAt,
-        ipAddress: "unknown",
-        userAgent: "unknown",
+    await deleteAllUserSessions(fixture.userId)
+    await deleteAllUserRefreshTokens(fixture.userId)
+
+    const sessionRecord = await createRedisSession(
+      fixture.userId,
+      fixture.workspaceId,
+      {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        avatarUrl: user.avatarUrl,
+        isAdmin: user.isAdmin,
+        createdAt: user.createdAt.toISOString(),
       },
-    })
+      {
+        id: workspace.id,
+        name: workspace.name,
+        hasBranches: workspace.hasBranches,
+        autoAssignLeads: workspace.autoAssignLeads,
+        createdAt: workspace.createdAt.toISOString(),
+      },
+      {
+        workspaceId: membership.workspaceId,
+        userId: membership.userId,
+        role: membership.role,
+        branchId: membership.branchId,
+        customRoleId: membership.customRoleId,
+        customRoleName: membership.customRole?.name ?? null,
+      },
+      E2E_SESSION_IP_ADDRESS,
+      E2E_SESSION_USER_AGENT
+    )
     const csrfToken = generateCsrfToken()
 
     const appUrl = new URL(defaultAppUrl)
     const secure = shouldUseSecureE2ECookies(appUrl)
     const cookieDomain = appUrl.hostname
     const cookiePath = "/"
-    const cookieExpiresAt = Math.floor(sessionRecord.expiresAt.getTime() / 1000)
+    const cookieExpiresAt = Math.floor(new Date(sessionRecord.expiresAt).getTime() / 1000)
 
     const storageState: PlaywrightStorageState = {
       cookies: [
@@ -133,6 +191,7 @@ export async function generateE2EAuthState(
     return storageState
   } finally {
     await prisma.$disconnect()
+    await disconnectRedisClient()
   }
 }
 
@@ -140,6 +199,18 @@ async function main(): Promise<void> {
   await generateE2EAuthState()
 }
 
-if (import.meta.main) {
-  await main()
+function isExecutedDirectly(): boolean {
+  const entryPath = process.argv[1]
+  if (!entryPath) {
+    return false
+  }
+
+  return pathToFileURL(path.resolve(entryPath)).href === import.meta.url
+}
+
+if (isExecutedDirectly()) {
+  void main().catch((error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  })
 }

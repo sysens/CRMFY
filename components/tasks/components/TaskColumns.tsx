@@ -201,6 +201,23 @@ export function buildColumnOrderUpdates(columnId: TaskBucket, tasks: Task[]): Ta
   })
 }
 
+async function persistTaskOrderUpdates(updates: TaskOrderUpdate[]) {
+  const responses = await Promise.all(
+    updates.map((update) =>
+      fetchWithCsrf(`/api/tasks/${update.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dueAt: update.dueAt }),
+      })
+    )
+  )
+
+  const failedResponse = responses.find((response) => !response.ok)
+  if (failedResponse) {
+    throw new Error(`Task reorder failed with status ${failedResponse.status}`)
+  }
+}
+
 export function TaskColumns({
   columns,
   setColumns,
@@ -259,15 +276,7 @@ export function TaskColumns({
 
         try {
           const updates = buildColumnOrderUpdates(activeColumnId as TaskBucket, reorderedTasks)
-          await Promise.all(
-            updates.map((update) =>
-              fetchWithCsrf(`/api/tasks/${update.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ dueAt: update.dueAt }),
-              })
-            )
-          )
+          await persistTaskOrderUpdates(updates)
           await onLoadColumns()
         } catch (err) {
           logger.error('Vazifa tartibini saqlashda xatolik', err, { columnId: activeColumnId })
@@ -275,43 +284,45 @@ export function TaskColumns({
         }
       }
     } else {
-      setColumns((prev) => {
-        const sourceIndex = prev.findIndex((c) => c.id === activeColumnId)
-        const targetIndex = prev.findIndex((c) => c.id === overColumnId)
-        if (sourceIndex === -1 || targetIndex === -1) return prev
-        
-        const sourceTasks = prev[sourceIndex].tasks
-        const moving = sourceTasks.find((t) => t.id === activeId)
-        if (!moving) return prev
-        
-        const targetTasks = prev[targetIndex].tasks
-        const overIndex = targetTasks.findIndex((t) => t.id === overId)
-        const insertAt = overIndex >= 0 ? overIndex : targetTasks.length
+      const sourceColumn = columns.find((column) => column.id === activeColumnId)
+      const targetColumn = columns.find((column) => column.id === overColumnId)
+      const movingTask = sourceColumn?.tasks.find((task) => task.id === activeId) ?? null
 
-        const newSource = sourceTasks.filter((t) => t.id !== activeId)
-        const newTarget = [...targetTasks]
-        newTarget.splice(insertAt, 0, moving)
+      if (!sourceColumn || !targetColumn || !movingTask) {
+        setActiveTask(null)
+        return
+      }
 
-        const newCols = [...prev]
-        newCols[sourceIndex] = { ...prev[sourceIndex], tasks: newSource }
-        newCols[targetIndex] = { ...prev[targetIndex], tasks: newTarget }
-        return newCols
-      })
+      const sourceTasks = sourceColumn.tasks.filter((task) => task.id !== activeId)
+      const targetTasks = [...targetColumn.tasks]
+      const targetIndex = targetTasks.findIndex((task) => task.id === overId)
+      const insertAt = targetIndex >= 0 ? targetIndex : targetTasks.length
+      targetTasks.splice(insertAt, 0, movingTask)
 
-      const task = tasksById.get(activeId)
-      if (task) {
-        try {
-          const nextDueAt = bucketDueAt(overColumnId as TaskBucket, task.dueAt)
-          await fetchWithCsrf(`/api/tasks/${task.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dueAt: nextDueAt.toISOString() }),
-          })
-          await onLoadColumns()
-        } catch (err) {
-          logger.error('Vazifa sanasini yangilashda xatolik', err, { taskId: activeId, targetBucket: overColumnId })
-          await onLoadColumns()
-        }
+      setColumns((prev) =>
+        prev.map((column) => {
+          if (column.id === activeColumnId) {
+            return { ...column, tasks: sourceTasks }
+          }
+          if (column.id === overColumnId) {
+            return { ...column, tasks: targetTasks }
+          }
+          return column
+        })
+      )
+
+      try {
+        const sourceUpdates = buildColumnOrderUpdates(activeColumnId as TaskBucket, sourceTasks)
+        const targetUpdates = buildColumnOrderUpdates(overColumnId as TaskBucket, targetTasks)
+        await persistTaskOrderUpdates([...sourceUpdates, ...targetUpdates])
+        await onLoadColumns()
+      } catch (err) {
+        logger.error('Vazifa ustunini o‘zgartirishda xatolik', err, {
+          taskId: activeId,
+          sourceBucket: activeColumnId,
+          targetBucket: overColumnId,
+        })
+        await onLoadColumns()
       }
     }
 

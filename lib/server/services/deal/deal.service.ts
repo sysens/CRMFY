@@ -69,9 +69,12 @@ export class DealService {
     const stageType = (stage as { stageType?: string }).stageType ?? null
     const stageName = (stage as { name?: string }).name ?? null
     const initialStatus = getEffectiveDealStatus(stageType, stageName)
+    const nextBoardOrder = (await repo.findMaxBoardOrderForStage(workspaceId, data.stageId)) + 1
+
     const createData: Prisma.DealUncheckedCreateInput = {
       ...data,
       workspaceId,
+      boardOrder: nextBoardOrder,
       status: initialStatus,
       ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     }
@@ -136,7 +139,7 @@ export class DealService {
     return deal
   }
 
-  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, _position?: number) {
+  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, position?: number) {
     const deal = await this.findById(id, workspaceId)
 
     if (!deal) {
@@ -160,9 +163,15 @@ export class DealService {
         : undefined
     const statusChanged = !currentStatus || currentStatus !== targetStatus
 
+    const nextBoardOrder =
+      typeof position === "number" && Number.isInteger(position) && position >= 0
+        ? position
+        : (await repo.findMaxBoardOrderForStage(workspaceId, stageId)) + 1
+
     const updateData: Prisma.DealUncheckedUpdateInput = {
       stageId,
       stageChangedAt: new Date(),
+      boardOrder: nextBoardOrder,
     }
 
     if (statusChanged) {

@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client"
+import { Prisma, Role } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -86,7 +86,10 @@ export async function POST(req: NextRequest) {
     user = result.user
     workspace = result.workspace
     membership = result.membership
-  } catch {
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "User already exists" }, { status: 409 })
+    }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 

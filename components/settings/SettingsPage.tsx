@@ -1,6 +1,7 @@
 'use client'
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { 
   Building2, 
   GitFork, 
@@ -128,17 +129,19 @@ const ALLOWED_TABS: TabType[] = [
   'others',
 ]
 
-function getInitialTab(): TabType {
-  if (typeof window === 'undefined') {
-    return 'workspace'
+function resolveTab(value: string | null | undefined): TabType | null {
+  if (!value) {
+    return null
   }
 
-  const tab = new URLSearchParams(window.location.search).get('tab')
-  return tab && ALLOWED_TABS.includes(tab as TabType) ? (tab as TabType) : 'workspace'
+  return ALLOWED_TABS.includes(value as TabType) ? (value as TabType) : null
 }
 
 const SettingsPage = () => {
-  const [activeTab, setActiveTab] = useState<TabType>(getInitialTab)
+  const router = useRouter()
+  const pathname = usePathname() ?? '/settings'
+  const searchParams = useSearchParams()
+  const [activeTab, setActiveTab] = useState<TabType>('workspace')
   const [hasBranches, setHasBranches] = useState<boolean | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
@@ -146,10 +149,12 @@ const SettingsPage = () => {
   const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
+  const [permissionsError, setPermissionsError] = useState<string | null>(null)
 
   const loadBootstrap = useCallback(async () => {
     setLoading(true)
     setBootstrapError(null)
+    setPermissionsError(null)
 
     const [workspaceResult, meResult, permissionsResult] = await Promise.allSettled([
       fetchBootstrapJson<BootstrapWorkspaceResponse>('/api/settings/workspace'),
@@ -188,7 +193,7 @@ const SettingsPage = () => {
       setPermissions({})
     } else {
       setPermissions({})
-      setBootstrapError("Ruxsatlarni yuklab bo'lmadi. Qayta urinib ko'ring.")
+      setPermissionsError("Ruxsatlarni yuklab bo'lmadi. Bo'limlar ko'rsatiladi, lekin ayrim amallar ichki API tekshiruvlarida rad etilishi mumkin.")
     }
 
     setLoading(false)
@@ -204,9 +209,12 @@ const SettingsPage = () => {
     }
   }, [loadBootstrap])
 
+  const requestedTab = resolveTab(searchParams?.get('tab'))
+  const selectedTab = requestedTab ?? activeTab
+
   const isAdmin = systemRole === 'admin'
   const can = (resource: string, action: string = 'view') =>
-    isAdmin || !!permissions?.[resource]?.[action]
+    isAdmin || permissionsError !== null || !!permissions?.[resource]?.[action]
 
   const tabs = useMemo(() => [
     { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
@@ -226,8 +234,8 @@ const SettingsPage = () => {
 
   const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
   const effectiveActiveTab: TabType = visibleTabs.length
-    ? (visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : (visibleTabs[0].id as TabType))
-    : activeTab
+    ? (visibleTabs.some((tab) => tab.id === selectedTab) ? selectedTab : (visibleTabs[0].id as TabType))
+    : selectedTab
 
   if (loading) return <SettingsPageSkeleton />
 
@@ -326,6 +334,21 @@ const SettingsPage = () => {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 pb-8">
+      {permissionsError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
+          <CardContent className="flex items-center justify-between gap-3 p-4">
+            <p className="text-sm text-amber-700 dark:text-amber-300">{permissionsError}</p>
+            <button
+              type="button"
+              onClick={() => void loadBootstrap()}
+              className="inline-flex items-center rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground ring-1 ring-border transition-colors hover:bg-muted"
+            >
+              Qayta urinish
+            </button>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card className="gap-0 rounded-xl border-border bg-card shadow-sm">
         <CardHeader className="border-b border-border/60">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
@@ -349,7 +372,14 @@ const SettingsPage = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as TabType)}
+                  onClick={() => {
+                    const nextTab = tab.id as TabType
+                    setActiveTab(nextTab)
+                    const params = new URLSearchParams(searchParams?.toString() ?? '')
+                    params.set('tab', nextTab)
+                    const query = params.toString()
+                    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+                  }}
                   className={cn(
                     "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",
                     isActive 

@@ -3,10 +3,6 @@ import { getAuth } from '@/lib/server/auth'
 import { openApiSpec } from '@/lib/swagger/openapi-spec'
 
 function canAccessApiDocs(auth: Awaited<ReturnType<typeof getAuth>>): boolean {
-  if (process.env.NODE_ENV !== 'production') {
-    return true
-  }
-
   if (!auth || !auth.workspace || !auth.membership) {
     return false
   }
@@ -21,7 +17,7 @@ function canAccessApiDocs(auth: Awaited<ReturnType<typeof getAuth>>): boolean {
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req, { applyWorkspaceScope: false })
   if (!canAccessApiDocs(auth)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json({ error: auth ? 'Forbidden' : 'Unauthorized' }, { status: auth ? 403 : 401 })
   }
 
   return NextResponse.json(openApiSpec, {

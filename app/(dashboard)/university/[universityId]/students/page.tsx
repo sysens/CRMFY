@@ -39,7 +39,7 @@ export default function UniversityStudentsPage() {
     setApplicationsError(null)
 
     try {
-      const [universityResponse, applicationsResponse] = await Promise.all([
+      const [universityResult, applicationsResult] = await Promise.allSettled([
         fetch(`/api/universities/${universityId}`, {
           credentials: 'include',
           cache: 'no-store',
@@ -52,22 +52,42 @@ export default function UniversityStudentsPage() {
           }
         ),
       ])
-      const [universityBody, applicationsBody] = await Promise.all([
-        universityResponse.json().catch(() => ({})),
-        applicationsResponse.json().catch(() => ({})),
-      ])
 
       if (requestId !== requestIdRef.current) {
         return
       }
 
+      if (universityResult.status === 'rejected') {
+        throw new Error("Universitet ma'lumotlarini yuklab bo'lmadi")
+      }
+
+      const universityResponse = universityResult.value
+      const universityBody = await universityResponse.json().catch(() => ({})) as {
+        error?: string
+        university?: University | null
+      }
+
       if (!universityResponse.ok) {
-        throw new Error(
-          universityBody.error || "Universitet ma'lumotlarini yuklab bo'lmadi"
-        )
+        throw new Error(universityBody.error || "Universitet ma'lumotlarini yuklab bo'lmadi")
       }
 
       setUniversity(universityBody.university ?? null)
+
+      if (applicationsResult.status === 'rejected') {
+        setApplications([])
+        setTotalApplications(0)
+        setTotalPages(1)
+        setApplicationsError("Arizalarni yuklab bo'lmadi")
+        return
+      }
+
+      const applicationsResponse = applicationsResult.value
+      const applicationsBody = await applicationsResponse.json().catch(() => ({})) as {
+        error?: string
+        applications?: ApplicationTableRow[]
+        total?: number
+        totalPages?: number
+      }
 
       if (applicationsResponse.status === 403) {
         setApplications([])
@@ -91,8 +111,10 @@ export default function UniversityStudentsPage() {
       if (requestId !== requestIdRef.current) {
         return
       }
-      setUniversity(null)
       setApplications([])
+      setTotalApplications(0)
+      setTotalPages(1)
+      setUniversity(null)
       setError(
         fetchError instanceof Error
           ? fetchError.message

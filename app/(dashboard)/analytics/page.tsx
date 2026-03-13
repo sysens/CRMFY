@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { escapeCsvCell } from "@/lib/shared/csv"
 
 interface RoiDataItem {
   source: string
@@ -121,12 +122,6 @@ function formatUsd(value: number): string {
   return usdFormatter.format(Number.isFinite(value) ? value : 0)
 }
 
-function escapeCsvValue(value: number | string | null): string {
-  if (value === null) return '""'
-  const normalized = String(value).replace(/"/g, '""')
-  return `"${normalized}"`
-}
-
 function StageTooltip({
   active,
   payload,
@@ -158,6 +153,7 @@ function StageTooltip({
 }
 
 export default function AnalyticsPage() {
+  const userTimeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", [])
   const {
     data: roiResponse,
     isLoading: roiLoading,
@@ -184,7 +180,7 @@ export default function AnalyticsPage() {
     isValidating: heatmapValidating,
     error: heatmapError,
     mutate: refreshHeatmap,
-  } = useSWR<HeatmapDataItem[], AnalyticsFetchError>("/api/analytics/activity-heatmap", fetchHeatmap, {
+  } = useSWR<HeatmapDataItem[], AnalyticsFetchError>(`/api/analytics/activity-heatmap?timeZone=${encodeURIComponent(userTimeZone)}`, fetchHeatmap, {
     revalidateOnFocus: false,
   })
 
@@ -241,7 +237,7 @@ export default function AnalyticsPage() {
       ...heatmapData.map((item) => ['Faollik', `${WEEKDAYS[item.day] ?? item.day} ${item.hour}:00`, item.count, null]),
     ]
 
-    const csv = rows.map((row) => row.map((cell) => escapeCsvValue(cell)).join(',')).join('\n')
+    const csv = rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')

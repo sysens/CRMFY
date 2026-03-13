@@ -14,7 +14,7 @@ async function runCommand(command: string[]): Promise<number> {
 const playwrightArgs = process.argv.slice(2)
 
 function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/crmfy?schema=public"
+  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public"
   const resolved = new URL(baseUrl || fallbackUrl)
   resolved.searchParams.set("schema", "e2e")
   return resolved.toString()
