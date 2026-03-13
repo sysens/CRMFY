@@ -104,7 +104,9 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: [/.*\.setup\.ts/, /.*auth\.spec\.ts/],
+      testIgnore: isSmokeRun
+        ? [/.*\.setup\.ts/]
+        : [/.*\.setup\.ts/, /.*auth\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         ...(isSmokeRun ? {} : { storageState: 'e2e/.auth/user.json' }),
