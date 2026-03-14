@@ -67,30 +67,29 @@ ENV PORT=3000
 
 WORKDIR /app
 
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
-COPY --from=builder /app/next.config.ts ./next.config.ts
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/scripts/validate-runtime-env.ts ./scripts/validate-runtime-env.ts
-COPY --from=builder /app/scripts/run-worker.ts ./scripts/run-worker.ts
-COPY --from=builder /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-service.ts
-COPY --from=builder /app/workers ./workers
-COPY --from=builder /app/lib ./lib
-COPY --from=builder /app/tsconfig.json ./tsconfig.json
+COPY --from=builder --chown=bun:bun /app/package.json ./package.json
+COPY --from=builder --chown=bun:bun /app/prisma.config.ts ./prisma.config.ts
+COPY --from=builder --chown=bun:bun /app/next.config.ts ./next.config.ts
+COPY --from=builder --chown=bun:bun /app/public ./public
+COPY --from=builder --chown=bun:bun /app/.next ./.next
+COPY --from=builder --chown=bun:bun /app/prisma ./prisma
+COPY --from=builder --chown=bun:bun /app/scripts/validate-runtime-env.ts ./scripts/validate-runtime-env.ts
+COPY --from=builder --chown=bun:bun /app/scripts/run-worker.ts ./scripts/run-worker.ts
+COPY --from=builder --chown=bun:bun /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-service.ts
+COPY --from=builder --chown=bun:bun /app/workers ./workers
+COPY --from=builder --chown=bun:bun /app/lib ./lib
+COPY --from=builder --chown=bun:bun /app/tsconfig.json ./tsconfig.json
 # Turbopack server output emits .next/node_modules symlinks against the builder
 # dependency graph. Reusing the exact builder node_modules layout avoids broken
 # instrumentation/runtime externals in production containers.
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/telegram-service/dist ./telegram-service/dist
-COPY --from=prod-deps /app/telegram-service/node_modules ./telegram-service/node_modules
+COPY --from=builder --chown=bun:bun /app/node_modules ./node_modules
+COPY --from=builder --chown=bun:bun /app/telegram-service/dist ./telegram-service/dist
+COPY --from=prod-deps --chown=bun:bun /app/telegram-service/node_modules ./telegram-service/node_modules
 
 RUN find /app/lib -type d \( -name "__tests__" -o -name "__mocks__" \) -prune -exec rm -rf {} + \
     && find /app/lib -type f \( -name "*.test.*" -o -name "*.spec.*" \) -delete \
     && find /app/telegram-service/dist -type f \( -name "*.test.*" -o -name "*.spec.*" \) -delete
 
-RUN chown -R bun:bun /app
 USER bun
 
 EXPOSE 3000

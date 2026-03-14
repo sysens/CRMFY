@@ -105,7 +105,8 @@ export function parseDurationYears(value: string): number {
     return 4
   }
 
-  return Math.min(10, Math.max(1, Math.trunc(parsed)))
+  const clampedValue = Math.min(10, Math.max(0.5, parsed))
+  return Number(clampedValue.toFixed(1))
 }
 
 export function parseTuitionFee(value: string): number | null {

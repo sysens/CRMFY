@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
+import Script from 'next/script'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -40,13 +42,24 @@ export const viewport: Viewport = {
   initialScale: 1,
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined
+
   return (
     <html lang="uz" suppressHydrationWarning>
+      <head>
+        {nonce ? (
+          <Script
+            id="webpack-nonce"
+            nonce={nonce}
+            strategy="beforeInteractive"
+          >{`window.__webpack_nonce__ = ${JSON.stringify(nonce)};`}</Script>
+        ) : null}
+      </head>
       <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased">
         <NewRelicBrowserAgent />
         <ThemeProvider

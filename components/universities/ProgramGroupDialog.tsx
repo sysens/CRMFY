@@ -80,7 +80,11 @@ function createFormState(
     degrees: normalizeDegreeSelection(base.degrees, fallbackDegreeName),
     language: joinProgramLanguages(splitProgramLanguages(base.language)),
     languageValues: splitProgramLanguages(base.language),
-    durationYearsInput: String(base.durationYears || 4),
+    durationYearsInput: String(
+      typeof base.durationYears === 'number' && Number.isFinite(base.durationYears)
+        ? base.durationYears
+        : 4
+    ),
     tuitionFeeInput: base.tuitionFee === null ? '' : String(base.tuitionFee),
   }
 }
@@ -325,7 +329,7 @@ function ProgramGroupDialogContent({
                         placeholder="4"
                       />
                       <p className="text-xs text-muted-foreground">
-                        Nuqta va vergul kiritish mumkin. Saqlashda qiymat butun yilga normalizatsiya qilinadi.
+                        Nuqta va vergul kiritish mumkin. Masalan: 1.5 yoki 4.5.
                       </p>
                     </div>
                     <div className="space-y-2">

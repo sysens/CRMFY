@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { RefreshCw, Search } from 'lucide-react'
 import { toast } from 'sonner'
@@ -55,6 +55,19 @@ export default function UniversitiesPage() {
       ),
     [search, universities]
   )
+
+  useEffect(() => {
+    if (!editingUniversityId) {
+      return
+    }
+
+    const nextEditingUniversity =
+      universities.find((university) => university.id === editingUniversityId) ?? null
+
+    if (nextEditingUniversity) {
+      setEditingUniversity(nextEditingUniversity)
+    }
+  }, [editingUniversityId, universities])
 
   const handleUniversityClick = useCallback(
     (universityId: string) => {

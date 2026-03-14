@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { api, ApiError } from '@/lib/client/api'
+import { sileo } from 'sileo'
 import { toast } from 'sonner'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -11,7 +12,6 @@ import type {
   FacultyPayload,
   ProgramGroupPayload,
   ProgramGroupUpdatePayload,
-  ProgramPayload,
   ProgramDegreeOption,
   University,
   UniversityCustomFieldDefinition,
@@ -345,79 +345,6 @@ export function useUniversities() {
     [confirmAsync, refreshUniversityById]
   )
 
-  const handleAddProgram = useCallback(
-    async (universityId: string, payload: ProgramPayload) => {
-      try {
-        await api.request(`/api/universities/${universityId}/programs`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        })
-        setError(null)
-        await refreshUniversityById(universityId)
-        toast.success("Dastur qo'shildi")
-        return true
-      } catch (error) {
-        const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
-        setError(message)
-        toast.error(message)
-        return false
-      }
-    },
-    [refreshUniversityById]
-  )
-
-  const handleUpdateProgram = useCallback(
-    async (universityId: string, programId: string, payload: ProgramPayload) => {
-      try {
-        await api.request(`/api/universities/${universityId}/programs/${programId}`, {
-          method: 'PATCH',
-          body: JSON.stringify(payload),
-        })
-        setError(null)
-        await refreshUniversityById(universityId)
-        toast.success('Dastur yangilandi')
-        return true
-      } catch (error) {
-        const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
-        setError(message)
-        toast.error(message)
-        return false
-      }
-    },
-    [refreshUniversityById]
-  )
-
-  const handleDeleteProgram = useCallback(
-    async (universityId: string, programId: string) => {
-      const confirmed = await confirmAsync({
-        title: "Dasturni o'chirish",
-        message: "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi.",
-        confirmLabel: "O'chirish",
-        cancelLabel: "Bekor qilish",
-        variant: "destructive",
-      })
-      if (!confirmed) {
-        return false
-      }
-
-      try {
-        await api.request(`/api/universities/${universityId}/programs/${programId}`, {
-          method: 'DELETE',
-        })
-        setError(null)
-        await refreshUniversityById(universityId)
-        toast.success("Dastur o'chirildi")
-        return true
-      } catch (error) {
-        const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
-        setError(message)
-        toast.error(message)
-        return false
-      }
-    },
-    [confirmAsync, refreshUniversityById]
-  )
-
   const handleCreateProgramGroup = useCallback(
     async (universityId: string, payload: ProgramGroupPayload) => {
       try {
@@ -427,12 +354,12 @@ export function useUniversities() {
         })
         setError(null)
         await refreshUniversityById(universityId)
-        toast.success("Dastur qo'shildi")
+        sileo.success({ title: "Dastur qo'shildi" })
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
         setError(message)
-        toast.error(message)
+        sileo.error({ title: message })
         return false
       }
     },
@@ -455,12 +382,12 @@ export function useUniversities() {
         )
         setError(null)
         await refreshUniversityById(universityId)
-        toast.success('Dastur yangilandi')
+        sileo.success({ title: 'Dastur yangilandi' })
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
         setError(message)
-        toast.error(message)
+        sileo.error({ title: message })
         return false
       }
     },
@@ -494,12 +421,12 @@ export function useUniversities() {
         )
         setError(null)
         await refreshUniversityById(universityId)
-        toast.success("Dastur o'chirildi")
+        sileo.success({ title: "Dastur o'chirildi" })
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
         setError(message)
-        toast.error(message)
+        sileo.error({ title: message })
         return false
       }
     },
@@ -611,9 +538,6 @@ export function useUniversities() {
     handleCreateProgramDegree,
     handleUpdateProgramDegree,
     handleDeleteProgramDegree,
-    handleAddProgram,
-    handleUpdateProgram,
-    handleDeleteProgram,
     handleCreateProgramGroup,
     handleUpdateProgramGroup,
     handleDeleteProgramGroup,

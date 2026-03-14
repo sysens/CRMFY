@@ -499,7 +499,15 @@ export async function createSession(
     void deleteAllUserRefreshTokens(userId).catch((error: unknown) => {
       logger.warn({ err: error, userId }, "[Session] Failed to invalidate Redis refresh tokens")
     })
-    await prisma.session.deleteMany({ where: { userId } })
+
+    try {
+      await prisma.session.deleteMany({ where: { userId } })
+    } catch (error) {
+      logger.warn(
+        { err: error, userId },
+        "[Session] Failed to invalidate DB sessions, continuing with primary session store"
+      )
+    }
 
     logger.info({ userId }, "[Session Security] Invalidated existing sessions for user")
   }

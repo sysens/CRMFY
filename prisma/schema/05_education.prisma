@@ -132,7 +132,7 @@ model Program {
   name          String
   degree        String
   language      String        @default("Turkish")
-  durationYears Int           @default(4)
+  durationYears Float         @default(4)
   tuitionFee    Int?
   currency      String        @default("USD")
   description   String?

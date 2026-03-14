@@ -169,6 +169,10 @@
   color: var(--muted-foreground);
 }
 
+[data-sileo-viewport] {
+  z-index: 80 !important;
+}
+
 [data-sileo-viewport] [data-sileo-button] {
   color: var(--foreground);
 }

@@ -34,7 +34,7 @@ const programInputSchema = z.object({
   facultyName: z.string().trim().min(2).max(200).optional(),
   degree: z.string().trim().min(1).max(120),
   language: z.string().trim().min(1).max(120).default("Turkish"),
-  durationYears: z.number().int().min(1).max(10).default(4),
+  durationYears: z.number().min(0.5).max(10).default(4),
   tuitionFee: z.number().int().min(0).optional().nullable(),
   currency: z.string().trim().min(1).max(12).default("USD"),
   description: z.string().trim().max(4000).optional().nullable(),

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Check, ChevronsUpDown, Plus } from 'lucide-react'
 
 import { DEFAULT_PROGRAM_LANGUAGE, PROGRAM_LANGUAGE_OPTIONS } from './constants'
@@ -50,33 +50,14 @@ export function ProgramLanguageSelect({
     [value]
   )
 
-  useEffect(() => {
-    setCustomOptions((current) => {
-      const nextValues = [...current]
-      for (const selectedValue of selectedValues) {
-        const normalizedKey = normalizeLanguageKey(selectedValue)
-        const isDefaultOption = PROGRAM_LANGUAGE_OPTIONS.some(
-          (option) => normalizeLanguageKey(option) === normalizedKey
-        )
-        const alreadyPresent = nextValues.some(
-          (option) => normalizeLanguageKey(option) === normalizedKey
-        )
-        if (!isDefaultOption && !alreadyPresent) {
-          nextValues.push(selectedValue)
-        }
-      }
-
-      return normalizeProgramLanguageSelection(nextValues)
-    })
-  }, [selectedValues])
-
   const options = useMemo(
     () =>
       normalizeProgramLanguageSelection([
         ...PROGRAM_LANGUAGE_OPTIONS,
         ...customOptions,
+        ...selectedValues,
       ]),
-    [customOptions]
+    [customOptions, selectedValues]
   )
 
   const allSelected = options.length > 0 && selectedValues.length === options.length

@@ -18,7 +18,6 @@ export type {
   CreateUniversityPayload,
   UpdateUniversityPayload,
   FacultyPayload,
-  ProgramPayload,
 } from './types'
 export type { UniversityTableRow, ApplicationTableRow } from './table-types'
 export { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'

@@ -166,19 +166,6 @@ export interface FacultyPayload {
   name: string
 }
 
-export interface ProgramPayload {
-  name: string
-  facultyId?: string | null
-  degree: string
-  language: string
-  durationYears: number
-  tuitionFee: number | null
-  currency: string
-  description: string | null
-  requirements: string | null
-  isActive: boolean
-}
-
 export interface ProgramGroupPayload {
   name: string
   facultyId: string | null
