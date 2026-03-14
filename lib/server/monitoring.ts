@@ -1,12 +1,13 @@
 import * as Sentry from "@sentry/node"
 import { logger } from "./logger"
+import { getServerSentryDsn, isSentryEnabledForCurrentRuntime } from "@/lib/shared/sentry-runtime"
 
 let sentryInitialized = false
 
 function initSentry() {
   if (sentryInitialized) return
-  const dsn = process.env.SENTRY_DSN
-  if (!dsn) return
+  const dsn = getServerSentryDsn()
+  if (!dsn || !isSentryEnabledForCurrentRuntime()) return
 
   Sentry.init({
     dsn,
@@ -33,11 +34,11 @@ export function captureError(
   context?: Record<string, unknown>,
   level: 'error' | 'warning' | 'info' = 'error'
 ) {
-  const dsn = process.env.SENTRY_DSN
+  const dsn = getServerSentryDsn()
   
   logger.error({ err: error, ...context }, 'Error captured')
 
-  if (!dsn) return
+  if (!dsn || !isSentryEnabledForCurrentRuntime()) return
   initSentry()
 
   Sentry.withScope((scope) => {
@@ -52,11 +53,11 @@ export function captureError(
 }
 
 export function captureMessage(message: string, context?: Record<string, unknown>) {
-  const dsn = process.env.SENTRY_DSN
+  const dsn = getServerSentryDsn()
   
   logger.info({ ...context }, message)
 
-  if (!dsn) return
+  if (!dsn || !isSentryEnabledForCurrentRuntime()) return
   initSentry()
 
   Sentry.withScope((scope) => {
@@ -70,7 +71,7 @@ export function captureMessage(message: string, context?: Record<string, unknown
 }
 
 export function setUser(user: { id: string; email?: string; workspaceId?: string }) {
-  if (!process.env.SENTRY_DSN) return
+  if (!getServerSentryDsn() || !isSentryEnabledForCurrentRuntime()) return
   initSentry()
   
   Sentry.setUser({
@@ -84,12 +85,12 @@ export function setUser(user: { id: string; email?: string; workspaceId?: string
 }
 
 export function clearUser() {
-  if (!process.env.SENTRY_DSN) return
+  if (!getServerSentryDsn() || !isSentryEnabledForCurrentRuntime()) return
   Sentry.setUser(null)
 }
 
 export function startTransaction(name: string, op: string) {
-  if (!process.env.SENTRY_DSN) return null
+  if (!getServerSentryDsn() || !isSentryEnabledForCurrentRuntime()) return null
   initSentry()
   
   return Sentry.startInactiveSpan({ name, op })

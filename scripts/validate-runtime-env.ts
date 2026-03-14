@@ -1,3 +1,5 @@
+import "dotenv/config"
+
 type RuntimeProfile = "web" | "worker" | "migrate" | "whatsapp" | "telegram"
 
 const profile = (process.argv[2] ?? "web") as RuntimeProfile

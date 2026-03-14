@@ -3,42 +3,42 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import {
+  getBrowserSentryDsn,
+  isBrowserReplayEnabled,
+  isSentryEnabledForCurrentRuntime,
+} from "@/lib/shared/sentry-runtime";
 
-Sentry.init({
-  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  tunnel: "/monitoring",
+const sentryEnabled = isSentryEnabledForCurrentRuntime()
+const replayEnabled = isBrowserReplayEnabled()
 
-  // Add optional integrations for additional features
-  integrations: [Sentry.replayIntegration()],
+if (sentryEnabled) {
+  Sentry.init({
+    dsn: getBrowserSentryDsn(),
+    tunnel: "/monitoring",
 
-  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
-  
-  // Disable logs in production
-  enableLogs: process.env.NODE_ENV !== 'production',
+    // Replay injects runtime <style> tags which violate our strict CSP unless explicitly opted in.
+    integrations: replayEnabled ? [Sentry.replayIntegration()] : [],
 
-  // Define how likely Replay events are sampled.
-  replaysSessionSampleRate: 0.01, // 1% in production
-  replaysOnErrorSampleRate: 0.1, // 10% on errors
-
-  // Disable PII in production
-  sendDefaultPii: process.env.NODE_ENV !== 'production',
-  
-  beforeSend(event) {
-    // Filter out monitoring requests
-    if (event.request?.url?.includes('monitoring')) {
-      return null
-    }
-    // Filter out 404 errors
-    if (event.request?.url && event.contexts?.response?.status_code === 404) {
-      return null
-    }
-    // Filter out 405 errors (Next.js Server Actions)
-    if (event.contexts?.response?.status_code === 405) {
-      return null
-    }
-    return event
-  },
-});
+    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
+    enableLogs: process.env.NODE_ENV !== 'production',
+    replaysSessionSampleRate: replayEnabled ? 0.01 : 0,
+    replaysOnErrorSampleRate: replayEnabled ? 0.1 : 0,
+    sendDefaultPii: process.env.NODE_ENV !== 'production',
+    
+    beforeSend(event) {
+      if (event.request?.url?.includes('monitoring')) {
+        return null
+      }
+      if (event.request?.url && event.contexts?.response?.status_code === 404) {
+        return null
+      }
+      if (event.contexts?.response?.status_code === 405) {
+        return null
+      }
+      return event
+    },
+  });
+}
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
