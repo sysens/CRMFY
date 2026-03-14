@@ -1,148 +1,81 @@
 import pino from "pino";
 
 const isDev = process.env.NODE_ENV === "development";
-const isRailway = !!process.env.RAILWAY_ENVIRONMENT || !!process.env.RAILWAY_PROJECT_ID;
+const shouldPrettyPrint = isDev;
 
-// Railway da loglar stdout ga – Deploy Logs da ko‘rinadi
+const loggerOptions: pino.LoggerOptions = {
+  level: process.env.LOG_LEVEL || (isDev ? "debug" : "info"),
+  base: {
+    env: process.env.NODE_ENV,
+    service: "crm-api",
+  },
+  formatters: {
+    level: (label: string) => ({ level: label }),
+  },
+  redact: {
+    paths: [
+      "password",
+      "accessToken",
+      "refreshToken",
+      "accessTokenEncrypted",
+      "sessionSecret",
+      "*.password",
+      "*.token",
+      "*.secret",
+      "*.apiKey",
+      "*.apiSecret",
+      "req.headers.authorization",
+      "req.headers.cookie",
+      "email",
+      "phone",
+      "*.email",
+      "*.phone",
+      "user.email",
+      "user.phone",
+      "contact.email",
+      "contact.phone",
+      "data.email",
+      "data.phone",
+      "body.email",
+      "body.phone",
+      "body.password",
+      "ipAddress",
+      "*.ipAddress",
+      "ip",
+      "*.ip",
+      "creditCard",
+      "*.creditCard",
+      "ssn",
+      "*.ssn",
+      "dateOfBirth",
+      "*.dateOfBirth",
+      "address",
+      "*.address",
+    ],
+    censor: "[REDACTED]",
+  },
+};
+
 let logger: pino.Logger;
 
-if (isRailway) {
-  logger = pino({
-    level: process.env.LOG_LEVEL || "info",
-    base: {
-      env: process.env.NODE_ENV,
-      service: "crm-api",
-    },
-    formatters: {
-      level: (label: string) => ({ level: label }),
-    },
-    redact: {
-      paths: [
-        "password",
-        "accessToken",
-        "refreshToken",
-        "accessTokenEncrypted",
-        "sessionSecret",
-        "*.password",
-        "*.token",
-        "*.secret",
-        "*.apiKey",
-        "*.apiSecret",
-        "req.headers.authorization",
-        "req.headers.cookie",
-        "email",
-        "phone",
-        "*.email",
-        "*.phone",
-        "user.email",
-        "user.phone",
-        "contact.email",
-        "contact.phone",
-        "data.email",
-        "data.phone",
-        "body.email",
-        "body.phone",
-        "body.password",
-        "ipAddress",
-        "*.ipAddress",
-        "ip",
-        "*.ip",
-        "creditCard",
-        "*.creditCard",
-        "ssn",
-        "*.ssn",
-        "dateOfBirth",
-        "*.dateOfBirth",
-        "address",
-        "*.address",
-      ],
-      censor: "[REDACTED]",
-    },
+if (shouldPrettyPrint) {
+  const transport = pino.transport({
+    targets: [
+      {
+        target: "pino-pretty",
+        options: {
+          colorize: true,
+          translateTime: "SYS:standard",
+          ignore: "pid,hostname",
+        },
+        level: "debug",
+      },
+    ],
   });
+
+  logger = pino(loggerOptions, transport);
 } else {
-  // Local yoki boshqa VM'lar uchun transport bilan
-  const targets: pino.TransportTargetOptions[] = [];
-
-  if (isDev) {
-    targets.push({
-      target: "pino-pretty",
-      options: {
-        colorize: true,
-        translateTime: "SYS:standard",
-        ignore: "pid,hostname",
-      },
-      level: "debug",
-    });
-  } else {
-    targets.push({
-      target: "pino/file",
-      options: {
-        destination: "./logs/app.log",
-        mkdir: true,
-      },
-      level: "info",
-    });
-  }
-
-  const transport = pino.transport({ 
-    targets,
-  });
-
-  logger = pino(
-    {
-      level: process.env.LOG_LEVEL || (isDev ? "debug" : "info"),
-      base: {
-        env: process.env.NODE_ENV,
-        service: "crm-api",
-      },
-      formatters: {
-        level: (label: string) => ({ level: label }),
-      },
-      redact: {
-        paths: [
-          "password",
-          "accessToken",
-          "refreshToken",
-          "accessTokenEncrypted",
-          "sessionSecret",
-          "*.password",
-          "*.token",
-          "*.secret",
-          "*.apiKey",
-          "*.apiSecret",
-          "req.headers.authorization",
-          "req.headers.cookie",
-          "email",
-          "phone",
-          "*.email",
-          "*.phone",
-          "user.email",
-          "user.phone",
-          "contact.email",
-          "contact.phone",
-          "data.email",
-          "data.phone",
-          "body.email",
-          "body.phone",
-          "body.password",
-          "ipAddress",
-          "*.ipAddress",
-          "ip",
-          "*.ip",
-          "creditCard",
-          "*.creditCard",
-          "ssn",
-          "*.ssn",
-          "dateOfBirth",
-          "*.dateOfBirth",
-          "address",
-          "*.address",
-        ],
-        censor: "[REDACTED]",
-      },
-    },
-    transport
-  );
+  logger = pino(loggerOptions);
 }
 
 export { logger };
