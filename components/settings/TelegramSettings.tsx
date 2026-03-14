@@ -90,6 +90,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [infoMessage, setInfoMessage] = useState<string | null>(null)
   const [suppressRealtimeWarningUntil, setSuppressRealtimeWarningUntil] = useState<number | null>(null)
 
   const [step, setStep] = useState<Step>("idle")
@@ -118,6 +119,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setConnectedUser(null)
         setIsOnline(false)
         setConnectionError(null)
+        setInfoMessage(null)
         setStep("idle")
       } else if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
@@ -151,6 +153,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         })
 
         if (body.account?.status === "connected" || body.account?.status === "active") {
+          setInfoMessage(null)
           setStep("connected")
         } else if (body.account?.status === "pending_2fa") {
           setStep("enter_2fa")
@@ -240,6 +243,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     }
     setConnecting(true)
     setError(null)
+    setInfoMessage(null)
     setWaitSeconds(null)
     try {
       const res = await fetchWithTimeout("/api/integrations/telegram/connect", {
@@ -264,6 +268,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       }
 
       setChannelAccountId(body.channelAccountId)
+      setInfoMessage(typeof body.message === "string" ? body.message : null)
       setStep("enter_code")
     } catch (err) {
       setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
@@ -301,6 +306,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       }
 
       if (body.step === "need_2fa") {
+        setInfoMessage(typeof body.message === "string" ? body.message : infoMessage)
         setStep("enter_2fa")
       } else if (body.step === "connected") {
         setSuppressRealtimeWarningUntil(Date.now() + 15000)
@@ -328,6 +334,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setIsOnline(true)
         setConnectionError(null)
         clearSessionNotification(`telegram-session-terminated:${channelAccountId}`)
+        setInfoMessage(null)
         setStep("connected")
         await loadStatus()
       }
@@ -392,6 +399,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setIsOnline(true)
         setConnectionError(null)
         clearSessionNotification(`telegram-session-terminated:${channelAccountId}`)
+        setInfoMessage(null)
         setStep("connected")
         await loadStatus()
       }
@@ -429,6 +437,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       setPassword("")
       setChannelAccountId(null)
       setWaitSeconds(null)
+      setInfoMessage(null)
       setSuppressRealtimeWarningUntil(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Uzishda xatolik")
@@ -474,6 +483,12 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           {error && (
             <div className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
               {error}
+            </div>
+          )}
+
+          {infoMessage && (
+            <div className="rounded bg-blue-500/10 px-2 py-1 text-xs text-blue-600 dark:text-blue-300">
+              {infoMessage}
             </div>
           )}
 

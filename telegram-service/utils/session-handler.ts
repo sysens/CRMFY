@@ -21,11 +21,6 @@ export async function handleSessionTerminated(params: SessionTerminatedParams): 
     return
   }
 
-  if (!activeClients.has(channelAccountId)) {
-    logger.debug(`Client ${channelAccountId} not in activeClients, skipping termination`)
-    return
-  }
-
   terminatingClients.add(channelAccountId)
 
   try {
@@ -57,6 +52,10 @@ export async function handleSessionTerminated(params: SessionTerminatedParams): 
 
     const client = activeClients.get(channelAccountId)
     activeClients.delete(channelAccountId)
+
+    if (!client) {
+      logger.debug(`Client ${channelAccountId} not in activeClients, DB status still updated`)
+    }
 
     const interval = healthCheckIntervals.get(channelAccountId)
     if (interval) {

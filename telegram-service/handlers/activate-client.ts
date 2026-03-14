@@ -3,6 +3,7 @@ import { StringSession } from 'telegram/sessions'
 import { NewMessage, NewMessageEvent } from 'telegram/events'
 import { Raw } from 'telegram/events'
 import { Api } from 'telegram'
+import type { Prisma } from '@prisma/client'
 import { API_HASH, API_ID, prisma } from '../config'
 import { decrypt } from '../utils/crypto'
 import { logger } from '../utils/logger'
@@ -20,6 +21,28 @@ export interface ActivateClientData {
 }
 
 const activatingClients = new Set<string>()
+type ChannelWithSession = Prisma.ChannelAccountGetPayload<{
+  include: { telegramSession: true }
+}>
+
+function resolveTerminationReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+
+  if (/AUTH_KEY_DUPLICATED/i.test(message)) {
+    return 'auth_key_duplicated'
+  }
+  if (/AUTH_KEY_UNREGISTERED/i.test(message)) {
+    return 'auth_key_unregistered'
+  }
+  if (/SESSION_REVOKED/i.test(message)) {
+    return 'session_revoked'
+  }
+  if (/Session not authorized/i.test(message)) {
+    return 'session_not_authorized'
+  }
+
+  return 'auth_error_activate'
+}
 
 function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
   if (!status) return null
@@ -82,6 +105,8 @@ async function publishUserStatusSnapshot(
 export async function handleActivateClient(publisher: Redis | null, data: ActivateClientData) {
   const { channelAccountId, requestId } = data
   const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
+  let channel: ChannelWithSession | null = null
+  let client: TelegramClient | null = null
 
   logger.info(`Activating client for channelAccountId: ${channelAccountId}`)
 
@@ -116,7 +141,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       return
     }
 
-    const channel = await prisma.channelAccount.findUnique({
+    channel = await prisma.channelAccount.findUnique({
       where: { id: channelAccountId },
       include: { telegramSession: true },
     })
@@ -124,14 +149,16 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     if (!channel || !channel.telegramSession) {
       throw new Error(`Channel or session not found: ${channelAccountId}`)
     }
+    const activeChannel = channel
+    const activeSession = activeChannel.telegramSession!
 
-    const sessionString = decrypt(channel.telegramSession.sessionString)
+    const sessionString = decrypt(activeSession.sessionString)
     if (!sessionString || sessionString.length === 0) {
       throw new Error(`Empty session string for ${channelAccountId}`)
     }
 
     const session = new StringSession(sessionString)
-    const client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
+    client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
     client._errorHandler = async (err: Error) => {
       if (err?.message === 'TIMEOUT') {
@@ -153,15 +180,16 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     if (!me) {
       throw new Error(`Failed to get user info for ${channelAccountId}`)
     }
+    const connectedClient = client
 
       logger.info(`Session validated for ${channelAccountId}, user: ${me.firstName || 'Unknown'}`)
 
-      activeClients.set(channelAccountId, client)
+      activeClients.set(channelAccountId, connectedClient)
 
       const terminateSession = (reason: string) => {
         handleSessionTerminated({
           channelAccountId,
-          workspaceId: channel.workspaceId,
+          workspaceId: activeChannel.workspaceId,
           reason,
           publisher,
         })
@@ -288,7 +316,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
         if (senderId) {
           try {
-            const userEntity = await client.getEntity(senderId)
+            const userEntity = await connectedClient.getEntity(senderId)
             if (userEntity && 'firstName' in userEntity) {
               const user = userEntity as Api.User
               if (user.bot) {
@@ -354,10 +382,10 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             } else {
               try {
                 const { uploadToR2 } = await import('../utils/r2-storage')
-                const buffer = await client.downloadProfilePhoto(senderId) as Buffer
+                const buffer = await connectedClient.downloadProfilePhoto(senderId) as Buffer
                 if (buffer && buffer.length > 0) {
                   const fileName = `profile_${senderId}_${Date.now()}.jpg`
-                  const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
+                  const r2Key = `${activeChannel.workspaceId}/telegram/avatars/${fileName}`
                   const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
                   avatarUrl = url
                   await publisher?.setex(avatarCacheKey, 2592000, url)
@@ -388,9 +416,9 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
         // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), shuning uchun peer ma'lumotlarini yuboramiz.
         // Bot bo'lsa ham peer ma'lumotini qo'yamiz, aks holda sender (o'zimiz) ma'lumoti qolib ketadi.
-        if (out && client && effectiveChatId) {
+        if (effectiveChatId) {
           try {
-            const peerEntity = await client.getEntity(effectiveChatId)
+            const peerEntity = await connectedClient.getEntity(effectiveChatId)
             if (peerEntity && 'firstName' in peerEntity) {
               const u = peerEntity as Api.User
               // CRM inbox faqat mijoz/private userlar uchun.
@@ -421,7 +449,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         if (effectiveChatId) {
           await publishUserStatusSnapshot(publisher, {
             channelAccountId,
-            workspaceId: channel.workspaceId,
+            workspaceId: activeChannel.workspaceId,
             userId: effectiveChatId,
             status: statusSnapshot,
           })
@@ -431,7 +459,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           telegramChannels.message,
           JSON.stringify({
             channelAccountId: channelAccountId,
-            workspaceId: channel.workspaceId,
+            workspaceId: activeChannel.workspaceId,
             chatId: effectiveChatId,
             messageId: message.id,
             text,
@@ -469,7 +497,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
         await publishUserStatusSnapshot(publisher, {
           channelAccountId,
-          workspaceId: channel.workspaceId,
+          workspaceId: activeChannel.workspaceId,
           userId,
           status: update.status,
         })
@@ -516,9 +544,9 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           let username: string | undefined
           let phone: string | undefined
           const peerId = chatIdStr
-          if (peerId && client) {
+          if (peerId) {
             try {
-              const userEntity = await client.getEntity(peerId)
+              const userEntity = await connectedClient.getEntity(peerId)
               if (userEntity && 'firstName' in userEntity) {
                 firstName = (userEntity as Api.User).firstName
                 lastName = (userEntity as Api.User).lastName || undefined
@@ -534,7 +562,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             telegramChannels.message,
             JSON.stringify({
               channelAccountId,
-              workspaceId: channel.workspaceId,
+              workspaceId: activeChannel.workspaceId,
               chatId: chatIdStr,
               messageId: message.id,
               text,
@@ -577,6 +605,19 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     logger.error(`Failed to activate client ${channelAccountId}:`, errorMessage)
+
+    if (client) {
+      await client.disconnect().catch(() => {})
+    }
+
+    if (channel && isAuthError(error)) {
+      await handleSessionTerminated({
+        channelAccountId,
+        workspaceId: channel.workspaceId,
+        reason: resolveTerminationReason(error),
+        publisher,
+      })
+    }
 
     await safeRedisPublish(
       publisher,
