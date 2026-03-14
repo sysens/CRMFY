@@ -4,12 +4,16 @@ import { useMemo, useState } from 'react'
 
 import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
 import { ProgramDegreeSelect } from './ProgramDegreeSelect'
+import { ProgramLanguageSelect } from './ProgramLanguageSelect'
 import {
   createEmptyProgramGroup,
+  joinProgramLanguages,
   normalizeDegreeSelection,
   parseDurationYears,
   parseTuitionFee,
   sanitizeNumericInput,
+  sanitizeDurationInput,
+  splitProgramLanguages,
 } from './program-group-utils'
 import type {
   FacultySelectOption,
@@ -60,6 +64,7 @@ interface ProgramGroupDialogProps {
 }
 
 interface ProgramGroupFormState extends ProgramGroupDraft {
+  languageValues: string[]
   durationYearsInput: string
   tuitionFeeInput: string
 }
@@ -73,6 +78,8 @@ function createFormState(
   return {
     ...base,
     degrees: normalizeDegreeSelection(base.degrees, fallbackDegreeName),
+    language: joinProgramLanguages(splitProgramLanguages(base.language)),
+    languageValues: splitProgramLanguages(base.language),
     durationYearsInput: String(base.durationYears || 4),
     tuitionFeeInput: base.tuitionFee === null ? '' : String(base.tuitionFee),
   }
@@ -172,6 +179,12 @@ function ProgramGroupDialogContent({
     }
 
     const selectedDegrees = normalizeDegreeSelection(formState.degrees, fallbackDegreeName)
+    const normalizedLanguage = joinProgramLanguages(formState.languageValues)
+    if (normalizedLanguage.length > 120) {
+      setFormError("Tanlangan tillar juda uzun. Iltimos, qisqartiring.")
+      return
+    }
+
     const facultyLabel =
       facultyOptions.find((option) => option.value === formState.facultyValue)?.label ?? null
 
@@ -182,7 +195,7 @@ function ProgramGroupDialogContent({
       facultyValue: formState.facultyValue,
       facultyLabel,
       degrees: selectedDegrees,
-      language: formState.language.trim() || 'Turkish',
+      language: normalizedLanguage,
       durationYears: parseDurationYears(formState.durationYearsInput),
       tuitionFee: parseTuitionFee(formState.tuitionFeeInput),
       currency: formState.currency,
@@ -275,12 +288,15 @@ function ProgramGroupDialogContent({
                   </div>
                   <div className="space-y-2">
                     <Label>Til</Label>
-                    <Input
-                      value={formState.language}
-                      onChange={(event) =>
-                        setFormState((current) => ({ ...current, language: event.target.value }))
+                    <ProgramLanguageSelect
+                      value={formState.languageValues}
+                      onChange={(value) =>
+                        setFormState((current) => ({
+                          ...current,
+                          language: joinProgramLanguages(value),
+                          languageValues: value,
+                        }))
                       }
-                      placeholder="Turkish"
                     />
                   </div>
                 </CardContent>
@@ -298,16 +314,19 @@ function ProgramGroupDialogContent({
                     <div className="space-y-2">
                       <Label>Davomiyligi (yil)</Label>
                       <Input
-                        inputMode="numeric"
+                        inputMode="decimal"
                         value={formState.durationYearsInput}
                         onChange={(event) =>
                           setFormState((current) => ({
                             ...current,
-                            durationYearsInput: sanitizeNumericInput(event.target.value, 2),
+                            durationYearsInput: sanitizeDurationInput(event.target.value, 5),
                           }))
                         }
                         placeholder="4"
                       />
+                      <p className="text-xs text-muted-foreground">
+                        Nuqta va vergul kiritish mumkin. Saqlashda qiymat butun yilga normalizatsiya qilinadi.
+                      </p>
                     </div>
                     <div className="space-y-2">
                       <Label>To'lov / valyuta</Label>

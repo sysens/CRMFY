@@ -4,6 +4,7 @@ import type {
   UniversityProgramDraft,
   UniversityProgramGroup,
 } from './types'
+import { DEFAULT_PROGRAM_LANGUAGE } from './constants'
 
 function normalizeText(value: string | null | undefined): string {
   return (value ?? '').trim().replace(/\s+/g, ' ')
@@ -21,7 +22,7 @@ function buildProgramGroupKey(program: Program): string {
   return [
     normalizeNullableText(program.name),
     normalizeNullableText(program.facultyId),
-    normalizeNullableText(program.language),
+    normalizeNullableText(normalizeProgramLanguageValue(program.language)),
     String(program.durationYears),
     normalizeNullableNumber(program.tuitionFee),
     normalizeNullableText(program.currency),
@@ -52,13 +53,59 @@ export function sanitizeNumericInput(value: string, maxLength: number): string {
   return value.replace(/\D/g, '').slice(0, maxLength)
 }
 
+function normalizeProgramLanguageKey(value: string): string {
+  return normalizeText(value).toLocaleLowerCase()
+}
+
+export function normalizeProgramLanguageSelection(values: string[]): string[] {
+  const normalizedValues = values
+    .map((value) => normalizeText(value))
+    .filter(Boolean)
+    .reduce<string[]>((accumulator, value) => {
+      const normalizedKey = normalizeProgramLanguageKey(value)
+      if (accumulator.some((item) => normalizeProgramLanguageKey(item) === normalizedKey)) {
+        return accumulator
+      }
+
+      accumulator.push(value)
+      return accumulator
+    }, [])
+    .sort((left, right) => left.localeCompare(right, 'uz'))
+
+  return normalizedValues.length > 0 ? normalizedValues : [DEFAULT_PROGRAM_LANGUAGE]
+}
+
+export function splitProgramLanguages(value: string | null | undefined): string[] {
+  const normalizedValue = normalizeText(value)
+  if (!normalizedValue) {
+    return [DEFAULT_PROGRAM_LANGUAGE]
+  }
+
+  return normalizeProgramLanguageSelection(normalizedValue.split(/[;,/]+/))
+}
+
+export function joinProgramLanguages(values: string[]): string {
+  return normalizeProgramLanguageSelection(values).join(', ')
+}
+
+export function normalizeProgramLanguageValue(value: string | null | undefined): string {
+  return joinProgramLanguages(splitProgramLanguages(value))
+}
+
+export function sanitizeDurationInput(value: string, maxLength: number): string {
+  const sanitized = value.replace(/[^\d.,]/g, '')
+  const normalizedMatch = sanitized.match(/^\d*(?:[.,]\d*)?/)
+  return (normalizedMatch?.[0] ?? '').slice(0, maxLength)
+}
+
 export function parseDurationYears(value: string): number {
-  const parsed = Number.parseInt(value, 10)
+  const normalizedValue = value.trim().replace(',', '.')
+  const parsed = Number.parseFloat(normalizedValue)
   if (!Number.isFinite(parsed)) {
     return 4
   }
 
-  return Math.min(10, Math.max(1, parsed))
+  return Math.min(10, Math.max(1, Math.trunc(parsed)))
 }
 
 export function parseTuitionFee(value: string): number | null {
@@ -81,7 +128,7 @@ export function createEmptyProgramGroup(fallbackDegreeName: string): ProgramGrou
     facultyValue: null,
     facultyLabel: null,
     degrees: [fallbackDegreeName],
-    language: 'Turkish',
+    language: DEFAULT_PROGRAM_LANGUAGE,
     durationYears: 4,
     tuitionFee: null,
     currency: 'USD',
@@ -102,7 +149,7 @@ export function flattenProgramGroupsForCreate(
         facultyId: null,
         facultyName: normalizeText(program.facultyLabel) || null,
         degree,
-        language: normalizeText(program.language) || 'Turkish',
+        language: normalizeProgramLanguageValue(program.language),
         durationYears: program.durationYears,
         tuitionFee: program.tuitionFee ?? null,
         currency: program.currency,
@@ -135,7 +182,7 @@ export function groupUniversityPrograms(programs: Program[]): UniversityProgramG
       facultyValue: program.facultyId,
       facultyLabel: program.faculty?.name ?? null,
       degrees: [program.degree],
-      language: program.language,
+      language: normalizeProgramLanguageValue(program.language),
       durationYears: program.durationYears,
       tuitionFee: program.tuitionFee ?? null,
       currency: program.currency,
