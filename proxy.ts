@@ -103,6 +103,7 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
   const isCsrfTokenRoute = pathname === '/api/auth/csrf'
+  const isHealthcheckRoute = pathname === '/api/health' || pathname === '/api/metrics/telegram'
   const isProduction = process.env.NODE_ENV === 'production'
   const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
   const nonce = generateNonce()
@@ -125,7 +126,7 @@ export async function proxy(request: NextRequest) {
   response.headers.set('x-nonce', nonce)
   
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
-  if (pathname.startsWith('/api') && !isCsrfTokenRoute) {
+  if (pathname.startsWith('/api') && !isCsrfTokenRoute && !isHealthcheckRoute) {
     const ip = getIP(request)
     const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
     const bucket = getApiRateLimitBucket(pathname)

@@ -25,6 +25,7 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      TRUST_PROXY_HEADERS: "true"
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
       TELEGRAM_SERVICE_URL: http://crmfy-telegram:3002
       WHATSAPP_SERVICE_URL: http://crmfy-whatsapp:3001
