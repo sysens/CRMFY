@@ -168,7 +168,7 @@ export function DealDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[90vh] max-h-[90vh] max-w-5xl flex-col overflow-hidden p-0"
+        className="flex h-[90vh] max-h-[90vh] max-w-[45rem] flex-col overflow-hidden p-0"
       >
         {/* Header */}
         <DealDetailHeader
@@ -187,16 +187,15 @@ export function DealDetailModal({
         <DealDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 min-h-0">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {activeTab === TAB_INFO && (
             <div
-              className="space-y-8 animate-in fade-in duration-300"
+              className="space-y-5 animate-in fade-in duration-300"
               role="tabpanel"
               id="tab-panel-info"
               aria-labelledby="tab-info"
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                {/* Deal Info */}
+              <div className="space-y-5">
                 <DealInfoSection
                   deal={deal}
                   isEditing={isEditing}
@@ -204,11 +203,9 @@ export function DealDetailModal({
                   onEditFormChange={handleEditFormChange}
                 />
 
-                {/* People Info */}
                 <DealPeopleSection deal={deal} onDealUpdate={fetchDeal} />
               </div>
 
-              {/* Custom Fields */}
               <CustomFieldsSection
                 customFields={customFields}
                 customFieldValues={customFieldValues}

@@ -45,8 +45,6 @@ export function RandevuPdfUpload({
   onSuccess 
 }: RandevuPdfUploadProps) {
   const [file, setFile] = useState<File | null>(null);
-  const [fileType, setFileType] = useState<'randevu' | 'boshqa'>('randevu');
-  const [checkType, setCheckType] = useState<'email' | 'phone'>('phone');
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<RandevuCheckResult | null>(null);
   const [error, setError] = useState<string>('');
@@ -70,60 +68,36 @@ export function RandevuPdfUpload({
     setResult(null);
 
     try {
-      if (fileType === 'randevu') {
-          const formData = new FormData();
-          formData.append('file', file);
+      const formData = new FormData();
+      formData.append('file', file);
 
-          const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
-            method: 'POST',
-            body: formData,
-          });
+      const res = await fetchWithCsrf('/api/randevu/parse-pdf', {
+        method: 'POST',
+        body: formData,
+      });
 
-          const data = await res.json();
+      const data = await res.json();
 
-          if (!res.ok) {
-            throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
-          }
+      if (!res.ok) {
+        throw new Error(data.error || data.details?.join(', ') || 'Xatolik yuz berdi');
+      }
 
-          const mappedResult: RandevuCheckResult = {
-            success: data.success,
-            extractedData: data.data,
-            checkType,
-            error: data.errors?.join(', '),
-          };
+      const mappedResult: RandevuCheckResult = {
+        success: data.success,
+        extractedData: data.data,
+        checkType: data.data?.phone ? 'phone' : 'email',
+        error: data.errors?.join(', '),
+      };
 
-          setResult(mappedResult);
-          
-          if (data.success) {
-            if (onDataExtracted) {
-              onDataExtracted(data.data);
-            }
-            if (onSuccess) {
-              onSuccess(mappedResult);
-            }
-          }
-      } else {
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const res = await fetchWithCsrf('/api/upload', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || 'Yuklash xato');
+      setResult(mappedResult);
+      
+      if (data.success) {
+        if (onDataExtracted) {
+          onDataExtracted(data.data);
         }
-
-        setResult({
-          success: true,
-          extractedData: {
-            registrationNumber: '',
-            documentNumber: '',
-          },
-          checkType: 'phone',
-        });
+        if (onSuccess) {
+          onSuccess(mappedResult);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi');
@@ -136,8 +110,6 @@ export function RandevuPdfUpload({
     setFile(null);
     setResult(null);
     setError('');
-    setFileType('randevu');
-    setCheckType('phone');
   };
 
   const containerClass = isCompact 
@@ -167,69 +139,6 @@ export function RandevuPdfUpload({
 
       {!result ? (
         <div className={isCompact ? 'space-y-3 p-3 bg-muted/30 rounded-lg border border-border' : 'space-y-3'}>
-          {/* File Type Select */}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setFileType('randevu')}
-              className={cn(
-                'flex-1 px-2 py-1.5 rounded border transition-all',
-                textSize,
-                fileType === 'randevu'
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-muted-foreground border-border hover:border-primary/50'
-              )}
-            >
-              Randevu
-            </button>
-            <button
-              type="button"
-              onClick={() => setFileType('boshqa')}
-              className={cn(
-                'flex-1 px-2 py-1.5 rounded border transition-all',
-                textSize,
-                fileType === 'boshqa'
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-muted-foreground border-border hover:border-primary/50'
-              )}
-            >
-              Boshqa
-            </button>
-          </div>
-
-          {/* Check Type Select */}
-          {fileType === 'randevu' && (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setCheckType('phone')}
-                className={cn(
-                  'flex-1 px-2 py-1.5 rounded border transition-all',
-                  textSize,
-                  checkType === 'phone'
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-background text-muted-foreground border-border hover:border-primary/50'
-                )}
-              >
-                Telefon
-              </button>
-              <button
-                type="button"
-                onClick={() => setCheckType('email')}
-                className={cn(
-                  'flex-1 px-2 py-1.5 rounded border transition-all',
-                  textSize,
-                  checkType === 'email'
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-background text-muted-foreground border-border hover:border-primary/50'
-                )}
-              >
-                Email
-              </button>
-            </div>
-          )}
-
-          {/* File Input */}
           <div>
             <input
               type="file"
@@ -293,12 +202,12 @@ export function RandevuPdfUpload({
               {uploading ? (
                 <>
                   <Loader2 size={iconSize} className="animate-spin mr-1" />
-                  {fileType === 'randevu' ? 'Tekshirilmoqda...' : 'Yuklanmoqda...'}
+                  Tekshirilmoqda...
                 </>
               ) : (
                 <>
                   <Upload size={iconSize} className="mr-1" />
-                  {fileType === 'randevu' ? 'Tekshirish' : 'Yuklash'}
+                  Tekshirish
                 </>
               )}
             </Button>

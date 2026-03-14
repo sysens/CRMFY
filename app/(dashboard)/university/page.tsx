@@ -16,6 +16,36 @@ import {
 } from '@/components/universities'
 import type { University, UniversityTableRow } from '@/components/universities'
 
+function getUniversityCollections(university: University | null | undefined) {
+  return {
+    faculties: Array.isArray(university?.faculties) ? university.faculties : [],
+    programs: Array.isArray(university?.programs) ? university.programs : [],
+    customFields: Array.isArray(university?.customFields) ? university.customFields : [],
+  }
+}
+
+function mergeEditingUniversity(current: University | null, next: University): University {
+  const currentCollections = getUniversityCollections(current)
+  const nextCollections = getUniversityCollections(next)
+
+  return {
+    ...current,
+    ...next,
+    faculties:
+      nextCollections.faculties.length > 0 || currentCollections.faculties.length === 0
+        ? nextCollections.faculties
+        : currentCollections.faculties,
+    programs:
+      nextCollections.programs.length > 0 || currentCollections.programs.length === 0
+        ? nextCollections.programs
+        : currentCollections.programs,
+    customFields:
+      nextCollections.customFields.length > 0 || currentCollections.customFields.length === 0
+        ? nextCollections.customFields
+        : currentCollections.customFields,
+  }
+}
+
 export default function UniversitiesPage() {
   const router = useRouter()
   const [search, setSearch] = useState('')
@@ -61,13 +91,17 @@ export default function UniversitiesPage() {
       return
     }
 
+    if (loadingEditUniversity) {
+      return
+    }
+
     const nextEditingUniversity =
       universities.find((university) => university.id === editingUniversityId) ?? null
 
     if (nextEditingUniversity) {
-      setEditingUniversity(nextEditingUniversity)
+      setEditingUniversity((current) => mergeEditingUniversity(current, nextEditingUniversity))
     }
-  }, [editingUniversityId, universities])
+  }, [editingUniversityId, loadingEditUniversity, universities])
 
   const handleUniversityClick = useCallback(
     (universityId: string) => {

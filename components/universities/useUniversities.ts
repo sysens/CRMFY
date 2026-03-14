@@ -69,13 +69,23 @@ function sortUniversities(universities: University[]): University[] {
   return [...universities].sort((left, right) => left.name.localeCompare(right.name))
 }
 
+function normalizeUniversity(university: University): University {
+  return {
+    ...university,
+    faculties: Array.isArray(university.faculties) ? university.faculties : [],
+    programs: Array.isArray(university.programs) ? university.programs : [],
+    customFields: Array.isArray(university.customFields) ? university.customFields : [],
+  }
+}
+
 function upsertUniversity(universities: University[], university: University): University[] {
+  const normalizedUniversity = normalizeUniversity(university)
   const existingIndex = universities.findIndex((item) => item.id === university.id)
   if (existingIndex === -1) {
-    return sortUniversities([...universities, university])
+    return sortUniversities([...universities, normalizedUniversity])
   }
 
-  return universities.map((item) => (item.id === university.id ? university : item))
+  return universities.map((item) => (item.id === university.id ? normalizedUniversity : item))
 }
 
 function removeUniversity(universities: University[], universityId: string): University[] {
@@ -135,7 +145,9 @@ export function useUniversities() {
     const data = await api.request<{ universities?: University[] }>(
       '/api/universities?includeInactive=true&summary=true'
     )
-    return Array.isArray(data.universities) ? data.universities : []
+    return Array.isArray(data.universities)
+      ? data.universities.map(normalizeUniversity)
+      : []
   }, [])
 
   const loadCustomFieldDefinitions = useCallback(async () => {
@@ -198,8 +210,9 @@ export function useUniversities() {
   const refreshUniversityById = useCallback(
     async (universityId: string) => {
       const data = await api.request<{ university: University }>(`/api/universities/${universityId}`)
-      setUniversities((prev) => upsertUniversity(prev, data.university))
-      return data.university
+      const normalizedUniversity = normalizeUniversity(data.university)
+      setUniversities((prev) => upsertUniversity(prev, normalizedUniversity))
+      return normalizedUniversity
     },
     []
   )
@@ -210,8 +223,9 @@ export function useUniversities() {
         method: 'POST',
         body: JSON.stringify(payload),
       })
+      const normalizedUniversity = normalizeUniversity(data.university)
       setError(null)
-      setUniversities((prev) => upsertUniversity(prev, data.university))
+      setUniversities((prev) => upsertUniversity(prev, normalizedUniversity))
       toast.success("Universitet muvaffaqiyatli qo'shildi")
       return true
     } catch (error) {
@@ -225,14 +239,15 @@ export function useUniversities() {
   const handleUpdate = useCallback(
     async (id: string, payload: UpdateUniversityPayload) => {
       try {
-        const data = await api.request<{ university: University }>(`/api/universities/${id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(payload),
-        })
-        setError(null)
-        setUniversities((prev) => upsertUniversity(prev, data.university))
-        toast.success('Universitet yangilandi')
-        return true
+      const data = await api.request<{ university: University }>(`/api/universities/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      })
+      const normalizedUniversity = normalizeUniversity(data.university)
+      setError(null)
+      setUniversities((prev) => upsertUniversity(prev, normalizedUniversity))
+      toast.success('Universitet yangilandi')
+      return true
       } catch (error) {
         const message = getErrorMessage(error, "Universitetni yangilab bo'lmadi")
         setError(message)

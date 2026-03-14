@@ -182,13 +182,34 @@ function EditUniversityDialogContent({
   onUpdateProgramGroup,
   onDeleteProgramGroup,
 }: EditUniversityDialogProps & { university: University }) {
-  const fallbackDegreeName = degreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
+  const faculties = useMemo(
+    () => (Array.isArray(university.faculties) ? university.faculties : []),
+    [university.faculties]
+  )
+  const universityPrograms = useMemo(
+    () => (Array.isArray(university.programs) ? university.programs : []),
+    [university.programs]
+  )
+  const universityCustomFields = useMemo(
+    () => (Array.isArray(university.customFields) ? university.customFields : []),
+    [university.customFields]
+  )
+  const resolvedDegreeOptions = useMemo(
+    () => (Array.isArray(degreeOptions) ? degreeOptions : []),
+    [degreeOptions]
+  )
+  const resolvedCustomFieldDefinitions = useMemo(
+    () => (Array.isArray(customFieldDefinitions) ? customFieldDefinitions : []),
+    [customFieldDefinitions]
+  )
+  const fallbackDegreeName =
+    resolvedDegreeOptions[0]?.name || DEGREE_OPTIONS[0]?.label || 'Bakalavr'
   const [formState, setFormState] = useState<UniversityFormState>(getInitialFormState(university))
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>(
-    () => parseCustomFieldFormValues(university.customFields)
+    () => parseCustomFieldFormValues(universityCustomFields)
   )
   const [facultyEdits, setFacultyEdits] = useState<Record<string, string>>(
-    () => Object.fromEntries(university.faculties.map((faculty) => [faculty.id, faculty.name]))
+    () => Object.fromEntries(faculties.map((faculty) => [faculty.id, faculty.name]))
   )
   const [newFacultyName, setNewFacultyName] = useState('')
   const [savingUniversity, setSavingUniversity] = useState(false)
@@ -199,14 +220,13 @@ function EditUniversityDialogContent({
   const [programDialogOpen, setProgramDialogOpen] = useState(false)
   const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
   const [deletingProgramGroupId, setDeletingProgramGroupId] = useState<string | null>(null)
-  const faculties = university.faculties
   const facultyOptions = useMemo<FacultySelectOption[]>(
     () => faculties.map((faculty) => ({ value: faculty.id, label: faculty.name })),
     [faculties]
   )
   const groupedPrograms = useMemo(
-    () => groupUniversityPrograms(university.programs),
-    [university.programs]
+    () => groupUniversityPrograms(universityPrograms),
+    [universityPrograms]
   )
   const editingProgram =
     editingProgramId === null
@@ -218,7 +238,7 @@ function EditUniversityDialogContent({
     setFormError(null)
 
     const missingRequiredFields = getMissingRequiredCustomFields(
-      customFieldDefinitions,
+      resolvedCustomFieldDefinitions,
       customFieldValues
     )
     if (missingRequiredFields.length > 0) {
@@ -423,7 +443,7 @@ function EditUniversityDialogContent({
                     />
                   </div>
 
-                  {customFieldDefinitions.length > 0 ? (
+                  {resolvedCustomFieldDefinitions.length > 0 ? (
                     <div className="space-y-4 border-t pt-6">
                       <div className="space-y-1">
                         <h3 className="text-sm font-semibold text-foreground">
@@ -435,7 +455,7 @@ function EditUniversityDialogContent({
                         </p>
                       </div>
                       <div className="grid gap-4 md:grid-cols-2">
-                        {customFieldDefinitions.map((field) => (
+                        {resolvedCustomFieldDefinitions.map((field) => (
                           <div key={field.id} className="space-y-2">
                             <Label>
                               {field.label}
@@ -616,7 +636,7 @@ function EditUniversityDialogContent({
               : "Yangi dastur qo'shing va u qaysi darajalarda mavjudligini bir martada belgilang."
           }
           submitLabel={editingProgram ? 'Yangilash' : "Dastur qo'shish"}
-          degreeOptions={degreeOptions}
+          degreeOptions={resolvedDegreeOptions}
           facultyOptions={facultyOptions}
           initialValue={editingProgram ?? createEmptyProgramGroup(fallbackDegreeName)}
           onCreateProgramDegree={onCreateProgramDegree}

@@ -39,60 +39,80 @@ export function DealDetailHeader({
   onClose,
 }: DealDetailHeaderProps) {
   return (
-    <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
-      <div className="flex items-center gap-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <DollarSign size={24} aria-hidden="true" />
+    <div className="border-b border-border/60 bg-card/95 px-5 py-4">
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <DollarSign size={20} aria-hidden="true" />
         </div>
-        <div className="space-y-2">
-          <div className="space-y-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-              Bitim tafsilotlari
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {isEditing ? (
-              <Input
-                value={editForm.title}
-                onChange={(e) => onEditFormChange({ title: e.target.value })}
-                className="h-9 min-w-[260px] rounded-xl border-border/70 bg-background py-0 font-semibold"
-                disabled={saving}
-                aria-label="Bitim sarlavhasi"
-                autoFocus
-              />
-            ) : (
-              <h2 id="deal-detail-title" className="text-lg font-bold text-foreground">
-                {deal.title}
-              </h2>
-            )}
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                Bitim tafsilotlari
+              </p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                {isEditing ? (
+                  <Input
+                    value={editForm.title}
+                    onChange={(e) => onEditFormChange({ title: e.target.value })}
+                    className="h-8 min-w-0 max-w-[22rem] rounded-xl border-border/70 bg-background py-0 font-semibold"
+                    disabled={saving}
+                    aria-label="Bitim sarlavhasi"
+                    autoFocus
+                  />
+                ) : (
+                  <h2
+                    id="deal-detail-title"
+                    className="truncate text-xl font-bold leading-tight text-foreground"
+                  >
+                    {deal.title}
+                  </h2>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={isEditing ? onSave : onToggleEdit}
+                  disabled={saving}
+                  className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-primary disabled:opacity-50"
+                  aria-label={isEditing ? 'Saqlash' : 'Tahrirlash'}
+                >
+                  {isEditing && saving ? (
+                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Edit2 size={15} aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
+            </div>
+
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              onClick={isEditing ? onSave : onToggleEdit}
-              disabled={saving}
-              className="h-9 w-9 rounded-full text-muted-foreground hover:text-primary disabled:opacity-50"
-              aria-label={isEditing ? 'Saqlash' : 'Tahrirlash'}
+              onClick={onClose}
+              className="h-8 w-8 shrink-0 rounded-full text-muted-foreground transition-colors hover:text-foreground"
+              aria-label={LABEL_CLOSE}
             >
-              {isEditing && saving ? (
-                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Edit2 size={16} aria-hidden="true" />
-              )}
+              <X size={18} aria-hidden="true" />
             </Button>
           </div>
-          <div className="mt-0.5 flex items-center gap-2">
-            <Badge variant="outline" className="rounded-full text-[10px] uppercase font-semibold">
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              variant="outline"
+              className="rounded-full px-2 py-0.5 text-[10px] uppercase font-semibold"
+            >
               {deal.pipeline?.name}
             </Badge>
-            <ArrowRight size={12} className="text-muted-foreground" aria-hidden="true" />
+            <ArrowRight size={11} className="text-muted-foreground" aria-hidden="true" />
             {isEditing ? (
               <Select
                 value={editForm.stageId}
                 onValueChange={(value) => onEditFormChange({ stageId: value })}
               >
                 <SelectTrigger
-                  className="h-8 min-w-[140px] rounded-full border-border/70 bg-background text-[10px] font-semibold uppercase shadow-none"
+                  className="h-7 min-w-[120px] rounded-full border-border/70 bg-background px-3 text-[10px] font-semibold uppercase shadow-none"
                   aria-label="Bosqich"
                   disabled={saving}
                 >
@@ -109,7 +129,7 @@ export function DealDetailHeader({
             ) : (
               <Badge
                 className={cn(
-                  'rounded-full text-[10px] uppercase font-semibold',
+                  'rounded-full px-2 py-0.5 text-[10px] uppercase font-semibold',
                   deal.stage?.color || 'bg-muted text-muted-foreground'
                 )}
               >
@@ -118,18 +138,6 @@ export function DealDetailHeader({
             )}
           </div>
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onClose}
-          className="ml-2 h-9 w-9 rounded-full text-muted-foreground transition-colors hover:text-foreground"
-          aria-label={LABEL_CLOSE}
-        >
-          <X size={20} aria-hidden="true" />
-        </Button>
       </div>
     </div>
   )

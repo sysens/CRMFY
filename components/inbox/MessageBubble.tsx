@@ -19,8 +19,13 @@ const Lightbox = dynamic(
 const ReactPlayer = dynamic(() => import('react-player').then((m) => m.default), {
   ssr: false,
   loading: () => (
-    <div className="flex items-center justify-center max-h-80 w-full min-h-[200px] bg-black/20 rounded-lg">
-      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    <div className="relative h-full min-h-[200px] w-full overflow-hidden rounded-2xl bg-muted/40">
+      <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
+      <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
+        <Skeleton className="h-10 w-10 rounded-full bg-white/10" />
+        <Skeleton className="h-3 w-1/2 bg-white/10" />
+        <Skeleton className="h-3 w-1/3 bg-white/10" />
+      </div>
     </div>
   ),
 });
@@ -124,6 +129,7 @@ function ImageWithExpiredFallbackBody({
   onClick?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   if (failed || !src) {
     return (
@@ -139,17 +145,32 @@ function ImageWithExpiredFallbackBody({
       type="button"
       onClick={onClick}
       className={cn(
-        "block w-full mb-0.5 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded-lg",
+        "relative block overflow-hidden rounded-2xl bg-muted/40 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
+        buttonClassName ? "mb-0.5 h-full w-full min-h-[140px]" : "mb-0.5 w-[240px] max-w-full min-h-[180px] aspect-[4/5]",
         buttonClassName
       )}
     >
+      {!loaded ? (
+        <div className="absolute inset-0">
+          <PendingMediaPlaceholder
+            kind="image"
+            variant="pending"
+            className="h-full w-full max-w-none rounded-none border-0"
+          />
+        </div>
+      ) : null}
       <Image
         src={src}
         alt={alt}
         loading="lazy"
-        width={240}
-        height={240}
-        className={cn("w-full object-cover!", className)}
+        fill
+        sizes="(max-width: 768px) 240px, 320px"
+        className={cn(
+          "object-cover transition-opacity duration-200",
+          loaded ? "opacity-100" : "opacity-0",
+          className
+        )}
+        onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
         unoptimized={typeof src === "string" && (src.startsWith("/api/media/") || src.startsWith("data:"))}
       />
@@ -206,13 +227,33 @@ function PendingMediaPlaceholder({
     );
   }
 
+  if (kind === 'video') {
+    return (
+      <div
+        className={cn(
+          "relative mb-1 w-[320px] max-w-full min-h-[200px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+          className
+        )}
+      >
+        <div className="aspect-video w-full" />
+        <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
+        <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
+          <Skeleton className="h-10 w-10 rounded-full bg-white/10" />
+          <Skeleton className="h-3 w-1/2 bg-white/10" />
+          <Skeleton className="h-3 w-1/3 bg-white/10" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
-        "relative mb-1 h-[180px] w-[240px] max-w-[240px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+        "relative mb-1 w-[240px] max-w-full min-h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
         className
       )}
     >
+      <div className="aspect-[4/5] w-full" />
       <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
       <div className="absolute inset-0 bg-white/5" />
       <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
