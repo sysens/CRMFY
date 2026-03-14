@@ -79,7 +79,10 @@ COPY --from=builder /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-
 COPY --from=builder /app/workers ./workers
 COPY --from=builder /app/lib ./lib
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
-COPY --from=prod-deps /app/node_modules ./node_modules
+# Turbopack server output emits .next/node_modules symlinks against the builder
+# dependency graph. Reusing the exact builder node_modules layout avoids broken
+# instrumentation/runtime externals in production containers.
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/telegram-service/dist ./telegram-service/dist
 COPY --from=prod-deps /app/telegram-service/node_modules ./telegram-service/node_modules
 
