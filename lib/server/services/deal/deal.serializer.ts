@@ -1,5 +1,5 @@
-import { CustomFieldEntityType } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 const DEAL_INCLUDE = {
   pipeline: true,
@@ -54,7 +54,7 @@ export async function serializeDeal(workspaceId: string, dealId: string) {
   if (!deal) return null
 
   // Serialize custom fields with all value columns so frontend parseCustomFieldValues works
-  const customFields = customFieldValues.map(cfv => ({
+  const customFields = customFieldValues.map((cfv: (typeof customFieldValues)[number]) => ({
     id: cfv.id,
     fieldId: cfv.fieldId,
     valueString: cfv.valueString,

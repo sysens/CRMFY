@@ -1,4 +1,5 @@
-import { Provider, type Prisma } from "@prisma/client"
+import type { JsonValue } from "@prisma/client/runtime/library"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
 
@@ -8,7 +9,7 @@ type WhatsAppCredentials = {
   phoneNumberId?: string
 }
 
-function asWhatsAppCredentials(value: Prisma.JsonValue | null | undefined): WhatsAppCredentials | null {
+function asWhatsAppCredentials(value: JsonValue | null | undefined): WhatsAppCredentials | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null
   }
@@ -25,13 +26,13 @@ function asWhatsAppCredentials(value: Prisma.JsonValue | null | undefined): What
 }
 
 export function getWhatsAppCloudPhoneNumberId(
-  credentials: Prisma.JsonValue | null | undefined
+  credentials: JsonValue | null | undefined
 ): string | null {
   return asWhatsAppCredentials(credentials)?.phoneNumberId ?? null
 }
 
 export function getWhatsAppCloudPhoneNumber(
-  credentials: Prisma.JsonValue | null | undefined
+  credentials: JsonValue | null | undefined
 ): string | null {
   return asWhatsAppCredentials(credentials)?.phoneNumber ?? null
 }
@@ -53,6 +54,14 @@ export async function findWhatsAppWebAccountForWorkspace(workspaceId: string) {
 
 interface FindWhatsAppWebAccountForUserOptions {
   claimLegacyForUserId?: string
+}
+
+interface WhatsAppCloudAccountRow {
+  id: string
+  workspaceId: string
+  externalId: string | null
+  credentials: JsonValue | null
+  accessTokenEncrypted: string
 }
 
 export async function findWhatsAppWebAccountForUser(
@@ -128,7 +137,7 @@ export async function findWhatsAppCloudAccountForWorkspace(workspaceId: string) 
 }
 
 export async function resolveWhatsAppCloudWebhookAccount(phoneNumberId?: string | null) {
-  const accounts = await prisma.channelAccount.findMany({
+  const accounts = (await prisma.channelAccount.findMany({
     where: {
       provider: Provider.whatsapp,
       status: "connected",
@@ -136,13 +145,20 @@ export async function resolveWhatsAppCloudWebhookAccount(phoneNumberId?: string 
         is: null,
       },
     },
-  })
+    select: {
+      id: true,
+      workspaceId: true,
+      externalId: true,
+      credentials: true,
+      accessTokenEncrypted: true,
+    },
+  })) as WhatsAppCloudAccountRow[]
 
   if (!phoneNumberId) {
     return accounts.length === 1 ? accounts[0] : null
   }
 
-  const matches = accounts.filter((account) => {
+  const matches = accounts.filter((account: WhatsAppCloudAccountRow) => {
     return (
       account.externalId === phoneNumberId ||
       getWhatsAppCloudPhoneNumberId(account.credentials) === phoneNumberId

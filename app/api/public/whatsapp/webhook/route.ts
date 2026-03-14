@@ -76,6 +76,12 @@ const webhookSchema = z.object({
     .optional(),
 })
 
+type MatchedOutgoingMessageRow = {
+  id: string
+  conversationId: string
+  status: MessageStatus
+}
+
 function isDuplicateError(error: unknown) {
   return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
@@ -290,7 +296,7 @@ export async function POST(req: NextRequest) {
         const mappedStatus = mapWhatsAppDeliveryStatus(statusEvent.status)
         if (!mappedStatus) continue
 
-        const matchedMessages = await prisma.message.findMany({
+        const matchedMessages = (await prisma.message.findMany({
           where: {
             workspaceId,
             externalMessageId: statusEvent.id,
@@ -301,12 +307,12 @@ export async function POST(req: NextRequest) {
             conversationId: true,
             status: true,
           },
-        })
+        })) as MatchedOutgoingMessageRow[]
         if (matchedMessages.length === 0) continue
 
         await prisma.message.updateMany({
           where: {
-            id: { in: matchedMessages.map((item) => item.id) },
+            id: { in: matchedMessages.map((item: MatchedOutgoingMessageRow) => item.id) },
             status: { not: mappedStatus },
           },
           data: {
@@ -314,7 +320,7 @@ export async function POST(req: NextRequest) {
           },
         })
 
-        for (const message of matchedMessages) {
+        for (const message of matchedMessages as MatchedOutgoingMessageRow[]) {
           if (message.status === mappedStatus) continue
           await broadcastRealtime(workspaceId, {
             type: "message.sent",

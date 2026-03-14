@@ -1,7 +1,8 @@
 import { z } from "zod"
-import { TaskType } from "@prisma/client"
 import { isIP } from "net"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
+
+const TASK_TYPES = ["call", "meet", "message", "email"] as const
 
 // ============ TRIGGER SCHEMAS ============
 
@@ -34,7 +35,7 @@ export const triggerConfigSchemas: Record<TriggerType, z.ZodTypeAny> = {
 // ============ ACTION SCHEMAS ============
 
 export const createTaskActionSchema = z.object({
-  type: z.nativeEnum(TaskType).default(TaskType.call),
+  type: z.enum(TASK_TYPES).default("call"),
   dueInMinutes: z.number().int().nonnegative().optional(),
   ownerId: z.string().min(1).optional(),
 })

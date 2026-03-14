@@ -3,6 +3,46 @@ import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
 
+interface TestStageRow {
+  id: string
+  name: string
+  color: string
+  order: number
+  pipelineId: string
+}
+
+interface TestDealRow {
+  id: string
+  title: string
+  valueCents: number
+  currency: string
+  stageId: string
+  closedAt: Date | null
+  createdAt: Date
+  stageChangedAt: Date | null
+  tags: string[]
+  contact: {
+    id: string
+    name: string | null
+    email: string | null
+    phone: string | null
+  } | null
+  owner: {
+    id: string
+    name: string | null
+    email: string
+  } | null
+  stage: {
+    id: string
+    name: string
+    color: string
+    pipelineId: string
+  }
+  _count: {
+    tasks: number
+  }
+}
+
 async function main() {
   console.log('🧪 Testing Kanban API Response Structure...\n')
 
@@ -28,7 +68,7 @@ async function main() {
   console.log(`✓ Pipeline: ${pipeline.name} (${pipeline.id})\n`)
 
   // Fetch stages (same as API does)
-  const stages = await prisma.stage.findMany({
+  const stages = (await prisma.stage.findMany({
     where: {
       pipeline: {
         workspaceId: workspace.id,
@@ -44,11 +84,11 @@ async function main() {
       pipelineId: true,
     },
     orderBy: { order: "asc" },
-  })
+  })) as TestStageRow[]
 
   console.log(`📊 STAGES (${stages.length} found):`)
   console.log('============================================================')
-  stages.forEach((stage, idx) => {
+  stages.forEach((stage: TestStageRow, idx: number) => {
     console.log(`${idx + 1}. ${stage.name}`)
     console.log(`   ID: ${stage.id}`)
     console.log(`   Color: ${stage.color}`)
@@ -57,7 +97,7 @@ async function main() {
   })
 
   // Fetch deals
-  const deals = await prisma.deal.findMany({
+  const deals = (await prisma.deal.findMany({
     where: {
       workspaceId: workspace.id,
       deletedAt: null,
@@ -107,11 +147,11 @@ async function main() {
       { id: "desc" },
     ],
     take: 51,
-  })
+  })) as TestDealRow[]
 
   console.log(`\n💰 DEALS (${deals.length} found):`)
   console.log('============================================================')
-  deals.forEach((deal, idx) => {
+  deals.forEach((deal: TestDealRow, idx: number) => {
     console.log(`${idx + 1}. ${deal.title}`)
     console.log(`   ID: ${deal.id}`)
     console.log(`   Stage: ${deal.stage.name} (${deal.stageId})`)
@@ -133,7 +173,7 @@ async function main() {
   }
 
   // Create columns (same as API does)
-  const columns = stages.map(stage => {
+  const columns = stages.map((stage: TestStageRow) => {
     return {
       ...stage,
       deals: dealsByStage.get(stage.id) || [],

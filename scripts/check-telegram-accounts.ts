@@ -3,10 +3,28 @@ import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
 
+interface TelegramCredentials {
+  phone?: string
+  username?: string
+}
+
+interface TelegramAccountRow {
+  id: string
+  name: string | null
+  status: string
+  externalId: string | null
+  createdAt: Date
+  credentials: unknown
+  workspace: {
+    id: string
+    name: string
+  }
+}
+
 async function main() {
   console.log('🔍 Checking Telegram accounts...\n')
 
-  const accounts = await prisma.channelAccount.findMany({
+  const accounts = (await prisma.channelAccount.findMany({
     where: {
       provider: 'telegram'
     },
@@ -18,7 +36,7 @@ async function main() {
         }
       }
     }
-  })
+  })) as TelegramAccountRow[]
 
   console.log(`Found ${accounts.length} Telegram account(s)\n`)
 
@@ -30,11 +48,7 @@ async function main() {
     console.log('3. Scan QR code or enter phone code')
     console.log('4. Complete authentication')
   } else {
-    interface TelegramCredentials {
-      phone?: string
-      username?: string
-    }
-    accounts.forEach((acc, idx) => {
+    accounts.forEach((acc: TelegramAccountRow, idx: number) => {
         const creds = acc.credentials as TelegramCredentials | null
       console.log(`${idx + 1}. Account:`)
       console.log(`   ID: ${acc.id}`)

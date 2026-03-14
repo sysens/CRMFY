@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 const Priority = {
   LOW: "LOW",

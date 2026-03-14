@@ -1,4 +1,3 @@
-import { Direction, TaskType, TimelineEntityType, type AutomationAction } from "@prisma/client"
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
 import { enqueueWebhookDelivery } from "../webhooks"
@@ -21,14 +20,31 @@ import {
   actionConfigSchemas,
 } from "./schemas"
 import type { ActionType } from "@/lib/types/automation"
-import type { Prisma } from "@prisma/client"
+import type { JsonValue } from "@/lib/shared/json"
 import type { z } from "zod"
 
-export function validateActionConfig(actionType: ActionType, config: Prisma.JsonValue) {
+const DIRECTION_OUT = "out"
+const TASK_TYPE_CALL = "call"
+
+const TIMELINE_ENTITY_TYPES = {
+  deal: "deal",
+  task: "task",
+  conversation: "conversation",
+} as const
+
+type AutomationActionRecord = {
+  id: string
+  workspaceId: string
+  ruleId: string
+  type: string
+  configJson: JsonValue
+}
+
+export function validateActionConfig(actionType: ActionType, config: JsonValue) {
   return actionConfigSchemas[actionType].safeParse(config)
 }
 
-export async function runAction(action: AutomationAction, context: AutomationContext) {
+export async function runAction(action: AutomationActionRecord, context: AutomationContext) {
   const parsedAction = validateActionConfig(action.type as ActionType, action.configJson)
   if (!parsedAction.success) {
     logger.warn({ type: action.type, actionId: action.id }, "[automation] invalid action config")
@@ -86,7 +102,7 @@ export async function runAction(action: AutomationAction, context: AutomationCon
 
     await recordTimelineEvent({
       workspaceId: action.workspaceId,
-      entityType: TimelineEntityType.deal,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: context.deal.id,
       type: "automation.failed",
       payload: {
@@ -107,12 +123,16 @@ async function handleCreateTaskAction(
   const ownerId = config.ownerId ?? deal.ownerId
   if (!ownerId) return
 
-  const dueAt = new Date(Date.now() + (config.dueInMinutes ?? 0) * 60_000)
+  const dueInMinutes =
+    typeof config.dueInMinutes === "number" && Number.isFinite(config.dueInMinutes)
+      ? config.dueInMinutes
+      : 0
+  const dueAt = new Date(Date.now() + dueInMinutes * 60_000)
 
   const task = await prisma.task.create({
     data: {
       workspaceId: deal.workspaceId,
-      type: config.type ?? TaskType.call,
+      type: config.type ?? TASK_TYPE_CALL,
       dueAt,
       contactId: deal.contactId ?? undefined,
       dealId: deal.id,
@@ -122,7 +142,7 @@ async function handleCreateTaskAction(
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
-    entityType: TimelineEntityType.task,
+    entityType: TIMELINE_ENTITY_TYPES.task,
     entityId: task.id,
     type: "task.created",
     payload: { via: "automation", dealId: deal.id, type: task.type, dueAt: task.dueAt, ownerId: task.ownerId },
@@ -178,7 +198,7 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
 
     await recordTimelineEvent({
       workspaceId: ctx.workspaceId,
-      entityType: TimelineEntityType.deal,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
       type: "deal.stage_changed",
       payload: { fromStageId: previousStage, toStageId: stage.id, fromPipelineId: previousPipeline, toPipelineId: stage.pipelineId, via: "automation" },
@@ -187,7 +207,7 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
     await emitEvent({
       name: "deal.stage_changed",
       workspaceId: ctx.workspaceId,
-      entityType: TimelineEntityType.deal,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
       payload: { fromStageId: previousStage, toStageId: stage.id, fromPipelineId: previousPipeline, toPipelineId: stage.pipelineId, via: "automation" },
     })
@@ -230,7 +250,7 @@ async function handleCompleteTaskAction(config: z.infer<typeof completeTaskActio
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
-    entityType: TimelineEntityType.task,
+    entityType: TIMELINE_ENTITY_TYPES.task,
     entityId: updated.id,
     type: "task.completed",
     payload: { via: "automation" },
@@ -246,7 +266,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
 
   if (!recipient) {
     await recordTimelineEvent({
-      workspaceId: ctx.workspaceId, entityType: TimelineEntityType.deal, entityId: deal.id,
+      workspaceId: ctx.workspaceId, entityType: TIMELINE_ENTITY_TYPES.deal, entityId: deal.id,
       type: "automation.email_failed",
       payload: { subject: config.subject, preview: config.body.slice(0, 120), delivered: false, reason: "No recipient email provided", via: "automation" },
     })
@@ -255,7 +275,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
 
   if (!hasResendConfig()) {
     await recordTimelineEvent({
-      workspaceId: ctx.workspaceId, entityType: TimelineEntityType.deal, entityId: deal.id,
+      workspaceId: ctx.workspaceId, entityType: TIMELINE_ENTITY_TYPES.deal, entityId: deal.id,
       type: "automation.email_failed",
       payload: { to: recipient, subject: config.subject, preview: config.body.slice(0, 120), delivered: false, reason: "Resend not configured", via: "automation" },
     })
@@ -265,7 +285,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   const result = await sendEmail({ to: recipient, subject: config.subject || "", text: config.body, html: config.body })
 
   await recordTimelineEvent({
-    workspaceId: ctx.workspaceId, entityType: TimelineEntityType.deal, entityId: deal.id,
+    workspaceId: ctx.workspaceId, entityType: TIMELINE_ENTITY_TYPES.deal, entityId: deal.id,
     type: result.success ? "automation.email_sent" : "automation.email_failed",
     payload: { to: recipient, subject: config.subject, preview: config.body.slice(0, 120), delivered: result.success, reason: result.success ? undefined : result.error, via: "automation" },
   })
@@ -305,7 +325,7 @@ async function handleSendMessageAction(config: z.infer<typeof sendMessageActionS
     data: {
       workspaceId: ctx.workspaceId,
       conversationId: conversation.id,
-      direction: Direction.out,
+      direction: DIRECTION_OUT,
       text: config.body,
       status: "pending",
     },
@@ -314,7 +334,7 @@ async function handleSendMessageAction(config: z.infer<typeof sendMessageActionS
   await enqueueOutboundMessage({ workspaceId: ctx.workspaceId, conversationId: conversation.id, messageId: message.id })
 
   await recordTimelineEvent({
-    workspaceId: ctx.workspaceId, entityType: TimelineEntityType.conversation, entityId: conversation.id,
+    workspaceId: ctx.workspaceId, entityType: TIMELINE_ENTITY_TYPES.conversation, entityId: conversation.id,
     type: "automation.message_enqueued",
     payload: { messageId: message.id, via: "automation" },
   })
@@ -324,7 +344,7 @@ async function handleSendAdEventAction(config: z.infer<typeof sendAdEventActionS
   logger.info({ eventName: config.eventName, platform: config.platform, dealId: deal.id }, "[automation] Sending ad event")
   
   await recordTimelineEvent({
-    workspaceId: ctx.workspaceId, entityType: TimelineEntityType.deal, entityId: deal.id,
+    workspaceId: ctx.workspaceId, entityType: TIMELINE_ENTITY_TYPES.deal, entityId: deal.id,
     type: "automation.ad_event_sent",
     payload: { eventName: config.eventName, platform: config.platform, via: "automation" },
   })

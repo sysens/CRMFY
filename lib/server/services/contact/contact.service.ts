@@ -1,5 +1,24 @@
-import { Prisma, Contact, Provider, CustomFieldEntityType } from "@prisma/client"
-import { ContactIdentityInput, IdentityConflictError, ContactFilters, ContactListResult, ContactCreateInput, CachedContact, ContactBulkUpdateInput, ContactExportFilters, ExportedContact, ContactWithMetadata } from "./contact.types"
+import { Prisma } from "@prisma/client"
+import {
+  PrismaClientKnownRequestError,
+  type InputJsonValue,
+} from "@prisma/client/runtime/library"
+import { CustomFieldEntityType, type Provider } from "@/lib/shared/prisma-enums"
+import {
+  ContactIdentityInput,
+  IdentityConflictError,
+  ContactFilters,
+  ContactListResult,
+  ContactCreateInput,
+  CachedContact,
+  ContactBulkUpdateInput,
+  ContactExportFilters,
+  ContactExportRow,
+  ContactMetadataRow,
+  ExportedContact,
+  ContactWithMetadata,
+  type ContactRecord,
+} from "./contact.types"
 import * as repo from "./contact.repository"
 import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
@@ -8,6 +27,24 @@ import { prisma } from "@/lib/server/db"
 
 const CACHE_TTL = 300
 type DbClient = Prisma.TransactionClient | typeof prisma
+type ContactIdentityWhereClause =
+  | { provider: Provider; externalId: string }
+  | { provider: Provider; username: string }
+  | { provider: Provider; phone: string }
+type ContactWhereClause = { email: string } | { phone: string }
+
+interface ContactUpdateData {
+  name?: string | null
+  email?: string | null
+  phone?: string | null
+  ownerId?: string | null
+  leadSourceId?: string | null
+}
+
+interface ContactBulkUpdateData {
+  ownerId?: string | null
+  leadSourceId?: string | null
+}
 
 // --- Helper Functions ---
 
@@ -52,18 +89,18 @@ export class ContactService {
     const fetchData = async () => {
       const { contacts, total, take } = await repo.findContacts(filters)
 
-      const contactIds = contacts.map(c => c.id)
+      const contactIds = contacts.map((contact: (typeof contacts)[number]) => contact.id)
       const customFieldValues = await repo.findCustomFieldValues(workspaceId, contactIds)
 
-      const cfvByContactId = customFieldValues.reduce((acc, cfv) => {
+      const cfvByContactId = customFieldValues.reduce((acc, cfv: (typeof customFieldValues)[number]) => {
         if (!acc[cfv.entityId]) acc[cfv.entityId] = []
         acc[cfv.entityId].push(cfv)
         return acc
       }, {} as Record<string, typeof customFieldValues>)
 
-      const contactsWithCfv = contacts.map(c => ({
-        ...c,
-        customFieldValues: cfvByContactId[c.id] || [],
+      const contactsWithCfv = contacts.map((contact: (typeof contacts)[number]) => ({
+        ...contact,
+        customFieldValues: cfvByContactId[contact.id] || [],
       }))
 
       return { contacts: contactsWithCfv, total, take }
@@ -81,7 +118,10 @@ export class ContactService {
     const nextCursor = hasMore ? resultContacts[resultContacts.length - 1]?.id : null
 
     return {
-      data: resultContacts.map(c => ({ ...c, customFields: c.customFieldValues || [] })),
+      data: resultContacts.map((contact: (typeof resultContacts)[number]) => ({
+        ...contact,
+        customFields: contact.customFieldValues || [],
+      })),
       pagination: {
         page,
         limit,
@@ -114,22 +154,22 @@ export class ContactService {
       ...data,
       workspaceId,
       identities: identities ? {
-        create: identities.map(i => ({
+        create: identities.map((identity) => ({
           workspaceId,
-          provider: i.provider as Provider,
-          externalId: i.externalId,
-          username: i.username,
+          provider: identity.provider as Provider,
+          externalId: identity.externalId,
+          username: identity.username,
         })),
       } : undefined,
     })
 
     if (customFields?.length) {
-      await repo.createCustomFieldValues(customFields.map(cf => ({
+      await repo.createCustomFieldValues(customFields.map((fieldValue) => ({
         workspaceId,
         entityType: CustomFieldEntityType.contact,
         entityId: contact.id,
-        fieldId: cf.fieldId,
-        valueJson: cf.value as Prisma.InputJsonValue,
+        fieldId: fieldValue.fieldId,
+        valueJson: fieldValue.value as InputJsonValue,
       })))
     }
 
@@ -149,7 +189,7 @@ export class ContactService {
     const { customFields, identities, ...updateData } = data
     void customFields
     void identities
-    const contactUpdateData: Prisma.ContactUpdateInput = { ...updateData }
+    const contactUpdateData: ContactUpdateData = { ...updateData }
 
     const contact = await repo.updateContact(id, workspaceId, contactUpdateData)
 
@@ -203,7 +243,7 @@ export class ContactService {
       return { count: 0 }
     }
 
-    const updateData: Prisma.ContactUncheckedUpdateManyInput = {}
+    const updateData: ContactBulkUpdateData = {}
     if (data.ownerId !== undefined) updateData.ownerId = data.ownerId
     if (data.leadSourceId !== undefined) updateData.leadSourceId = data.leadSourceId
 
@@ -241,7 +281,7 @@ export class ContactService {
       includeArchived: filters.includeArchived,
     })
 
-    return contacts.map(contact => ({
+    return contacts.map((contact: ContactExportRow) => ({
       id: contact.id,
       name: contact.name,
       email: contact.email,
@@ -258,7 +298,7 @@ export class ContactService {
     const { contacts, total } = await repo.findContactsWithMetadata(filters.workspaceId, filters)
     const { page = 1, limit = 50 } = filters
 
-    const contactsWithMeta: ContactWithMetadata[] = contacts.map(contact => ({
+    const contactsWithMeta: ContactWithMetadata[] = contacts.map((contact: ContactMetadataRow) => ({
       id: contact.id,
       name: contact.name,
       email: contact.email,
@@ -270,7 +310,7 @@ export class ContactService {
       workspaceId: contact.workspaceId,
       owner: contact.owner,
       leadSource: contact.leadSource,
-      identities: contact.identities.map(i => ({
+      identities: contact.identities.map((i) => ({
         id: i.id,
         provider: i.provider,
         externalId: i.externalId,
@@ -279,7 +319,8 @@ export class ContactService {
       })),
       dealCount: contact._count.deals,
       conversationCount: contact._count.conversations,
-      totalDealValue: contact.deals.reduce((sum, d) => sum + d.valueCents, 0) / 100,
+      totalDealValue:
+        contact.deals.reduce((sum, deal) => sum + deal.valueCents, 0) / 100,
       lastActivityAt: null,
     }))
 
@@ -325,7 +366,7 @@ export async function assertNoIdentifierConflicts(params: {
     }
   }
 
-  const identityFilters: Prisma.ContactIdentityWhereInput[] = []
+  const identityFilters: ContactIdentityWhereClause[] = []
   for (const ident of params.identities ?? []) {
     identityFilters.push({ provider: ident.provider, externalId: ident.externalId })
     if (ident.username) identityFilters.push({ provider: ident.provider, username: ident.username })
@@ -349,13 +390,13 @@ export async function findContactByIdentifiers(params: {
   phone?: string | null
   identities?: ContactIdentityInput[]
   db?: DbClient
-}): Promise<Contact | null> {
+}): Promise<ContactRecord | null> {
   const db = params.db ?? prisma
   const email = normalizeEmail(params.email)
   const phone = normalizePhone(params.phone)
 
   const identityFilters = (params.identities ?? []).flatMap((ident) => {
-    const filters: Prisma.ContactIdentityWhereInput[] = [
+    const filters: ContactIdentityWhereClause[] = [
       { provider: ident.provider, externalId: ident.externalId },
     ]
     if (ident.username) {
@@ -375,7 +416,7 @@ export async function findContactByIdentifiers(params: {
     }
   }
 
-  const orFilters: Prisma.ContactWhereInput[] = []
+  const orFilters: ContactWhereClause[] = []
   if (email) orFilters.push({ email })
   if (phone) orFilters.push({ phone })
 
@@ -415,7 +456,7 @@ export async function upsertIdentitiesForContact(
         await repo.createIdentity(workspaceId, contactId, ident, normalizedIdentityPhone, db)
       }
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
         const conflictingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
         if (conflictingExternal) {
           if (conflictingExternal.contactId !== contactId) {

@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/server/db"
-import { Prisma } from "@prisma/client"
-import { TaskStats, DashboardFilters } from "./types"
+import { TaskStats, DashboardFilters, type TaskWhereClause } from "./types"
 
 export async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
   const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
@@ -13,7 +12,7 @@ export async function fetchTaskStats(filters: DashboardFilters): Promise<TaskSta
   const startOfDayAfterTomorrow = new Date(startOfTomorrow)
   startOfDayAfterTomorrow.setDate(startOfDayAfterTomorrow.getDate() + 1)
 
-  const taskBaseWhere: Prisma.TaskWhereInput = { workspaceId: filters.workspaceId, deletedAt: null }
+  const taskBaseWhere: TaskWhereClause = { workspaceId: filters.workspaceId, deletedAt: null }
   if (filters.branchIdFilter) taskBaseWhere.deal = { branchId: filters.branchIdFilter }
   if (!filters.canViewAllDeals) {
     taskBaseWhere.OR = [

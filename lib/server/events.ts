@@ -1,4 +1,5 @@
-import { TimelineEntityType, type Prisma } from '@prisma/client';
+import { TimelineEntityType } from "@/lib/shared/prisma-enums";
+import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { prisma } from './db';
 import { redis } from './redis';
 import { logger } from './logger';
@@ -87,7 +88,7 @@ export async function recordTimelineEvent(input: TimelineEventInput) {
         entityType: input.entityType,
         entityId: input.entityId,
         type: input.type,
-        payloadJson: (input.payload || {}) as Prisma.InputJsonValue,
+        payloadJson: (input.payload || {}) as InputJsonValue,
       },
     });
 

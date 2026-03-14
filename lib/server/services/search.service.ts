@@ -64,12 +64,12 @@ function sanitizeSearchQuery(query: string): string {
   
   const words = sanitized
     .split(/\s+/)
-    .filter(word => word.length >= 1 && word.length <= 50)
+    .filter((word: string) => word.length >= 1 && word.length <= 50)
     .slice(0, 10)
   
   if (words.length === 0) return ""
   
-  return words.map(word => `${word}:*`).join(" & ")
+  return words.map((word: string) => `${word}:*`).join(" & ")
 }
 
 function sanitizeLikePattern(query: string): string {
@@ -120,7 +120,7 @@ export async function searchContacts(
   `
 
   return {
-    items: results.map(r => ({ ...r, rank: Number(r.rank) })),
+    items: results.map((result: ContactSearchResult) => ({ ...result, rank: Number(result.rank) })),
     total: results.length
   }
 }
@@ -163,7 +163,7 @@ export async function searchDeals(
   `
 
   return {
-    items: results.map(r => ({ ...r, rank: Number(r.rank) })),
+    items: results.map((result: DealSearchResult) => ({ ...result, rank: Number(result.rank) })),
     total: results.length
   }
 }
@@ -206,7 +206,7 @@ export async function searchTasks(
   `
 
   return {
-    items: results.map(r => ({ ...r, rank: Number(r.rank) })),
+    items: results.map((result: TaskSearchResult) => ({ ...result, rank: Number(result.rank) })),
     total: results.length
   }
 }
@@ -253,7 +253,7 @@ export async function searchLeads(
   `
 
   return {
-    items: results.map(r => ({ ...r, rank: Number(r.rank) })),
+    items: results.map((result: LeadSearchResult) => ({ ...result, rank: Number(result.rank) })),
     total: results.length
   }
 }
@@ -298,7 +298,7 @@ export async function globalSearch(
     deals: true,
     tasks: true,
     leads: true,
-    navigationIds: NAVIGATION_ITEMS.map((item) => item.id),
+    navigationIds: NAVIGATION_ITEMS.map((item: (typeof NAVIGATION_ITEMS)[number]) => item.id),
   }
 
   const [contactsResult, dealsResult, tasksResult, leadsResult] = await Promise.all([
@@ -318,7 +318,7 @@ export async function globalSearch(
 
   const lowerQuery = query.toLowerCase()
   const allowedNavigationIds = new Set<NavigationItemId>(resolvedScope.navigationIds)
-  const navigation = NAVIGATION_ITEMS.filter(item =>
+  const navigation = NAVIGATION_ITEMS.filter((item: (typeof NAVIGATION_ITEMS)[number]) =>
     allowedNavigationIds.has(item.id) &&
     item.title.toLowerCase().includes(lowerQuery)
   )

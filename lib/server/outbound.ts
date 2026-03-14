@@ -1,4 +1,4 @@
-import { Provider, TimelineEntityType } from "@prisma/client"
+import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
 import { logger } from "./logger"

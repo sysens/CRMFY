@@ -1,6 +1,10 @@
-import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { PipelineFilters, PipelineCreateInput, StageCreateInput } from "./pipeline.types"
+import {
+  PipelineFilters,
+  PipelineCreateInput,
+  PipelineUpdateMutationData,
+  StageCreateInput,
+} from "./pipeline.types"
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 
@@ -71,7 +75,7 @@ export async function createPipelineWithStages(
   })
 }
 
-export async function updatePipeline(id: string, workspaceId: string, data: Prisma.PipelineUpdateInput) {
+export async function updatePipeline(id: string, workspaceId: string, data: PipelineUpdateMutationData) {
   return prisma.pipeline.update({
     where: { id, workspaceId },
     data,

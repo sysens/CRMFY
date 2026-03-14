@@ -1,6 +1,28 @@
 import { prisma } from "@/lib/server/db"
 import { BranchStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
+interface BranchListRow {
+  id: string
+  name: string
+}
+
+interface OpenBranchStatsRow {
+  branchId: string | null
+  _count: {
+    id: number
+  }
+  _sum: {
+    valueCents: number | null
+  }
+}
+
+interface WonBranchStatsRow {
+  branchId: string | null
+  _sum: {
+    valueCents: number | null
+  }
+}
+
 export async function fetchBranchStats(filters: DashboardFilters): Promise<{
   branches: BranchStats[]
   allBranches: { id: string; name: string }[]
@@ -40,17 +62,21 @@ export async function fetchBranchStats(filters: DashboardFilters): Promise<{
     }),
   ])
 
-  const openByBranch = new Map(openStats.map((d) => [d.branchId, d]))
-  const wonByBranch = new Map(wonStats.map((d) => [d.branchId, d._sum.valueCents || 0]))
+  const openByBranch = new Map(
+    (openStats as OpenBranchStatsRow[]).map((stat: OpenBranchStatsRow) => [stat.branchId, stat] as const)
+  )
+  const wonByBranch = new Map(
+    (wonStats as WonBranchStatsRow[]).map((stat: WonBranchStatsRow) => [stat.branchId, stat._sum.valueCents || 0] as const)
+  )
 
-  const branches: BranchStats[] = allBranches.map((b) => {
-    const open = openByBranch.get(b.id)
+  const branches: BranchStats[] = (allBranches as BranchListRow[]).map((branch: BranchListRow) => {
+    const open = openByBranch.get(branch.id)
     return {
-      id: b.id,
-      name: b.name,
+      id: branch.id,
+      name: branch.name,
       dealCount: open?._count.id || 0,
       totalValueCents: open?._sum.valueCents || 0,
-      wonValueCents: wonByBranch.get(b.id) || 0,
+      wonValueCents: wonByBranch.get(branch.id) || 0,
     }
   })
 

@@ -1,4 +1,4 @@
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "@/lib/server/db"
 
@@ -6,6 +6,14 @@ type ResolvedTelegramAccount = {
   id: string
   workspaceId: string
   userId: string | null
+}
+
+type TelegramIdentityWorkspaceRow = {
+  workspaceId: string
+}
+
+type TelegramConversationWorkspaceRow = {
+  workspaceId: string
 }
 
 type ResolvedTelegramAccountResult =
@@ -48,7 +56,7 @@ export async function resolveTelegramWebhookAccount(params: {
     }
   }
 
-  const [existingIdentities, existingConversations] = await Promise.all([
+  const [existingIdentities, existingConversations] = (await Promise.all([
     prisma.contactIdentity.findMany({
       where: {
         provider: Provider.telegram,
@@ -65,7 +73,7 @@ export async function resolveTelegramWebhookAccount(params: {
       select: {
         workspaceId: true,
       },
-    }),
+    }) as Promise<TelegramIdentityWorkspaceRow[]>,
     prisma.conversation.findMany({
       where: {
         externalChatId: params.chatId,
@@ -77,13 +85,17 @@ export async function resolveTelegramWebhookAccount(params: {
       select: {
         workspaceId: true,
       },
-    }),
-  ])
+    }) as Promise<TelegramConversationWorkspaceRow[]>,
+  ])) as [TelegramIdentityWorkspaceRow[], TelegramConversationWorkspaceRow[]]
 
   const candidateWorkspaceIds = Array.from(
     new Set([
-      ...existingIdentities.map((identity) => identity.workspaceId),
-      ...existingConversations.map((conversation) => conversation.workspaceId),
+      ...existingIdentities.map(
+        (identity: TelegramIdentityWorkspaceRow) => identity.workspaceId
+      ),
+      ...existingConversations.map(
+        (conversation: TelegramConversationWorkspaceRow) => conversation.workspaceId
+      ),
       ...(params.hintedWorkspaceId ? [params.hintedWorkspaceId] : []),
     ])
   )

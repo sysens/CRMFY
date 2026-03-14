@@ -1,4 +1,5 @@
-import { Prisma, CustomFieldEntityType, TimelineEntityType } from "@prisma/client"
+import type { InputJsonValue } from "@prisma/client/runtime/library"
+import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import * as repo from "./deal.repository"
@@ -12,6 +13,27 @@ import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enu
 import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 
 const CACHE_TTL = 300
+
+type DealCreateMutationData = Omit<DealCreateInput, "customFields"> & {
+  workspaceId: string
+  boardOrder: number
+  status: string
+  closedAt?: Date
+}
+
+type DealUpdateMutationData = Partial<Omit<DealCreateInput, "workspaceId" | "customFields">> & {
+  status?: string
+  boardOrder?: number
+  closedAt?: Date | null
+  stageChangedAt?: Date
+}
+
+type DealBulkUpdateMutationData = {
+  stageId?: string
+  ownerId?: string | null
+  status?: string
+  stageChangedAt?: Date
+}
 
 export class DealService {
   async findMany(filters: DealFilters) {
@@ -72,7 +94,7 @@ export class DealService {
     const initialStatus = getEffectiveDealStatus(stageType, stageName)
     const nextBoardOrder = (await repo.findMaxBoardOrderForStage(workspaceId, data.stageId)) + 1
 
-    const createData: Prisma.DealUncheckedCreateInput = {
+    const createData: DealCreateMutationData = {
       ...data,
       workspaceId,
       boardOrder: nextBoardOrder,
@@ -93,12 +115,12 @@ export class DealService {
 
       if (customFields?.length) {
         await tx.customFieldValue.createMany({
-          data: customFields.map(cf => ({
+          data: customFields.map((fieldValue) => ({
             workspaceId,
             entityType: CustomFieldEntityType.deal,
             entityId: newDeal.id,
-            fieldId: cf.fieldId,
-            valueJson: cf.value as Prisma.InputJsonValue,
+            fieldId: fieldValue.fieldId,
+            valueJson: fieldValue.value as InputJsonValue,
           })),
         })
       }
@@ -169,7 +191,7 @@ export class DealService {
         ? position
         : (await repo.findMaxBoardOrderForStage(workspaceId, stageId)) + 1
 
-    const updateData: Prisma.DealUncheckedUpdateInput = {
+    const updateData: DealUpdateMutationData = {
       stageId,
       stageChangedAt: new Date(),
       boardOrder: nextBoardOrder,
@@ -296,7 +318,7 @@ export class DealService {
       })
     }
 
-    const result = stages.map(stage => {
+    const result = stages.map((stage: (typeof stages)[number]) => {
       const stats = stageStats.get(stage.id) || { count: 0, totalValue: 0 }
       return {
         ...stage,
@@ -321,7 +343,7 @@ export class DealService {
       return { count: 0 }
     }
 
-    const updateData: Prisma.DealUncheckedUpdateManyInput = {}
+    const updateData: DealBulkUpdateMutationData = {}
     if (data.stageId !== undefined) {
       updateData.stageId = data.stageId
       updateData.stageChangedAt = new Date()
@@ -357,7 +379,7 @@ export class DealService {
       leadSourceId: filters.leadSourceId,
     })
 
-    return deals.map(deal => ({
+    return deals.map((deal: (typeof deals)[number]) => ({
       id: deal.id,
       title: deal.title,
       value: deal.valueCents / 100,

@@ -1,6 +1,10 @@
-import { Prisma } from "@prisma/client"
 import * as repo from "./lead-source.repository"
-import { LeadSourceFilters, LeadSourceCreateInput, LeadSourceUpdateInput } from "./lead-source.types"
+import {
+  LeadSourceFilters,
+  LeadSourceCreateInput,
+  LeadSourceUpdateInput,
+  LeadSourceUpdateMutationData,
+} from "./lead-source.types"
 import { logger } from "@/lib/server/logger"
 
 export function slugifyLeadSource(name: string): string {
@@ -42,7 +46,7 @@ export class LeadSourceService {
   }
 
   async update(id: string, workspaceId: string, data: LeadSourceUpdateInput) {
-    const updateData: Prisma.LeadSourceUpdateInput = {}
+    const updateData: LeadSourceUpdateMutationData = {}
     if (data.name !== undefined) updateData.name = data.name
     if (data.slug !== undefined) updateData.slug = data.slug
     if (data.active !== undefined) updateData.active = data.active

@@ -1,4 +1,4 @@
-import { StageType } from "@prisma/client"
+import { type StageType } from "@/lib/shared/prisma-enums"
 
 export interface StageFilters {
   workspaceId: string
@@ -20,6 +20,14 @@ export interface StageCreateInput {
 }
 
 export interface StageUpdateInput {
+  name?: string
+  color?: string
+  order?: number
+  stageType?: StageType
+  maxInactiveDays?: number
+}
+
+export interface StageUpdateMutationData {
   name?: string
   color?: string
   order?: number

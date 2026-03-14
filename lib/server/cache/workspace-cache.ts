@@ -1,11 +1,17 @@
 import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
-import type { Prisma } from "@prisma/client"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
 const CACHE_KEYS_SET = "cache:keys:"
+const CONTACT_IDENTITY_SELECT = {
+  provider: true,
+  username: true,
+  phone: true,
+  firstName: true,
+  lastName: true,
+} as const
 
 let redisAvailable = true
 let lastRedisCheck = 0
@@ -323,13 +329,7 @@ async function fetchConversations(
           email: true,
           avatarUrl: true,
           identities: {
-            select: {
-              provider: true,
-              username: true,
-              phone: true,
-              firstName: true,
-              lastName: true,
-            } satisfies Prisma.ContactIdentitySelect,
+            select: CONTACT_IDENTITY_SELECT,
           },
         },
       },

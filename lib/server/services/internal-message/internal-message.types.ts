@@ -1,5 +1,3 @@
-import { InternalMessage } from "@prisma/client"
-
 export interface InternalMessageFilters {
   workspaceId: string
   contactId?: string
@@ -15,7 +13,18 @@ export interface InternalMessageCreateInput {
   dealId?: string
 }
 
-export interface InternalMessageWithAuthor extends InternalMessage {
+export interface InternalMessageRecord {
+  id: string
+  workspaceId: string
+  authorId: string
+  body: string
+  mentions: string[]
+  contactId: string | null
+  dealId: string | null
+  createdAt: Date
+}
+
+export interface InternalMessageWithAuthor extends InternalMessageRecord {
   author: {
     id: string
     name: string | null

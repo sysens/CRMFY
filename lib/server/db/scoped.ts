@@ -40,11 +40,18 @@ const WORKSPACE_SCOPED_MODELS = [
 
 export type WorkspaceScopedPrisma = ReturnType<typeof getIsolatedPrisma>
 
+interface ScopedOperationContext {
+  model: string
+  operation: string
+  args: unknown
+  query: (args: unknown) => Promise<unknown>
+}
+
 export function getIsolatedPrisma(workspaceId: string) {
   return prisma.$extends({
     query: {
       $allModels: {
-        async $allOperations({ model, operation, args, query }) {
+        async $allOperations({ model, operation, args, query }: ScopedOperationContext) {
           if ((WORKSPACE_SCOPED_MODELS as readonly string[]).includes(model)) {
             const argsAny = args as Record<string, unknown>
             if (["findFirst", "findMany", "count", "aggregate", "groupBy"].includes(operation)) {

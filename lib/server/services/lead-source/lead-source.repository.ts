@@ -1,6 +1,9 @@
-import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { LeadSourceFilters, LeadSourceCreateInput } from "./lead-source.types"
+import {
+  LeadSourceFilters,
+  LeadSourceCreateInput,
+  LeadSourceUpdateMutationData,
+} from "./lead-source.types"
 
 export async function findLeadSources(filters: LeadSourceFilters) {
   const { workspaceId, active, includeCounts = false } = filters
@@ -85,7 +88,11 @@ export async function upsertLeadSource(workspaceId: string, slug: string, name: 
   })
 }
 
-export async function updateLeadSource(id: string, workspaceId: string, data: Prisma.LeadSourceUpdateInput) {
+export async function updateLeadSource(
+  id: string,
+  workspaceId: string,
+  data: LeadSourceUpdateMutationData
+) {
   return prisma.leadSource.update({
     where: { id, workspaceId, deletedAt: null },
     data,

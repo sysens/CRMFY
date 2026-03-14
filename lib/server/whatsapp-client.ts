@@ -10,7 +10,7 @@ import type { WAMessage, ChatUpdate, MessageUserReceiptUpdate } from "@whiskeyso
 import makeWASocket from "@whiskeysockets/baileys"
 import { Boom } from "@hapi/boom"
 import { prisma } from "./db"
-import { Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/client"
+import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
 import { broadcastToWorkspace } from "./realtime"
@@ -95,7 +95,9 @@ export async function createWhatsAppClient(
             where: { channelAccountId },
             data: { qrCode: qr, status: "qr_ready" },
           })
-          .catch((err) => logger.error({ err, channelAccountId }, "[whatsapp] failed to update qr in db"))
+          .catch((err: unknown) =>
+            logger.error({ err, channelAccountId }, "[whatsapp] failed to update qr in db")
+          )
 
       await prisma.channelAccount
         .update({
@@ -608,7 +610,7 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
           await prisma.contact.update({
             where: { id: contactId },
             data: { avatarUrl: contactAvatarUrl },
-          }).catch((error) => {
+          }).catch((error: unknown) => {
             logger.debug({ err: error, contactId }, "[whatsapp] failed to update contact avatar")
           })
         }

@@ -16,6 +16,12 @@ export interface ProgramDegreeOptionRecord {
   order: number
 }
 
+interface ProgramIdentityRow {
+  id: string
+  universityId: string
+  name: string
+}
+
 function buildDuplicateProgramDegreeError(name: string): Error {
   return new Error(`program_degree_duplicate:${name}`)
 }
@@ -192,7 +198,7 @@ export async function updateProgramDegree(params: {
     }
 
     if (current.name !== normalizedName) {
-      const programsUsingCurrentDegree = await tx.program.findMany({
+      const programsUsingCurrentDegree = (await tx.program.findMany({
         where: {
           degree: current.name,
           university: {
@@ -204,7 +210,7 @@ export async function updateProgramDegree(params: {
           universityId: true,
           name: true,
         },
-      })
+      })) as ProgramIdentityRow[]
 
       if (programsUsingCurrentDegree.length > 0) {
         const duplicateProgram = await tx.program.findFirst({
@@ -213,7 +219,7 @@ export async function updateProgramDegree(params: {
               workspaceId: params.workspaceId,
             },
             degree: normalizedName,
-            OR: programsUsingCurrentDegree.map((program) => ({
+            OR: programsUsingCurrentDegree.map((program: ProgramIdentityRow) => ({
               universityId: program.universityId,
               name: program.name,
             })),

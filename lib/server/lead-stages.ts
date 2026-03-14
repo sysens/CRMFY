@@ -1,4 +1,4 @@
-import { StageType } from "@prisma/client"
+import { StageType } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
@@ -11,6 +11,23 @@ export interface LeadStageItem {
   color: string
   order: number
   isCustom: boolean
+}
+
+interface ExistingLeadStageIdRow {
+  id: string
+}
+
+interface LeadStageSummaryRow {
+  id: string
+  name: string
+  color: string
+  order: number | null
+}
+
+interface LeadStageColorOrderRow {
+  id: string
+  color: string
+  order: number | null
 }
 
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
@@ -83,16 +100,16 @@ async function ensureLeadStagePipeline(workspaceId: string) {
 }
 
 async function ensureDefaultLeadStages(workspaceId: string, pipelineId: string): Promise<void> {
-  const existingStages = await prisma.stage.findMany({
+  const existingStages = (await prisma.stage.findMany({
     where: {
       workspaceId,
       pipelineId,
       id: { in: DEFAULT_LEAD_STAGES.map((stage) => stage.id) },
     },
     select: { id: true },
-  })
+  })) as ExistingLeadStageIdRow[]
 
-  const existingIds = new Set(existingStages.map((stage) => stage.id))
+  const existingIds = new Set(existingStages.map((stage: ExistingLeadStageIdRow) => stage.id))
   for (const stage of DEFAULT_LEAD_STAGES) {
     if (existingIds.has(stage.id)) {
       continue
@@ -114,7 +131,7 @@ async function ensureDefaultLeadStages(workspaceId: string, pipelineId: string):
 
 export async function listLeadStages(workspaceId: string): Promise<LeadStageItem[]> {
   const pipelineId = await ensureLeadStagePipeline(workspaceId)
-  const stages = await prisma.stage.findMany({
+  const stages = (await prisma.stage.findMany({
     where: {
       workspaceId,
       pipelineId,
@@ -127,9 +144,9 @@ export async function listLeadStages(workspaceId: string): Promise<LeadStageItem
       order: true,
     },
     orderBy: { order: "asc" },
-  })
+  })) as LeadStageSummaryRow[]
 
-  return stages.map((stage, index) => ({
+  return stages.map((stage: LeadStageSummaryRow, index: number) => ({
     id: stage.id,
     name: stage.name,
     color: stage.color,
@@ -201,7 +218,7 @@ export async function createLeadStage(params: {
     _max: { order: true },
   })
 
-  const created = await prisma.stage.create({
+  const created = (await prisma.stage.create({
     data: {
       workspaceId: params.workspaceId,
       pipelineId,
@@ -217,13 +234,14 @@ export async function createLeadStage(params: {
       color: true,
       order: true,
     },
-  })
+  })) as LeadStageSummaryRow
+  const createdOrder = created.order ?? (maxOrder._max.order ?? 99) + 1
 
   return {
     id: created.id,
     name: created.name,
     color: created.color,
-    order: created.order,
+    order: createdOrder,
     isCustom: true,
   }
 }
@@ -240,7 +258,7 @@ export async function updateLeadStage(params: {
   }
   const pipelineId = await ensureLeadStagePipeline(params.workspaceId)
 
-  const existingStage = await prisma.stage.findFirst({
+  const existingStage = (await prisma.stage.findFirst({
     where: {
       id: params.stageId,
       workspaceId: params.workspaceId,
@@ -252,7 +270,7 @@ export async function updateLeadStage(params: {
       color: true,
       order: true,
     },
-  })
+  })) as LeadStageColorOrderRow | null
 
   if (!existingStage) {
     throw new Error("lead_stage_not_found")
@@ -276,7 +294,7 @@ export async function updateLeadStage(params: {
     throw new Error("lead_stage_duplicate")
   }
 
-  const updated = await prisma.stage.update({
+  const updated = (await prisma.stage.update({
     where: { id: params.stageId },
     data: {
       name,
@@ -288,10 +306,12 @@ export async function updateLeadStage(params: {
       color: true,
       order: true,
     },
-  })
+  })) as LeadStageSummaryRow
+  const updatedOrder = updated.order ?? existingStage.order ?? 100
 
   return {
     ...updated,
+    order: updatedOrder,
     isCustom: !isDefaultLeadStageId(updated.id),
   }
 }

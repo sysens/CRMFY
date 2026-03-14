@@ -1,4 +1,4 @@
-import { TaskType } from "@prisma/client"
+import { TaskType } from "@/lib/shared/prisma-enums"
 
 export interface TaskFilters {
   workspaceId: string
@@ -37,4 +37,64 @@ export interface TaskUpdateInput {
   assigneeIds?: string[]
   reminderAt?: Date | null
   isDone?: boolean
+}
+
+export interface TaskDateWindow {
+  gte?: Date
+  gt?: Date
+  lte?: Date
+  lt?: Date
+}
+
+export interface TaskIdInFilter {
+  in: string[]
+}
+
+export interface TaskWhereClause {
+  workspaceId?: string
+  deletedAt?: null | { not: null }
+  contactId?: string
+  dealId?: string
+  ownerId?: string
+  isDone?: boolean
+  reminderSent?: boolean
+  dueAt?: TaskDateWindow
+  reminderAt?: { lte: Date }
+  id?: TaskIdInFilter
+}
+
+export interface TaskRelationReference {
+  id: string
+}
+
+export interface TaskAssigneesMutation {
+  connect?: TaskRelationReference[]
+  set?: TaskRelationReference[]
+}
+
+export interface TaskCreateMutationData {
+  workspaceId: string
+  type: TaskType
+  title?: string
+  description?: string
+  dueAt: Date
+  contactId?: string
+  dealId?: string
+  ownerId: string
+  reminderAt?: Date | null
+  assignees?: TaskAssigneesMutation
+}
+
+export interface TaskUpdateMutationData {
+  type?: TaskType
+  title?: string
+  description?: string
+  dueAt?: Date
+  contactId?: string | null
+  dealId?: string | null
+  ownerId?: string
+  reminderAt?: Date | null
+  assignees?: TaskAssigneesMutation
+  isDone?: boolean
+  doneAt?: Date | null
 }

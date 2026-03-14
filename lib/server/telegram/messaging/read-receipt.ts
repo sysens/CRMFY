@@ -5,12 +5,17 @@
  * shu xabarlarni "read" holatiga o'tkazadi va real-time yuboradi.
  */
 
-import { Direction, type MessageStatus } from '@prisma/client'
+import { Direction, type MessageStatus } from '@/lib/shared/prisma-enums'
 import { prisma } from '../../db'
 import { logger } from '../../logger'
 import { broadcastRealtime } from '../../realtime'
 import type { ReadReceiptUpdate } from '../types'
 import { buildTelegramChatIdVariants } from '../chat-id'
+
+interface ReadReceiptMessageRow {
+  id: string
+  externalMessageId: string | null
+}
 
 export async function handleReadReceipt(data: ReadReceiptUpdate): Promise<void> {
   const { channelAccountId, workspaceId, chatId, maxId } = data
@@ -32,7 +37,7 @@ export async function handleReadReceipt(data: ReadReceiptUpdate): Promise<void> 
     }
 
     // Chiquvchi, sent holatidagi xabarlarni topamiz; externalMessageId <= maxId bo'lganlarni "read" qilamiz
-    const messagesToMark = await prisma.message.findMany({
+    const messagesToMark = (await prisma.message.findMany({
       where: {
         workspaceId,
         conversationId: conversation.id,
@@ -41,10 +46,10 @@ export async function handleReadReceipt(data: ReadReceiptUpdate): Promise<void> 
         externalMessageId: { not: null },
       },
       select: { id: true, externalMessageId: true },
-    })
+    })) as ReadReceiptMessageRow[]
 
-    const toUpdate = messagesToMark.filter((m) => {
-      const extId = m.externalMessageId ? parseInt(m.externalMessageId, 10) : NaN
+    const toUpdate = messagesToMark.filter((message: ReadReceiptMessageRow) => {
+      const extId = message.externalMessageId ? parseInt(message.externalMessageId, 10) : NaN
       return !Number.isNaN(extId) && extId <= maxId
     })
 
@@ -54,19 +59,19 @@ export async function handleReadReceipt(data: ReadReceiptUpdate): Promise<void> 
 
     // Schema da MessageStatus.read mavjud; prisma generate qilinmaguncha type assertion
     await prisma.message.updateMany({
-      where: { id: { in: toUpdate.map((m) => m.id) } },
+      where: { id: { in: toUpdate.map((message: ReadReceiptMessageRow) => message.id) } },
       data: { status: 'read' as MessageStatus },
     })
 
     const updatedMessages = await prisma.message.findMany({
-      where: { id: { in: toUpdate.map((m) => m.id) } },
+      where: { id: { in: toUpdate.map((message: ReadReceiptMessageRow) => message.id) } },
     })
 
     broadcastRealtime(workspaceId, {
       type: 'message.read',
       payload: {
         conversationId: conversation.id,
-        messageIds: updatedMessages.map((m) => m.id),
+        messageIds: updatedMessages.map((message: (typeof updatedMessages)[number]) => message.id),
         maxId,
       },
     })

@@ -1,4 +1,4 @@
-import { Direction, MessageStatus } from "@prisma/client"
+import { Direction, MessageStatus } from "@/lib/shared/prisma-enums"
 
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
@@ -10,6 +10,10 @@ interface ResetConversationUnreadInput {
   channelAccountId: string
   externalChatIds: string[]
   source: string
+}
+
+interface MessageIdRow {
+  id: string
 }
 
 interface MarkOutboundMessagesReadInput {
@@ -177,7 +181,7 @@ export async function markOutboundMessagesRead(
     return []
   }
 
-  const messages = await prisma.message.findMany({
+  const messages = (await prisma.message.findMany({
     where: {
       workspaceId: input.workspaceId,
       conversationId: conversation.id,
@@ -186,13 +190,13 @@ export async function markOutboundMessagesRead(
       status: { not: MessageStatus.read },
     },
     select: { id: true },
-  })
+  })) as MessageIdRow[]
 
   if (messages.length === 0) {
     return []
   }
 
-  const messageIds = messages.map((message) => message.id)
+  const messageIds = messages.map((message: MessageIdRow) => message.id)
 
   await prisma.message.updateMany({
     where: { id: { in: messageIds } },

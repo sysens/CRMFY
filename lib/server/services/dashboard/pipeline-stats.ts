@@ -3,6 +3,24 @@ import { PipelineStats, StageStats, DashboardFilters, getPeriodBoundaries, build
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 
+interface PipelineStatsStageRow {
+  id: string
+  name: string
+  color: string
+  order: number
+}
+
+interface PipelineStatsPipelineRow {
+  id: string
+  name: string
+  stages: PipelineStatsStageRow[]
+}
+
+interface PipelineStatsPipelineListRow {
+  id: string
+  name: string
+}
+
 export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
   pipelines: PipelineStats[]
   allPipelines: { id: string; name: string }[]
@@ -34,7 +52,7 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
   }
   if (filters.pipelineIdFilter) pipelinesWhere.id = filters.pipelineIdFilter
 
-  const [pipelines, allPipelinesList, dealsGrouped] = await Promise.all([
+  const [pipelines, allPipelinesList, dealsGrouped] = (await Promise.all([
     prisma.pipeline.findMany({
       where: pipelinesWhere,
       include: {
@@ -60,9 +78,9 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
       _count: { id: true },
       _sum: { valueCents: true },
     }),
-  ])
+  ])) as [PipelineStatsPipelineRow[], PipelineStatsPipelineListRow[], Array<{ pipelineId: string; stageId: string; _count: { id: number }; _sum: { valueCents: number | null } }>]
 
-  const pipelineIds = pipelines.map((p) => p.id)
+  const pipelineIds = pipelines.map((pipeline: PipelineStatsPipelineRow) => pipeline.id)
   const dealsByStage = new Map<string, { count: number; totalValueCents: number }>()
   for (const row of dealsGrouped) {
     if (pipelineIds.includes(row.pipelineId)) {
@@ -73,9 +91,12 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
     }
   }
 
-  const allPipelines = allPipelinesList.map((p) => ({ id: p.id, name: p.name }))
-  const pipelineStats: PipelineStats[] = pipelines.map((pipeline) => {
-    const stages: StageStats[] = pipeline.stages.map((stage) => {
+  const allPipelines = allPipelinesList.map((pipeline: PipelineStatsPipelineListRow) => ({
+    id: pipeline.id,
+    name: pipeline.name,
+  }))
+  const pipelineStats: PipelineStats[] = pipelines.map((pipeline: PipelineStatsPipelineRow) => {
+    const stages: StageStats[] = pipeline.stages.map((stage: PipelineStatsStageRow) => {
       const s = dealsByStage.get(stage.id) || { count: 0, totalValueCents: 0 }
       return {
         stageId: stage.id,

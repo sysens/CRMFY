@@ -1,6 +1,5 @@
-import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
-import { NoteFilters, NoteCreateInput } from "./note.types"
+import { NoteFilters, NoteCreateInput, NoteUpdateMutationData } from "./note.types"
 
 const authorSelect = {
   id: true,
@@ -45,7 +44,7 @@ export async function createNote(data: NoteCreateInput) {
   })
 }
 
-export async function updateNote(id: string, workspaceId: string, data: Prisma.NoteUpdateInput) {
+export async function updateNote(id: string, workspaceId: string, data: NoteUpdateMutationData) {
   return prisma.note.update({
     where: { id, workspaceId },
     data,

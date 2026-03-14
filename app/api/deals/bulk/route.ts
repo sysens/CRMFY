@@ -6,6 +6,11 @@ import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/per
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 const MAX_BULK_ITEMS = 100
 
+type BulkDealRow = {
+  id: string
+  ownerId: string | null
+}
+
 const bulkSchema = z.object({
   ids: z.array(z.string()).min(1).max(MAX_BULK_ITEMS),
   action: z.enum(["delete", "move"]),
@@ -32,14 +37,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return NextResponse.json({ error: `Missing permission: deals:${requiredAction}` }, { status: 403 })
   }
 
-  const deals = await prisma.deal.findMany({
+  const deals = (await prisma.deal.findMany({
     where: {
       workspaceId,
       id: { in: uniqueIds },
       deletedAt: null,
     },
     select: { id: true, ownerId: true },
-  })
+  })) as BulkDealRow[]
 
   if (deals.length !== uniqueIds.length) {
     return NextResponse.json({ error: "One or more deals not found" }, { status: 404 })
@@ -50,13 +55,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     action === "delete" ? "deals:delete_all" : "deals:edit_all"
   )
   if (!hasAllPermission) {
-    const hasForeignDeal = deals.some((deal) => deal.ownerId !== auth.user.id)
+    const hasForeignDeal = deals.some((deal: BulkDealRow) => deal.ownerId !== auth.user.id)
     if (hasForeignDeal) {
       return NextResponse.json({ error: "Forbidden: No access to one or more deals" }, { status: 403 })
     }
   }
 
-  const scopedDealIds = deals.map((deal) => deal.id)
+  const scopedDealIds = deals.map((deal: BulkDealRow) => deal.id)
 
   if (action === "delete") {
     const now = new Date()

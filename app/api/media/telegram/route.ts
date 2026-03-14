@@ -353,7 +353,7 @@ async function handleMTProtoMedia(
     }
     // ✅ Return R2 URL - redirect to it va cache'ga yozish (keyingi so'rovlar tez)
     if (result.url) {
-      await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err) => {
+      await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err: unknown) => {
         logger.warn({ err, cacheKey }, "Failed to cache media R2 URL")
       })
       // DB dagi eski tg:// mediaUrl ni ham R2 URL ga yangilab qo'yamiz (worker'siz ham ishlashi uchun)

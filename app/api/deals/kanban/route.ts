@@ -28,8 +28,8 @@ function parseIsoDateOnly(value: string | null): string | null {
 }
 
 function filterColumnsByCreatedAtRange(columns: KanbanColumn[], start: Date, end: Date): KanbanColumn[] {
-  return columns.map((column) => {
-    const deals = column.deals.filter((deal) => {
+  return columns.map((column: KanbanColumn) => {
+    const deals = column.deals.filter((deal: KanbanDeal) => {
       const createdAt = new Date(deal.createdAt)
       return createdAt >= start && createdAt <= end
     })
@@ -37,7 +37,7 @@ function filterColumnsByCreatedAtRange(columns: KanbanColumn[], start: Date, end
       ...column,
       deals,
       totalDeals: deals.length,
-      totalValue: deals.reduce((sum, deal) => sum + deal.valueCents, 0),
+      totalValue: deals.reduce((sum: number, deal: KanbanDeal) => sum + deal.valueCents, 0),
     }
   })
 }
@@ -97,7 +97,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ? filterColumnsByCreatedAtRange(columns as KanbanColumn[], periodBoundaries.start, periodBoundaries.end)
     : columns
 
-  const filteredDealCount = filteredColumns.reduce((sum, column) => sum + column.deals.length, 0)
+  const filteredDealCount = filteredColumns.reduce(
+    (sum: number, column: KanbanColumn) => sum + column.deals.length,
+    0
+  )
 
   return NextResponse.json({
     columns: filteredColumns,

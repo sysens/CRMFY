@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client"
+import { objectEnumValues, type InputJsonValue } from "@prisma/client/runtime/library"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
@@ -6,6 +6,7 @@ import { logger } from "@/lib/server/logger"
 
 export const REDIS_KEY_PREFIX = "tg_client:"
 export const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
+const JSON_NULL = objectEnumValues.instances.JsonNull as unknown as InputJsonValue
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -25,7 +26,7 @@ export function getPendingAuthSessionId(credentials: unknown): string | null {
 export function withPendingAuthSessionId(
   credentials: unknown,
   authSessionId: string
-): Prisma.InputJsonValue {
+): InputJsonValue {
   const record = asRecord(credentials) ?? {}
   return {
     ...record,
@@ -87,7 +88,7 @@ export async function resetTelegramAuthState(channelAccountId: string) {
       status: "disconnected",
       accessTokenEncrypted: "",
       externalId: null,
-      credentials: Prisma.JsonNull,
+      credentials: JSON_NULL,
     },
   })
 

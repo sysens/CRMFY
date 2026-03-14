@@ -1,5 +1,9 @@
-import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
+import {
+  TaskCreateMutationData,
+  TaskUpdateMutationData,
+  TaskWhereClause,
+} from "./task.types"
 
 const TASK_LIST_SELECT = {
   id: true,
@@ -35,7 +39,7 @@ const TASK_SELECT = {
   assignees: { select: { id: true, name: true, email: true, avatarUrl: true } },
 } as const
 
-export async function findTasks(where: Prisma.TaskWhereInput, take: number) {
+export async function findTasks(where: TaskWhereClause, take: number) {
   return prisma.task.findMany({
     where,
     select: TASK_LIST_SELECT,
@@ -51,7 +55,7 @@ type DateBoundaries = {
   startOfNextWeek: Date
 }
 
-export async function findTaskBuckets(baseWhere: Prisma.TaskWhereInput, dateBoundaries: DateBoundaries) {
+export async function findTaskBuckets(baseWhere: TaskWhereClause, dateBoundaries: DateBoundaries) {
   const { startOfToday, startOfTomorrow, startOfDayAfterTomorrow, startOfNextWeek } = dateBoundaries
 
   // Parallel queries for buckets
@@ -94,7 +98,7 @@ export async function findTaskById(id: string, workspaceId: string) {
 
 // --- Write Operations ---
 
-export async function createTask(data: Prisma.TaskUncheckedCreateInput) {
+export async function createTask(data: TaskCreateMutationData) {
   return prisma.task.create({
     data,
     include: {
@@ -103,7 +107,7 @@ export async function createTask(data: Prisma.TaskUncheckedCreateInput) {
   })
 }
 
-export async function updateTask(id: string, workspaceId: string, data: Prisma.TaskUncheckedUpdateInput) {
+export async function updateTask(id: string, workspaceId: string, data: TaskUpdateMutationData) {
   return prisma.task.update({
     where: { id, workspaceId },
     data,

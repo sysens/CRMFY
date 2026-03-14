@@ -1,7 +1,7 @@
 import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
-import type { Prisma } from "@prisma/client"
+import type { InputJsonValue } from "@prisma/client/runtime/library"
 
 const USER_CACHE_PREFIX = "user:"
 const USER_PREFS_PREFIX = "userprefs:"
@@ -101,6 +101,28 @@ export interface UserSettings {
   }>
 }
 
+interface UserSettingsMembershipRow {
+  workspaceId: string
+  role: string
+  customRole: {
+    name: string | null
+  } | null
+  branchId: string | null
+  departmentId: string | null
+  workspace: {
+    name: string
+  }
+}
+
+interface UserSettingsRow {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  isAdmin: boolean
+  memberships: UserSettingsMembershipRow[]
+}
+
 export async function getCachedUserSettings(userId: string): Promise<UserSettings | null> {
   try {
     const cacheKey = `${USER_SETTINGS_PREFIX}${userId}`
@@ -111,7 +133,7 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
       return JSON.parse(cached as string) as UserSettings
     }
     
-    const user = await prisma.user.findUnique({
+    const user = (await prisma.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
@@ -136,7 +158,7 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
           }
         }
       }
-    })
+    })) as UserSettingsRow | null
     
     if (!user) return null
     
@@ -146,7 +168,7 @@ export async function getCachedUserSettings(userId: string): Promise<UserSetting
       name: user.name,
       avatarUrl: user.avatarUrl,
       isAdmin: user.isAdmin,
-      workspaces: user.memberships.map(m => {
+      workspaces: user.memberships.map((m: UserSettingsMembershipRow) => {
         const cleanedCustomRoleName = sanitizeCustomRoleName(m.customRole?.name ?? null)
 
         return {
@@ -235,8 +257,8 @@ export async function setCachedUserPreferences(
       await prisma.user.update({
         where: { id: userId },
         data: {
-          ...(merged.kanbanSettings !== undefined && { kanbanSettings: merged.kanbanSettings as Prisma.InputJsonValue }),
-          ...(merged.dashboardConfig !== undefined && { dashboardConfig: merged.dashboardConfig as Prisma.InputJsonValue }),
+          ...(merged.kanbanSettings !== undefined && { kanbanSettings: merged.kanbanSettings as InputJsonValue }),
+          ...(merged.dashboardConfig !== undefined && { dashboardConfig: merged.dashboardConfig as InputJsonValue }),
         }
       })
     }
@@ -274,7 +296,8 @@ export async function getUserSessionData(userId: string, workspaceId: string): P
     getCachedUserPreferences(userId),
   ])
   
-  const workspaceRole = settings?.workspaces.find(w => w.workspaceId === workspaceId)?.role || null
+  const workspaceRole =
+    settings?.workspaces.find((w) => w.workspaceId === workspaceId)?.role || null
   
   return { settings, preferences, workspaceRole }
 }

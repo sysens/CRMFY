@@ -13,6 +13,38 @@ import { handleApiError } from "@/lib/server/responses"
 import { ROLE_VALUES, Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import crypto from "crypto"
 
+type WorkspaceMemberUserRow = {
+  id: string
+  email: string
+  name: string | null
+}
+
+type WorkspaceMemberNamedRow = {
+  id: string
+  name: string
+}
+
+type WorkspaceMemberCustomRoleRow = {
+  id: string
+  name: string
+  description: string | null
+  isDefault: boolean
+}
+
+type WorkspaceMemberListRow = {
+  id: string
+  workspaceId: string
+  userId: string
+  role: WorkspaceRole
+  customRoleId: string | null
+  branchId: string | null
+  departmentId: string | null
+  user: WorkspaceMemberUserRow
+  branch: WorkspaceMemberNamedRow | null
+  department: WorkspaceMemberNamedRow | null
+  customRole: WorkspaceMemberCustomRoleRow | null
+}
+
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
 
 function escapeHtml(value: string): string {
@@ -133,7 +165,7 @@ async function resolveRoleAssignment(
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
   try {
-    const members = await prisma.workspaceMember.findMany({
+    const members = (await prisma.workspaceMember.findMany({
       where: { workspaceId: auth.workspace.id },
       include: {
         user: {
@@ -148,9 +180,11 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
         customRole: { select: { id: true, name: true, description: true, isDefault: true } },
       },
       orderBy: { user: { name: "asc" } },
-    })
+    })) as WorkspaceMemberListRow[]
 
-    return NextResponse.json({ members: members.map((member) => sanitizeCustomRoleForResponse(member)) })
+    return NextResponse.json({
+      members: members.map((member: WorkspaceMemberListRow) => sanitizeCustomRoleForResponse(member)),
+    })
   } catch (error) {
     return handleApiError(error, "Fetching workspace members")
   }
@@ -451,7 +485,7 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
     await prisma.workspaceMember.delete({
       where: { id: member.id },
     })
-    await invalidateAllUserSessions(member.userId).catch((err) => {
+    await invalidateAllUserSessions(member.userId).catch((err: unknown) => {
       logger.warn({ err, userId: member.userId }, "Failed to invalidate removed member sessions")
     })
 

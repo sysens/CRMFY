@@ -1,8 +1,23 @@
-import type { Contact, Deal, Stage } from "@prisma/client"
+interface TemplateContact {
+  name: string | null
+  email: string | null
+  phone: string | null
+}
+
+interface TemplateStage {
+  name: string
+}
+
+interface TemplateDeal {
+  title: string
+  valueCents: number | null
+  status: string
+  leadSource: string | null
+}
 
 export interface InboxTemplateContext {
-  contact?: Pick<Contact, "name" | "email" | "phone"> | null
-  deal?: (Pick<Deal, "title" | "valueCents" | "status" | "leadSource"> & { stage?: Pick<Stage, "name"> | null }) | null
+  contact?: TemplateContact | null
+  deal?: (TemplateDeal & { stage?: TemplateStage | null }) | null
 }
 
 function escapeHtml(input: string): string {

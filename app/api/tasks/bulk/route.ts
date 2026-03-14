@@ -7,6 +7,11 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 const MAX_BULK_ITEMS = 100
 
+type BulkTaskRow = {
+  id: string
+  ownerId: string | null
+}
+
 const bulkActionSchema = z.object({
   ids: z.array(z.string()).min(1).max(MAX_BULK_ITEMS),
   done: z.boolean().optional(),
@@ -33,16 +38,16 @@ export async function PATCH(req: NextRequest) {
   }
   const { done } = parsed.data
   const workspaceId = auth.workspace.id
-  const tasks = await prisma.task.findMany({
+  const tasks = (await prisma.task.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
     select: { id: true, ownerId: true },
-  })
+  })) as BulkTaskRow[]
   if (tasks.length !== uniqueIds.length) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
   if (!canEditAllTasks) {
-    const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
+    const hasForeignTask = tasks.some((task: BulkTaskRow) => task.ownerId !== auth.user.id)
     if (hasForeignTask) {
       return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
     }
@@ -93,16 +98,16 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
   }
   const workspaceId = auth.workspace.id
-  const tasks = await prisma.task.findMany({
+  const tasks = (await prisma.task.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
     select: { id: true, ownerId: true },
-  })
+  })) as BulkTaskRow[]
   if (tasks.length !== uniqueIds.length) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canDeleteAllTasks = await hasPermissionForAuth(auth, "tasks:delete_all")
   if (!canDeleteAllTasks) {
-    const hasForeignTask = tasks.some((task) => task.ownerId !== auth.user.id)
+    const hasForeignTask = tasks.some((task: BulkTaskRow) => task.ownerId !== auth.user.id)
     if (hasForeignTask) {
       return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
     }

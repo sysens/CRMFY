@@ -1,6 +1,39 @@
 import { prisma } from "@/lib/server/db"
 import { ManagerStats, SourceStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
+interface OwnerDealStatsRow {
+  ownerId: string | null
+  _count: {
+    id: number
+  }
+  _sum: {
+    valueCents: number | null
+  }
+}
+
+interface LeadSourceDealStatsRow {
+  leadSourceId: string | null
+  _count: {
+    id: number
+  }
+  _sum: {
+    valueCents: number | null
+  }
+}
+
+interface WorkspaceMemberRow {
+  userId: string
+  user: {
+    id: string
+    name: string | null
+  }
+}
+
+interface LeadSourceRow {
+  id: string
+  name: string
+}
+
 export async function fetchManagerStats(filters: DashboardFilters): Promise<ManagerStats[]> {
   const { start, end } = getPeriodBoundaries(
     filters.period,
@@ -37,14 +70,16 @@ export async function fetchManagerStats(filters: DashboardFilters): Promise<Mana
     }),
   ])
 
-  const dealsByOwner = new Map(dealStats.map((d) => [d.ownerId, d]))
+  const dealsByOwner = new Map(
+    (dealStats as OwnerDealStatsRow[]).map((stat: OwnerDealStatsRow) => [stat.ownerId, stat] as const)
+  )
   
-  return members
-    .map((m) => {
-      const stats = dealsByOwner.get(m.userId)
+  return (members as WorkspaceMemberRow[])
+    .map((member: WorkspaceMemberRow) => {
+      const stats = dealsByOwner.get(member.userId)
       return {
-        id: m.user.id,
-        name: m.user.name || "Unknown",
+        id: member.user.id,
+        name: member.user.name || "Unknown",
         dealCount: stats?._count.id || 0,
         totalValueCents: stats?._sum.valueCents || 0,
       }
@@ -82,14 +117,16 @@ export async function fetchLeadSourceStats(filters: DashboardFilters): Promise<S
     }),
   ])
 
-  const dealsBySource = new Map(dealStats.map((d) => [d.leadSourceId, d]))
+  const dealsBySource = new Map(
+    (dealStats as LeadSourceDealStatsRow[]).map((stat: LeadSourceDealStatsRow) => [stat.leadSourceId, stat] as const)
+  )
 
-  return leadSources
-    .map((s) => {
-      const stats = dealsBySource.get(s.id)
+  return (leadSources as LeadSourceRow[])
+    .map((source: LeadSourceRow) => {
+      const stats = dealsBySource.get(source.id)
       return {
-        id: s.id,
-        name: s.name,
+        id: source.id,
+        name: source.name,
         dealCount: stats?._count.id || 0,
         totalValueCents: stats?._sum.valueCents || 0,
       }

@@ -1,6 +1,6 @@
 import { prisma } from "../lib/server/db"
 import { emitEvent } from "../lib/server/events"
-import { TimelineEntityType } from "@prisma/client"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 async function checkSLA() {
   console.log("[SLA] Checking deals for SLA violations...")

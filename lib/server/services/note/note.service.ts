@@ -1,6 +1,11 @@
-import { Prisma, TimelineEntityType } from "@prisma/client"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import * as repo from "./note.repository"
-import { NoteFilters, NoteCreateInput, NoteUpdateInput } from "./note.types"
+import {
+  NoteFilters,
+  NoteCreateInput,
+  NoteUpdateInput,
+  NoteUpdateMutationData,
+} from "./note.types"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 
@@ -47,7 +52,7 @@ export class NoteService {
   }
 
   async update(id: string, workspaceId: string, data: NoteUpdateInput) {
-    const updateData: Prisma.NoteUpdateInput = {}
+    const updateData: NoteUpdateMutationData = {}
     if (data.body !== undefined) updateData.body = data.body
 
     const note = await repo.updateNote(id, workspaceId, updateData)

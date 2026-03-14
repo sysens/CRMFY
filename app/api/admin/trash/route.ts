@@ -86,7 +86,7 @@ function mapTrashRows<T extends { id: string; deletedAt: Date | null }>(
   type: TrashItemType,
   getDisplayName: (row: T) => string
 ): TrashItem[] {
-  return rows.map((row) => ({
+  return rows.map((row: T) => ({
     id: row.id,
     deletedAt: row.deletedAt,
     type,
@@ -260,7 +260,7 @@ export async function GET(req: NextRequest) {
     : 25
 
   const items = (await fetchDeletedTrashItems(workspaceId, resolveTrashTypes(filterType)))
-    .filter((item) => {
+    .filter((item: TrashItem) => {
       const matchesType = filterType === "all" || item.type === filterType
       const matchesSearch =
         search.length === 0 || item.displayName.toLocaleLowerCase().includes(normalizeTrashSearchValue(search))

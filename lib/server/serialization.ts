@@ -1,9 +1,36 @@
-import { CustomFieldEntityType, Prisma } from "@prisma/client"
+import type { JsonValue } from "@prisma/client/runtime/library"
 import { prisma } from "./db"
+import { type CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
-export type SerializedCustomField = Prisma.CustomFieldValueGetPayload<{
-  include: { field: true }
-}>
+interface SerializedCustomFieldDefinition {
+  id: string
+  workspaceId: string
+  serviceTypeId: string
+  entityType: CustomFieldEntityType
+  key: string
+  label: string
+  type: string
+  optionsJson: JsonValue | null
+  required: boolean
+  order: number
+  deletedAt: Date | null
+  createdAt: Date
+}
+
+export interface SerializedCustomField {
+  id: string
+  workspaceId: string
+  entityType: CustomFieldEntityType
+  entityId: string
+  fieldId: string
+  valueString: string | null
+  valueNumber: unknown
+  valueBool: boolean | null
+  valueDate: Date | null
+  valueJson: JsonValue | null
+  createdAt: Date
+  field: SerializedCustomFieldDefinition
+}
 
 export type EntityWithCustomFields<T> = T & {
   customFields: SerializedCustomField[]
@@ -17,14 +44,14 @@ export async function serializeEntityWithCustomFields<T extends { id: string }>(
   const entity = await findFn()
   if (!entity) return null
 
-  const customFields = await prisma.customFieldValue.findMany({
+  const customFields = (await prisma.customFieldValue.findMany({
     where: {
       entityType,
       entityId: entity.id,
       workspaceId,
     },
     include: { field: true },
-  })
+  })) as SerializedCustomField[]
 
   return { ...entity, customFields }
 }
@@ -38,14 +65,14 @@ export async function serializeEntitiesWithCustomFields<T extends { id: string }
 
   const entityIds = entities.map((e) => e.id)
 
-  const allCustomFieldValues = await prisma.customFieldValue.findMany({
+  const allCustomFieldValues = (await prisma.customFieldValue.findMany({
     where: {
       entityType,
       entityId: { in: entityIds },
       workspaceId,
     },
     include: { field: true },
-  })
+  })) as SerializedCustomField[]
 
   const customFieldsByEntityId = new Map<string, SerializedCustomField[]>()
   for (const cfv of allCustomFieldValues) {

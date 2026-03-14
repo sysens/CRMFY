@@ -29,7 +29,11 @@
  * ```
  */
 
-import { PrismaClient, Prisma } from "@prisma/client"
+import { PrismaClient } from "@prisma/client"
+import {
+  PrismaClientInitializationError,
+  PrismaClientKnownRequestError,
+} from "@prisma/client/runtime/library"
 import { withOptimize } from "@prisma/extension-optimize"
 import { logger } from "../logger"
 
@@ -58,6 +62,10 @@ interface CircuitBreaker {
   failures: number
   lastFailure: number
   state: 'closed' | 'open' | 'half-open'
+}
+
+interface PrismaErrorLogEvent {
+  message: string
 }
 
 const CIRCUIT_BREAKER_CONFIG = {
@@ -142,12 +150,12 @@ function canAttemptRequest(): boolean {
 }
 
 function isRetryableError(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+  if (error instanceof PrismaClientKnownRequestError) {
     const retryableCodes = ['P1001', 'P1002', 'P1008', 'P1017', 'P2024']
     return retryableCodes.includes(error.code)
   }
 
-  if (error instanceof Prisma.PrismaClientInitializationError) {
+  if (error instanceof PrismaClientInitializationError) {
     return true
   }
 
@@ -345,7 +353,7 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
   })
 
   if (!IS_PRODUCTION) {
-    baseClient.$on("error", (e: Prisma.LogEvent) => {
+    baseClient.$on("error", (e: PrismaErrorLogEvent) => {
       const msg = e.message ?? ""
       if (/Connection.*Closed|kind:\s*Closed|Error in PostgreSQL connection/.test(msg)) return
       logger.error({ message: msg }, "Prisma error")

@@ -1,6 +1,11 @@
-import { Prisma } from "@prisma/client"
-
 import { DealStatus, StageType } from "./deal.enums"
+
+type StageWhereScalar = string | number | boolean | Date | null
+type StageWhereValue = StageWhereScalar | StageWhereClause | StageWhereValue[]
+interface StageWhereClause {
+  [key: string]: StageWhereValue | undefined
+}
+const INSENSITIVE_MODE = "insensitive" as const
 
 const WON_STAGE_NAME_PARTS = [
   "won",
@@ -49,16 +54,16 @@ export function getEffectiveDealStatus(stageType: string | null | undefined, sta
   return DealStatus.OPEN
 }
 
-function buildStageNameContainsFilters(parts: string[]): Prisma.StageWhereInput[] {
+function buildStageNameContainsFilters(parts: string[]): StageWhereClause[] {
   return parts.map((part) => ({
     name: {
       contains: part,
-      mode: "insensitive",
+      mode: INSENSITIVE_MODE,
     },
   }))
 }
 
-export function buildWonStageWhere(): Prisma.StageWhereInput {
+export function buildWonStageWhere(): StageWhereClause {
   return {
     OR: [
       { stageType: StageType.WON },
@@ -67,7 +72,7 @@ export function buildWonStageWhere(): Prisma.StageWhereInput {
   }
 }
 
-export function buildLostStageWhere(): Prisma.StageWhereInput {
+export function buildLostStageWhere(): StageWhereClause {
   return {
     OR: [
       { stageType: StageType.LOST },
@@ -76,7 +81,7 @@ export function buildLostStageWhere(): Prisma.StageWhereInput {
   }
 }
 
-export function buildClosedStageWhere(): Prisma.StageWhereInput {
+export function buildClosedStageWhere(): StageWhereClause {
   return {
     OR: [
       buildWonStageWhere(),
@@ -84,4 +89,3 @@ export function buildClosedStageWhere(): Prisma.StageWhereInput {
     ],
   }
 }
-

@@ -12,6 +12,49 @@ import {
   calcTrend,
 } from "./types"
 
+interface TrendTopDealRow {
+  id: string
+  title: string
+  valueCents: number
+  contact: {
+    name: string | null
+  } | null
+  stage: {
+    name: string | null
+  } | null
+}
+
+interface TrendActivityRow {
+  id: string
+  action: string
+  entityType: string | null
+  entityId: string | null
+  payload: unknown
+  createdAt: Date
+  user: {
+    name: string | null
+  } | null
+}
+
+interface TrendPriorityRow {
+  priority: string
+  _count: {
+    id: number
+  }
+}
+
+interface TrendRecentErrorRow {
+  id: string
+  message: string | null
+  provider: string
+  createdAt: Date
+}
+
+interface TrendClosedDealRow {
+  createdAt: Date
+  closedAt: Date | null
+}
+
 export interface TrendStatsResult {
   wonValueCents: number
   wonValueTrend: number
@@ -133,9 +176,9 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
   const [wonValue, prevWonValue, lostCount, totalOpenStats, prevOpenStats, topDeals, closedDeals, target] = aggregates
   const [errorCount, recentErrors] = errorStatsData
 
-  const totalDurationMs = closedDeals.reduce((sum, d) => {
-    if (!d.closedAt) return sum
-    return sum + (d.closedAt.getTime() - d.createdAt.getTime())
+  const totalDurationMs = (closedDeals as TrendClosedDealRow[]).reduce((sum: number, deal: TrendClosedDealRow) => {
+    if (!deal.closedAt) return sum
+    return sum + (deal.closedAt.getTime() - deal.createdAt.getTime())
   }, 0)
   const avgDealDurationDays = closedDeals.length > 0 ? totalDurationMs / closedDeals.length / (1000 * 60 * 60 * 24) : 0
 
@@ -194,8 +237,8 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     })
 
     const countsByDay = new Map<string, number>()
-    for (const d of deals) {
-      const key = localDayKey(d.createdAt)
+    for (const deal of deals) {
+      const key = localDayKey(deal.createdAt)
       countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
     }
 
@@ -218,30 +261,33 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     winRate,
     avgDealDurationDays,
     targetStats,
-    topDeals: topDeals.map((d) => ({
-      id: d.id,
-      name: d.title,
-      valueCents: d.valueCents,
-      contactName: d.contact?.name || "No Contact",
-      stageName: d.stage?.name || "No Stage",
+    topDeals: (topDeals as TrendTopDealRow[]).map((deal: TrendTopDealRow) => ({
+      id: deal.id,
+      name: deal.title,
+      valueCents: deal.valueCents,
+      contactName: deal.contact?.name || "No Contact",
+      stageName: deal.stage?.name || "No Stage",
     })),
-    recentActivities: recentActivities.map((a) => ({
-      id: a.id,
-      action: a.action,
-      entityType: a.entityType || "unknown",
-      entityId: a.entityId || "unknown",
-      details: a.payload,
-      createdAt: a.createdAt,
-      user: { name: a.user?.name || "System" },
+    recentActivities: (recentActivities as TrendActivityRow[]).map((activity: TrendActivityRow) => ({
+      id: activity.id,
+      action: activity.action,
+      entityType: activity.entityType || "unknown",
+      entityId: activity.entityId || "unknown",
+      details: activity.payload,
+      createdAt: activity.createdAt,
+      user: { name: activity.user?.name || "System" },
     })),
-    priorityStats: priorityStatsRaw.map((p) => ({ priority: p.priority, count: p._count.id })),
+    priorityStats: (priorityStatsRaw as TrendPriorityRow[]).map((priority: TrendPriorityRow) => ({
+      priority: priority.priority,
+      count: priority._count.id,
+    })),
     errorStats: {
       count: errorCount,
-      recentErrors: recentErrors.map((e) => ({
-        id: e.id,
-        message: e.message || "Unknown error",
-        provider: e.provider,
-        createdAt: e.createdAt,
+      recentErrors: (recentErrors as TrendRecentErrorRow[]).map((error: TrendRecentErrorRow) => ({
+        id: error.id,
+        message: error.message || "Unknown error",
+        provider: error.provider,
+        createdAt: error.createdAt,
       })),
     },
     forecast,

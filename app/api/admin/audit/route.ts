@@ -153,7 +153,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     }),
   ])) as [number, AuditLogRow[]]
 
-  const logs = rawLogs.map((log) => ({
+  const logs = rawLogs.map((log: AuditLogRow) => ({
     ...log,
     payload: log.payload
       ? sanitizeSensitiveJson(normalizeSensitiveValue(log.payload as RedactableJsonValue))

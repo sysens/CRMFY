@@ -1,4 +1,5 @@
-import { Direction, MessageStatus, Provider, TimelineEntityType, Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError, type JsonObject } from "@prisma/client/runtime/library"
+import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
@@ -9,7 +10,7 @@ import { getMediaInfo } from "./media"
 import { logger } from "@/lib/server/logger"
 
 export function isDuplicateError(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 export async function recordWebhookLog(params: {
@@ -28,7 +29,7 @@ export async function recordWebhookLog(params: {
       status: params.status,
       deduped: params.deduped ?? false,
       message: params.message,
-      metadata: params.metadata as Prisma.JsonObject,
+      metadata: params.metadata as JsonObject,
     },
   })
 

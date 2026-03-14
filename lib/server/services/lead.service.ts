@@ -1,13 +1,12 @@
 /**
  * Lead Service
- * 
+ *
  * Bu service barcha lead operatsiyalarini o'z ichiga oladi:
  * - Lead CRUD operations
  * - Kanban board data
  * - Status management
  */
 
-import { type Prisma } from "@prisma/client"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import { getLeadStageFilterIds, listLeadStages, normalizeLeadStageId } from "../lead-stages"
@@ -44,6 +43,7 @@ export interface LeadFilters {
 }
 
 const HIDDEN_LEAD_STATUSES = ["CONVERTED", "QUALIFIED"] as const
+const INSENSITIVE_MODE = "insensitive" as const
 
 export interface LeadCreateInput {
   workspaceId: string
@@ -82,7 +82,49 @@ export interface LeadUpdateInput {
   boardOrder?: number
 }
 
-type DbClient = Prisma.TransactionClient | typeof prisma
+type DbClient = import("@prisma/client").Prisma.TransactionClient | typeof prisma
+
+interface LeadTextSearchClause {
+  contains: string
+  mode: "insensitive"
+}
+
+interface LeadStatusFilter {
+  in?: string[]
+  notIn?: string[]
+}
+
+interface LeadWhereClause {
+  workspaceId: string
+  deletedAt: null
+  status?: LeadStatusFilter
+  leadSourceId?: string
+  ownerId?: string
+  OR?: Array<{
+    title?: LeadTextSearchClause
+    name?: LeadTextSearchClause
+    email?: LeadTextSearchClause
+    phone?: LeadTextSearchClause
+  }>
+}
+
+interface LeadUpdateMutationData {
+  contactId?: string | null
+  title?: string | null
+  firstName?: string | null
+  lastName?: string | null
+  name?: string | null
+  phone?: string | null
+  email?: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
+  leadSourceId?: string | null
+  ownerId?: string
+  status?: string
+  boardOrder?: number
+}
 
 export class LeadService {
   private async getNextBoardOrder(workspaceId: string, status: string, db: DbClient = prisma) {
@@ -104,7 +146,7 @@ export class LeadService {
     const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
     const statusFilterIds = getLeadStageFilterIds(status)
     
-    const where: Prisma.LeadWhereInput = {
+    const where: LeadWhereClause = {
       workspaceId,
       deletedAt: null,
       ...(statusFilterIds.length > 0
@@ -118,10 +160,10 @@ export class LeadService {
       ...(ownerId && { ownerId }),
       ...(q && {
         OR: [
-          { title: { contains: q, mode: "insensitive" } },
-          { name: { contains: q, mode: "insensitive" } },
-          { email: { contains: q, mode: "insensitive" } },
-          { phone: { contains: q, mode: "insensitive" } },
+          { title: { contains: q, mode: INSENSITIVE_MODE } },
+          { name: { contains: q, mode: INSENSITIVE_MODE } },
+          { email: { contains: q, mode: INSENSITIVE_MODE } },
+          { phone: { contains: q, mode: INSENSITIVE_MODE } },
         ],
       }),
     }
@@ -151,7 +193,7 @@ export class LeadService {
     const nextCursor = hasMore && resultLeads.length > 0 ? resultLeads[resultLeads.length - 1].id : null
 
     return {
-      data: resultLeads.map((lead) => mapLeadStatus(lead)),
+      data: resultLeads.map((lead: (typeof resultLeads)[number]) => mapLeadStatus(lead)),
       pagination: {
         page: cursor ? 1 : page,
         limit,
@@ -241,7 +283,7 @@ export class LeadService {
       throw new Error("Lead not found")
     }
 
-    const data: Prisma.LeadUpdateInput = {
+    const data: LeadUpdateMutationData = {
       ...input,
       status: normalizedStatus,
     }
@@ -346,13 +388,13 @@ export class LeadService {
       orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
     })
 
-    const mappedLeads = leads.map(l => ({
-      ...mapLeadStatus(l),
-      overdueTaskCount: l.tasks.length
+    const mappedLeads = leads.map((lead: (typeof leads)[number]) => ({
+      ...mapLeadStatus(lead),
+      overdueTaskCount: lead.tasks.length,
     }))
 
     return {
-      statuses: leadStages.map((stage) => ({
+      statuses: leadStages.map((stage: (typeof leadStages)[number]) => ({
         id: stage.id,
         name: stage.name,
         color: stage.color,
@@ -380,11 +422,11 @@ export class LeadService {
       orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
     })
 
-    const normalizedLeads = leads.map((lead) => mapLeadStatus(lead))
+    const normalizedLeads = leads.map((lead: (typeof leads)[number]) => mapLeadStatus(lead))
     const statuses = LEAD_STATUSES.map((stage) => stage.id)
-    const board = statuses.map(status => ({
+    const board = statuses.map((status) => ({
       status,
-      leads: normalizedLeads.filter((lead) => lead.status === status),
+      leads: normalizedLeads.filter((lead: (typeof normalizedLeads)[number]) => lead.status === status),
     }))
 
     return board

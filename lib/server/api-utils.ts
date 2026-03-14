@@ -3,7 +3,7 @@ import { getAuth, AuthContext } from "./auth"
 import { logger } from "./logger"
 import { ZodSchema, ZodError } from "zod"
 import { prisma } from "./db"
-import { Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 
 export interface ApiContext {
   auth: NonNullable<AuthContext>
@@ -76,7 +76,7 @@ export function handleApiError(error: unknown, context?: string): NextResponse {
     )
   }
 
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+  if (error instanceof PrismaClientKnownRequestError) {
     switch (error.code) {
       case "P2002":
         return NextResponse.json(

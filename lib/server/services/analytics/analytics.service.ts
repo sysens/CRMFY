@@ -26,6 +26,58 @@ interface AnalyticsScope {
   userId: string
 }
 
+interface PipelineStageCountRow {
+  id: string
+  name: string
+  _count: {
+    deals: number
+  }
+}
+
+interface FunnelPipelineRow {
+  id: string
+  name: string
+  stages: PipelineStageCountRow[]
+}
+
+interface OwnedDealValueRow {
+  status: string
+  valueCents: number
+}
+
+interface ManagerWithDealsRow {
+  id: string
+  name: string | null
+  email: string
+  ownedDeals: OwnedDealValueRow[]
+}
+
+interface WonDealCycleRow {
+  id: string
+  valueCents: number
+  createdAt: Date
+  closedAt: Date | null
+}
+
+interface ForecastDealRow {
+  valueCents: number
+  stage: {
+    name: string
+  }
+}
+
+interface SourceWonDealRow {
+  valueCents: number
+  utmSource: string | null
+}
+
+interface LeadSourceWithDealsRow {
+  id: string
+  name: string
+  slug: string
+  deals: SourceWonDealRow[]
+}
+
 export class AnalyticsService {
   /**
    * Get complete analytics for a workspace
@@ -57,7 +109,7 @@ export class AnalyticsService {
    */
   async getFunnelAnalytics(workspaceId: string, scope: AnalyticsScope): Promise<FunnelPipeline[]> {
     const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
-    const pipelines = await prisma.pipeline.findMany({
+    const pipelines = (await prisma.pipeline.findMany({
       where: { workspaceId, deletedAt: null },
       include: {
         stages: {
@@ -70,12 +122,12 @@ export class AnalyticsService {
           },
         },
       },
-    })
+    })) as FunnelPipelineRow[]
 
-    return pipelines.map((p) => ({
+    return pipelines.map((p: FunnelPipelineRow) => ({
       id: p.id,
       name: p.name,
-      stages: p.stages.map((s, index) => {
+      stages: p.stages.map((s: PipelineStageCountRow, index: number) => {
         const count = s._count.deals
         const prevCount = index > 0 ? p.stages[index - 1]._count.deals : count
         const conversion = prevCount > 0 ? (count / prevCount) * 100 : 0
@@ -95,7 +147,7 @@ export class AnalyticsService {
    */
   async getManagerEfficiency(workspaceId: string, scope: AnalyticsScope): Promise<ManagerEfficiency[]> {
     if (!scope.canViewAllDeals) {
-      const user = await prisma.user.findFirst({
+      const user = (await prisma.user.findFirst({
         where: {
           id: scope.userId,
           memberships: { some: { workspaceId } },
@@ -105,14 +157,14 @@ export class AnalyticsService {
             where: { workspaceId, deletedAt: null },
           },
         },
-      })
+      })) as ManagerWithDealsRow | null
       if (!user) return []
 
       const totalDeals = user.ownedDeals.length
-      const wonDeals = user.ownedDeals.filter((d) => d.status === "won").length
+      const wonDeals = user.ownedDeals.filter((d: OwnedDealValueRow) => d.status === "won").length
       const totalRevenue = user.ownedDeals
-        .filter((d) => d.status === "won")
-        .reduce((sum, d) => sum + d.valueCents, 0)
+        .filter((d: OwnedDealValueRow) => d.status === "won")
+        .reduce((sum: number, d: OwnedDealValueRow) => sum + d.valueCents, 0)
 
       return [
         {
@@ -126,7 +178,7 @@ export class AnalyticsService {
       ]
     }
 
-    const managers = await prisma.user.findMany({
+    const managers = (await prisma.user.findMany({
       where: {
         memberships: { some: { workspaceId } },
       },
@@ -135,14 +187,14 @@ export class AnalyticsService {
           where: { workspaceId, deletedAt: null },
         },
       },
-    })
+    })) as ManagerWithDealsRow[]
 
-    return managers.map((m) => {
+    return managers.map((m: ManagerWithDealsRow) => {
       const totalDeals = m.ownedDeals.length
-      const wonDeals = m.ownedDeals.filter((d) => d.status === "won").length
+      const wonDeals = m.ownedDeals.filter((d: OwnedDealValueRow) => d.status === "won").length
       const totalRevenue = m.ownedDeals
-        .filter((d) => d.status === "won")
-        .reduce((sum, d) => sum + d.valueCents, 0)
+        .filter((d: OwnedDealValueRow) => d.status === "won")
+        .reduce((sum: number, d: OwnedDealValueRow) => sum + d.valueCents, 0)
 
       return {
         id: m.id,
@@ -161,13 +213,13 @@ export class AnalyticsService {
    */
   async getSalesForecast(workspaceId: string, scope: AnalyticsScope): Promise<SalesForecast> {
     const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
-    const deals = await prisma.deal.findMany({
+    const deals = (await prisma.deal.findMany({
       where: { workspaceId, deletedAt: null, status: "open", ...ownerWhere },
       include: { stage: true },
-    })
+    })) as ForecastDealRow[]
 
     let forecastedRevenue = 0
-    deals.forEach((d) => {
+    deals.forEach((d: ForecastDealRow) => {
       const prob = DEFAULT_STAGE_PROBABILITIES[d.stage.name] ?? 30
       forecastedRevenue += (d.valueCents * prob) / 100
     })
@@ -175,7 +227,7 @@ export class AnalyticsService {
     return {
       openDealsCount: deals.length,
       weightedRevenue: Math.round(forecastedRevenue) / 100,
-      potentialRevenue: deals.reduce((sum, d) => sum + d.valueCents, 0) / 100,
+      potentialRevenue: deals.reduce((sum: number, d: ForecastDealRow) => sum + d.valueCents, 0) / 100,
     }
   }
 
@@ -196,7 +248,7 @@ export class AnalyticsService {
     const startDate = new Date()
     startDate.setDate(startDate.getDate() - days)
 
-    const wonDeals = await prisma.deal.findMany({
+    const wonDeals = (await prisma.deal.findMany({
       where: {
         workspaceId,
         deletedAt: null,
@@ -210,7 +262,7 @@ export class AnalyticsService {
         createdAt: true,
         closedAt: true,
       },
-    })
+    })) as WonDealCycleRow[]
 
     const totalDeals = await prisma.deal.count({
       where: {
@@ -231,10 +283,10 @@ export class AnalyticsService {
       }
     }
 
-    const totalValue = wonDeals.reduce((sum, d) => sum + d.valueCents, 0)
+    const totalValue = wonDeals.reduce((sum: number, d: WonDealCycleRow) => sum + d.valueCents, 0)
     const avgDealValue = totalValue / wonDeals.length / 100
 
-    const totalCycleDays = wonDeals.reduce((sum, d) => {
+    const totalCycleDays = wonDeals.reduce((sum: number, d: WonDealCycleRow) => {
       if (!d.closedAt) return sum
       const cycleDays = Math.ceil(
         (d.closedAt.getTime() - d.createdAt.getTime()) / (1000 * 60 * 60 * 24)
@@ -293,7 +345,7 @@ export class AnalyticsService {
             select: { valueCents: true, utmSource: true },
           },
         },
-      }),
+      }) as Promise<LeadSourceWithDealsRow[]>,
       resolvedScope.canViewAllDeals
         ? prisma.marketingSpend.findMany({
             where: {
@@ -311,8 +363,8 @@ export class AnalyticsService {
       spendBySource.set(spend.utmSource, current + spend.amountCents)
     }
 
-    const bySource = sources.map((s) => {
-      const revenue = s.deals.reduce((sum, d) => sum + d.valueCents, 0) / 100
+    const bySource = sources.map((s: LeadSourceWithDealsRow) => {
+      const revenue = s.deals.reduce((sum: number, d: SourceWonDealRow) => sum + d.valueCents, 0) / 100
       const investment = (spendBySource.get(s.slug) || 0) / 100
       const roi = investment > 0 ? ((revenue - investment) / investment) * 100 : 0
 

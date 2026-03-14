@@ -182,7 +182,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     }),
   ])
 
-  const logs = (rawLogs as WebhookLogRow[]).map((log) => ({
+  const logs = (rawLogs as WebhookLogRow[]).map((log: WebhookLogRow) => ({
     ...log,
     metadata: log.metadata
       ? sanitizeSensitiveJson(normalizeSensitiveValue(log.metadata), {

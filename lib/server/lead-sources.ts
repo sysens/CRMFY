@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 
 import { prisma } from "./db"
 
@@ -44,7 +45,7 @@ export async function ensureLeadSource(
       },
     })
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
       const conflict = await db.leadSource.findFirst({
         where: {
           workspaceId,

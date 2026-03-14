@@ -1,5 +1,3 @@
-import { Prisma } from "@prisma/client"
-
 export interface StageStats {
   stageId: string
   stageName: string
@@ -129,6 +127,19 @@ export interface PeriodBoundaries {
   prevStart: Date
   prevEnd: Date
 }
+
+type DashboardWhereScalar = string | number | boolean | Date | null
+type DashboardWhereValue =
+  | DashboardWhereScalar
+  | DashboardWhereObject
+  | DashboardWhereValue[]
+
+interface DashboardWhereObject {
+  [key: string]: DashboardWhereValue | undefined
+}
+
+export type DealWhereClause = DashboardWhereObject
+export type TaskWhereClause = DashboardWhereObject
 
 export function getPeriodBoundaries(
   period: string,
@@ -268,8 +279,8 @@ export function buildBaseWhere(
   canViewAllDeals: boolean,
   userId: string,
   pipelineIdFilter?: string
-): Prisma.DealWhereInput {
-  const baseWhere: Prisma.DealWhereInput = { workspaceId, deletedAt: null }
+): DealWhereClause {
+  const baseWhere: DealWhereClause = { workspaceId, deletedAt: null }
   if (branchIdFilter) baseWhere.branchId = branchIdFilter
   if (pipelineIdFilter) baseWhere.pipelineId = pipelineIdFilter
   if (!canViewAllDeals) baseWhere.ownerId = userId

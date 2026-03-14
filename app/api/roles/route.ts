@@ -8,6 +8,26 @@ import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 
+type RolePermissionRow = {
+  id: string
+  workspaceId: string
+  roleId: string
+  resource: string
+  action: string
+  allowed: boolean
+}
+
+type CustomRoleListRow = {
+  id: string
+  workspaceId: string
+  name: string
+  description: string | null
+  isDefault: boolean
+  createdAt: Date
+  updatedAt: Date
+  permissions?: RolePermissionRow[]
+}
+
 const roleCreateSchema = z.object({
   name: z.string().min(1).max(50),
   description: z.string().optional().nullable(),
@@ -52,16 +72,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   await ensureWorkspaceAdminRole(auth.workspace.id)
 
-  const roles = await prisma.customRole.findMany({
+  const roles = (await prisma.customRole.findMany({
     where: { workspaceId: auth.workspace.id },
     include: includePermissions ? { permissions: true } : undefined,
     orderBy: { createdAt: "asc" },
-  })
+  })) as CustomRoleListRow[]
 
   return jsonSuccess({
     roles: roles
-      .filter((role) => !isLegacyReservedRoleName(role.name))
-      .sort((a, b) => {
+      .filter((role: CustomRoleListRow) => !isLegacyReservedRoleName(role.name))
+      .sort((a: CustomRoleListRow, b: CustomRoleListRow) => {
       if (a.name.toLowerCase() === "admin") return -1
       if (b.name.toLowerCase() === "admin") return 1
       return a.name.localeCompare(b.name)

@@ -1,4 +1,5 @@
-import { Prisma } from "@prisma/client"
+import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { CustomFieldEntityType as CustomFieldEntityTypeValue } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { DealFilters, DealKanbanFilters } from "./deal.types"
 import { DealStatus } from "./deal.enums"
@@ -16,10 +17,54 @@ const DEAL_INCLUDE = {
   program: { select: { id: true, name: true, degree: true } },
 }
 
+type DealWriteData = {
+  title?: string
+  pipelineId?: string
+  stageId?: string
+  contactId?: string | null
+  ownerId?: string | null
+  branchId?: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
+  valueCents?: number
+  currency?: string
+  leadSourceId?: string | null
+  leadSource?: string | null
+  status?: string | null
+  boardOrder?: number
+  closedAt?: Date | null
+  stageChangedAt?: Date | null
+  tags?: string[]
+}
+
+type DealCreateData = DealWriteData & {
+  title: string
+  pipelineId: string
+  stageId: string
+  workspaceId: string
+  boardOrder: number
+  status: string
+}
+
+type DealUpdateData = DealWriteData
+type DealUpdateManyData = DealWriteData
+
+type CustomFieldValueCreateManyData = Array<{
+  workspaceId: string
+  entityType: CustomFieldEntityTypeValue
+  entityId: string
+  fieldId: string
+  valueJson: InputJsonValue
+}>
+
+const INSENSITIVE_MODE = "insensitive" as const
+
 export async function findDeals(filters: DealFilters) {
   const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, limit = 50, cursor } = filters
 
-  const where: Prisma.DealWhereInput = {
+  const where = {
     workspaceId,
     deletedAt: null,
     ...(pipelineId && { pipelineId }),
@@ -31,8 +76,8 @@ export async function findDeals(filters: DealFilters) {
     ...(leadSourceId && { leadSourceId }),
     ...(q && {
       OR: [
-        { title: { contains: q, mode: "insensitive" } },
-        { contact: { name: { contains: q, mode: "insensitive" } } },
+        { title: { contains: q, mode: INSENSITIVE_MODE } },
+        { contact: { is: { name: { contains: q, mode: INSENSITIVE_MODE } } } },
       ],
     }),
   }
@@ -95,7 +140,7 @@ export async function findStages(pipelineId: string) {
 export async function findKanbanDeals(filters: DealKanbanFilters) {
   const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50, showClosed } = filters
 
-  const openDealsFilter: Prisma.DealWhereInput = showClosed
+  const openDealsFilter = showClosed
     ? {}
     : {
         NOT: {
@@ -106,7 +151,7 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
         },
       }
 
-  const where: Prisma.DealWhereInput = {
+  const where = {
     workspaceId,
     deletedAt: null,
     stage: {
@@ -120,9 +165,9 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
     ...(cursor && { id: { lt: cursor } }),
     ...(search && {
       OR: [
-        { title: { contains: search, mode: "insensitive" } },
-        { contact: { name: { contains: search, mode: "insensitive" } } },
-        { contact: { email: { contains: search, mode: "insensitive" } } },
+        { title: { contains: search, mode: INSENSITIVE_MODE } },
+        { contact: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
+        { contact: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
       ],
     }),
   }
@@ -175,9 +220,30 @@ export async function findKanbanAggregations(workspaceId: string, pipelineId?: s
 
 // --- Write Operations ---
 
-export async function createDeal(data: Prisma.DealUncheckedCreateInput) {
+export async function createDeal(data: DealCreateData) {
   return prisma.deal.create({
-    data,
+    data: {
+      title: data.title,
+      pipelineId: data.pipelineId,
+      stageId: data.stageId,
+      workspaceId: data.workspaceId,
+      boardOrder: data.boardOrder,
+      status: data.status,
+      ...(typeof data.valueCents === "number" ? { valueCents: data.valueCents } : {}),
+      ...(data.currency ? { currency: data.currency } : {}),
+      ...(data.leadSourceId ? { leadSourceId: data.leadSourceId } : {}),
+      ...(data.leadSource ? { leadSource: data.leadSource } : {}),
+      ...(data.ownerId ? { ownerId: data.ownerId } : {}),
+      ...(data.contactId ? { contactId: data.contactId } : {}),
+      ...(data.branchId ? { branchId: data.branchId } : {}),
+      ...(data.serviceTypeId ? { serviceTypeId: data.serviceTypeId } : {}),
+      ...(data.universityId ? { universityId: data.universityId } : {}),
+      ...(data.facultyId ? { facultyId: data.facultyId } : {}),
+      ...(data.programId ? { programId: data.programId } : {}),
+      ...(data.closedAt ? { closedAt: data.closedAt } : {}),
+      ...(data.stageChangedAt ? { stageChangedAt: data.stageChangedAt } : {}),
+      ...(data.tags ? { tags: data.tags } : {}),
+    },
     include: {
       contact: { select: { id: true, name: true, email: true, phone: true } },
       owner: { select: { id: true, name: true, email: true } },
@@ -191,14 +257,38 @@ export async function createDeal(data: Prisma.DealUncheckedCreateInput) {
   })
 }
 
-export async function createCustomFieldValues(data: Prisma.CustomFieldValueCreateManyInput[]) {
+export async function createCustomFieldValues(data: CustomFieldValueCreateManyData) {
   return prisma.customFieldValue.createMany({ data })
 }
 
-export async function updateDeal(id: string, workspaceId: string, data: Prisma.DealUncheckedUpdateInput) {
+export async function updateDeal(id: string, workspaceId: string, data: DealUpdateData) {
+  const updateData = {
+    ...(typeof data.title !== "undefined" ? { title: data.title } : {}),
+    ...(typeof data.pipelineId !== "undefined" ? { pipelineId: data.pipelineId } : {}),
+    ...(typeof data.stageId !== "undefined" ? { stageId: data.stageId } : {}),
+    ...(typeof data.contactId !== "undefined" ? { contactId: data.contactId } : {}),
+    ...(typeof data.ownerId !== "undefined" ? { ownerId: data.ownerId } : {}),
+    ...(typeof data.branchId !== "undefined" ? { branchId: data.branchId } : {}),
+    ...(typeof data.serviceTypeId !== "undefined" ? { serviceTypeId: data.serviceTypeId } : {}),
+    ...(typeof data.universityId !== "undefined" ? { universityId: data.universityId } : {}),
+    ...(typeof data.facultyId !== "undefined" ? { facultyId: data.facultyId } : {}),
+    ...(typeof data.programId !== "undefined" ? { programId: data.programId } : {}),
+    ...(typeof data.valueCents !== "undefined" ? { valueCents: data.valueCents } : {}),
+    ...(typeof data.currency !== "undefined" ? { currency: data.currency } : {}),
+    ...(typeof data.leadSourceId !== "undefined" ? { leadSourceId: data.leadSourceId } : {}),
+    ...(typeof data.leadSource !== "undefined" ? { leadSource: data.leadSource } : {}),
+    ...(typeof data.status !== "undefined" && data.status !== null ? { status: data.status } : {}),
+    ...(typeof data.boardOrder !== "undefined" ? { boardOrder: data.boardOrder } : {}),
+    ...(typeof data.closedAt !== "undefined" ? { closedAt: data.closedAt } : {}),
+    ...(typeof data.stageChangedAt !== "undefined" && data.stageChangedAt !== null
+      ? { stageChangedAt: data.stageChangedAt }
+      : {}),
+    ...(typeof data.tags !== "undefined" ? { tags: data.tags } : {}),
+  }
+
   return prisma.deal.update({
     where: { id, workspaceId },
-    data,
+    data: updateData,
     include: {
       contact: { select: { id: true, name: true, email: true, phone: true } },
       owner: { select: { id: true, name: true, email: true } },
@@ -219,15 +309,39 @@ export async function deleteDeal(id: string, workspaceId: string) {
 export async function bulkUpdateDeals(
   workspaceId: string, 
   dealIds: string[], 
-  data: Prisma.DealUncheckedUpdateManyInput
+  data: DealUpdateManyData
 ) {
+  const updateData = {
+    ...(typeof data.title !== "undefined" ? { title: data.title } : {}),
+    ...(typeof data.pipelineId !== "undefined" ? { pipelineId: data.pipelineId } : {}),
+    ...(typeof data.stageId !== "undefined" ? { stageId: data.stageId } : {}),
+    ...(typeof data.contactId !== "undefined" ? { contactId: data.contactId } : {}),
+    ...(typeof data.ownerId !== "undefined" ? { ownerId: data.ownerId } : {}),
+    ...(typeof data.branchId !== "undefined" ? { branchId: data.branchId } : {}),
+    ...(typeof data.serviceTypeId !== "undefined" ? { serviceTypeId: data.serviceTypeId } : {}),
+    ...(typeof data.universityId !== "undefined" ? { universityId: data.universityId } : {}),
+    ...(typeof data.facultyId !== "undefined" ? { facultyId: data.facultyId } : {}),
+    ...(typeof data.programId !== "undefined" ? { programId: data.programId } : {}),
+    ...(typeof data.valueCents !== "undefined" ? { valueCents: data.valueCents } : {}),
+    ...(typeof data.currency !== "undefined" ? { currency: data.currency } : {}),
+    ...(typeof data.leadSourceId !== "undefined" ? { leadSourceId: data.leadSourceId } : {}),
+    ...(typeof data.leadSource !== "undefined" ? { leadSource: data.leadSource } : {}),
+    ...(typeof data.status !== "undefined" && data.status !== null ? { status: data.status } : {}),
+    ...(typeof data.boardOrder !== "undefined" ? { boardOrder: data.boardOrder } : {}),
+    ...(typeof data.closedAt !== "undefined" ? { closedAt: data.closedAt } : {}),
+    ...(typeof data.stageChangedAt !== "undefined" && data.stageChangedAt !== null
+      ? { stageChangedAt: data.stageChangedAt }
+      : {}),
+    ...(typeof data.tags !== "undefined" ? { tags: data.tags } : {}),
+  }
+
   return prisma.deal.updateMany({
     where: { 
       id: { in: dealIds }, 
       workspaceId,
       deletedAt: null,
     },
-    data,
+    data: updateData,
   })
 }
 
@@ -238,7 +352,7 @@ export async function findDealsForExport(workspaceId: string, filters: {
   ownerId?: string
   leadSourceId?: string
 }) {
-  const where: Prisma.DealWhereInput = {
+  const where = {
     workspaceId,
     deletedAt: null,
     ...(filters.pipelineId && { pipelineId: filters.pipelineId }),

@@ -1,11 +1,11 @@
-import { StageType } from "@prisma/client"
+import { type StageType } from "@/lib/shared/prisma-enums"
 
 export interface StageMigrationSnapshot {
   id: string
   pipelineId: string
   name: string
   order: number
-  stageType: StageType
+  stageType: StageType | null
   deletedAt: Date | null
 }
 

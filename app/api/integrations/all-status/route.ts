@@ -12,13 +12,15 @@ type FailedAccount = {
   status: string
 }
 
+type ChannelAccountStatusRow = {
+  id: string
+  name: string
+  provider: Provider
+  status: string
+}
+
 async function resolveFailedAccount(
-  account: {
-    id: string
-    name: string
-    provider: Provider
-    status: string
-  }
+  account: ChannelAccountStatusRow
 ): Promise<FailedAccount | null> {
   if (!(account.status === "error" || account.status === "disconnected")) {
     return null
@@ -69,7 +71,7 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const accounts = await prisma.channelAccount.findMany({
+  const accounts = (await prisma.channelAccount.findMany({
     where: {
       workspaceId: auth.workspace.id,
     },
@@ -79,9 +81,11 @@ export async function GET(req: NextRequest) {
       provider: true,
       status: true,
     },
-  })
+  })) as ChannelAccountStatusRow[]
 
-  const resolvedFailedAccounts = await Promise.all(accounts.map((account) => resolveFailedAccount(account)))
+  const resolvedFailedAccounts = await Promise.all(
+    accounts.map((account: ChannelAccountStatusRow) => resolveFailedAccount(account))
+  )
   const failedAccounts = resolvedFailedAccounts.filter(
     (account): account is FailedAccount => account !== null
   )

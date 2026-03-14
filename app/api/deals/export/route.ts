@@ -7,6 +7,7 @@ import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
 import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 import { escapeCsvCell } from "@/lib/shared/csv"
+import { StageType } from "@/lib/shared/prisma-enums"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -27,6 +28,8 @@ interface ExportDealRow {
   contact: { name: string | null; email: string | null } | null
   owner: { name: string | null; email: string } | null
 }
+
+const INSENSITIVE_MODE = "insensitive" as const
 
 export async function GET(req: NextRequest) {
   const check = await checkPermission(req, "deals:export")
@@ -73,16 +76,16 @@ export async function GET(req: NextRequest) {
     ...(stageId ? { stageId } : {}),
     ...(leadSourceId ? { contact: { is: { leadSourceId } } } : {}),
     ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
-    ...(showClosed === false ? { stage: { stageType: "normal" } } : {}),
+    ...(showClosed === false ? { stage: { stageType: StageType.normal } } : {}),
     ...(search
       ? {
           OR: [
-            { title: { contains: search, mode: "insensitive" } },
-            { contact: { is: { name: { contains: search, mode: "insensitive" } } } },
-            { contact: { is: { email: { contains: search, mode: "insensitive" } } } },
-            { contact: { is: { phone: { contains: search, mode: "insensitive" } } } },
-            { owner: { is: { name: { contains: search, mode: "insensitive" } } } },
-            { owner: { is: { email: { contains: search, mode: "insensitive" } } } },
+            { title: { contains: search, mode: INSENSITIVE_MODE } },
+            { contact: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
+            { contact: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
+            { contact: { is: { phone: { contains: search, mode: INSENSITIVE_MODE } } } },
+            { owner: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
+            { owner: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
           ],
         }
       : {}),
@@ -228,7 +231,7 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
             skip,
             take,
-          })) as ExportDealRow[]
+          })) as unknown as ExportDealRow[]
 
           if (deals.length === 0) break
 

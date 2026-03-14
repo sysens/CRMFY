@@ -1,4 +1,5 @@
-import { PrismaClient, StageType } from '@prisma/client'
+import { PrismaClient } from '@prisma/client'
+import { StageType } from "@/lib/shared/prisma-enums"
 
 const prisma = new PrismaClient()
 

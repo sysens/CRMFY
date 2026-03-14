@@ -1,14 +1,27 @@
-import { Provider, type ChannelAccount } from "@prisma/client"
+import type { Provider as ChannelProvider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
 
 interface ResolveUniqueConnectedAccountParams {
-  provider: Provider
+  provider: ChannelProvider
   externalIds: string[]
 }
 
+interface ChannelAccountRecord {
+  id: string
+  workspaceId: string
+  userId: string | null
+  provider: ChannelProvider
+  name: string
+  externalId: string | null
+  accessTokenEncrypted: string
+  status: string
+  credentials: unknown
+  createdAt: Date
+}
+
 export interface ConnectedAccountResolution {
-  account: ChannelAccount | null
+  account: ChannelAccountRecord | null
   matchCount: number
   workspaceCount: number
   duplicateInWorkspace: boolean
@@ -38,14 +51,14 @@ export async function resolveConnectedAccountResolution(
     }
   }
 
-  const accounts = await prisma.channelAccount.findMany({
+  const accounts = (await prisma.channelAccount.findMany({
     where: {
       provider: params.provider,
       status: { in: ["connected", "active"] },
       externalId: { in: externalIds },
     },
     orderBy: { createdAt: "desc" },
-  })
+  })) as ChannelAccountRecord[]
 
   if (accounts.length === 0) {
     return {
@@ -76,7 +89,7 @@ export async function resolveConnectedAccountResolution(
 
 export async function resolveUniqueConnectedAccount(
   params: ResolveUniqueConnectedAccountParams
-): Promise<ChannelAccount | null> {
+): Promise<ChannelAccountRecord | null> {
   const resolution = await resolveConnectedAccountResolution(params)
   return resolution.account
 }

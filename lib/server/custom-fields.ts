@@ -1,4 +1,16 @@
-import { CustomFieldEntityType, CustomFieldType, Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
+import {
+  Decimal,
+  objectEnumValues,
+  type InputJsonValue,
+  type JsonValue,
+} from "@prisma/client/runtime/library"
+import {
+  CustomFieldEntityType,
+  CustomFieldType,
+  type CustomFieldEntityType as SharedCustomFieldEntityType,
+  type CustomFieldType as SharedCustomFieldType,
+} from "@/lib/shared/prisma-enums"
 
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
@@ -9,10 +21,34 @@ import { canAccessEntity, hasResourceActionForAuth } from "./permissions"
 import { ensureDefaultServiceTypes, getServiceTypeByKey } from "./service-types"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
+const JSON_NULL = objectEnumValues.instances.JsonNull as unknown as InputJsonValue
 
 export type CustomFieldValueInput = {
   fieldId: string
   value: unknown
+}
+
+interface CustomFieldDefinitionRow {
+  id: string
+  label: string
+  type: SharedCustomFieldType
+  optionsJson: unknown
+  required: boolean
+  serviceType: {
+    id: string
+    workspaceId: string
+    key: string
+    name: string
+  } | null
+}
+
+interface PersistedCustomFieldValueRow {
+  fieldId: string
+  valueString: string | null
+  valueNumber: Decimal | number | string | null
+  valueBool: boolean | null
+  valueDate: Date | string | null
+  valueJson: JsonValue | null
 }
 
 export class CustomFieldValidationError extends Error {
@@ -59,10 +95,10 @@ export function isFilledCustomFieldValue(value: unknown): boolean {
 
 function getStoredCustomFieldValue(value: {
   valueString: string | null
-  valueNumber: Prisma.Decimal | number | string | null
+  valueNumber: Decimal | number | string | null
   valueBool: boolean | null
   valueDate: Date | string | null
-  valueJson: Prisma.JsonValue | null
+  valueJson: JsonValue | null
 }) {
   if (value.valueString !== null && value.valueString !== undefined) return value.valueString
   if (value.valueNumber !== null && value.valueNumber !== undefined) return Number(value.valueNumber)
@@ -77,7 +113,7 @@ function asFieldError(def: { id: string; label: string }, code: string) {
 }
 
 function coerceValue(
-  def: { id: string; label: string; type: CustomFieldType; optionsJson: unknown },
+  def: { id: string; label: string; type: SharedCustomFieldType; optionsJson: unknown },
   raw: unknown
 ) {
   switch (def.type) {
@@ -102,7 +138,7 @@ function coerceValue(
       if (Number.isNaN(num)) {
         throw asFieldError(def, "invalid_number")
       }
-      return { valueNumber: new Prisma.Decimal(num) }
+      return { valueNumber: new Decimal(num) }
     }
     case CustomFieldType.boolean: {
       if (raw === null || raw === undefined || raw === "") return null
@@ -164,7 +200,7 @@ function coerceValue(
         }
         return result as {
           valueString?: string
-          valueJson: Prisma.InputJsonValue
+          valueJson: InputJsonValue
         }
       }
       throw asFieldError(def, "invalid_file")
@@ -176,10 +212,10 @@ function coerceValue(
 
 export async function getCustomFieldDefinitionsForService(params: {
   workspaceId: string
-  entityType: CustomFieldEntityType
+  entityType: SharedCustomFieldEntityType
   serviceTypeKey?: string
   db?: DbClient
-}) {
+}): Promise<CustomFieldDefinitionRow[]> {
   const {
     workspaceId,
     entityType,
@@ -193,7 +229,7 @@ export async function getCustomFieldDefinitionsForService(params: {
     return []
   }
 
-  return db.customFieldDefinition.findMany({
+  return (await db.customFieldDefinition.findMany({
     where: {
       workspaceId,
       entityType,
@@ -204,12 +240,12 @@ export async function getCustomFieldDefinitionsForService(params: {
       serviceType: true,
     },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-  })
+  })) as CustomFieldDefinitionRow[]
 }
 
 export async function assertRequiredCustomFields(params: {
   workspaceId: string
-  entityType: CustomFieldEntityType
+  entityType: SharedCustomFieldEntityType
   values: CustomFieldValueInput[]
   serviceTypeKey?: string
   entityId?: string
@@ -224,7 +260,7 @@ export async function assertRequiredCustomFields(params: {
     db = prisma,
   } = params
 
-  const definitions = await getCustomFieldDefinitionsForService({
+  const definitions: CustomFieldDefinitionRow[] = await getCustomFieldDefinitionsForService({
     workspaceId,
     entityType,
     serviceTypeKey,
@@ -237,7 +273,7 @@ export async function assertRequiredCustomFields(params: {
   const existingValueMap = new Map<string, unknown>()
 
   if (entityId) {
-    const existingValues = await db.customFieldValue.findMany({
+    const existingValues = (await db.customFieldValue.findMany({
       where: {
         workspaceId,
         entityType,
@@ -252,14 +288,16 @@ export async function assertRequiredCustomFields(params: {
         valueDate: true,
         valueJson: true,
       },
-    })
+    })) as PersistedCustomFieldValueRow[]
 
     for (const value of existingValues) {
       existingValueMap.set(value.fieldId, getStoredCustomFieldValue(value))
     }
   }
 
-  const inputValueMap = new Map(values.map((value) => [value.fieldId, value.value]))
+  const inputValueMap = new Map<string, unknown>(
+    values.map((value: CustomFieldValueInput) => [value.fieldId, value.value])
+  )
 
   for (const definition of definitions) {
     if (!definition.required) continue
@@ -280,13 +318,17 @@ export async function assertRequiredCustomFields(params: {
 async function persistCustomFieldValues(
   db: DbClient,
   workspaceId: string,
-  entityType: CustomFieldEntityType,
+  entityType: SharedCustomFieldEntityType,
   entityId: string,
   values: CustomFieldValueInput[],
   serviceTypeKey?: string
 ) {
-  const dedupedValues = Array.from(new Map(values.map((value) => [value.fieldId, value])).values())
-  const fieldIds = dedupedValues.map((value) => value.fieldId)
+  const dedupedValues = Array.from(
+    new Map<string, CustomFieldValueInput>(
+      values.map((value: CustomFieldValueInput) => [value.fieldId, value])
+    ).values()
+  )
+  const fieldIds = dedupedValues.map((value: CustomFieldValueInput) => value.fieldId)
   let serviceTypeId: string | undefined
 
   if (serviceTypeKey) {
@@ -298,7 +340,7 @@ async function persistCustomFieldValues(
     serviceTypeId = serviceType.id
   }
 
-  const definitions = await db.customFieldDefinition.findMany({
+  const definitions = (await db.customFieldDefinition.findMany({
     where: {
       workspaceId,
       entityType,
@@ -313,9 +355,11 @@ async function persistCustomFieldValues(
       optionsJson: true,
       required: true,
     },
-  })
+  })) as CustomFieldDefinitionRow[]
 
-  const definitionMap = new Map(definitions.map((definition) => [definition.id, definition]))
+  const definitionMap = new Map<string, CustomFieldDefinitionRow>(
+    definitions.map((definition: CustomFieldDefinitionRow) => [definition.id, definition])
+  )
   for (const value of dedupedValues) {
     if (!definitionMap.has(value.fieldId)) {
       throw new CustomFieldValidationError("field_not_found", value.fieldId)
@@ -325,10 +369,10 @@ async function persistCustomFieldValues(
   const upsertRows: Array<{
     fieldId: string
     valueString?: string | null
-    valueNumber?: Prisma.Decimal | null
+    valueNumber?: Decimal | null
     valueBool?: boolean | null
     valueDate?: Date | null
-    valueJson?: Prisma.InputJsonValue | null
+    valueJson?: InputJsonValue | null
   }> = []
   const deleteFieldIds: string[] = []
 
@@ -370,7 +414,7 @@ async function persistCustomFieldValues(
       row.valueJson === undefined
         ? undefined
         : row.valueJson === null
-          ? Prisma.DbNull
+          ? JSON_NULL
           : row.valueJson
 
     await db.customFieldValue.upsert({
@@ -406,7 +450,7 @@ async function persistCustomFieldValues(
 
 export async function upsertCustomFieldValues(params: {
   workspaceId: string
-  entityType: CustomFieldEntityType
+  entityType: SharedCustomFieldEntityType
   entityId: string
   values: CustomFieldValueInput[]
   serviceTypeKey?: string
@@ -468,7 +512,7 @@ export async function findInUseRemovedSelectOptions(params: {
 
 export async function ensureCustomFieldEntityEditable(
   auth: AuthContext,
-  entityType: CustomFieldEntityType,
+  entityType: SharedCustomFieldEntityType,
   entityId: string
 ) {
   if (!auth.workspace || !auth.membership) {

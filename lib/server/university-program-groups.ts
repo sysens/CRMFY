@@ -9,6 +9,14 @@ import { assertProgramDegreeExists } from "./program-degrees"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
+interface ProgramGroupSourceRow {
+  id: string
+  degree: string
+  _count: {
+    applications: number
+  }
+}
+
 export const programGroupPayloadSchema = z.object({
   name: z.string().trim().min(2).max(200),
   facultyId: z.string().cuid().optional().nullable(),
@@ -217,7 +225,7 @@ export async function updateProgramGroup(params: {
       throw new Error("program_group_invalid_source")
     }
 
-    const sourcePrograms = await tx.program.findMany({
+    const sourcePrograms = (await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
         workspaceId: params.workspaceId,
@@ -233,7 +241,7 @@ export async function updateProgramGroup(params: {
           },
         },
       },
-    })
+    })) as ProgramGroupSourceRow[]
 
     if (sourcePrograms.length !== sourceProgramIds.length) {
       throw new Error("program_group_not_found")
@@ -256,15 +264,18 @@ export async function updateProgramGroup(params: {
     })
 
     const existingByDegree = new Map(
-      sourcePrograms.map((program) => [normalizeDegreeKey(program.degree), program])
+      sourcePrograms.map((program: ProgramGroupSourceRow) => [
+        normalizeDegreeKey(program.degree),
+        program,
+      ])
     )
     const nextDegreeKeys = new Set(degrees.map(normalizeDegreeKey))
     const removedPrograms = sourcePrograms.filter(
-      (program) => !nextDegreeKeys.has(normalizeDegreeKey(program.degree))
+      (program: ProgramGroupSourceRow) => !nextDegreeKeys.has(normalizeDegreeKey(program.degree))
     )
 
     const lockedProgram = removedPrograms.find(
-      (program) => program._count.applications > 0
+      (program: ProgramGroupSourceRow) => program._count.applications > 0
     )
     if (lockedProgram) {
       throw new Error("program_group_program_in_use")
@@ -306,7 +317,7 @@ export async function updateProgramGroup(params: {
       await tx.program.deleteMany({
         where: {
           id: {
-            in: removedPrograms.map((program) => program.id),
+            in: removedPrograms.map((program: ProgramGroupSourceRow) => program.id),
           },
         },
       })
@@ -328,7 +339,7 @@ export async function deleteProgramGroup(params: {
       throw new Error("program_group_invalid_source")
     }
 
-    const sourcePrograms = await tx.program.findMany({
+    const sourcePrograms = (await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
         workspaceId: params.workspaceId,
@@ -344,14 +355,14 @@ export async function deleteProgramGroup(params: {
           },
         },
       },
-    })
+    })) as ProgramGroupSourceRow[]
 
     if (sourcePrograms.length !== sourceProgramIds.length) {
       throw new Error("program_group_not_found")
     }
 
     const lockedProgram = sourcePrograms.find(
-      (program) => program._count.applications > 0
+      (program: ProgramGroupSourceRow) => program._count.applications > 0
     )
     if (lockedProgram) {
       throw new Error("program_group_program_in_use")

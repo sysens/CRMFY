@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
     if (isWhatsAppServiceConfigured()) {
       await connectWhatsApp(account.id, workspaceId)
     } else {
-      createWhatsAppClient(account.id, workspaceId).catch((err) => {
+      createWhatsAppClient(account.id, workspaceId).catch((err: unknown) => {
         logger.error({ err }, "[whatsapp] createWhatsAppClient error (async)")
       })
     }

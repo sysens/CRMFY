@@ -1,4 +1,4 @@
-import { CustomFieldEntityType } from "@prisma/client"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
 import { normalizePublicFileUrl } from "./storage"

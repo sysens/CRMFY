@@ -1,6 +1,10 @@
-import { Prisma } from "@prisma/client"
 import * as repo from "./task.repository"
-import { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task.types"
+import {
+  TaskFilters,
+  TaskCreateInput,
+  TaskUpdateInput,
+  TaskWhereClause,
+} from "./task.types"
 import { logger } from "@/lib/server/logger"
 import { DateRangeStrategyFactory } from "./date-range-strategy"
 import { prisma } from "@/lib/server/db"
@@ -45,7 +49,7 @@ export class TaskService {
     const { workspaceId, contactId, dealId, ownerId, isDone, preset, from, to, tzOffsetMinutes, limit = 200 } = filters
     const take = Math.min(Math.max(limit, 1), 500)
 
-    const where: Prisma.TaskWhereInput = {
+    const where: TaskWhereClause = {
       workspaceId,
       deletedAt: null,
       ...(contactId && { contactId }),
@@ -70,7 +74,7 @@ export class TaskService {
 
   async findAllBuckets(workspaceId: string, ownerId?: string, tzOffsetMinutes?: number) {
     const boundaries = dateBoundaries(tzOffsetMinutes)
-    const baseWhere: Prisma.TaskWhereInput = {
+    const baseWhere: TaskWhereClause = {
       workspaceId,
       isDone: false,
       deletedAt: null,
@@ -93,7 +97,7 @@ export class TaskService {
       ...data,
       workspaceId,
       title: data.title ? data.title.charAt(0).toUpperCase() + data.title.slice(1) : data.title,
-      assignees: assigneeIds ? { connect: assigneeIds.map(id => ({ id })) } : undefined,
+      assignees: assigneeIds ? { connect: assigneeIds.map((id: string) => ({ id })) } : undefined,
     })
 
     logger.info({
@@ -111,7 +115,7 @@ export class TaskService {
 
     await repo.updateTask(id, workspaceId, {
       ...data,
-      assignees: assigneeIds ? { set: assigneeIds.map(id => ({ id })) } : undefined,
+      assignees: assigneeIds ? { set: assigneeIds.map((id: string) => ({ id })) } : undefined,
     })
 
     logger.info({
@@ -208,11 +212,11 @@ export async function processTaskReminders(): Promise<number> {
     return 0
   }
 
-  const taskIds = tasksToRemind.map(t => t.id)
+  const taskIds = tasksToRemind.map((task: (typeof tasksToRemind)[number]) => task.id)
   
   const notifications = tasksToRemind
-    .filter(task => task.ownerId)
-    .map(task => ({
+    .filter((task: (typeof tasksToRemind)[number]) => task.ownerId)
+    .map((task: (typeof tasksToRemind)[number]) => ({
       workspaceId: task.workspaceId,
       userId: task.ownerId!,
       dedupeKey: buildTaskReminderDedupeKey(task.id, task.reminderAt),
@@ -239,7 +243,7 @@ export async function processTaskReminders(): Promise<number> {
     })
   })
 
-  for (const task of tasksToRemind.filter(t => t.ownerId)) {
+  for (const task of tasksToRemind.filter((task: (typeof tasksToRemind)[number]) => task.ownerId)) {
     try {
       await sendRealtimeNotification(task.workspaceId, "TASK_REMINDER", {
         title: "Vazifa eslatmasi",

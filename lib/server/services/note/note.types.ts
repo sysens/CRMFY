@@ -1,4 +1,14 @@
-import { Note } from "@prisma/client"
+export interface NoteRecord {
+  id: string
+  workspaceId: string
+  authorId: string
+  body: string
+  contactId: string | null
+  dealId: string | null
+  leadId: string | null
+  createdAt: Date
+  updatedAt: Date
+}
 
 export interface NoteFilters {
   workspaceId: string
@@ -20,7 +30,11 @@ export interface NoteUpdateInput {
   body?: string
 }
 
-export interface NoteWithAuthor extends Note {
+export interface NoteUpdateMutationData {
+  body?: string
+}
+
+export interface NoteWithAuthor extends NoteRecord {
   author: {
     id: string
     name: string | null

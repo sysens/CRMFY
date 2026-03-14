@@ -7,6 +7,14 @@ import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
+type WebhookSubscriptionRow = {
+  id: string
+  url: string
+  eventsJson: string[]
+  enabled: boolean
+  createdAt: Date
+}
+
 const ALLOWED_EVENTS = [
   "*",
   "deal.*",
@@ -43,7 +51,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const subscriptions = await prisma.webhookSubscription.findMany({
+  const subscriptions = (await prisma.webhookSubscription.findMany({
     where: { workspaceId: auth.workspace.id },
     orderBy: { createdAt: "desc" },
     select: {
@@ -53,9 +61,9 @@ export async function GET(req: NextRequest) {
       enabled: true,
       createdAt: true,
     },
-  })
+  })) as WebhookSubscriptionRow[]
 
-  const mapped = subscriptions.map((s) => ({
+  const mapped = subscriptions.map((s: WebhookSubscriptionRow) => ({
     id: s.id,
     url: s.url,
     events: s.eventsJson as string[],

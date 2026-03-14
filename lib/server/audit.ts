@@ -1,9 +1,9 @@
 import { prisma } from "./db"
-import type { Prisma } from "@prisma/client"
 import { logger } from "./logger"
 import { getIP } from "./rate-limit"
+import type { InputJsonValue } from "@prisma/client/runtime/library"
 
-export type JsonValue = Prisma.InputJsonValue
+export type JsonValue = InputJsonValue
 export type AuditPayload = Record<string, unknown>
 
 export interface AuditLogParams {
@@ -66,7 +66,7 @@ export async function recordAuditLog(params: AuditLogParams) {
         action: params.action,
         entityType: params.entityType,
         entityId: params.entityId,
-        payload: finalPayload as Prisma.InputJsonValue,
+        payload: finalPayload as InputJsonValue,
         ipAddress,
         userAgent,
       },

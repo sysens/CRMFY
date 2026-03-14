@@ -3,6 +3,27 @@ import { prisma } from "./db"
 import { getMe } from "./telegram"
 import { chatCache } from "./multi-level-cache"
 
+interface WarmAccountRow {
+  id: string
+  workspaceId: string
+}
+
+interface WarmConversationRow {
+  externalChatId: string
+  channelAccountId: string
+  lastMessageAt: Date | null
+}
+
+interface WarmMediaMessageRow {
+  mediaUrl: string | null
+  mediaType: string | null
+  id: string
+}
+
+interface WarmAccountConversationRow {
+  externalChatId: string
+}
+
 /**
  * Cache Warmer
  * Pre-loads frequently accessed data into cache on startup
@@ -63,7 +84,7 @@ export class CacheWarmer {
       
       const duration = Date.now() - startTime
       logger.info({ duration }, 'Cache warmup completed')
-    })().catch((error) => {
+    })().catch((error: unknown) => {
       logger.error({ err: error }, 'Cache warmup failed')
     }).finally(() => {
       this.isWarming = false
@@ -77,7 +98,7 @@ export class CacheWarmer {
    */
   private async warmUserInfoCache() {
     try {
-      const accounts = await prisma.channelAccount.findMany({
+      const accounts = (await prisma.channelAccount.findMany({
         where: {
           provider: 'telegram',
           status: 'active'
@@ -87,12 +108,12 @@ export class CacheWarmer {
           workspaceId: true
         },
         take: 100 // Limit to prevent overload
-      })
+      })) as WarmAccountRow[]
       
       logger.debug({ count: accounts.length }, 'Warming user info cache')
       
       let warmed = 0
-      await this.runWithConcurrency(accounts, 5, async (account) => {
+      await this.runWithConcurrency(accounts, 5, async (account: WarmAccountRow) => {
         try {
           const userInfo = await getMe(account.id)
           if (userInfo) warmed++
@@ -112,7 +133,7 @@ export class CacheWarmer {
    */
   private async warmChatCache() {
     try {
-      const conversations = await prisma.conversation.findMany({
+      const conversations = (await prisma.conversation.findMany({
         where: {
           channelAccount: {
             provider: 'telegram',
@@ -129,12 +150,12 @@ export class CacheWarmer {
           lastMessageAt: 'desc'
         },
         take: 500 // Top 500 recent conversations
-      })
+      })) as WarmConversationRow[]
       
       logger.debug({ count: conversations.length }, 'Warming chat cache')
       
       let warmed = 0
-      await this.runWithConcurrency(conversations, 10, async (conv) => {
+      await this.runWithConcurrency(conversations, 10, async (conv: WarmConversationRow) => {
         try {
           const cacheKey = `${conv.channelAccountId}:${conv.externalChatId}`
           await chatCache.set(cacheKey, {
@@ -159,7 +180,7 @@ export class CacheWarmer {
    */
   private async warmMediaCache() {
     try {
-      const messages = await prisma.message.findMany({
+      const messages = (await prisma.message.findMany({
         where: {
           mediaUrl: {
             startsWith: 'tg://'
@@ -174,12 +195,12 @@ export class CacheWarmer {
           id: true
         },
         take: 1000 // Top 1000 recent media
-      })
+      })) as WarmMediaMessageRow[]
       
       logger.debug({ count: messages.length }, 'Warming media cache')
       
       let warmed = 0
-      await this.runWithConcurrency(messages, 10, async (message) => {
+      await this.runWithConcurrency(messages, 10, async (message: WarmMediaMessageRow) => {
         if (!message.mediaUrl) return
         try {
           // Extract file ID from URL
@@ -218,7 +239,7 @@ export class CacheWarmer {
       await getMe(channelAccountId)
       
       // Warm recent chats
-      const conversations = await prisma.conversation.findMany({
+      const conversations = (await prisma.conversation.findMany({
         where: {
           channelAccountId,
           deletedAt: null
@@ -230,7 +251,7 @@ export class CacheWarmer {
           lastMessageAt: 'desc'
         },
         take: 50
-      })
+      })) as WarmAccountConversationRow[]
       
       for (const conv of conversations) {
         const cacheKey = `${channelAccountId}:${conv.externalChatId}`

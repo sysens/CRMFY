@@ -1,7 +1,7 @@
 import Imap from "imap"
 import { simpleParser } from "mailparser"
 import { prisma } from "./db"
-import { Provider, Direction, MessageStatus } from "@prisma/client"
+import { Provider, Direction, MessageStatus } from "@/lib/shared/prisma-enums"
 import { uploadFile } from "./storage"
 import { logger } from "./logger"
 

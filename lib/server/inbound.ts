@@ -2,7 +2,8 @@ import { prisma } from "./db"
 import type { TransactionClient } from "./db/transaction-client"
 import { createQueue, createWorker } from "./queue"
 import { redis } from "./redis"
-import { Prisma, Direction, MessageStatus, Provider, TimelineEntityType } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { recordTimelineEvent, emitEvent } from "./events"
 import { broadcastToWorkspace } from "./realtime"
 import { ensureLeadSource } from "./lead-sources"
@@ -233,7 +234,7 @@ export async function processInboundMessage(job: InboundMessageJob) {
           })
         } catch (error) {
           if (
-            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error instanceof PrismaClientKnownRequestError &&
             error.code === "P2002" &&
             job.externalMessageId
           ) {

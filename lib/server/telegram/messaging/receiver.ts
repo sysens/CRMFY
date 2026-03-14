@@ -4,7 +4,8 @@
  * Kiruvchi xabarlarni qabul qilish va database'ga saqlash
  */
 
-import { Prisma, Provider, Direction, MessageStatus, TimelineEntityType } from '@prisma/client'
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { Provider, Direction, MessageStatus, TimelineEntityType } from '@/lib/shared/prisma-enums'
 import { prisma } from '../../db'
 import { logger } from '../../logger'
 import { ensureLeadSource } from '../../lead-sources'
@@ -306,9 +307,9 @@ export async function handleIncomingTelegramMessage(
           callType: callType ?? undefined,
           callDurationSeconds: callDurationSeconds ?? undefined,
         },
-      }).catch((error) => {
+      }).catch((error: unknown) => {
         if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error instanceof PrismaClientKnownRequestError &&
           error.code === 'P2002'
         ) {
           return null
@@ -334,7 +335,7 @@ export async function handleIncomingTelegramMessage(
             message: saved,
             sourceTs: realtimeSourceTs,
           },
-        }).catch((err) => {
+        }).catch((err: unknown) => {
           logger.warn({ err, workspaceId, conversationId: existing.id }, 'Failed to broadcast message.received')
         })
       }
@@ -483,7 +484,7 @@ export async function handleIncomingTelegramMessage(
           conversationId,
           sourceTs: realtimeSourceTs,
         },
-      }).catch((err) => {
+      }).catch((err: unknown) => {
         logger.warn({ err, workspaceId, conversationId }, 'Failed to broadcast message.received (ensureListUpdate)')
       })
     }
@@ -510,9 +511,9 @@ export async function handleIncomingTelegramMessage(
             callDurationSeconds: callDurationSeconds ?? undefined,
           },
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           if (
-            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error instanceof PrismaClientKnownRequestError &&
             error.code === 'P2002'
           ) {
             logger.debug({ messageId }, 'Message already exists (caught by unique constraint)')
@@ -642,6 +643,17 @@ type TelegramContactInfo = {
   username?: string
   phone?: string
   avatarUrl?: string
+}
+
+type TelegramContactIdentityCreateData = {
+  workspaceId: string
+  contactId: string
+  provider: Provider
+  externalId: string
+  username?: string
+  phone?: string
+  firstName?: string
+  lastName?: string
 }
 
 function buildTelegramContactName(
@@ -901,7 +913,7 @@ async function getOrCreateContact(
       phone: identityPhone ? undefined : info.phone,
       firstName: info.firstName,
       lastName: info.lastName,
-    } as Parameters<typeof prisma.contactIdentity.create>[0]['data'],
+    } as TelegramContactIdentityCreateData,
   })
 
   // Create lead for new contacts (only for non-history messages)

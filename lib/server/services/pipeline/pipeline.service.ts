@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client"
 import * as repo from "./pipeline.repository"
 import { PipelineFilters, PipelineCreateInput, PipelineUpdateInput, StageCreateInput } from "./pipeline.types"
 import { withCache, invalidateCache, invalidateWorkspaceCache, CACHE_TTL } from "@/lib/server/cache"
@@ -12,7 +11,11 @@ const DEFAULT_STAGES = [
   { name: "Negotiation", color: "#f43f5e", order: 5, stageType: "normal" },
   { name: "Closed Won", color: "#10b981", order: 6, stageType: "won" },
   { name: "Closed Lost", color: "#94a3b8", order: 7, stageType: "lost" },
-]
+] 
+
+type PipelineUpdateMutationData = {
+  name?: string
+}
 
 export class PipelineService {
   private getCacheKey(workspaceId: string) {
@@ -42,8 +45,8 @@ export class PipelineService {
       if (pipelines.length === 0) {
         const defaultPipeline = await repo.createPipelineWithStages(
           { workspaceId, name: "Main Pipeline" },
-          DEFAULT_STAGES.map(s => ({
-            ...s,
+          DEFAULT_STAGES.map((stage) => ({
+            ...stage,
             creatorId,
             creatorName,
             workspaceName,
@@ -78,7 +81,7 @@ export class PipelineService {
   }
 
   async update(id: string, workspaceId: string, data: PipelineUpdateInput) {
-    const updateData: Prisma.PipelineUpdateInput = {}
+    const updateData: PipelineUpdateMutationData = {}
     if (data.name !== undefined) updateData.name = data.name
 
     const pipeline = await repo.updatePipeline(id, workspaceId, updateData)

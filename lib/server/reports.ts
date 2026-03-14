@@ -13,6 +13,18 @@ export interface WeeklySummaryData {
   endDate: Date
 }
 
+interface WorkspaceUserEmailRow {
+  user: {
+    email: string | null
+    name: string | null
+  } | null
+}
+
+interface EmailRecipient {
+  email: string
+  name: string | null
+}
+
 export async function generateWeeklySummary(workspaceId: string) {
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
@@ -56,14 +68,14 @@ export async function generateWeeklySummary(workspaceId: string) {
   doc.text(`Won Deals: ${wonDeals}`, 20, 60);
   doc.text(`Messages Processed: ${newMessages}`, 20, 70);
 
-  const workspaceUsers = await prisma.workspaceMember.findMany({
+  const workspaceUsers = (await prisma.workspaceMember.findMany({
     where: { workspaceId },
     include: { user: { select: { email: true, name: true } } },
-  });
+  })) as WorkspaceUserEmailRow[];
 
   const emailRecipients = workspaceUsers
-    .filter(wu => wu.user?.email)
-    .map(wu => ({
+    .filter((wu: WorkspaceUserEmailRow) => wu.user?.email)
+    .map((wu: WorkspaceUserEmailRow): EmailRecipient => ({
       email: wu.user!.email!,
       name: wu.user!.name,
     }));

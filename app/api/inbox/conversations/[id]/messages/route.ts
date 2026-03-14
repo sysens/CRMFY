@@ -209,7 +209,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
 
   const mediaGroupId = attachments.length > 1 ? `group-${randomUUID()}` : null
-  const createdMessages = await prisma.$transaction(async (tx: TransactionClient) => {
+  const createdMessages: SelectedMessage[] = await prisma.$transaction(async (tx: TransactionClient) => {
     const selectedMessages: SelectedMessage[] = []
 
     if (attachments.length > 0) {
@@ -264,7 +264,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
   await invalidateConversationsCache(workspaceId)
 
-  const realtimeMessageItems = createdMessages.map((createdMessage) => ({
+  const realtimeMessageItems = createdMessages.map((createdMessage: SelectedMessage) => ({
     conversationId: id,
     messageId: createdMessage.id,
     message: createdMessage,
@@ -288,7 +288,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     },
   })
 
-  for (const createdMessage of createdMessages) {
+  for (const createdMessage of createdMessages as SelectedMessage[]) {
     await enqueueOutboundMessage({
       workspaceId,
       conversationId: conversation.id,
@@ -297,7 +297,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
 
   try {
-    for (const createdMessage of createdMessages) {
+    for (const createdMessage of createdMessages as SelectedMessage[]) {
       await processOutboundMessage({
         workspaceId,
         conversationId: conversation.id,
@@ -338,7 +338,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           )
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         logger.warn(
           {
             err: err instanceof Error ? err.message : String(err),
@@ -349,11 +349,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       })
   }
 
-  const latestMessages = await prisma.message.findMany({
+  const latestMessages = (await prisma.message.findMany({
     where: { id: { in: createdMessages.map((item) => item.id) } },
     select: messageSelect,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  })
+  })) as SelectedMessage[]
 
   return NextResponse.json({
     messages: latestMessages.length > 0 ? latestMessages : createdMessages,

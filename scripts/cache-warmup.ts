@@ -1,7 +1,14 @@
 import { redis } from "../lib/server/redis"
 import { prisma } from "../lib/server/db"
 import { logger } from "../lib/server/logger"
-import type { Prisma } from "@prisma/client"
+
+interface WorkspaceWarmupWhereClause {
+  OR?: Array<
+    | { createdAt: { gte: Date } }
+    | { deals: { some: { createdAt: { gte: Date } } } }
+    | { contacts: { some: { createdAt: { gte: Date } } } }
+  >
+}
 
 const WARMUP_CACHE_PREFIX = "cache:"
 const PIPELINES_TTL = 1800
@@ -127,7 +134,7 @@ export async function runCacheWarmup(options?: {
     if (options?.workspaceIds?.length) {
       workspaces = options.workspaceIds.map(id => ({ id }))
     } else {
-      const where: Prisma.WorkspaceWhereInput = {}
+      const where: WorkspaceWarmupWhereClause = {}
       
       if (options?.activeOnly) {
         const thirtyDaysAgo = new Date()

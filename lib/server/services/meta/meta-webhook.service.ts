@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/server/db"
-import { Prisma, Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { Provider, Direction, MessageStatus, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { broadcastRealtime } from "@/lib/server/realtime"
@@ -29,7 +30,7 @@ interface MetaWebhookEntry {
 }
 
 function isDuplicateError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002"
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
 }
 
 function inferMetaAttachmentMimeType(type: string | undefined): string | undefined {

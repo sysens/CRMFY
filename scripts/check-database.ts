@@ -2,13 +2,54 @@ import { PrismaClient } from '@prisma/client'
 
 const prisma = new PrismaClient()
 
+interface PipelineStageRow {
+  id: string
+  name: string
+  color: string
+  order: number
+  stageType: string
+}
+
+interface PipelineSummaryRow {
+  id: string
+  name: string
+  workspaceId: string
+  stages: PipelineStageRow[]
+  _count: {
+    deals: number
+  }
+}
+
+interface DealSummaryRow {
+  id: string
+  title: string
+  valueCents: number
+  createdAt: Date
+  stage: {
+    name: string
+    stageType: string
+  }
+  pipeline: {
+    name: string
+  }
+}
+
+interface WorkspaceSummaryRow {
+  id: string
+  name: string
+  _count: {
+    pipelines: number
+    members: number
+  }
+}
+
 async function main() {
   console.log('🔍 Checking database...\n')
 
   // 1. Check pipelines
   console.log('📊 PIPELINES:')
   console.log('=' .repeat(60))
-  const pipelines = await prisma.pipeline.findMany({
+  const pipelines = (await prisma.pipeline.findMany({
     include: {
       stages: {
         orderBy: { order: 'asc' }
@@ -17,18 +58,18 @@ async function main() {
         select: { deals: true }
       }
     }
-  })
+  })) as PipelineSummaryRow[]
 
   if (pipelines.length === 0) {
     console.log('❌ No pipelines found in database!')
   } else {
-    pipelines.forEach((pipeline, index) => {
+    pipelines.forEach((pipeline: PipelineSummaryRow, index: number) => {
       console.log(`\n${index + 1}. Pipeline: "${pipeline.name}" (ID: ${pipeline.id})`)
       console.log(`   Workspace ID: ${pipeline.workspaceId}`)
       console.log(`   Total Deals: ${pipeline._count.deals}`)
       console.log(`   Stages (${pipeline.stages.length}):`)
       
-      pipeline.stages.forEach((stage, stageIndex) => {
+      pipeline.stages.forEach((stage: PipelineStageRow, stageIndex: number) => {
         console.log(`      ${stageIndex + 1}. ${stage.name} (${stage.stageType})`)
         console.log(`         - Color: ${stage.color}`)
         console.log(`         - Order: ${stage.order}`)
@@ -40,14 +81,14 @@ async function main() {
   // 2. Check deals
   console.log('\n\n💰 DEALS:')
   console.log('=' .repeat(60))
-  const deals = await prisma.deal.findMany({
+  const deals = (await prisma.deal.findMany({
     include: {
       stage: true,
       pipeline: true
     },
     orderBy: { createdAt: 'desc' },
     take: 10
-  })
+  })) as DealSummaryRow[]
 
   if (deals.length === 0) {
     console.log('❌ No deals found in database!')
@@ -55,7 +96,7 @@ async function main() {
     console.log(`Found ${deals.length} deals (showing last 10):\n`)
     
     let totalValue = 0
-    deals.forEach((deal, index) => {
+    deals.forEach((deal: DealSummaryRow, index: number) => {
       const valueInDollars = (deal.valueCents || 0) / 100
       totalValue += deal.valueCents || 0
       
@@ -90,7 +131,7 @@ async function main() {
     ORDER BY s."stageType"
   `
 
-  dealsByStageType.forEach(row => {
+  dealsByStageType.forEach((row) => {
     const count = Number(row.count)
     const totalValue = row.totalValue ? Number(row.totalValue) / 100 : 0
     console.log(`${row.stageType.toUpperCase()}: ${count} deals, Total: $${totalValue.toFixed(2)}`)
@@ -99,7 +140,7 @@ async function main() {
   // 4. Check workspaces
   console.log('\n\n🏢 WORKSPACES:')
   console.log('=' .repeat(60))
-  const workspaces = await prisma.workspace.findMany({
+  const workspaces = (await prisma.workspace.findMany({
     include: {
       _count: {
         select: {
@@ -108,9 +149,9 @@ async function main() {
         }
       }
     }
-  })
+  })) as WorkspaceSummaryRow[]
 
-  workspaces.forEach((workspace, index) => {
+  workspaces.forEach((workspace: WorkspaceSummaryRow, index: number) => {
     console.log(`${index + 1}. "${workspace.name}" (ID: ${workspace.id})`)
     console.log(`   Pipelines: ${workspace._count.pipelines}`)
     console.log(`   Members: ${workspace._count.members}`)

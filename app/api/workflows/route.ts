@@ -92,6 +92,14 @@ type WorkflowNodeInput = {
   nextNodes: string[]
 }
 
+type WorkflowNodeRow = {
+  id: string
+  type: string
+  config: JsonObject
+  position: { x: number; y: number }
+  nextNodes: string[]
+}
+
 function getStringConfigValue(
   config: JsonObject,
   key: string
@@ -338,7 +346,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       return badRequest(nodeValidationError)
     }
   } else if (parsed.data.isActive === true) {
-    const existingNodes = await prisma.workflowNode.findMany({
+    const existingNodes = (await prisma.workflowNode.findMany({
       where: { workflowId: id },
       select: {
         id: true,
@@ -348,9 +356,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
         nextNodes: true,
       },
       orderBy: { createdAt: "asc" },
-    })
+    })) as WorkflowNodeRow[]
 
-    const normalizedNodes: WorkflowNodeInput[] = existingNodes.map((node) => ({
+    const normalizedNodes: WorkflowNodeInput[] = existingNodes.map((node: WorkflowNodeRow) => ({
       id: node.id,
       type: node.type as WorkflowNodeType,
       config: node.config as JsonObject,

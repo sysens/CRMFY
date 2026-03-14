@@ -1,5 +1,5 @@
-import type { AutomationRule } from "@prisma/client"
 import type { AppEvent } from "../events"
+import type { JsonValue } from "@/lib/shared/json"
 
 export interface DealContext {
   id: string
@@ -38,10 +38,20 @@ export interface TimeBasedContext {
 }
 
 export type AutomationContext =
-  | { ctx: StageEntryContext; rule: AutomationRule; deal: DealContext }
-  | { ctx: LeadCreatedContext; rule: AutomationRule; deal: DealContext }
-  | { ctx: MessageReceivedContext; rule: AutomationRule; deal: DealContext }
-  | { ctx: TimeBasedContext; rule: AutomationRule; deal: DealContext }
+  | { ctx: StageEntryContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: LeadCreatedContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: MessageReceivedContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: TimeBasedContext; rule: AutomationRuleRecord; deal: DealContext }
+
+export interface AutomationRuleRecord {
+  id: string
+  workspaceId: string
+  pipelineId: string | null
+  stageId: string | null
+  triggerType: string
+  triggerConfigJson: JsonValue
+  enabled: boolean
+}
 
 export interface TimeBasedAutomationJob {
   workspaceId: string

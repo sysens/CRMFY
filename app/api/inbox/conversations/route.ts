@@ -49,6 +49,9 @@ type ConversationAssignmentScope =
       ]
     }
 
+type CachedConversationResult = Awaited<ReturnType<typeof getCachedConversations>>
+type CachedConversationRow = CachedConversationResult["conversations"][number]
+
 function buildConversationWhere({
   workspaceId,
   contactId,
@@ -178,7 +181,7 @@ export async function GET(req: NextRequest) {
   ])
 
   const withStatus = await Promise.all(
-    conversations.map(async (c) => {
+    conversations.map(async (c: CachedConversationRow) => {
       let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
       if (includeStatus && c.channelAccount?.provider === "telegram" && c.channelAccount?.id) {
         const lookupIds = buildTelegramStatusLookupCandidates(c.externalChatId)

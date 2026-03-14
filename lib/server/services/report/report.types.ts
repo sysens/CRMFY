@@ -1,4 +1,5 @@
-import { Prisma, ReportType } from "@prisma/client"
+import { ReportType } from "@/lib/shared/prisma-enums"
+import type { JsonValue } from "@prisma/client/runtime/library"
 
 export type ReportEntity = "applications" | "deals" | "contacts"
 export type ReportLegacyOperator = "equals" | "contains" | "gt" | "lt" | "gte" | "lte"
@@ -87,7 +88,7 @@ export interface ReportRunResult {
     id: string
     name: string
     type: ReportType
-    config: Prisma.JsonValue
+    config: JsonValue
   }
 }
 
@@ -96,10 +97,10 @@ export type StoredReportFilter =
   | {
       field: string
       operator: string
-      value: Prisma.JsonValue
+      value: JsonValue
     }
 
-function isJsonScalar(value: Prisma.JsonValue): value is ReportFilterScalar {
+function isJsonScalar(value: JsonValue): value is ReportFilterScalar {
   return (
     typeof value === "string" ||
     typeof value === "number" ||

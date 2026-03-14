@@ -1,9 +1,11 @@
 import { prisma } from "./db"
-import type { AuditLog as AuditLogModel, Prisma } from "@prisma/client"
 import { logger } from "./logger"
 import { getIP } from "./rate-limit"
+import type { TransactionClient } from "./db/transaction-client"
+import type { InputJsonValue } from "@prisma/client/runtime/library"
 
 export type AuditPayload = Record<string, unknown>
+type AuditLogRecord = Awaited<ReturnType<typeof prisma.auditLog.create>>
 
 export interface AuditLogParams {
   workspaceId: string
@@ -19,7 +21,7 @@ export interface AuditLogParams {
   userAgent?: string | null
 }
 
-export type AuditDbClient = Prisma.TransactionClient | typeof prisma
+export type AuditDbClient = TransactionClient | typeof prisma
 
 export interface AuditLogOptions {
   db?: AuditDbClient
@@ -68,7 +70,7 @@ export enum AuditAction {
 export async function recordAuditLog(
   params: AuditLogParams,
   options: AuditLogOptions = {}
-): Promise<AuditLogModel | null> {
+): Promise<AuditLogRecord | null> {
   try {
     const ipAddress = params.ipAddress || (params.req ? getIP(params.req) : "unknown")
     const userAgent = params.userAgent || params.req?.headers.get("user-agent") || "unknown"
@@ -90,7 +92,7 @@ export async function recordAuditLog(
         action: params.action,
         entityType: params.entityType,
         entityId: params.entityId,
-        payload: finalPayload as Prisma.InputJsonValue,
+        payload: finalPayload as InputJsonValue,
         ipAddress,
         userAgent,
       },

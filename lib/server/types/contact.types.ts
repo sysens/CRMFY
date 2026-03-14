@@ -1,9 +1,52 @@
-import { Contact, ContactIdentity, CustomFieldValue, User, LeadSource } from "@prisma/client"
+export interface ContactTypeRecord {
+  id: string
+  workspaceId: string
+  ownerId: string | null
+  leadSourceId: string | null
+  name: string | null
+  email: string | null
+  phone: string | null
+  createdAt: Date
+  deletedAt: Date | null
+}
 
-export type ContactWithRelations = Contact & {
-  owner?: Pick<User, 'id' | 'name' | 'email'> | null
-  leadSource?: Pick<LeadSource, 'id' | 'name' | 'slug'> | null
-  identities?: ContactIdentity[]
+export interface ContactTypeIdentityRecord {
+  id: string
+  contactId: string
+  workspaceId: string
+  provider: string
+  externalId: string
+  username: string | null
+  phone: string | null
+}
+
+export interface ContactTypeUserRecord {
+  id: string
+  name: string | null
+  email: string
+}
+
+export interface ContactTypeLeadSourceRecord {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface ContactTypeCustomFieldValueRecord {
+  id: string
+  entityId: string
+  fieldId: string
+  valueString: string | null
+  valueNumber: number | null
+  valueBool: boolean | null
+  valueDate: Date | null
+  valueJson: unknown
+}
+
+export type ContactWithRelations = ContactTypeRecord & {
+  owner?: ContactTypeUserRecord | null
+  leadSource?: ContactTypeLeadSourceRecord | null
+  identities?: ContactTypeIdentityRecord[]
 }
 
 export type ContactIdentityInput = {
@@ -19,7 +62,7 @@ export type ContactCustomField = {
 }
 
 export type SerializedContact = ContactWithRelations & {
-  customFields: (CustomFieldValue & {
+  customFields: (ContactTypeCustomFieldValueRecord & {
     field: {
       id: string
       key: string

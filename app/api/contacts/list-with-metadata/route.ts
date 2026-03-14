@@ -104,6 +104,8 @@ interface WorkspaceMemberMetadataRow {
   }
 }
 
+const INSENSITIVE_MODE = "insensitive" as const
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
     return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
@@ -137,16 +139,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ...(q
       ? {
           OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
+            { name: { contains: q, mode: INSENSITIVE_MODE } },
+            { phone: { contains: q, mode: INSENSITIVE_MODE } },
+            { email: { contains: q, mode: INSENSITIVE_MODE } },
             {
               identities: {
                 some: {
                   OR: [
-                    { externalId: { contains: q, mode: "insensitive" } },
-                    { username: { contains: q, mode: "insensitive" } },
-                    { phone: { contains: q, mode: "insensitive" } },
+                    { externalId: { contains: q, mode: INSENSITIVE_MODE } },
+                    { username: { contains: q, mode: INSENSITIVE_MODE } },
+                    { phone: { contains: q, mode: INSENSITIVE_MODE } },
                   ],
                 },
               },
@@ -163,12 +165,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const currentPage = Math.min(Math.max(page, 1), totalPages)
   const skip = (currentPage - 1) * limit
 
-  const [
-    contacts,
-    leadSources,
-    generalServiceType,
-    members
-  ] = await Promise.all([
+  const [rawContacts, leadSources, generalServiceType, rawMembers] = await Promise.all([
     prisma.contact.findMany({
       where,
       select: {
@@ -240,7 +237,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       orderBy: { createdAt: "desc" },
       take,
       skip,
-    }) as Promise<ContactListRow[]>,
+    }),
     prisma.leadSource.findMany({
       where: { workspaceId, active: true },
       select: { id: true, name: true, slug: true },
@@ -260,8 +257,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           },
         },
       },
-    }) as Promise<WorkspaceMemberMetadataRow[]>,
+    }),
   ])
+
+  const contacts = rawContacts as unknown as ContactListRow[]
+  const members = rawMembers as unknown as WorkspaceMemberMetadataRow[]
 
   const contactIds = contacts.map((contact: ContactListRow) => contact.id)
   const customFieldDefinitions = generalServiceType

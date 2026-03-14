@@ -1,4 +1,4 @@
-import { Provider } from "@prisma/client"
+import { Provider } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"

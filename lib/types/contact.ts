@@ -1,4 +1,4 @@
-import type { Provider, CustomFieldType, CustomFieldEntityType } from "@prisma/client"
+import type { Provider, CustomFieldType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 export interface ContactIdentity {
   id: string

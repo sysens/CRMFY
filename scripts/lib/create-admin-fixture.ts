@@ -1,4 +1,9 @@
-import { PrismaClient, Prisma, StageType } from "@prisma/client"
+import { PrismaClient, StageType } from "@prisma/client"
+import {
+  PrismaClientInitializationError,
+  PrismaClientKnownRequestError,
+  PrismaClientValidationError,
+} from "@prisma/client/runtime/library"
 import bcrypt from "bcryptjs"
 
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles-core"
@@ -27,15 +32,15 @@ function getBootstrapDatabaseUrls(): string[] {
 }
 
 function isSchemaReadinessError(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+  if (error instanceof PrismaClientKnownRequestError) {
     return error.code === "P2021" || error.code === "P2022"
   }
 
-  if (error instanceof Prisma.PrismaClientValidationError) {
+  if (error instanceof PrismaClientValidationError) {
     return true
   }
 
-  if (error instanceof Prisma.PrismaClientInitializationError) {
+  if (error instanceof PrismaClientInitializationError) {
     return /schema|relation|column|table/i.test(error.message)
   }
 
@@ -47,11 +52,11 @@ function isSchemaReadinessError(error: unknown): boolean {
 }
 
 function isTransientBootstrapError(error: unknown): boolean {
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+  if (error instanceof PrismaClientKnownRequestError) {
     return error.code === "P1001" || error.code === "P1002" || error.code === "P2024"
   }
 
-  if (error instanceof Prisma.PrismaClientInitializationError) {
+  if (error instanceof PrismaClientInitializationError) {
     return true
   }
 

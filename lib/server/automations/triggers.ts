@@ -1,5 +1,4 @@
 import { prisma } from "../db"
-import { TimelineEntityType } from "@prisma/client"
 import type { AppEvent } from "../events"
 import { createQueue } from "../queue"
 import { QueueConfigValues } from "@/lib/constants"
@@ -19,11 +18,32 @@ import type {
   TimeBasedAutomationJob,
 } from "./types"
 import type { TriggerType } from "@/lib/types/automation"
-import type { Prisma } from "@prisma/client"
+import type { JsonValue } from "@/lib/shared/json"
+import type { AutomationRuleRecord } from "./types"
+
+const TIMELINE_ENTITY_DEAL = "deal"
+const toSharedJsonValue = (value: unknown): JsonValue => value as JsonValue
+const toAutomationRuleRecord = (rule: {
+  id: string
+  workspaceId: string
+  pipelineId: string | null
+  stageId: string | null
+  triggerType: string
+  triggerConfigJson: unknown
+  enabled: boolean
+}): AutomationRuleRecord => ({
+  id: rule.id,
+  workspaceId: rule.workspaceId,
+  pipelineId: rule.pipelineId,
+  stageId: rule.stageId,
+  triggerType: rule.triggerType,
+  triggerConfigJson: toSharedJsonValue(rule.triggerConfigJson),
+  enabled: rule.enabled,
+})
 
 const timeBasedQueue = createQueue(QueueConfigValues.TIME_BASED_AUTOMATION_QUEUE)
 
-export function validateTriggerConfig(triggerType: TriggerType, config: Prisma.JsonValue) {
+export function validateTriggerConfig(triggerType: TriggerType, config: JsonValue) {
   return triggerConfigSchemas[triggerType].safeParse(config)
 }
 
@@ -72,9 +92,16 @@ async function runStageEntryAutomations(ctx: StageEntryContext) {
   for (const rule of rules) {
     const parsedTrigger = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success || parsedTrigger.data.stageId !== ctx.stageId) continue
+    const typedRule = toAutomationRuleRecord(rule)
 
     for (const action of rule.actions) {
-      await runAction(action, { ctx, rule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } })
+      await runAction(
+        {
+          ...action,
+          configJson: toSharedJsonValue(action.configJson),
+        },
+        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
+      )
     }
   }
 }
@@ -93,9 +120,16 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
     if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
+    const typedRule = toAutomationRuleRecord(rule)
 
     for (const action of rule.actions) {
-      await runAction(action, { ctx, rule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } })
+      await runAction(
+        {
+          ...action,
+          configJson: toSharedJsonValue(action.configJson),
+        },
+        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
+      )
     }
   }
 }
@@ -116,10 +150,17 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     const parsedTrigger = messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== ctx.conversationId) continue
+    const typedRule = toAutomationRuleRecord(rule)
 
     const deal = conversation.deal
     for (const action of rule.actions) {
-      await runAction(action, { ctx, rule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } })
+      await runAction(
+        {
+          ...action,
+          configJson: toSharedJsonValue(action.configJson),
+        },
+        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
+      )
     }
   }
 }
@@ -167,17 +208,21 @@ export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
   const event: AppEvent = {
     name: "automation.time_based",
     workspaceId: job.workspaceId,
-    entityType: TimelineEntityType.deal,
+    entityType: TIMELINE_ENTITY_DEAL,
     entityId: deal.id,
     payload: { ruleId: rule.id, stageId: deal.stageId, afterMinutes: job.afterMinutes },
   }
 
   const ctx: TimeBasedContext = { workspaceId: job.workspaceId, dealId: deal.id, stageId: job.stageId, event }
+  const typedRule = toAutomationRuleRecord(rule)
 
   for (const action of rule.actions) {
-    await runAction(action, {
+    await runAction({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }, {
       ctx,
-      rule,
+      rule: typedRule,
       deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
     })
   }

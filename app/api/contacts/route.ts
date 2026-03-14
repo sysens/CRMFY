@@ -489,7 +489,7 @@ export async function POST(req: NextRequest) {
       payload: writeResult.auditPayload,
       userId: auth.user.id,
       workspaceId,
-    }).catch((err) => {
+    }).catch((err: unknown) => {
       logger.error({ err, contactId: writeResult.contactId, workspaceId }, "Failed to create audit log for contact write")
     })
 
@@ -500,7 +500,7 @@ export async function POST(req: NextRequest) {
         entityId: writeResult.contactId,
         type: "contact.created",
         payload: writeResult.timelinePayload,
-      }).catch((err) => {
+      }).catch((err: unknown) => {
         logger.error({ err, contactId: writeResult.contactId, workspaceId }, "Failed to create contact timeline event")
       })
     }

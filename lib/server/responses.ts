@@ -15,7 +15,10 @@
 
 import { NextResponse } from "next/server"
 import { ZodError } from "zod"
-import { Prisma } from "@prisma/client"
+import {
+  PrismaClientInitializationError,
+  PrismaClientKnownRequestError,
+} from "@prisma/client/runtime/library"
 import { logger } from "./logger"
 
 export type ApiErrorCode =
@@ -117,6 +120,29 @@ export function validationError(error: ZodError): NextResponse<ApiErrorResponse>
   return createErrorResponse("Validatsiya xatosi", 400, "VALIDATION_ERROR", issues)
 }
 
+function isPrismaKnownRequestError(error: unknown): error is PrismaClientKnownRequestError {
+  return (
+    error instanceof PrismaClientKnownRequestError ||
+    (typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      typeof (error as { code?: unknown }).code === "string" &&
+      "clientVersion" in error)
+  )
+}
+
+function isPrismaInitializationError(error: unknown): error is PrismaClientInitializationError {
+  return (
+    error instanceof PrismaClientInitializationError ||
+    (typeof error === "object" &&
+      error !== null &&
+      "message" in error &&
+      typeof (error as { message?: unknown }).message === "string" &&
+      ((error as { errorCode?: unknown }).errorCode === "P1001" ||
+        (error as { message?: string }).message?.includes("database") === true))
+  )
+}
+
 export function handleApiError(error: unknown, context?: string): NextResponse<ApiErrorResponse> {
   if (error instanceof ApiError) {
     return createErrorResponse(error.message, error.statusCode, error.code, error.issues)
@@ -126,7 +152,7 @@ export function handleApiError(error: unknown, context?: string): NextResponse<A
     return validationError(error)
   }
 
-  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+  if (isPrismaKnownRequestError(error)) {
     switch (error.code) {
       case "P2002":
         return conflict("Bu yozuv allaqachon mavjud")
@@ -140,7 +166,7 @@ export function handleApiError(error: unknown, context?: string): NextResponse<A
     }
   }
 
-  if (error instanceof Prisma.PrismaClientInitializationError) {
+  if (isPrismaInitializationError(error)) {
     logger.error({ err: error, context }, "Database connection failed")
     return createErrorResponse(
       "Ma'lumotlar bazasiga ulanib bo'lmadi",

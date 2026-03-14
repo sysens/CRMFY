@@ -1,6 +1,11 @@
-import { Prisma, StageType } from "@prisma/client"
+import { StageType } from "@/lib/shared/prisma-enums"
 import * as repo from "./stage.repository"
-import { StageFilters, StageCreateInput, StageUpdateInput } from "./stage.types"
+import {
+  StageFilters,
+  StageCreateInput,
+  StageUpdateInput,
+  StageUpdateMutationData,
+} from "./stage.types"
 import { cache, invalidateCache, invalidateDealCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
@@ -59,7 +64,7 @@ export class StageService {
   }
 
   async update(id: string, workspaceId: string, data: StageUpdateInput) {
-    const updateData: Prisma.StageUpdateInput = {}
+    const updateData: StageUpdateMutationData = {}
     if (data.name !== undefined) updateData.name = data.name
     if (data.color !== undefined) updateData.color = data.color
     if (data.order !== undefined) updateData.order = data.order
@@ -117,7 +122,9 @@ export class StageService {
     await invalidateCache(this.getCacheKey(workspaceId))
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${stage.pipelineId}`)
-    await Promise.all(movedDealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)))
+    await Promise.all(
+      movedDealIds.map((dealId: string) => invalidateDealCache(dealId, workspaceId))
+    )
 
     logger.info({
       type: "business_event",
@@ -162,7 +169,7 @@ export class StageService {
     const pipelineIds =
       pipelineId !== undefined
         ? [pipelineId]
-        : [...new Set(deletedStages.map((stage) => stage.pipelineId))]
+        : [...new Set(deletedStages.map((stage: (typeof deletedStages)[number]) => stage.pipelineId))]
 
     if (pipelineIds.length === 0) {
       return { movedDealIds: [], affectedPipelineIds: [] }
@@ -177,8 +184,8 @@ export class StageService {
 
     const plans = pipelineStages.flatMap(({ pipelineId: currentPipelineId, stages }) => {
       return deletedStages
-        .filter((stage) => stage.pipelineId === currentPipelineId)
-        .map((stage) => {
+        .filter((stage: (typeof deletedStages)[number]) => stage.pipelineId === currentPipelineId)
+        .map((stage: (typeof deletedStages)[number]) => {
           const fallbackStage = pickStageMigrationTarget(stage.id, stages)
           if (fallbackStage === null) {
             return null
@@ -210,8 +217,10 @@ export class StageService {
 
     await invalidateEntityCache("deals", workspaceId)
     await Promise.all([
-      ...result.affectedPipelineIds.map((currentPipelineId) => cache.del(`kanban:${workspaceId}:${currentPipelineId}`)),
-      ...result.movedDealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)),
+      ...result.affectedPipelineIds.map((currentPipelineId: string) =>
+        cache.del(`kanban:${workspaceId}:${currentPipelineId}`)
+      ),
+      ...result.movedDealIds.map((dealId: string) => invalidateDealCache(dealId, workspaceId)),
     ])
 
     logger.info({

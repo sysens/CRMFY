@@ -16,7 +16,7 @@ export class InternalMessageService {
 
     if (data.mentions && data.mentions.length > 0) {
       const mentionedUsers = await repo.findMentionedUsers(data.workspaceId, data.mentions)
-      const validUserIds = mentionedUsers.map(u => u.id)
+      const validUserIds = mentionedUsers.map((user: (typeof mentionedUsers)[number]) => user.id)
 
       if (validUserIds.length > 0) {
         const entityType = data.contactId ? "contact" : "deal"

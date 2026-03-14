@@ -1,7 +1,21 @@
-import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { StageFilters, StageCreateInput } from "./stage.types"
+import { type StageType } from "@/lib/shared/prisma-enums"
+import { StageFilters, StageCreateInput, StageUpdateMutationData } from "./stage.types"
+
+interface StageMigrationRecord {
+  id: string
+  workspaceId: string
+  pipelineId: string
+  name: string
+  order: number
+  stageType: StageType | null
+  deletedAt: Date | null
+}
+
+interface DealIdRecord {
+  id: string
+}
 
 const stageMigrationSelect = {
   id: true,
@@ -11,15 +25,11 @@ const stageMigrationSelect = {
   order: true,
   stageType: true,
   deletedAt: true,
-} satisfies Prisma.StageSelect
-
-type StageMigrationRecord = Prisma.StageGetPayload<{ select: typeof stageMigrationSelect }>
+} as const
 
 const dealIdSelect = {
   id: true,
-} satisfies Prisma.DealSelect
-
-type DealIdRecord = Prisma.DealGetPayload<{ select: typeof dealIdSelect }>
+} as const
 
 export async function findStages(filters: StageFilters) {
   const { workspaceId, pipelineId } = filters
@@ -106,7 +116,7 @@ export async function createStage(data: StageCreateInput) {
   })
 }
 
-export async function updateStage(id: string, workspaceId: string, data: Prisma.StageUpdateInput) {
+export async function updateStage(id: string, workspaceId: string, data: StageUpdateMutationData) {
   return prisma.stage.update({
     where: { id, workspaceId },
     data,
@@ -156,7 +166,7 @@ export async function executeStageDeletion(input: {
     })
 
     return {
-      movedDealIds: movedDeals.map((deal) => deal.id),
+      movedDealIds: movedDeals.map((deal: DealIdRecord) => deal.id),
     }
   })
 }
@@ -208,7 +218,7 @@ export async function repairDeletedStageDealReferences(
         },
       })
 
-      movedDealIds.push(...dealsToRepair.map((deal) => deal.id))
+      movedDealIds.push(...dealsToRepair.map((deal: DealIdRecord) => deal.id))
       affectedPipelineIds.add(plan.pipelineId)
     }
 

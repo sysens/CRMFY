@@ -83,7 +83,7 @@ export async function startMessageSubscriber(): Promise<void> {
                 lastSeen: statusData.lastSeen,
                 sourceTs: receivedAt,
               },
-            }).catch((err) => {
+            }).catch((err: unknown) => {
               logger.warn({ err }, 'Failed to broadcast user.status realtime event')
             })
             return

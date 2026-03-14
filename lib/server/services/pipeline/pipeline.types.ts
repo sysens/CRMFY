@@ -1,4 +1,21 @@
-import { Pipeline, Stage } from "@prisma/client"
+export interface PipelineRecord {
+  id: string
+  workspaceId: string
+  name: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface StageRecord {
+  id: string
+  workspaceId: string
+  pipelineId: string
+  name: string
+  color: string | null
+  order: number | null
+  createdAt: Date
+  updatedAt: Date
+}
 
 export interface PipelineFilters {
   workspaceId: string
@@ -14,8 +31,12 @@ export interface PipelineUpdateInput {
   name?: string
 }
 
-export interface PipelineWithStages extends Pipeline {
-  stages: Stage[]
+export interface PipelineUpdateMutationData {
+  name?: string
+}
+
+export interface PipelineWithStages extends PipelineRecord {
+  stages: StageRecord[]
 }
 
 export interface StageCreateInput {

@@ -326,7 +326,7 @@ export function withMetrics<T>(
       trackResponseTime(operation, duration, true)
       return result
     })
-    .catch((error) => {
+    .catch((error: unknown) => {
       const duration = (Date.now() - start) / 1000
       trackResponseTime(operation, duration, false)
       throw error

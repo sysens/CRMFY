@@ -84,6 +84,49 @@ interface AuthSession {
   expiresAt: Date
 }
 
+interface DbSessionWorkspaceRow {
+  id: string
+  name: string
+  hasBranches: boolean
+  autoAssignLeads: boolean
+  createdAt: Date
+}
+
+interface DbSessionCustomRoleRow {
+  id: string
+  name: string
+}
+
+interface DbSessionMembershipRow {
+  workspaceId: string
+  userId: string
+  role: WorkspaceRole
+  branchId: string | null
+  customRoleId: string | null
+  customRole: DbSessionCustomRoleRow | null
+  workspace: DbSessionWorkspaceRow
+}
+
+interface DbSessionUserRow {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  isAdmin: boolean
+  createdAt: Date
+  memberships: DbSessionMembershipRow[]
+}
+
+interface DbSessionRow {
+  id: string
+  userId: string
+  workspaceId: string | null
+  ipAddress: string | null
+  userAgent: string | null
+  expiresAt: Date
+  user: DbSessionUserRow
+}
+
 export interface AuthContext {
   session: AuthSession
   user: AuthUser
@@ -145,7 +188,7 @@ async function getDbAuthBySessionId(
   requestContext?: RequestContext | null
 ): Promise<AuthContext | null> {
   try {
-    const dbSession = await prisma.session.findUnique({
+    const dbSession = (await prisma.session.findUnique({
       where: { id: sessionId },
       include: {
         user: {
@@ -159,7 +202,7 @@ async function getDbAuthBySessionId(
           },
         },
       },
-    })
+    })) as DbSessionRow | null
 
     if (!dbSession) return null
 
@@ -169,7 +212,7 @@ async function getDbAuthBySessionId(
     }
 
     const membership = dbSession.workspaceId
-      ? dbSession.user.memberships.find((m) => m.workspaceId === dbSession.workspaceId) ?? null
+      ? dbSession.user.memberships.find((m: DbSessionMembershipRow) => m.workspaceId === dbSession.workspaceId) ?? null
       : (dbSession.user.memberships[0] ?? null)
 
     if (dbSession.workspaceId && !membership) {
@@ -450,10 +493,10 @@ export async function createSession(
   const { ipAddress, userAgent } = extractRequestContext(req)
 
   if (invalidateExisting) {
-    void deleteAllUserSessions(userId).catch((error) => {
+    void deleteAllUserSessions(userId).catch((error: unknown) => {
       logger.warn({ err: error, userId }, "[Session] Failed to invalidate Redis sessions")
     })
-    void deleteAllUserRefreshTokens(userId).catch((error) => {
+    void deleteAllUserRefreshTokens(userId).catch((error: unknown) => {
       logger.warn({ err: error, userId }, "[Session] Failed to invalidate Redis refresh tokens")
     })
     await prisma.session.deleteMany({ where: { userId } })

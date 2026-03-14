@@ -21,6 +21,20 @@ const loginSchema = z.object({
   csrfToken: z.string().min(1, "CSRF token kiritilishi shart"),
 })
 
+type LoginWorkspaceRow = {
+  id: string
+  name: string
+}
+
+type LoginMembershipRow = {
+  workspaceId: string
+  workspace: LoginWorkspaceRow
+}
+
+type UserWorkspaceMembershipRow = {
+  workspace: LoginWorkspaceRow
+}
+
 export async function loginAction(values: z.infer<typeof loginSchema>) {
   const parsed = loginSchema.safeParse(values)
   if (!parsed.success) {
@@ -49,17 +63,17 @@ export async function loginAction(values: z.infer<typeof loginSchema>) {
       return { error: "Email yoki parol noto'g'ri" }
     }
 
-    const memberships = await prisma.workspaceMember.findMany({
+    const memberships = (await prisma.workspaceMember.findMany({
       where: { userId: user.id },
       include: { workspace: true },
-    })
+    })) as LoginMembershipRow[]
 
     if (memberships.length === 0) {
       return { error: "Sizda hech qanday ish joyi (workspace) yo'q" }
     }
 
     const chosen = workspaceId
-      ? memberships.find((m) => m.workspaceId === workspaceId)
+      ? memberships.find((m: LoginMembershipRow) => m.workspaceId === workspaceId)
       : memberships[0]
 
     if (!chosen) {
@@ -128,7 +142,7 @@ export async function getWorkspacesForEmail(email: string) {
       }
     })
 
-    return user?.memberships.map(m => m.workspace) || []
+    return user?.memberships.map((m: UserWorkspaceMembershipRow) => m.workspace) || []
   } catch (error) {
     console.error("Get workspaces error:", error)
     return []

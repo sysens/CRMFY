@@ -1,5 +1,5 @@
 import { prisma } from "./db"
-import { Provider, Direction, MessageStatus, TimelineEntityType } from "@prisma/client"
+import { Provider, Direction, MessageStatus, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
 import { broadcastRealtime } from "./realtime"

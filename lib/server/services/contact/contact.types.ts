@@ -1,4 +1,32 @@
-import { Provider } from "@prisma/client"
+import type { Provider } from "@/lib/shared/prisma-enums"
+
+export interface ContactRecord {
+  id: string
+  workspaceId: string
+  ownerId: string | null
+  leadSourceId: string | null
+  serviceTypeId?: string | null
+  universityId?: string | null
+  facultyId?: string | null
+  programId?: string | null
+  name: string | null
+  email: string | null
+  phone: string | null
+  avatarUrl?: string | null
+  archivedAt?: Date | null
+  deletedAt: Date | null
+  createdAt: Date
+}
+
+export interface ContactIdentityRecord {
+  id: string
+  workspaceId: string
+  contactId: string
+  provider: string
+  externalId: string
+  username: string | null
+  phone: string | null
+}
 
 export type ContactIdentityInput = {
   provider: Provider
@@ -81,6 +109,24 @@ export interface ContactWithDetails {
 
 export type CachedContact = ContactWithDetails
 
+export interface ContactCustomFieldValueRow {
+  id: string
+  entityId: string
+  valueString: string | null
+  valueNumber: number | null
+  valueBool: boolean | null
+  valueDate: Date | null
+  valueJson: unknown
+  fieldId: string
+  field: {
+    id: string
+    key: string
+    label: string
+    type: string
+    optionsJson: unknown
+  } | null
+}
+
 export interface ContactBulkUpdateInput {
   ownerId?: string | null
   leadSourceId?: string | null
@@ -102,9 +148,37 @@ export interface ExportedContact {
   archivedAt: string | null
 }
 
+export interface ContactExportRow {
+  id: string
+  name: string | null
+  email: string | null
+  phone: string | null
+  archivedAt: Date | null
+  createdAt: Date
+  owner: {
+    id: string
+    name: string | null
+    email: string
+  } | null
+  leadSource: {
+    id: string
+    name: string
+  } | null
+}
+
 export interface ContactWithMetadata extends ContactWithDetails {
   dealCount: number
   totalDealValue: number
   lastActivityAt: Date | null
   conversationCount: number
+}
+
+export interface ContactMetadataRow extends ContactWithDetails {
+  _count: {
+    deals: number
+    conversations: number
+  }
+  deals: Array<{
+    valueCents: number
+  }>
 }
