@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic"
 type KanbanDeal = {
   id: string
   createdAt: Date
+  closedAt: Date | null
   valueCents: number
 }
 
@@ -27,11 +28,18 @@ function parseIsoDateOnly(value: string | null): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null
 }
 
-function filterColumnsByCreatedAtRange(columns: KanbanColumn[], start: Date, end: Date): KanbanColumn[] {
+function filterColumnsByDateRange(
+  columns: KanbanColumn[],
+  start: Date,
+  end: Date,
+  dateField: "createdAt" | "closedAt"
+): KanbanColumn[] {
   return columns.map((column: KanbanColumn) => {
     const deals = column.deals.filter((deal: KanbanDeal) => {
-      const createdAt = new Date(deal.createdAt)
-      return createdAt >= start && createdAt <= end
+      const rawDate = dateField === "closedAt" ? deal.closedAt : deal.createdAt
+      if (!rawDate) return false
+      const effectiveDate = new Date(rawDate)
+      return effectiveDate >= start && effectiveDate <= end
     })
     return {
       ...column,
@@ -69,6 +77,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : 0
   const customStartDate = parseIsoDateOnly(searchParams.get("startDate"))
   const customEndDate = parseIsoDateOnly(searchParams.get("endDate"))
+  const status = searchParams.get("status") || undefined
+  const dateField = searchParams.get("dateField") === "closedAt" ? "closedAt" : "createdAt"
   const showClosedParam = searchParams.get("showClosed")
   const showClosed =
     showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
@@ -90,11 +100,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     cursor,
     limit: effectiveLimit,
     stageId,
+    status,
     showClosed,
   })
 
   const filteredColumns = periodBoundaries
-    ? filterColumnsByCreatedAtRange(columns as KanbanColumn[], periodBoundaries.start, periodBoundaries.end)
+    ? filterColumnsByDateRange(columns as KanbanColumn[], periodBoundaries.start, periodBoundaries.end, dateField)
     : columns
 
   const filteredDealCount = filteredColumns.reduce(

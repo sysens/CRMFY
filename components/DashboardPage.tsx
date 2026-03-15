@@ -151,7 +151,14 @@ export default function DashboardPage() {
   );
 
   // Custom hooks
-  const { stats, isLoading, refresh } = useDashboardData({
+  const {
+    stats,
+    error: dashboardError,
+    validationError,
+    hasStaleData,
+    isLoading,
+    refresh,
+  } = useDashboardData({
     pipelineId, branchId, period, startDate, endDate
   });
   const { config, setConfig, configError, fetchConfig, saveConfig, saveConfigSilently } = useDashboardConfig();
@@ -240,7 +247,13 @@ export default function DashboardPage() {
   // Navigation helper
   const navigateToDeals = (filters: Record<string, string>) => {
     const params = new URLSearchParams();
-    if (pipelineId !== 'all') params.append('pipelineId', pipelineId);
+    const effectivePipelineId =
+      pipelineId !== 'all'
+        ? pipelineId
+        : stats?.pipelines.find((pipeline) => pipeline.dealCount > 0)?.pipelineId
+          ?? stats?.allPipelines[0]?.id
+
+    if (effectivePipelineId) params.append('pipelineId', effectivePipelineId);
     if (branchId !== 'all') params.append('branchId', branchId);
     if (period !== 'all') params.append('period', period);
     params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString());
@@ -261,20 +274,48 @@ export default function DashboardPage() {
 
   if (!isLoading && !stats) {
     return (
-      <Card className="border-border/70 bg-card shadow-sm">
-        <CardContent className="flex flex-col items-start gap-3 p-6">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-foreground">Dashboard ma&apos;lumotlarini yuklab bo&apos;lmadi</h2>
-            <p className="text-sm text-muted-foreground">
-              Statistikani olishda xatolik yuz berdi. Qayta urinib ko&apos;ring.
-            </p>
-          </div>
-          <Button variant="outline" size="sm" onClick={refresh}>
+      <div className="space-y-6">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <DashboardFilters
+            period={period}
+            setPeriod={setPeriod}
+            pipelineId={pipelineId}
+            setPipelineId={setPipelineId}
+            branchId={branchId}
+            setBranchId={setBranchId}
+            startDate={startDate}
+            setStartDate={setCustomStartDate}
+            endDate={endDate}
+            setEndDate={setCustomEndDate}
+            validationError={validationError}
+            allPipelines={[]}
+            allBranches={[]}
+          />
+          <Button variant="outline" size="sm" onClick={refresh} disabled={Boolean(validationError)} className="font-bold">
             <RefreshCw className="mr-2 h-4 w-4" />
-            Qayta urinish
+            Yangilash
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+
+        <Card className="border-border/70 bg-card shadow-sm">
+          <CardContent className="flex flex-col items-start gap-3 p-6">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-foreground">
+                {validationError ? "Erkin davr to‘liq tanlanmagan" : "Dashboard ma'lumotlarini yuklab bo'lmadi"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {validationError ?? "Statistikani olishda xatolik yuz berdi. Qayta urinib ko'ring."}
+              </p>
+            </div>
+            {!validationError ? (
+              <Button variant="outline" size="sm" onClick={refresh}>
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Qayta urinish
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
@@ -300,6 +341,23 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
+      {validationError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
+          <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
+            {validationError}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {hasStaleData && dashboardError ? (
+        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
+          <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
+            Yangi filtr uchun ma&apos;lumot yuklanmadi. Oldingi qiymatlar ko&apos;rsatilmoqda.
+            <span className="ml-1 opacity-80">{dashboardError.message}</span>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <DashboardFilters
             period={period}
@@ -312,6 +370,7 @@ export default function DashboardPage() {
             setStartDate={setCustomStartDate}
             endDate={endDate}
             setEndDate={setCustomEndDate}
+            validationError={validationError}
             allPipelines={stats?.allPipelines ?? []}
             allBranches={stats?.allBranches ?? []}
           />

@@ -31,6 +31,7 @@ import PipelinesSettings from './PipelinesSettings'
 import TelegramSettings from './TelegramSettings'
 import { WhatsAppWebSettings } from './WhatsAppWebSettings'
 import { TikTokSettings } from './TikTokSettings'
+import { HttpsmsSettings } from './HttpsmsSettings'
 import WebformsSettings from './WebformsSettings'
 import WebhookSubscriptionsSettings from './WebhookSubscriptionsSettings'
 import BranchesSettings from './BranchesSettings'
@@ -85,6 +86,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
           <InstagramSettings />
           <FacebookSettings />
           <TikTokSettings />
+          <HttpsmsSettings />
         </div>
       </section>
     </div>

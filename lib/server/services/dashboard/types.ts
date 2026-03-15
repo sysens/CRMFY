@@ -198,7 +198,7 @@ export function getPeriodBoundaries(
       prevEnd = start
       break
     case "last7days":
-      start = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000)
+      start = new Date(todayStart.getTime() - 6 * 24 * 60 * 60 * 1000)
       prevStart = new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000)
       prevEnd = start
       break

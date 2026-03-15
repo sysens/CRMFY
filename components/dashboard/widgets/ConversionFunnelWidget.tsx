@@ -14,7 +14,7 @@ const FunnelChart = dynamic(
 )
 
 interface FunnelData {
-  stageId: string
+  stageId?: string
   stageName: string
   count: number
   stageColor: string
@@ -24,7 +24,7 @@ interface FunnelData {
 
 interface ConversionFunnelWidgetProps {
   data: FunnelData[]
-  onClickStage: (stageId: string) => void
+  onClickStage?: (stageId: string) => void
 }
 
 export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelWidgetProps) {
@@ -37,7 +37,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
         <div className="flex-1 min-h-0">
           <FunnelChart
             data={data}
-            onClickStage={(stageId) => onClickStage(stageId)}
+            onClickStage={onClickStage}
           />
         </div>
       </CardContent>

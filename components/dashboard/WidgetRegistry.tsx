@@ -28,6 +28,15 @@ interface WidgetRendererProps {
   navigateToDeals: (filters: Record<string, string>) => void
 }
 
+type FunnelWidgetData = {
+  stageId?: string
+  stageName: string
+  count: number
+  stageColor: string
+  conversionRate?: number
+  dropOffRate?: number
+}
+
 function prepareSourceChartData(pipelines: PipelineStats[]) {
   return (pipelines ?? []).map((p, i) => ({
     name: p?.pipelineName ?? 'Noma\'lum',
@@ -44,19 +53,75 @@ function prepareLeadSourceChartData(leadSources: SourceStats[]) {
   }))
 }
 
-function prepareFunnelData(pipelines: PipelineStats[], pipelineId: string) {
-  const selectedPipelineStats = pipelineId !== 'all'
-    ? pipelines?.find(p => p.pipelineId === pipelineId)
-    : pipelines?.[0]
+function decorateFunnelData(stages: FunnelWidgetData[]): FunnelWidgetData[] {
+  let previousCount: number | null = null
 
-  return (selectedPipelineStats?.stages ?? []).map(s => ({
-    stageId: s?.stageId ?? '',
-    stageName: s?.stageName ?? 'Noma\'lum',
-    count: s?.count ?? 0,
-    stageColor: s?.stageColor ?? '#888',
-    conversionRate: s?.conversionRate,
-    dropOffRate: s?.dropOffRate
-  }))
+  return stages.map((stage) => {
+    const currentCount = stage.count ?? 0
+    const conversionRate =
+      previousCount != null && previousCount > 0
+        ? Number(((currentCount / previousCount) * 100).toFixed(1))
+        : undefined
+    const dropOffRate =
+      previousCount != null && previousCount > 0
+        ? Number((((previousCount - currentCount) / previousCount) * 100).toFixed(1))
+        : undefined
+
+    previousCount = currentCount
+
+    return {
+      ...stage,
+      conversionRate,
+      dropOffRate,
+    }
+  })
+}
+
+function prepareFunnelData(pipelines: PipelineStats[], pipelineId: string) {
+  if (pipelineId !== 'all') {
+    const selectedPipelineStats = pipelines?.find((p) => p.pipelineId === pipelineId)
+    const selectedStages = (selectedPipelineStats?.stages ?? []).map((stage) => ({
+      stageId: stage?.stageId ?? '',
+      stageName: stage?.stageName ?? 'Noma\'lum',
+      count: stage?.count ?? 0,
+      stageColor: stage?.stageColor ?? '#888',
+    }))
+
+    return decorateFunnelData(selectedStages)
+  }
+
+  const aggregatedStages = new Map<string, { stageName: string; stageColor: string; stageOrder: number; count: number }>()
+
+  for (const pipeline of pipelines ?? []) {
+    for (const stage of pipeline.stages ?? []) {
+      const stageName = stage?.stageName ?? 'Noma\'lum'
+      const stageOrder = stage?.stageOrder ?? Number.MAX_SAFE_INTEGER
+      const key = `${stageOrder}:${stageName}`
+      const current = aggregatedStages.get(key)
+
+      if (current) {
+        current.count += stage?.count ?? 0
+        continue
+      }
+
+      aggregatedStages.set(key, {
+        stageName,
+        stageColor: stage?.stageColor ?? '#888',
+        stageOrder,
+        count: stage?.count ?? 0,
+      })
+    }
+  }
+
+  const mergedStages = Array.from(aggregatedStages.values())
+    .sort((left, right) => left.stageOrder - right.stageOrder || left.stageName.localeCompare(right.stageName))
+    .map((stage) => ({
+      stageName: stage.stageName,
+      count: stage.count,
+      stageColor: stage.stageColor,
+    }))
+
+  return decorateFunnelData(mergedStages)
 }
 
 export function renderWidget(
@@ -74,13 +139,19 @@ export function renderWidget(
           navigateToDeals={navigateToDeals}
         />
       )
-    case 'conversion_funnel':
+    case 'conversion_funnel': {
+      const funnelData = prepareFunnelData(stats?.pipelines ?? [], pipelineId)
       return (
         <ConversionFunnelWidget
-          data={prepareFunnelData(stats?.pipelines ?? [], pipelineId)}
-          onClickStage={(stageId) => navigateToDeals({ stageId, showClosed: 'true' })}
+          data={funnelData}
+          onClickStage={
+            pipelineId !== 'all'
+              ? (stageId) => navigateToDeals({ stageId, showClosed: 'true' })
+              : undefined
+          }
         />
       )
+    }
     case 'pipeline_distribution':
       return (
         <PipelineDistributionWidget
@@ -111,7 +182,7 @@ export function renderWidget(
       return (
         <ManagerPerformanceWidget
           managers={stats?.managers || []}
-          onClickManager={(ownerId) => navigateToDeals({ ownerId, showClosed: 'true' })}
+          onClickManager={(ownerId) => navigateToDeals({ ownerId, showClosed: 'false', dateField: 'createdAt' })}
         />
       )
     case 'branch_performance':

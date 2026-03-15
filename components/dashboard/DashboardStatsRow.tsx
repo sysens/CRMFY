@@ -27,7 +27,7 @@ export function DashboardStatsRow({ stats, period, navigateToDeals }: DashboardS
         trendPeriod={PERIOD_LABEL_MAP[period]}
         textColor="text-green-500"
         subtextLineColor="bg-green-500/30"
-        onClick={() => navigateToDeals({ showClosed: 'true' })}
+        onClick={() => navigateToDeals({ showClosed: 'true', status: 'won', dateField: 'closedAt' })}
       />
       <StatCard
         title="YANGI ARIZALAR"
@@ -37,7 +37,7 @@ export function DashboardStatsRow({ stats, period, navigateToDeals }: DashboardS
         trendPeriod={PERIOD_LABEL_MAP[period]}
         textColor="text-primary"
         subtextLineColor="bg-primary/20"
-        onClick={() => navigateToDeals({})}
+        onClick={() => navigateToDeals({ showClosed: 'false', dateField: 'createdAt' })}
       />
       <SimpleStatCard
         title="QABUL DARAJASI"

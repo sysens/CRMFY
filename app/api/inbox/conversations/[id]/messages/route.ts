@@ -24,6 +24,7 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.whatsapp,
   Provider.instagram,
   Provider.tiktok,
+  Provider.httpsms,
 ])
 
 type SelectedMessage = {
@@ -204,6 +205,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (attachments.length > 0 && conversation.channelAccount.provider === Provider.tiktok) {
     return NextResponse.json(
       { error: "TikTok uchun media yuborish hozircha qo'llab-quvvatlanmaydi" },
+      { status: 400 }
+    )
+  }
+
+  if (attachments.length > 0 && conversation.channelAccount.provider === Provider.httpsms) {
+    return NextResponse.json(
+      { error: "SMS uchun media yuborish qo'llab-quvvatlanmaydi" },
       { status: 400 }
     )
   }

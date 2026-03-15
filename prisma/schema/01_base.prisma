@@ -48,6 +48,7 @@ enum Provider {
   instagram
   facebook
   tiktok
+  httpsms
   amocrm
   sleekflow
   email

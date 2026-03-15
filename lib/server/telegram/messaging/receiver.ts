@@ -216,6 +216,11 @@ export async function handleIncomingTelegramMessage(
         )
       }
       const messageAt = new Date(timestamp)
+      const outboundText = (text ?? '').trim()
+      const outboundMediaType = mediaInfo?.isVideoNote
+        ? 'video_note'
+        : (mediaInfo?.mimeType ?? undefined)
+      const externalId = String(messageId)
       let existing = await prisma.conversation.findUnique({
         where: {
           workspaceId_channelAccountId_externalChatId: {
@@ -292,15 +297,77 @@ export async function handleIncomingTelegramMessage(
         }
       }
 
+      const existingOutgoingByExternal = await prisma.message.findFirst({
+        where: {
+          workspaceId,
+          conversationId: existing.id,
+          direction: Direction.out,
+          externalMessageId: externalId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      })
+
+      if (existingOutgoingByExternal) {
+        await prisma.conversation.update({
+          where: { id: existing.id },
+          data: { lastMessageAt: messageAt },
+        })
+        await resetConversationUnreadCountByConversationId({
+          workspaceId,
+          conversationId: existing.id,
+          source: 'telegram_outgoing_activity',
+        })
+        void invalidateConversationsCache(workspaceId)
+        return
+      }
+
+      const recentWindowStart = new Date(messageAt.getTime() - 2 * 60 * 1000)
+      const recentOutgoing = await prisma.message.findFirst({
+        where: {
+          workspaceId,
+          conversationId: existing.id,
+          direction: Direction.out,
+          externalMessageId: null,
+          deletedAt: null,
+          createdAt: { gte: recentWindowStart, lte: messageAt },
+          text: outboundText,
+          mediaType: outboundMediaType ?? null,
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      })
+
+      if (recentOutgoing) {
+        await prisma.message.update({
+          where: { id: recentOutgoing.id },
+          data: {
+            externalMessageId: externalId,
+            status: MessageStatus.sent,
+          },
+        })
+        await prisma.conversation.update({
+          where: { id: existing.id },
+          data: { lastMessageAt: messageAt },
+        })
+        await resetConversationUnreadCountByConversationId({
+          workspaceId,
+          conversationId: existing.id,
+          source: 'telegram_outgoing_activity',
+        })
+        void invalidateConversationsCache(workspaceId)
+        return
+      }
+
       const saved = await prisma.message.create({
         data: {
           workspaceId,
           conversationId: existing.id,
           direction: Direction.out,
-          externalMessageId: String(messageId),
-          text: text || '',
+          externalMessageId: externalId,
+          text: outboundText,
           mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-          mediaType: mediaInfo?.isVideoNote ? 'video_note' : (mediaInfo?.mimeType ?? undefined),
+          mediaType: outboundMediaType,
           mediaGroupId: groupedId,
           status: MessageStatus.sent,
           createdAt: messageAt,

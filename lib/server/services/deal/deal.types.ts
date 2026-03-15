@@ -20,6 +20,7 @@ export interface DealKanbanFilters {
   stageId?: string
   ownerId?: string
   branchId?: string
+  status?: string
   search?: string
   showClosed?: boolean
   cursor?: string | null

@@ -4,6 +4,7 @@ export const Provider = {
   instagram: "instagram",
   facebook: "facebook",
   tiktok: "tiktok",
+  httpsms: "httpsms",
   amocrm: "amocrm",
   sleekflow: "sleekflow",
   email: "email",

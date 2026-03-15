@@ -35,6 +35,8 @@ export function useDashboardRealtime(workspaceId: string | undefined, onUpdate: 
     workspaceId: workspaceId ?? null,
     enabled: Boolean(workspaceId),
     onDealUpdate: triggerRefresh,
+    onNotification: triggerRefresh,
+    onConversationUpdate: triggerRefresh,
   })
 
   useEffect(() => {

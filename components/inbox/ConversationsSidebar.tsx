@@ -35,6 +35,8 @@ export interface ConversationsSidebarProps {
   onRefresh: () => void
   onLoadMoreConversations: () => void
   onAction: (id: string, action: 'archive' | 'unarchive' | 'delete' | 'block') => void
+  onOpenSms?: () => void
+  showSms?: boolean
   /** Real-time status by externalChatId (Telegram user id) */
   contactStatusByExternalId?: Record<string, ContactStatusMap>
 }
@@ -61,6 +63,8 @@ export function ConversationsSidebar({
   onRefresh,
   onLoadMoreConversations,
   onAction,
+  onOpenSms,
+  showSms,
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
@@ -71,6 +75,8 @@ export function ConversationsSidebar({
           loading={loading}
           showArchived={showArchived}
           onShowArchived={onShowArchived}
+          onOpenSms={onOpenSms}
+          showSms={showSms}
         />
         <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
         <div className="border-b">

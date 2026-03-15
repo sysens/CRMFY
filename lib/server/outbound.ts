@@ -17,6 +17,7 @@ import {
   sendWhatsAppMessageViaService,
 } from "./whatsapp-service"
 import { decryptSecret } from "./crypto"
+import { sendHttpsmsMessage } from "./httpsms-client"
 
 export const OUTBOUND_MESSAGE_QUEUE = "outbound-messages"
 
@@ -266,6 +267,97 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       throw new Error("whatsapp_send_failed")
     } catch (err) {
       logger.error({ job, err }, "[outbound] whatsapp send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+  } else if (provider === Provider.httpsms) {
+    try {
+      if (!conversation.channelAccount.accessTokenEncrypted) {
+        throw new Error("httpsms api key missing")
+      }
+      let apiKey = conversation.channelAccount.accessTokenEncrypted
+      try {
+        apiKey = decryptSecret(conversation.channelAccount.accessTokenEncrypted)
+      } catch {
+        // use raw if decryption fails
+      }
+
+      const creds = conversation.channelAccount.credentials as { encrypted?: boolean; phoneNumber?: string } | null
+      const from = conversation.channelAccount.externalId || creds?.phoneNumber
+      if (!from) {
+        throw new Error("httpsms phone number missing")
+      }
+
+      const requestId = message.id
+      const result = await sendHttpsmsMessage({
+        apiKey,
+        from,
+        to: conversation.externalChatId,
+        content: message.text,
+        encrypted: creds?.encrypted ?? false,
+        requestId,
+      })
+
+      const externalMessageId = result.id || result.requestId || requestId
+
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          status: "sent",
+          externalMessageId,
+        },
+      })
+
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: message.createdAt },
+      })
+
+      await recordTimelineEvent({
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "conversation.message_sent",
+        payload: {
+          provider: "httpsms",
+          messageId: message.id,
+          externalMessageId,
+          text: message.text,
+        },
+      })
+
+      await emitEvent({
+        name: "message.sent",
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          channel: Provider.httpsms,
+        },
+      })
+
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "sent",
+        },
+      })
+
+      return
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] httpsms send failed")
       await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
       broadcastRealtime(job.workspaceId, {
         type: "message.sent",

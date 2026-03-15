@@ -3,7 +3,7 @@ import type { CustomFieldEntityType as CustomFieldEntityTypeValue } from "@/lib/
 import { prisma } from "@/lib/server/db"
 import { DealFilters, DealKanbanFilters } from "./deal.types"
 import { DealStatus } from "./deal.enums"
-import { buildClosedStageWhere } from "./stage-status"
+import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "./stage-status"
 
 const DEAL_INCLUDE = {
   contact: { select: { id: true, name: true, email: true, phone: true } },
@@ -138,18 +138,33 @@ export async function findStages(pipelineId: string) {
 }
 
 export async function findKanbanDeals(filters: DealKanbanFilters) {
-  const { workspaceId, pipelineId, stageId, ownerId, branchId, search, cursor, limit = 50, showClosed } = filters
+  const { workspaceId, pipelineId, stageId, ownerId, branchId, status, search, cursor, limit = 50, showClosed } = filters
 
-  const openDealsFilter = showClosed
-    ? {}
-    : {
-        NOT: {
+  const lifecycleWhere =
+    status === DealStatus.WON
+      ? {
           OR: [
-            { status: { in: [DealStatus.WON, DealStatus.LOST] } },
-            { stage: buildClosedStageWhere() },
+            { status: DealStatus.WON },
+            { stage: buildWonStageWhere() },
           ],
-        },
-      }
+        }
+      : status === DealStatus.LOST
+        ? {
+            OR: [
+              { status: DealStatus.LOST },
+              { stage: buildLostStageWhere() },
+            ],
+          }
+        : status === "open" || !showClosed
+          ? {
+              NOT: {
+                OR: [
+                  { status: { in: [DealStatus.WON, DealStatus.LOST] } },
+                  { stage: buildClosedStageWhere() },
+                ],
+              },
+            }
+          : {}
 
   const where = {
     workspaceId,
@@ -157,7 +172,7 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
     stage: {
       deletedAt: null,
     },
-    ...openDealsFilter,
+    ...lifecycleWhere,
     ...(pipelineId && { pipelineId }),
     ...(stageId && { stageId }),
     ...(ownerId && { ownerId }),

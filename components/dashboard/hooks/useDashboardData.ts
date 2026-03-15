@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import useSWR, { type SWRConfiguration } from 'swr'
 import type { DashboardStatsResponse } from '@/components/dashboard/types'
 
@@ -50,16 +50,21 @@ const fetchDashboardStats = async (url: string): Promise<DashboardStatsResponse>
 }
 
 export function useDashboardData(filters: DashboardFilters) {
-  const key = useMemo(() => {
-    const isCustomPeriod = filters.period === 'custom'
-    const hasValidCustomRange =
-      Boolean(filters.startDate) &&
-      Boolean(filters.endDate) &&
-      filters.startDate <= filters.endDate
+  const [lastSuccessfulStats, setLastSuccessfulStats] = useState<DashboardStatsResponse | null>(null)
 
-    if (isCustomPeriod && !hasValidCustomRange) {
-      return null
+  const validationError = useMemo(() => {
+    if (filters.period !== 'custom') return null
+    if (!filters.startDate || !filters.endDate) {
+      return "Erkin davr uchun boshlanish va tugash sanalarini to'liq kiriting."
     }
+    if (filters.startDate > filters.endDate) {
+      return "Boshlanish sanasi tugash sanasidan oldin bo'lishi kerak."
+    }
+    return null
+  }, [filters.endDate, filters.period, filters.startDate])
+
+  const key = useMemo(() => {
+    if (validationError) return null
 
     const params = new URLSearchParams()
     if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId)
@@ -73,7 +78,7 @@ export function useDashboardData(filters: DashboardFilters) {
 
     params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString())
     return `/api/dashboard/stats?${params.toString()}`
-  }, [filters.pipelineId, filters.branchId, filters.period, filters.startDate, filters.endDate])
+  }, [filters.pipelineId, filters.branchId, filters.period, filters.startDate, filters.endDate, validationError])
 
   const onErrorRetry: NonNullable<
     SWRConfiguration<DashboardStatsResponse, DashboardFetchError>['onErrorRetry']
@@ -104,13 +109,21 @@ export function useDashboardData(filters: DashboardFilters) {
       errorRetryInterval: 8000,
       errorRetryCount: 3,
       onErrorRetry,
+      onSuccess: (nextData) => {
+        setLastSuccessfulStats((previous) => (previous === nextData ? previous : nextData))
+      },
     }
   )
 
+  const stats = data ?? (validationError ? lastSuccessfulStats : null)
+  const hasStaleData = Boolean(error && stats)
+
   return {
-    stats: data ?? null,
+    stats,
     error: error ?? null,
-    isLoading: !data && (isLoading || isValidating),
+    validationError,
+    hasStaleData,
+    isLoading: !stats && (isLoading || isValidating),
     refresh: () => mutate(),
   }
 }

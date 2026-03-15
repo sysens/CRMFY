@@ -10,7 +10,7 @@ import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
 import type { Message, Conversation, OutgoingAttachmentPayload } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
-import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea } from '@/components/inbox'
+import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea, SmsBroadcastModal } from '@/components/inbox'
 import type { MessageAttachmentDraft } from '@/components/inbox/ChatArea'
 import {
   useInboxConversations,
@@ -25,6 +25,12 @@ const ME_KEY = '/api/me'
 interface MeResponse {
   workspace?: {
     id?: string
+  }
+  user?: {
+    isAdmin?: boolean
+  }
+  membership?: {
+    role?: string | null
   }
 }
 
@@ -95,6 +101,7 @@ export function InboxPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showInfo, setShowInfo] = useState(false)
   const [manualRefreshing, setManualRefreshing] = useState(false)
+  const [showSmsModal, setShowSmsModal] = useState(false)
   const [userStatusMap, setUserStatusMap] = useState<
     Record<string, { isOnline: boolean; lastSeenAt?: string }>
   >({})
@@ -109,6 +116,7 @@ export function InboxPage() {
     revalidateOnFocus: false,
   })
   const workspaceId = meData?.workspace?.id ?? null
+  const isAdmin = Boolean(meData?.user?.isAdmin || meData?.membership?.role === "admin")
 
   const {
     conversations,
@@ -746,6 +754,8 @@ export function InboxPage() {
                 onShowUnread={handleShowUnreadConversations}
                 onShowArchived={handleShowArchivedConversations}
                 onRefresh={handleManualRefresh}
+                onOpenSms={() => setShowSmsModal(true)}
+                showSms={isAdmin}
                 onLoadMoreConversations={() => {
                   void loadMoreConversations()
                 }}
@@ -816,6 +826,13 @@ export function InboxPage() {
             />
           </>
         )}
+
+        <SmsBroadcastModal
+          open={showSmsModal}
+          onOpenChange={setShowSmsModal}
+          templates={templates}
+          isAdmin={isAdmin}
+        />
       </TooltipProvider>
     </div>
   )

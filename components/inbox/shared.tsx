@@ -10,6 +10,7 @@ const PROVIDER_META: Record<string, { label: string; shortLabel: string; classNa
   facebook: { label: 'Facebook', shortLabel: 'FB', className: 'bg-blue-600' },
   whatsapp: { label: 'WhatsApp', shortLabel: 'WA', className: 'bg-green-500' },
   tiktok: { label: 'TikTok', shortLabel: 'TT', className: 'bg-zinc-900' },
+  httpsms: { label: 'SMS', shortLabel: 'SMS', className: 'bg-amber-500' },
 };
 
 export function getProviderLabel(provider: string): string {
@@ -38,7 +39,8 @@ function isGenericConversationName(name: string, externalChatId: string): boolea
     normalizedName.startsWith('whatsapp ') ||
     normalizedName.startsWith('instagram user ') ||
     normalizedName.startsWith('facebook user ') ||
-    normalizedName.startsWith('tiktok ')
+    normalizedName.startsWith('tiktok ') ||
+    normalizedName.startsWith('sms ')
   );
 }
 

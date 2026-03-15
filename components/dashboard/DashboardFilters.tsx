@@ -15,6 +15,7 @@ interface DashboardFiltersProps {
   setStartDate: (v: string) => void
   endDate: string
   setEndDate: (v: string) => void
+  validationError?: string | null
   allPipelines: { id: string; name: string }[]
   allBranches: { id: string; name: string }[]
 }
@@ -25,6 +26,7 @@ export function DashboardFilters({
   branchId, setBranchId,
   startDate, setStartDate,
   endDate, setEndDate,
+  validationError,
   allPipelines,
   allBranches,
 }: DashboardFiltersProps) {
@@ -47,21 +49,26 @@ export function DashboardFilters({
       </Select>
 
       {period === 'custom' && (
-        <div className="flex items-center gap-2 bg-card p-1 rounded-md border border-border animate-in fade-in slide-in-from-left-2 duration-200">
-          <Input 
-            type="date" 
-            value={startDate} 
-            onChange={(e) => setStartDate(e.target.value)} 
-            className="h-8 w-[130px] text-xs border-none focus-visible:ring-0" 
-          />
-          <span className="text-muted-foreground">-</span>
-          <Input 
-            type="date" 
-            value={endDate} 
-            onChange={(e) => setEndDate(e.target.value)} 
-            className="h-8 w-[130px] text-xs border-none focus-visible:ring-0" 
-          />
-          <CalendarIcon size={14} className="text-muted-foreground mr-1" />
+        <div className="flex flex-col gap-1 animate-in fade-in slide-in-from-left-2 duration-200">
+          <div className="flex items-center gap-2 bg-card p-1 rounded-md border border-border">
+            <Input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="h-8 w-[130px] text-xs border-none focus-visible:ring-0"
+            />
+            <span className="text-muted-foreground">-</span>
+            <Input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="h-8 w-[130px] text-xs border-none focus-visible:ring-0"
+            />
+            <CalendarIcon size={14} className="text-muted-foreground mr-1" />
+          </div>
+          {validationError ? (
+            <p className="text-xs text-amber-600 dark:text-amber-400">{validationError}</p>
+          ) : null}
         </div>
       )}
 

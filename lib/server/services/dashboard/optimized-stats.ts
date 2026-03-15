@@ -383,21 +383,10 @@ async function fetchLeadSourceStatsFromGrouped(
 async function fetchBranchStatsFromGrouped(
   workspaceId: string,
   groupedStats: DealGroupStats,
-  wonByBranch: Map<string | null, bigint>,
-  canViewAllDeals: boolean = true
+  wonByBranch: Map<string | null, bigint>
 ) {
-  const visibleBranchIds = Array.from(
-    new Set([
-      ...Array.from(groupedStats.branches.keys()),
-      ...Array.from(wonByBranch.keys()),
-    ])
-  ).filter((id): id is string => Boolean(id))
-
   const allBranches = (await prisma.branch.findMany({
-    where: {
-      workspaceId,
-      ...(canViewAllDeals ? {} : { id: { in: visibleBranchIds } }),
-    },
+    where: { workspaceId },
     select: { id: true, name: true },
   })) as DashboardBranchRow[]
   
@@ -419,8 +408,7 @@ async function fetchBranchStatsFromGrouped(
 async function fetchPipelineStatsFromGrouped(
   workspaceId: string,
   pipelineIdFilter: string | undefined,
-  groupedStats: DealGroupStats,
-  canViewAllDeals: boolean = true
+  groupedStats: DealGroupStats
 ): Promise<{ pipelineStats: PipelineStats[]; allPipelines: { id: string; name: string }[] }> {
   const pipelinesWhere: {
     workspaceId: string
@@ -433,10 +421,6 @@ async function fetchPipelineStatsFromGrouped(
     name: { not: LEAD_STAGE_PIPELINE_NAME },
   }
   if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
-
-  const visiblePipelineIds = Array.from(
-    new Set(Array.from(groupedStats.stages.values()).map((value) => value.pipelineId))
-  ).filter((id): id is string => Boolean(id))
 
   const [pipelines, allPipelinesList] = (await Promise.all([
     prisma.pipeline.findMany({
@@ -454,7 +438,6 @@ async function fetchPipelineStatsFromGrouped(
         workspaceId,
         deletedAt: null,
         name: { not: LEAD_STAGE_PIPELINE_NAME },
-        ...(canViewAllDeals ? {} : { id: { in: visiblePipelineIds } }),
       },
       select: { id: true, name: true },
       orderBy: { createdAt: "asc" },
@@ -898,8 +881,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     fetchPipelineStatsFromGrouped(
       filters.workspaceId,
       filters.pipelineIdFilter,
-      groupedStats,
-      filters.canViewAllDeals
+      groupedStats
     ),
     fetchManagerStatsFromGrouped(
       groupedStats,
@@ -912,8 +894,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     fetchBranchStatsFromGrouped(
       filters.workspaceId,
       groupedStats,
-      dealAggregates.wonByBranch,
-      filters.canViewAllDeals
+      dealAggregates.wonByBranch
     ),
   ])
   const afterSecondaryQueriesAt = Date.now()

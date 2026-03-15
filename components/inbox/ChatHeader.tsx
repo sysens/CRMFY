@@ -7,6 +7,7 @@ import {
   Info,
   RefreshCw,
   Archive,
+  MessageSquareText,
   Search,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
@@ -54,6 +55,8 @@ interface ConversationHeaderProps {
   loading: boolean;
   showArchived: boolean;
   onShowArchived: () => void;
+  onOpenSms?: () => void;
+  showSms?: boolean;
 }
 
 export function ConversationListHeader({
@@ -61,6 +64,8 @@ export function ConversationListHeader({
   loading,
   showArchived,
   onShowArchived,
+  onOpenSms,
+  showSms,
 }: ConversationHeaderProps) {
   return (
     <div className="flex h-14 items-center justify-between border-b px-4">
@@ -68,6 +73,16 @@ export function ConversationListHeader({
         <h1 className="text-sm font-semibold tracking-tight text-foreground">Inbox</h1>
       </div>
       <div className="flex items-center gap-1">
+        {showSms && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" onClick={onOpenSms} className="h-8 w-8 rounded-md">
+                <MessageSquareText size={16} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>SMS yuborish</TooltipContent>
+          </Tooltip>
+        )}
         <Button variant="ghost" size="icon" onClick={onRefresh} className="h-8 w-8 rounded-md">
           <RefreshCw size={16} className={cn(loading && "animate-spin")} />
         </Button>

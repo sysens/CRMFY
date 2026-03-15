@@ -47,6 +47,7 @@ type RoiProvider =
   | "instagram"
   | "facebook"
   | "tiktok"
+  | "httpsms"
   | "amocrm"
   | "sleekflow"
   | "email"
@@ -65,6 +66,7 @@ const PROVIDER_LABELS: Record<RoiProvider, string> = {
   instagram: "Instagram",
   facebook: "Facebook",
   tiktok: "TikTok",
+  httpsms: "SMS",
   amocrm: "AmoCRM",
   sleekflow: "SleekFlow",
   email: "Email",

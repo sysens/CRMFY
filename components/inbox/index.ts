@@ -9,3 +9,4 @@ export { MessageInput } from './MessageInput';
 export { MessageList } from './MessageList';
 export { ConversationsSidebar } from './ConversationsSidebar';
 export { ChatArea } from './ChatArea';
+export { SmsBroadcastModal } from './SmsBroadcastModal';
