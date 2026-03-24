@@ -44,6 +44,11 @@ export function ProgramGroupCard({
       truncate: false,
     },
     {
+      label: 'Diplom ishi',
+      value: program.hasDiplomaThesis ? 'Ha' : "Yo'q",
+      truncate: false,
+    },
+    {
       label: "To'lov",
       value: formatTuition(program),
       truncate: false,

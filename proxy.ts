@@ -99,6 +99,33 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
   ].join('; ')
 }
 
+function applySecurityHeaders(
+  response: NextResponse,
+  nonce: string,
+  isProduction: boolean,
+  pusherCluster: string | undefined
+): NextResponse {
+  response.headers.set('X-Frame-Options', 'DENY')
+  response.headers.set('X-Content-Type-Options', 'nosniff')
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  response.headers.set('X-XSS-Protection', '1; mode=block')
+  response.headers.set(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+  )
+  response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
+  response.headers.set('x-nonce', nonce)
+
+  if (isProduction) {
+    response.headers.set(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains; preload'
+    )
+  }
+
+  return response
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
@@ -111,19 +138,16 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set('x-nonce', nonce)
 
   // 1. Security Headers
-  const response = NextResponse.next({
-    request: {
-      headers: requestHeaders,
-    },
-  })
-  
-  // Basic security headers
-  response.headers.set('X-Frame-Options', 'DENY')
-  response.headers.set('X-Content-Type-Options', 'nosniff')
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
-  response.headers.set('X-XSS-Protection', '1; mode=block')
-  response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
-  response.headers.set('x-nonce', nonce)
+  const response = applySecurityHeaders(
+    NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    }),
+    nonce,
+    isProduction,
+    pusherCluster
+  )
   
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
   if (pathname.startsWith('/api') && !isCsrfTokenRoute && !isHealthcheckRoute) {
@@ -133,17 +157,22 @@ export async function proxy(request: NextRequest) {
     const { limit, windowSeconds } = getApiRateLimitConfig(pathname)
     const rl = await checkApiRateLimit(getApiRateLimitId(identifier, bucket), limit, windowSeconds)
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
-        { 
-          status: 429,
-          headers: {
-            'Retry-After': (rl.retryAfter || 60).toString(),
-            'X-RateLimit-Limit': String(limit),
-            'X-RateLimit-Remaining': rl.remaining.toString(),
-            'X-RateLimit-Reset': rl.resetAt.toISOString(),
+      return applySecurityHeaders(
+        NextResponse.json(
+          { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
+          {
+            status: 429,
+            headers: {
+              'Retry-After': (rl.retryAfter || 60).toString(),
+              'X-RateLimit-Limit': String(limit),
+              'X-RateLimit-Remaining': rl.remaining.toString(),
+              'X-RateLimit-Reset': rl.resetAt.toISOString(),
+            },
           }
-        }
+        ),
+        nonce,
+        isProduction,
+        pusherCluster
       )
     }
   }
@@ -177,14 +206,19 @@ export async function proxy(request: NextRequest) {
   // If not a public path and no session cookie, redirect to login
   if (!(isPublicPath || isPublicAsset) && !sessionId) {
     if (pathname.startsWith('/api')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return applySecurityHeaders(
+        NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+        nonce,
+        isProduction,
+        pusherCluster
+      )
     }
-    const loginResponse = NextResponse.redirect(new URL('/login', request.url))
-    // Copy security headers
-    response.headers.forEach((value, key) => {
-      loginResponse.headers.set(key, value)
-    })
-    return loginResponse
+    return applySecurityHeaders(
+      NextResponse.redirect(new URL('/login', request.url)),
+      nonce,
+      isProduction,
+      pusherCluster
+    )
   }
 
   return response

@@ -1,0 +1,2 @@
+ALTER TABLE "Program"
+ADD COLUMN "hasDiplomaThesis" BOOLEAN NOT NULL DEFAULT false;

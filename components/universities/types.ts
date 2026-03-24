@@ -56,6 +56,7 @@ export interface Program {
   name: string
   degree: string
   language: string
+  hasDiplomaThesis: boolean
   durationYears: number
   tuitionFee: number | null
   currency: string
@@ -81,6 +82,7 @@ export interface ProgramGroupDraft {
   facultyLabel: string | null
   degrees: string[]
   language: string
+  hasDiplomaThesis: boolean
   durationYears: number
   tuitionFee: number | null
   currency: string
@@ -130,6 +132,7 @@ export interface UniversityProgramDraft {
   facultyName?: string | null
   degree: string
   language: string
+  hasDiplomaThesis: boolean
   durationYears: number
   tuitionFee: number | null
   currency: string
@@ -171,6 +174,7 @@ export interface ProgramGroupPayload {
   facultyId: string | null
   degrees: string[]
   language: string
+  hasDiplomaThesis: boolean
   durationYears: number
   tuitionFee: number | null
   currency: string

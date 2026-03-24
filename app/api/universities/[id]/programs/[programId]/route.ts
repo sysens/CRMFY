@@ -15,6 +15,7 @@ const programUpdateSchema = z.object({
   facultyId: z.string().cuid().optional().nullable(),
   degree: z.string().trim().min(1).max(120).optional(),
   language: z.string().trim().min(1).max(120).optional(),
+  hasDiplomaThesis: z.boolean().optional(),
   durationYears: z.number().min(0.5).max(10).optional(),
   tuitionFee: z.number().int().optional().nullable(),
   currency: z.string().trim().min(1).max(12).optional(),

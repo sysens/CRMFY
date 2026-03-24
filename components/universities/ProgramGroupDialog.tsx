@@ -80,6 +80,7 @@ function createFormState(
     degrees: normalizeDegreeSelection(base.degrees, fallbackDegreeName),
     language: joinProgramLanguages(splitProgramLanguages(base.language)),
     languageValues: splitProgramLanguages(base.language),
+    hasDiplomaThesis: base.hasDiplomaThesis ?? false,
     durationYearsInput: String(
       typeof base.durationYears === 'number' && Number.isFinite(base.durationYears)
         ? base.durationYears
@@ -200,6 +201,7 @@ function ProgramGroupDialogContent({
       facultyLabel,
       degrees: selectedDegrees,
       language: normalizedLanguage,
+      hasDiplomaThesis: formState.hasDiplomaThesis,
       durationYears: parseDurationYears(formState.durationYearsInput),
       tuitionFee: parseTuitionFee(formState.tuitionFeeInput),
       currency: formState.currency,
@@ -331,6 +333,26 @@ function ProgramGroupDialogContent({
                       <p className="text-xs text-muted-foreground">
                         Nuqta va vergul kiritish mumkin. Masalan: 1.5 yoki 4.5.
                       </p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Diplom ishi yoqlanadimi?</Label>
+                      <Select
+                        value={formState.hasDiplomaThesis ? 'yes' : 'no'}
+                        onValueChange={(value) =>
+                          setFormState((current) => ({
+                            ...current,
+                            hasDiplomaThesis: value === 'yes',
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="no">Yo&apos;q</SelectItem>
+                          <SelectItem value="yes">Ha</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2">
                       <Label>To'lov / valyuta</Label>

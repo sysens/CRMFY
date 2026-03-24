@@ -132,6 +132,7 @@ model Program {
   name          String
   degree        String
   language      String        @default("Turkish")
+  hasDiplomaThesis Boolean    @default(false)
   durationYears Float         @default(4)
   tuitionFee    Int?
   currency      String        @default("USD")

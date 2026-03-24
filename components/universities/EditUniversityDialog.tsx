@@ -110,6 +110,7 @@ function toProgramGroupPayload(draft: ProgramGroupDraft): ProgramGroupPayload {
     facultyId: draft.facultyValue,
     degrees: draft.degrees,
     language: draft.language.trim() || 'Turkish',
+    hasDiplomaThesis: draft.hasDiplomaThesis,
     durationYears: draft.durationYears,
     tuitionFee: draft.tuitionFee ?? null,
     currency: normalizeCurrencyForStorage(draft.currency),
