@@ -106,6 +106,10 @@ describe("telegram webhook resolution", () => {
         userId: "user-1",
       },
     ])
+    findFirstChannelAccount.mockResolvedValueOnce({
+      userId: "user-1",
+      members: [],
+    })
 
     const { POST } = await import("@/app/api/public/telegram/webhook/[secret]/route")
 
@@ -127,7 +131,6 @@ describe("telegram webhook resolution", () => {
     )
 
     expect(response.status).toBe(200)
-    expect(findFirstChannelAccount).not.toHaveBeenCalled()
     expect(findManyChannelAccounts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -135,6 +138,25 @@ describe("telegram webhook resolution", () => {
         }),
       })
     )
+    expect(findFirstChannelAccount).toHaveBeenCalledWith({
+      where: {
+        id: "account-1",
+        workspaceId: "ws-1",
+        provider: "telegram",
+      },
+      select: {
+        userId: true,
+        members: {
+          orderBy: {
+            createdAt: "asc",
+          },
+          select: {
+            userId: true,
+          },
+          take: 2,
+        },
+      },
+    })
     expect(findOrCreateContact).toHaveBeenCalledWith("ws-1", "12345", "alice", "alice", "user-1")
   })
 
