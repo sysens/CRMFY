@@ -5,29 +5,12 @@ import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { scanFile } from "@/lib/server/scanner"
 import { logger } from "@/lib/server/logger"
 import { enqueuePdfProcessingJob, type PdfEntityType } from "@/lib/server/pdf-processing"
-
-const ALLOWED_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "video/mp4",
-  "video/quicktime",
-  "video/webm",
-  "audio/ogg",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/wav",
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "text/plain",
-] as const
-
-const DANGEROUS_EXTENSIONS = [".html", ".htm", ".svg", ".exe", ".js", ".php", ".sh", ".bat"]
-const MAX_FILE_SIZE = 10 * 1024 * 1024
+import {
+  isAllowedUploadExtension,
+  isAllowedUploadMimeType,
+  isDangerousUploadExtension,
+  MAX_UPLOAD_FILE_SIZE_BYTES,
+} from "@/lib/shared/upload-policy"
 
 function isPdfEntityType(value: string): value is PdfEntityType {
   return value === "contact" || value === "deal" || value === "lead"
@@ -59,14 +42,23 @@ export const POST = withAuth(async (req, auth) => {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 })
     }
 
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
       return NextResponse.json({ error: "File too large (max 10MB)" }, { status: 400 })
     }
 
-    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+    const extensionIndex = file.name.lastIndexOf(".")
+    const ext = extensionIndex >= 0 ? file.name.slice(extensionIndex).toLowerCase() : ""
 
-    if (!ALLOWED_MIME_TYPES.includes(file.type as typeof ALLOWED_MIME_TYPES[number]) || DANGEROUS_EXTENSIONS.includes(ext)) {
+    if (isDangerousUploadExtension(ext)) {
       return NextResponse.json({ error: "File type not allowed for security reasons" }, { status: 400 })
+    }
+
+    if (!isAllowedUploadExtension(ext)) {
+      return NextResponse.json({ error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }, { status: 400 })
+    }
+
+    if (file.type && !isAllowedUploadMimeType(file.type)) {
+      return NextResponse.json({ error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }, { status: 400 })
     }
 
     const bytes = await file.arrayBuffer()

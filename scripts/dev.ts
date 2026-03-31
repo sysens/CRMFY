@@ -127,6 +127,7 @@ async function shutdown(reason: string, exitCode = 0) {
 }
 
 process.stdout.write("[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001 and telegram-service on http://127.0.0.1:3002\n")
+process.stdout.write("[dev] Web service runs with webpack in development because Next.js 16.1.6 Turbopack resolves /api/auth/* GET routes as 404 in this repo. Use `bun run dev:web:turbopack` only for isolated debugging.\n")
 
 for (const { service, process: child } of running) {
   void child.exited.then((code) => {

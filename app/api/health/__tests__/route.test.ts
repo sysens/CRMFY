@@ -79,7 +79,7 @@ describe('Health Check API', () => {
     delete process.env.npm_package_version
     vi.stubEnv('NODE_ENV', 'test')
     vi.stubEnv('HEALTHCHECK_SECRET', 'test-health-secret')
-    mockGetIP.mockReturnValue('127.0.0.1')
+    mockGetIP.mockReturnValue('203.0.113.10')
     mockRateLimit.mockResolvedValue({
       isAllowed: true,
       remaining: 59,
@@ -104,11 +104,26 @@ describe('Health Check API', () => {
     expect(result.status).toBe(200)
     expect(data.status).toBe('healthy')
     expect(data.mode).toBe('shallow')
+    expect(data.probe).toBe('public')
     expect(data.checks).toBeUndefined()
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled()
     expect(mockRedis.ping).not.toHaveBeenCalled()
     expect(mockGetPusherInstance).not.toHaveBeenCalled()
     expect(mockRateLimit).toHaveBeenCalled()
+  })
+
+  it('returns a shallow local liveness payload without rate limiting localhost probes', async () => {
+    mockGetIP.mockReturnValueOnce('127.0.0.1')
+
+    const request = new NextRequest('http://localhost:3000/api/health')
+    const result = await GET(request)
+    const data = await result.json()
+
+    expect(result.status).toBe(200)
+    expect(data.status).toBe('healthy')
+    expect(data.mode).toBe('shallow')
+    expect(data.probe).toBe('local')
+    expect(mockRateLimit).not.toHaveBeenCalled()
   })
 
   it('returns 429 for shallow requests that exceed the public health limit', async () => {

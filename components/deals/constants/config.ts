@@ -1,12 +1,18 @@
+import {
+  MAX_UPLOAD_FILE_SIZE_BYTES as SHARED_MAX_UPLOAD_FILE_SIZE_BYTES,
+  MAX_UPLOAD_FILE_SIZE_MB as SHARED_MAX_UPLOAD_FILE_SIZE_MB,
+  UPLOAD_FILE_INPUT_ACCEPT,
+} from '@/lib/shared/upload-policy'
+
 export const CENTS_TO_CURRENCY_DIVISOR = 100
 export const CURRENCY_TO_CENTS_MULTIPLIER = 100
 export const ENTITY_TYPE_DEAL = 'deal' as const
 export const TAB_INFO = 'info' as const
 export const TAB_NOTES = 'notes' as const
 export const TAB_TIMELINE = 'timeline' as const
-export const ACCEPTED_FILE_TYPES = '.pdf,.png,.jpg,.jpeg'
-export const MAX_FILE_SIZE_MB = 10
-export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+export const ACCEPTED_FILE_TYPES = UPLOAD_FILE_INPUT_ACCEPT
+export const MAX_FILE_SIZE_MB = SHARED_MAX_UPLOAD_FILE_SIZE_MB
+export const MAX_FILE_SIZE_BYTES = SHARED_MAX_UPLOAD_FILE_SIZE_BYTES
 export const FETCH_TIMEOUT_MS = 30000
 export const DEBOUNCE_DELAY_MS = 500
 export const DEFAULT_CURRENCY = 'USD'

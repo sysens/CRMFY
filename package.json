@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "bun run scripts/dev.ts",
     "dev:web": "bun run prisma:ensure && bun run dev:web:raw",
-    "dev:web:raw": "next dev",
+    "dev:web:raw": "next dev --webpack",
+    "dev:web:turbopack": "next dev --turbopack",
     "dev:telegram": "bun run prisma:ensure && bun run dev:telegram:raw",
     "dev:telegram:raw": "tsx watch telegram-service/server.ts",
     "dev:whatsapp": "bun run prisma:ensure && bun run dev:whatsapp:raw",
@@ -120,6 +121,7 @@
     "date-fns": "^4.1.0",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
+    "file-type": "^22.0.0",
     "framer-motion": "^12.35.2",
     "gsap": "^3.14.2",
     "imap": "^0.8.19",

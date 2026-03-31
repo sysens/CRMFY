@@ -19,6 +19,7 @@
 
 import { NextRequest } from "next/server"
 import { cookies } from "next/headers"
+import crypto from "crypto"
 
 import { prisma } from "../db"
 import { logger } from "../logger"
@@ -141,6 +142,45 @@ export interface GetAuthOptions {
 interface CreateSessionOptions {
   invalidateExisting?: boolean
   maxConcurrentSessions?: number
+}
+
+interface SessionUserCacheInfo {
+  id: string
+  email: string
+  name: string | null
+  avatarUrl: string | null
+  isAdmin: boolean
+  createdAt: string
+}
+
+interface SessionWorkspaceCacheInfo {
+  id: string
+  name: string
+  hasBranches: boolean
+  autoAssignLeads: boolean
+  createdAt: string
+}
+
+interface SessionMembershipCacheInfo {
+  workspaceId: string
+  userId: string
+  role: WorkspaceRole
+  branchId: string | null
+  customRoleId: string | null
+  customRoleName: string | null
+}
+
+interface PersistedSessionInput {
+  sessionId: string
+  userId: string
+  workspaceId: string | null
+  ipAddress: string
+  userAgent: string
+  createdAt: Date
+  expiresAt: Date
+  user: SessionUserCacheInfo
+  workspace: SessionWorkspaceCacheInfo | null
+  membership: SessionMembershipCacheInfo | null
 }
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
@@ -330,7 +370,7 @@ async function syncCachedMembership(
         { sessionId, workspaceId, userId: cached.user.id },
         "[Session] Membership not found, invalidating session"
       )
-      await deleteRedisSession(sessionId)
+      await deleteSession(sessionId)
       return null
     }
 
@@ -387,6 +427,51 @@ async function syncCachedMembership(
       "[Session] Failed to sync cached membership"
     )
     return cached
+  }
+}
+
+async function persistSession(
+  input: PersistedSessionInput
+): Promise<{ id: string; expiresAt: Date }> {
+  await prisma.session.create({
+    data: {
+      id: input.sessionId,
+      userId: input.userId,
+      workspaceId: input.workspaceId,
+      expiresAt: input.expiresAt,
+      ipAddress: input.ipAddress,
+      userAgent: input.userAgent,
+      createdAt: input.createdAt,
+    },
+    select: { id: true },
+  })
+
+  try {
+    await withOperationTimeout(
+      createRedisSession(
+        input.userId,
+        input.workspaceId,
+        input.user,
+        input.workspace,
+        input.membership,
+        input.ipAddress,
+        input.userAgent,
+        {
+          sessionId: input.sessionId,
+          createdAt: input.createdAt,
+          expiresAt: input.expiresAt,
+        }
+      ),
+      REDIS_SESSION_OP_TIMEOUT_MS,
+      "create_redis_session"
+    )
+  } catch (error) {
+    logger.warn({ err: error, userId: input.userId, sessionId: input.sessionId }, "[Session] Redis cache unavailable, DB shadow session remains primary")
+  }
+
+  return {
+    id: input.sessionId,
+    expiresAt: input.expiresAt,
   }
 }
 
@@ -465,7 +550,7 @@ export async function getAuthBySessionId(
           )
         ) {
           logger.warn({ sessionId }, "[Session Security] Cached session invalidated after context mismatch")
-          await deleteRedisSession(sessionId)
+          await deleteSession(sessionId)
           return null
         }
         const authContext = cachedToAuthContext(syncedCached)
@@ -562,42 +647,26 @@ export async function createSession(
     customRoleName: cleanedCustomRoleName,
   } : null
 
-  let sessionData: { id: string; expiresAt: string }
-  try {
-    sessionData = await withOperationTimeout(
-      createRedisSession(
-        userId,
-        workspaceId,
-        userInfo,
-        workspaceInfo,
-        membershipInfo,
-        ipAddress,
-        userAgent
-      ),
-      REDIS_SESSION_OP_TIMEOUT_MS,
-      "create_redis_session"
-    )
-  } catch (error) {
-    logger.warn({ err: error, userId }, "[Session] Redis unavailable, falling back to DB session")
-    const now = new Date()
-    const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000)
-    const dbSession = await prisma.session.create({
-      data: {
-        userId,
-        workspaceId,
-        expiresAt,
-        ipAddress,
-        userAgent,
-      },
-      select: { id: true, expiresAt: true },
-    })
-    sessionData = { id: dbSession.id, expiresAt: dbSession.expiresAt.toISOString() }
-  }
+  const createdAt = new Date()
+  const expiresAt = new Date(createdAt.getTime() + SESSION_TTL_SECONDS * 1000)
+  const sessionId = crypto.randomBytes(32).toString("hex")
+  const sessionData = await persistSession({
+    sessionId,
+    userId,
+    workspaceId,
+    ipAddress,
+    userAgent,
+    createdAt,
+    expiresAt,
+    user: userInfo,
+    workspace: workspaceInfo,
+    membership: membershipInfo,
+  })
 
   return {
     session: {
       id: sessionData.id,
-      expiresAt: new Date(sessionData.expiresAt),
+      expiresAt: sessionData.expiresAt,
     },
     ipAddress,
     userAgent,
@@ -676,7 +745,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
           const contextCheck = validateSessionContext(syncedCached, req)
           if (!contextCheck.valid) {
             logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
-            await deleteRedisSession(sessionId)
+            await deleteSession(sessionId)
             return null
           }
 
@@ -784,15 +853,21 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
     customRoleName: cleanedCustomRoleName,
   } : null
 
-  const sessionData = await createRedisSession(
-    user.id,
-    workspace?.id || null,
-    userInfo,
-    workspaceInfo,
-    membershipInfo,
+  const createdAt = new Date()
+  const expiresAt = new Date(createdAt.getTime() + SESSION_TTL_SECONDS * 1000)
+  const refreshedSessionId = crypto.randomBytes(32).toString("hex")
+  const sessionData = await persistSession({
+    sessionId: refreshedSessionId,
+    userId: user.id,
+    workspaceId: workspace?.id || null,
     ipAddress,
-    userAgent
-  )
+    userAgent,
+    createdAt,
+    expiresAt,
+    user: userInfo,
+    workspace: workspaceInfo,
+    membership: membershipInfo,
+  })
 
   try {
     const cookieStore = await cookies()
@@ -883,14 +958,13 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
   } catch (error) {
     logger.warn({ err: error, sessionId, userId }, "[Session] Redis workspace switch failed, trying DB fallback")
   }
-  if (updatedRedis) return true
 
   const updated = await prisma.session.updateMany({
     where: { id: sessionId, userId },
     data: { workspaceId },
   })
 
-  return updated.count > 0
+  return updatedRedis || updated.count > 0
 }
 
 export function sanitizeAuth(auth: AuthContext) {

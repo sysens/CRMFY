@@ -43,6 +43,15 @@ const LATENCY_THRESHOLDS = {
   pusher: { warning: 500, critical: 2000 },
 }
 
+function isLocalHealthProbe(request: NextRequest): boolean {
+  const ipAddress = getIP(request)
+  return (
+    ipAddress === "127.0.0.1" ||
+    ipAddress === "::1" ||
+    ipAddress === "::ffff:127.0.0.1"
+  )
+}
+
 async function checkDatabase(): Promise<HealthCheck> {
   const [{ prisma, getCircuitBreakerStatus }] = await Promise.all([
     import("@/lib/server/db/client"),
@@ -151,36 +160,42 @@ const dependencies: DependencyStatus[] = [
 export async function GET(request: NextRequest) {
   const startTime = Date.now()
   const hasDetailedAccess = hasDetailedHealthAccess(request)
+  const isLocalProbe = isLocalHealthProbe(request)
 
   if (!hasDetailedAccess) {
-    const ipAddress = getIP(request)
-    const rateLimitResult = await rateLimit({
-      key: `health:shallow:${ipAddress}`,
-      limit: 60,
-      windowSeconds: 60,
-      onError: "deny",
-    })
+    if (!isLocalProbe) {
+      const ipAddress = getIP(request)
+      const rateLimitResult = await rateLimit({
+        key: `health:shallow:${ipAddress}`,
+        limit: 60,
+        windowSeconds: 60,
+        onError: "deny",
+      })
 
-    if (!rateLimitResult.isAllowed) {
-      return NextResponse.json(
-        {
-          error: "Too many requests",
-          retryAfter: rateLimitResult.retryAfter ?? 60,
-        },
-        {
-          status: 429,
-          headers: {
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-            ...(rateLimitResult.retryAfter ? { "Retry-After": String(rateLimitResult.retryAfter) } : {}),
+      if (!rateLimitResult.isAllowed) {
+        return NextResponse.json(
+          {
+            error: "Too many requests",
+            retryAfter: rateLimitResult.retryAfter ?? 60,
           },
-        }
-      )
+          {
+            status: 429,
+            headers: {
+              "Cache-Control": "no-store, no-cache, must-revalidate",
+              ...(rateLimitResult.retryAfter
+                ? { "Retry-After": String(rateLimitResult.retryAfter) }
+                : {}),
+            },
+          }
+        )
+      }
     }
 
     return NextResponse.json(
       {
         status: "healthy",
         mode: "shallow",
+        probe: isLocalProbe ? "local" : "public",
         timestamp: new Date().toISOString(),
         responseTimeMs: Date.now() - startTime,
       },

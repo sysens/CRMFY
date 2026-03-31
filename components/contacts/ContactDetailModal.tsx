@@ -97,9 +97,19 @@ export function ContactDetailModal({
     });
   };
 
-  const getCustomFieldValue = (fieldId: string) => {
-    const cf = contact.customFields.find((current) => current.fieldId === fieldId);
+  const getCustomFieldValue = (field: CustomFieldDefinition) => {
+    const cf = contact.customFields.find((current) => current.fieldId === field.id);
     if (!cf) return null;
+
+    if (
+      field.type === 'file' &&
+      cf.valueJson !== null &&
+      typeof cf.valueJson === 'object' &&
+      !Array.isArray(cf.valueJson) &&
+      'url' in cf.valueJson
+    ) {
+      return cf.valueJson as { url: string; text?: string };
+    }
 
     if (cf.valueString !== null) return cf.valueString;
     if (cf.valueNumber !== null) return cf.valueNumber;
@@ -187,7 +197,7 @@ export function ContactDetailModal({
           </div>
 
           <ScrollArea className="min-h-0 flex-1">
-            <div className="space-y-6 p-6">
+            <div className="min-w-0 space-y-6 p-6">
               {isArchived ? (
                 <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
                   Bu kontakt arxivlangan
@@ -354,11 +364,11 @@ export function ContactDetailModal({
                         <p className="text-sm text-muted-foreground">Maxsus maydonlar aniqlanmagan</p>
                       ) : (
                         visibleFieldDefinitions.map((field) => {
-                          const value = getCustomFieldValue(field.id);
+                          const value = getCustomFieldValue(field);
                           return (
                             <div key={field.id} className="rounded-xl border border-border/60 bg-muted/20 p-3">
                               <p className="mb-1 text-xs text-muted-foreground">{field.label}</p>
-                              <div className="text-sm text-foreground">
+                              <div className="min-w-0 text-sm text-foreground">
                                 {value !== null ? (
                                   typeof value === 'object' && value !== null && 'url' in value ? (
                                     <div className="space-y-2">
@@ -366,10 +376,12 @@ export function ContactDetailModal({
                                         href={(value as { url: string }).url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="flex items-center gap-2 text-primary hover:underline"
+                                        className="flex min-w-0 items-center gap-2 text-primary hover:underline"
                                       >
-                                        <FileText size={14} />
-                                        {(value as { url: string; text?: string }).text || (value as { url: string }).url.split('/').pop()}
+                                        <FileText size={14} className="shrink-0" />
+                                        <span className="truncate">
+                                          {(value as { url: string; text?: string }).text || (value as { url: string }).url.split('/').pop()}
+                                        </span>
                                       </a>
                                       <div className="flex flex-wrap gap-2">
                                         <Button
@@ -428,9 +440,9 @@ export function ContactDetailModal({
                 </Card>
               </TabsContent>
 
-              <TabsContent value="timeline" className="mt-0 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <Card className="rounded-2xl border-border/70 shadow-sm">
-                  <CardContent className="pt-6">
+              <TabsContent value="timeline" className="mt-0 min-w-0 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300">
+                <Card className="overflow-hidden rounded-2xl border-border/70 shadow-sm">
+                  <CardContent className="min-w-0 pt-6">
                     <Timeline entityType="contact" entityId={contact.id} />
                   </CardContent>
                 </Card>

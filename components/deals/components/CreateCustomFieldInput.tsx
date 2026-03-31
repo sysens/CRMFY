@@ -5,6 +5,7 @@ import { X, Loader2, Plus } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
 import {
   LABEL_UPLOADING,
   LABEL_UPLOAD,
@@ -135,7 +136,7 @@ export function CreateCustomFieldInput({
               <div className="relative">
                 <input
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
+                  accept={UPLOAD_FILE_INPUT_ACCEPT}
                   onChange={(e) => onFileUpload(e, field.id)}
                   className="hidden"
                   id={`file-deal-${field.id}`}

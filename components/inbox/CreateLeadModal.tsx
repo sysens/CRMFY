@@ -40,6 +40,7 @@ import {
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields';
 import { deriveProgramDegreeOptions } from '@/lib/program-degrees';
+import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy';
 
 type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
 
@@ -468,7 +469,7 @@ export function CreateLeadModal({
             <div className="relative">
               <input
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg"
+                accept={UPLOAD_FILE_INPUT_ACCEPT}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;

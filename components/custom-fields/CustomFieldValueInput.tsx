@@ -16,6 +16,7 @@ import { downloadFile, printFile } from '@/lib/client/file-actions'
 import { cn } from '@/lib/utils'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
+import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
 
 export interface CustomFieldValueInputDefinition {
   id: string
@@ -242,7 +243,7 @@ export function CustomFieldValueInput({
             <input
               id={`custom-field-file-${field.id}`}
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
+              accept={UPLOAD_FILE_INPUT_ACCEPT}
               className="hidden"
               disabled={disabled || uploading}
               onChange={async (event) => {

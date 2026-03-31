@@ -19,7 +19,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
   SelectContent,
@@ -415,17 +414,14 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[92vh] max-w-4xl overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
+        className="flex h-[88vh] max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
       >
-        <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
+        <DialogHeader className="shrink-0 border-b border-border/60 bg-card/95 px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2">
               <DialogTitle className="text-xl tracking-tight text-foreground">
                 {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
               </DialogTitle>
-              <DialogDescription className="max-w-2xl">
-                Kontakt ma&apos;lumotlari, xizmat yo&apos;nalishi va maxsus maydonlarni bitta dialogda boshqaring.
-              </DialogDescription>
             </div>
             <Button type="button" variant="ghost" size="icon" onClick={onClose} className="rounded-full">
               <X size={20} />
@@ -434,7 +430,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <ScrollArea className="min-h-0 flex-1">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="space-y-6 p-6">
               {error ? (
                 <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -695,9 +691,9 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 </Card>
               ) : null}
             </div>
-          </ScrollArea>
+          </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-border/60 bg-card/95 px-6 py-4">
+          <div className="shrink-0 flex items-center justify-end gap-3 border-t border-border/60 bg-card/95 px-6 py-4">
             <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="rounded-xl">
               Bekor qilish
             </Button>

@@ -14,9 +14,12 @@ import {
 interface TimelinePayload {
   body?: string
   text?: string
+  name?: string
+  email?: string
+  phone?: string
   toStageName?: string
   fromStageName?: string
-  [key: string]: string | undefined
+  [key: string]: string | number | boolean | null | undefined
 }
 
 interface TimelineEvent {
@@ -41,7 +44,12 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
       const res = await fetch(`/api/${entityType}s/${entityId}/timeline`);
       if (res.ok) {
         const data = await res.json();
-        setEvents(data.events || []);
+        const nextEvents = Array.isArray(data.events)
+          ? data.events
+          : Array.isArray(data.timeline)
+            ? data.timeline
+            : [];
+        setEvents(nextEvents);
       }
     } catch (err) {
       console.error('Failed to load timeline:', err);
@@ -103,9 +111,29 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
     return null;
   };
 
+  const getPayloadEntries = (payloadJson: TimelinePayload) => {
+    const labelMap: Record<string, string> = {
+      name: 'Ism',
+      email: 'Email',
+      phone: 'Telefon',
+      fromStageName: 'Oldingi bosqich',
+      toStageName: 'Yangi bosqich',
+      body: 'Matn',
+      text: 'Matn',
+    };
+
+    return Object.entries(payloadJson)
+      .filter(([, value]) => value !== null && value !== undefined && String(value).trim().length > 0)
+      .map(([key, value]) => ({
+        key,
+        label: labelMap[key] ?? key,
+        value: String(value),
+      }));
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="relative pl-4 space-y-6 before:absolute before:left-6 before:top-2 before:bottom-2 before:w-px before:bg-border">
+    <div className="min-w-0 space-y-4">
+      <div className="relative min-w-0 space-y-6 pl-4 before:absolute before:bottom-2 before:left-6 before:top-2 before:w-px before:bg-border">
         {loading && events.length === 0 ? (
           <div className="flex justify-center p-4">
             <Loader2 size={24} className="animate-spin text-muted-foreground" />
@@ -118,28 +146,34 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
         ) : (
           events.map((event) => {
             const description = getEventDescription(event);
+            const payloadEntries = description ? [] : getPayloadEntries(event.payloadJson);
             return (
-              <div key={event.id} className="relative pl-8">
+              <div key={event.id} className="relative min-w-0 pl-8">
                 <div className="absolute left-[-1.15rem] top-1 w-6 h-6 rounded-full bg-card border border-border flex items-center justify-center z-10 shadow-sm">
                   {getEventIcon(event.type)}
                 </div>
-                <div>
-                  <div className="flex justify-between items-baseline mb-1">
-                    <p className="text-sm font-medium text-foreground">
+                <div className="min-w-0">
+                  <div className="mb-1 flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+                    <p className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
                       {getEventText(event)}
                     </p>
-                    <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                    <span className="shrink-0 text-[10px] text-muted-foreground flex items-center gap-1">
                       <Clock size={10} />
                       {formatDate(event.createdAt)}
                     </span>
                   </div>
                   {description ? (
-                    <div className="text-xs text-muted-foreground bg-muted rounded p-2 mt-1 border border-border leading-relaxed">
+                    <div className="mt-1 break-words rounded border border-border bg-muted p-2 text-xs leading-relaxed text-muted-foreground">
                       {description}
                     </div>
-                  ) : event.payloadJson && Object.keys(event.payloadJson).length > 0 && (
-                    <div className="text-xs text-muted-foreground bg-muted/50 rounded p-2 mt-1 border border-border/50 italic truncate">
-                      {JSON.stringify(event.payloadJson)}
+                  ) : payloadEntries.length > 0 && (
+                    <div className="mt-1 space-y-1 rounded border border-border/50 bg-muted/50 p-3 text-xs text-muted-foreground">
+                      {payloadEntries.map((entry) => (
+                        <div key={`${event.id}-${entry.key}`} className="min-w-0 break-words">
+                          <span className="font-medium text-foreground/90">{entry.label}:</span>{' '}
+                          <span>{entry.value}</span>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

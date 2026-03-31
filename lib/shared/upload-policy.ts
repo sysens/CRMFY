@@ -1,0 +1,64 @@
+export const ALLOWED_UPLOAD_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "application/pdf",
+] as const
+
+export const ALLOWED_UPLOAD_EXTENSIONS = [
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".pdf",
+] as const
+
+export const ALLOWED_UPLOAD_FILE_TYPE_EXTENSIONS = [
+  "jpg",
+  "png",
+  "pdf",
+] as const
+
+export const DANGEROUS_UPLOAD_EXTENSIONS = [
+  ".html",
+  ".htm",
+  ".svg",
+  ".exe",
+  ".js",
+  ".php",
+  ".sh",
+  ".bat",
+] as const
+
+export const MAX_UPLOAD_FILE_SIZE_MB = 10
+export const MAX_UPLOAD_FILE_SIZE_BYTES = MAX_UPLOAD_FILE_SIZE_MB * 1024 * 1024
+export const UPLOAD_FILE_INPUT_ACCEPT = ALLOWED_UPLOAD_EXTENSIONS.join(",")
+
+export type AllowedUploadMimeType = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number]
+export type AllowedUploadExtension = (typeof ALLOWED_UPLOAD_EXTENSIONS)[number]
+export type AllowedUploadFileTypeExtension = (typeof ALLOWED_UPLOAD_FILE_TYPE_EXTENSIONS)[number]
+
+const allowedUploadMimeTypeSet = new Set<string>(ALLOWED_UPLOAD_MIME_TYPES)
+const allowedUploadExtensionSet = new Set<string>(ALLOWED_UPLOAD_EXTENSIONS)
+const allowedUploadDetectedExtensionSet = new Set<string>(ALLOWED_UPLOAD_FILE_TYPE_EXTENSIONS)
+const dangerousUploadExtensionSet = new Set<string>(DANGEROUS_UPLOAD_EXTENSIONS)
+
+export function isAllowedUploadMimeType(value: string): value is AllowedUploadMimeType {
+  return allowedUploadMimeTypeSet.has(value)
+}
+
+export function isAllowedUploadExtension(value: string): value is AllowedUploadExtension {
+  return allowedUploadExtensionSet.has(value)
+}
+
+export function isDangerousUploadExtension(value: string): boolean {
+  return dangerousUploadExtensionSet.has(value)
+}
+
+export function isAllowedDetectedUploadFileType(
+  value: { ext: string; mime: string } | null | undefined
+): value is { ext: AllowedUploadFileTypeExtension; mime: AllowedUploadMimeType } {
+  return Boolean(
+    value &&
+      allowedUploadDetectedExtensionSet.has(value.ext) &&
+      allowedUploadMimeTypeSet.has(value.mime)
+  )
+}

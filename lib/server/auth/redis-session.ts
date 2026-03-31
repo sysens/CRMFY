@@ -1,6 +1,7 @@
 import { redis, deleteWithCache, invalidateLocalCacheKey } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
+import { prisma } from "../db"
 import { isRequestContextCompatible, type RequestContext } from "./request-context"
 
 export const SESSION_TTL_SECONDS = 24 * 60 * 60
@@ -58,6 +59,12 @@ export interface CachedSession {
   membership: MembershipSessionInfo | null
 }
 
+interface CreateRedisSessionOptions {
+  sessionId?: string
+  createdAt?: Date
+  expiresAt?: Date
+}
+
 export async function createRedisSession(
   userId: string,
   workspaceId: string | null,
@@ -65,11 +72,12 @@ export async function createRedisSession(
   workspace: WorkspaceSessionInfo | null,
   membership: MembershipSessionInfo | null,
   ipAddress: string,
-  userAgent: string
+  userAgent: string,
+  options: CreateRedisSessionOptions = {}
 ): Promise<SessionData> {
-  const sessionId = crypto.randomBytes(32).toString("hex")
-  const now = new Date()
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000)
+  const sessionId = options.sessionId ?? crypto.randomBytes(32).toString("hex")
+  const now = options.createdAt ?? new Date()
+  const expiresAt = options.expiresAt ?? new Date(now.getTime() + SESSION_TTL_SECONDS * 1000)
 
   const sessionData: SessionData = {
     id: sessionId,
@@ -98,6 +106,22 @@ export async function createRedisSession(
   await redis.sadd(`user_sessions:${userId}`, sessionId)
 
   return sessionData
+}
+
+async function syncDbSessionWorkspaceShadow(
+  sessionId: string,
+  workspaceId: string | null
+): Promise<boolean> {
+  try {
+    const result = await prisma.session.updateMany({
+      where: { id: sessionId },
+      data: { workspaceId },
+    })
+    return result.count > 0
+  } catch (error) {
+    logger.warn({ err: error, sessionId, workspaceId }, "[Session] Failed to sync DB workspace shadow")
+    return false
+  }
 }
 
 export async function getRedisSession(sessionId: string): Promise<CachedSession | null> {
@@ -181,7 +205,8 @@ export async function updateSessionWorkspace(
 ): Promise<boolean> {
   invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
   const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
-  if (!data) return false
+  const dbUpdatedWithoutCache = await syncDbSessionWorkspaceShadow(sessionId, workspace?.id ?? null)
+  if (!data) return dbUpdatedWithoutCache
 
   try {
     const parsed = typeof data === "string" ? JSON.parse(data) : data
@@ -207,10 +232,11 @@ export async function updateSessionWorkspace(
       { ex: remainingTtl || SESSION_TTL_SECONDS }
     )
     invalidateLocalCacheKey(sessionKey)
+    await syncDbSessionWorkspaceShadow(sessionId, workspace?.id ?? null)
     return true
   } catch (error) {
     logger.warn({ err: error, sessionId }, "[Session] Failed to update session workspace")
-    return false
+    return dbUpdatedWithoutCache
   }
 }
 
@@ -417,6 +443,28 @@ export async function rotateSession(
     const newCachedSession: CachedSession = {
       ...oldSession,
       session: newSessionData,
+    }
+
+    try {
+      await prisma.$transaction([
+        prisma.session.create({
+          data: {
+            id: newSessionId,
+            userId: oldSession.session.userId,
+            workspaceId: oldSession.session.workspaceId,
+            expiresAt: new Date(oldSession.session.expiresAt),
+            ipAddress: oldSession.session.ipAddress,
+            userAgent: oldSession.session.userAgent,
+            createdAt: new Date(oldSession.session.createdAt),
+          },
+        }),
+        prisma.session.deleteMany({
+          where: { id: oldSessionId },
+        }),
+      ])
+    } catch (error) {
+      logger.warn({ err: error, oldSessionId, newSessionId }, "[Session] Failed to rotate DB session shadow")
+      return null
     }
 
     await redis.set(

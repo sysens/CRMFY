@@ -1,19 +1,18 @@
 import net from "node:net"
+import { fileTypeFromBuffer } from "file-type"
+import {
+  isAllowedDetectedUploadFileType,
+  MAX_UPLOAD_FILE_SIZE_BYTES,
+} from "@/lib/shared/upload-policy"
 import { logger } from "./logger"
 
-/**
- * Placeholder for virus scanning. 
- * In production, you would connect this to a ClamAV REST API or a similar service.
- */
 interface ScannerResult {
   safe?: boolean
   infected?: boolean
   error?: string
 }
 
-function canBypassAntivirusInCurrentEnv(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_UNSCANNED_UPLOADS === "1"
-}
+let hasLoggedStrictFallbackWarning = false
 
 async function scanWithClamd(buffer: Buffer, host: string, port: number): Promise<{ safe: boolean; error?: string }> {
   return new Promise((resolve, reject) => {
@@ -75,40 +74,25 @@ async function scanWithClamd(buffer: Buffer, host: string, port: number): Promis
 }
 
 export async function scanFile(buffer: Buffer, _filename: string): Promise<{ safe: boolean; error?: string }> {
-  // 1. Basic check: File size (CRM limit 20MB)
-  if (buffer.length > 20 * 1024 * 1024) {
-    return { safe: false, error: "Fayl hajmi juda katta (maksimum 20MB)" }
+  if (buffer.length > MAX_UPLOAD_FILE_SIZE_BYTES) {
+    return { safe: false, error: "Fayl hajmi juda katta (maksimum 10MB)" }
   }
 
-  if (buffer.length < 4) {
+  if (buffer.length < 16) {
     return { safe: false, error: "Fayl formati noto'g'ri" }
   }
 
-  // 2. Magic byte check for potentially dangerous files (basic implementation)
-  const isExecutable = buffer[0] === 0x4D && buffer[1] === 0x5A // MZ (Windows EXE)
-  const isElf = buffer[0] === 0x7F && buffer[1] === 0x45 && buffer[2] === 0x4C && buffer[3] === 0x46 // ELF (Linux)
-  
+  const isExecutable = buffer[0] === 0x4D && buffer[1] === 0x5A
+  const isElf = buffer[0] === 0x7F && buffer[1] === 0x45 && buffer[2] === 0x4C && buffer[3] === 0x46
   if (isExecutable || isElf) {
     return { safe: false, error: "Bunday turdagi fayllarni yuklash xavfsizlik nuqtai nazaridan taqiqlangan" }
   }
 
-  // 2.1 Basic MIME sniffing via magic bytes
-  const header = buffer.subarray(0, 16)
-  const isPdf = header.length >= 4 && header[0] === 0x25 && header[1] === 0x50 && header[2] === 0x44 && header[3] === 0x46 // %PDF
-  const isPng = header.length >= 8 && header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4E && header[3] === 0x47
-  const isJpeg = header.length >= 3 && header[0] === 0xFF && header[1] === 0xD8 && header[2] === 0xFF
-  const isGif = header.length >= 6 && header[0] === 0x47 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x38
-  const isWebp = header.length >= 12 && header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46 && header[8] === 0x57 && header[9] === 0x45 && header[10] === 0x42 && header[11] === 0x50
-  const isMp4 = header.length >= 12 && header[4] === 0x66 && header[5] === 0x74 && header[6] === 0x79 && header[7] === 0x70
-  const isMp3 = header.length >= 3 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33
-  const isWav = header.length >= 12 && header[0] === 0x52 && header[1] === 0x49 && header[2] === 0x46 && header[3] === 0x46 && header[8] === 0x57 && header[9] === 0x41 && header[10] === 0x56 && header[11] === 0x45
-  const isOgg = header.length >= 4 && header[0] === 0x4F && header[1] === 0x67 && header[2] === 0x67 && header[3] === 0x53
-
-  if (!(isPdf || isPng || isJpeg || isGif || isWebp || isMp4 || isMp3 || isWav || isOgg)) {
-    return { safe: false, error: "Fayl formati noto'g'ri yoki qo'llab-quvvatlanmaydi" }
+  const detectedFileType = await fileTypeFromBuffer(buffer)
+  if (!isAllowedDetectedUploadFileType(detectedFileType)) {
+    return { safe: false, error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }
   }
 
-  // 3. Integration point for ClamAV (if configured)
   const clamavUrl = process.env.CLAMAV_URL
   if (clamavUrl) {
     try {
@@ -146,11 +130,11 @@ export async function scanFile(buffer: Buffer, _filename: string): Promise<{ saf
     }
   }
 
-  if (!canBypassAntivirusInCurrentEnv()) {
-    return {
-      safe: false,
-      error: "Faylni yuklash uchun antivirus tekshiruvi majburiy. Iltimos, tizim administratoriga murojaat qiling.",
-    }
+  if (process.env.NODE_ENV === "production" && !hasLoggedStrictFallbackWarning) {
+    hasLoggedStrictFallbackWarning = true
+    logger.warn(
+      "CLAMAV_URL topilmadi. Uploadlar vaqtincha strict file-type tekshiruvi bilan qabul qilinmoqda"
+    )
   }
 
   return { safe: true }

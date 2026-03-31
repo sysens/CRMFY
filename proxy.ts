@@ -181,6 +181,7 @@ export async function proxy(request: NextRequest) {
   // Public paths (accessible without login)
   const isPublicPath = 
     pathname === '/' || 
+    pathname === '/healthz' ||
     pathname === '/login' || 
     pathname === '/register' ||
     pathname === '/privacy-policy' ||

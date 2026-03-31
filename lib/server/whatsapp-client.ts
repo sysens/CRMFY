@@ -37,6 +37,16 @@ const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 let cachedWaVersion: [number, number, number] | null = null
 let cachedWaVersionAt = 0
 
+function isTerminalWhatsAppDisconnect(statusCode: number | undefined): boolean {
+  return (
+    statusCode === DisconnectReason.loggedOut ||
+    statusCode === DisconnectReason.connectionReplaced ||
+    statusCode === DisconnectReason.multideviceMismatch ||
+    statusCode === DisconnectReason.badSession ||
+    statusCode === DisconnectReason.forbidden
+  )
+}
+
 async function getWhatsAppWebVersion(): Promise<[number, number, number] | undefined> {
   if (cachedWaVersion && Date.now() - cachedWaVersionAt < WA_VERSION_CACHE_TTL_MS) {
     return cachedWaVersion
@@ -122,16 +132,17 @@ export async function createWhatsAppClient(
     if (connection === "close") {
       const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
       const isReplaced = statusCode === DisconnectReason.connectionReplaced
-      const shouldReconnect =
-        statusCode !== DisconnectReason.loggedOut &&
-        statusCode !== 401 &&
-        statusCode !== 428 &&
-        !isReplaced
+      const shouldReconnect = !isTerminalWhatsAppDisconnect(statusCode)
 
       if (isReplaced) {
         logger.warn(
           { channelAccountId },
           "[whatsapp] sessiya boshqa qurilma/sessiya bilan almashtirildi (replaced). Telefonda Ulangan qurilmalarni tekshiring va kerak bo'lsa CRM ni qayta ulang."
+        )
+      } else if (statusCode === DisconnectReason.multideviceMismatch) {
+        logger.warn(
+          { channelAccountId },
+          "[whatsapp] multi-device mismatch aniqlandi, sessiyani qayta ulash kerak."
         )
       }
 

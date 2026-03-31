@@ -11,6 +11,7 @@ import { Download, Loader2, Plus, Printer, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { downloadFile, printFile } from '@/lib/client/file-actions'
+import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 import { useFileUpload } from '../hooks/useFileUpload'
 import {
@@ -246,7 +247,7 @@ export function CustomFieldInput({
           <div className="relative">
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
+              accept={UPLOAD_FILE_INPUT_ACCEPT}
               onChange={handleFileUpload}
               className="hidden"
               id={`file-${field.id}`}
