@@ -82,6 +82,7 @@ model ChannelAccount {
   user                 User?            @relation("UserChannelAccounts", fields: [userId], references: [id])
   workspace            Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversations        Conversation[]
+  members              ChannelAccountMember[]
   telegramSession      TelegramSession?
   whatsappSession      WhatsAppSession?
 
@@ -92,11 +93,28 @@ model ChannelAccount {
   @@unique([workspaceId, provider, externalId])
 }
 
+model ChannelAccountMember {
+  workspaceId     String
+  channelAccountId String
+  userId          String
+  linkedByUserId  String?
+  createdAt       DateTime       @default(now())
+  channelAccount  ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  linkedByUser    User?          @relation("ChannelAccountMemberLinkedBy", fields: [linkedByUserId], references: [id], onDelete: SetNull)
+  user            User           @relation("ChannelAccountMembers", fields: [userId], references: [id], onDelete: Cascade)
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, channelAccountId, userId])
+  @@index([workspaceId, channelAccountId])
+  @@index([workspaceId, userId])
+}
+
 model TelegramSession {
   id                 String         @id @default(cuid())
   workspaceId        String
   channelAccountId   String         @unique
   phone              String
+  phoneNormalized    String?
   apiId              String
   apiHash            String
   sessionString      String
@@ -114,6 +132,7 @@ model TelegramSession {
 
   @@index([workspaceId])
   @@index([phone])
+  @@unique([workspaceId, phoneNormalized])
   @@unique([workspaceId, channelAccountId])
 }
 

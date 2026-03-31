@@ -12,9 +12,12 @@ import { PDFParserService } from '@/lib/services/pdf/pdf-parser.service';
 import { rateLimit, getIP } from '@/lib/server/rate-limit';
 import { scanFile } from '@/lib/server/scanner';
 import { logger } from '@/lib/server/logger';
+import { readUploadedFileToBuffer } from '@/lib/server/upload/read-uploaded-file';
 import { RANDEVU_CONFIG } from '@/lib/services/randevu/constants';
 
 const MAX_FILE_SIZE = RANDEVU_CONFIG.MAX_FILE_SIZE;
+
+export const runtime = 'nodejs';
 
 export const POST = withAuth(async (req, auth) => {
   const ip = getIP(req);
@@ -47,8 +50,9 @@ export const POST = withAuth(async (req, auth) => {
       return NextResponse.json({ error: 'Fayl hajmi juda katta (max 10MB)' }, { status: 400 });
     }
 
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
+    const buffer = await readUploadedFileToBuffer(file, {
+      maxBytes: MAX_FILE_SIZE,
+    });
 
     const scan = await scanFile(buffer, file.name);
     if (!scan.safe) {

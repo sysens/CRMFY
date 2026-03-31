@@ -2,7 +2,12 @@ import { prisma } from "@/lib/server/db"
 import { encryptSecret } from "@/lib/server/crypto"
 import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
-import { findTelegramAccountByIdForUser } from "@/lib/server/telegram-accounts"
+import {
+  findTelegramAccountByIdForUser,
+  linkTelegramAccountToUser,
+  mergeTelegramChannelAccountDuplicates,
+  normalizeTelegramPhone,
+} from "@/lib/server/telegram-accounts"
 import {
   signInWithCode,
   getSessionString,
@@ -97,17 +102,28 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
     const user = await signInWithCode(client, telegramSession.phone, telegramSession.phoneCodeHash!, code)
 
     const finalSessionString = getSessionString(client)
+    const phoneNormalized = normalizeTelegramPhone(telegramSession.phone)
 
     await prisma.telegramSession.update({
       where: { channelAccountId },
       data: {
         sessionString: encryptTelegramSession(finalSessionString),
+        phoneNormalized: phoneNormalized || null,
         status: "connected",
         connectedUserId: user.id?.toString(),
         connectedUsername: user.username,
         connectedFirstName: user.firstName,
       },
     })
+
+    await mergeTelegramChannelAccountDuplicates({
+      workspaceId,
+      keepChannelAccountId: channelAccountId,
+      externalId: user.id?.toString(),
+      phoneNormalized: phoneNormalized || null,
+    })
+
+    await linkTelegramAccountToUser(workspaceId, userId, channelAccountId, userId)
 
     await prisma.channelAccount.update({
       where: { id: channelAccountId },

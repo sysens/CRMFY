@@ -5,13 +5,16 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { redis } from "@/lib/server/redis"
-import { findTelegramAccountForUser } from "@/lib/server/telegram-accounts"
+import { findTelegramAccountForUser, unlinkTelegramAccountFromUser } from "@/lib/server/telegram-accounts"
 import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
+import {
+  deleteRedisValue,
+  getRedisValue,
+  REDIS_KEY_PREFIX,
+  REDIS_SESSION_ID_PREFIX,
+  resetTelegramAuthState,
+} from "@/lib/server/telegram/auth/handlers/utils"
 import { Role } from "@/lib/shared/workspace-role"
-
-const REDIS_KEY_PREFIX = "tg_client:"
-const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
 
 interface ConnectedUserPayload {
   id: string
@@ -95,8 +98,8 @@ export async function GET(req: NextRequest) {
   if (account.status === "pending_code" || account.status === "pending_2fa") {
     const pendingTtlMs = 10 * 60 * 1000
     const pendingUpdatedAt = account.telegramSession?.updatedAt
-    const redisSession = await redis.get(`${REDIS_KEY_PREFIX}${account.id}`)
-    const redisSessionId = await redis.get(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+    const redisSession = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${account.id}`)
+    const redisSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
     const isStalePending =
       pendingUpdatedAt ? Date.now() - new Date(pendingUpdatedAt).getTime() > pendingTtlMs : false
@@ -114,8 +117,8 @@ export async function GET(req: NextRequest) {
         })
       }
 
-      await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
-      await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+      await deleteRedisValue(`${REDIS_KEY_PREFIX}${account.id}`)
+      await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
       account = {
         ...account,
@@ -247,25 +250,36 @@ export async function GET(req: NextRequest) {
           }
         }
       } else if (isAuthErrorMessage(message)) {
-        logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, removing account")
+        logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, disconnecting shared account")
 
-        await prisma.telegramSession.deleteMany({
-          where: { channelAccountId: account.id },
-        })
+        await disconnectTelegramClient(account.id, true).catch(() => {})
+        await resetTelegramAuthState(account.id)
 
-        await prisma.channelAccount.delete({
-          where: { id: account.id },
-        })
-
-        await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
-        await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
-
-        return NextResponse.json({
-          account: null,
-          telegramSession: null,
-          connectedUser: null,
-          isOnline: false,
-        })
+        connectedUser = null
+        isOnline = false
+        connectionError = "Telegram sessiyasi bekor bo'lgan. Qayta ulanish kerak."
+        telegramSessionPayload = account.telegramSession
+          ? {
+              phone: account.telegramSession.phone,
+              status: "disconnected",
+              connectedUsername: null,
+              connectedFirstName: null,
+              lastSyncAt: account.telegramSession.lastSyncAt,
+            }
+          : null
+        account = {
+          ...account,
+          status: "disconnected",
+          telegramSession: account.telegramSession
+            ? {
+                ...account.telegramSession,
+                status: "disconnected",
+                connectedUserId: null,
+                connectedUsername: null,
+                connectedFirstName: null,
+              }
+            : account.telegramSession,
+        }
       } else {
         logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
         if (!storedConnectedUser) {
@@ -308,18 +322,21 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Telegram akkaunt topilmadi" }, { status: 404 })
   }
 
-  await disconnectTelegramClient(account.id, true)
+  const unlinkResult = await unlinkTelegramAccountFromUser(auth.workspace.id, auth.user.id, account.id)
 
-  await redis.del(`${REDIS_KEY_PREFIX}${account.id}`)
-  await redis.del(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
+  if (unlinkResult.remainingMemberCount > 0) {
+    return NextResponse.json({ success: true, mode: "unlinked" })
+  }
 
-  await prisma.telegramSession.deleteMany({
-    where: { channelAccountId: account.id },
-  })
+  await disconnectTelegramClient(account.id, true).catch(() => {})
+  await resetTelegramAuthState(account.id)
 
-  await prisma.channelAccount.delete({
+  await prisma.channelAccount.update({
     where: { id: account.id },
+    data: {
+      userId: null,
+    },
   })
 
-  return NextResponse.json({ success: true })
+  return NextResponse.json({ success: true, mode: "deactivated" })
 }

@@ -14,6 +14,7 @@ import {
   saveIncomingMessage,
   getMediaInfo,
 } from "@/lib/server/services/telegram.service"
+import { getTelegramAccountDefaultOwnerUserId } from "@/lib/server/telegram-accounts"
 import { resolveTelegramWebhookAccount } from "@/lib/server/telegram/webhook-resolution"
 
 type JsonPrimitive = string | number | boolean | null
@@ -92,6 +93,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   }
 
   const workspaceId = account.workspaceId
+  const ownerUserId = await getTelegramAccountDefaultOwnerUserId(workspaceId, account.id)
 
   let idempotent: { id: string } | null = null
   try {
@@ -132,14 +134,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
       chatId,
       contactName,
       message.chat.username,
-      account.userId
+      ownerUserId
     )
 
     const { conversationId, messageId } = await saveIncomingMessage({
         workspaceId,
         accountId: account.id,
         chatId,
-        ownerId: account.userId,
+        ownerId: ownerUserId,
         contactId,
         message,
       })

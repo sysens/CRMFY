@@ -5,12 +5,15 @@ import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { scanFile } from "@/lib/server/scanner"
 import { logger } from "@/lib/server/logger"
 import { enqueuePdfProcessingJob, type PdfEntityType } from "@/lib/server/pdf-processing"
+import { readUploadedFileToBuffer } from "@/lib/server/upload/read-uploaded-file"
 import {
   isAllowedUploadExtension,
   isAllowedUploadMimeType,
   isDangerousUploadExtension,
   MAX_UPLOAD_FILE_SIZE_BYTES,
 } from "@/lib/shared/upload-policy"
+
+export const runtime = "nodejs"
 
 function isPdfEntityType(value: string): value is PdfEntityType {
   return value === "contact" || value === "deal" || value === "lead"
@@ -32,7 +35,9 @@ export const POST = withAuth(async (req, auth) => {
   }
 
   try {
+    const requestStartedAt = Date.now()
     const formData = await req.formData()
+    const formDataParsedAt = Date.now()
     const file = formData.get("file") as File | null
     const entityType = formData.get("entityType") as string | null
     const entityId = formData.get("entityId") as string | null
@@ -61,10 +66,26 @@ export const POST = withAuth(async (req, auth) => {
       return NextResponse.json({ error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }, { status: 400 })
     }
 
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
+    logger.info(
+      {
+        userId: auth.user.id,
+        workspaceId: auth.workspace?.id,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type,
+        formDataMs: formDataParsedAt - requestStartedAt,
+      },
+      "Upload request accepted",
+    )
+
+    const fileReadStartedAt = Date.now()
+    const buffer = await readUploadedFileToBuffer(file, {
+      maxBytes: MAX_UPLOAD_FILE_SIZE_BYTES,
+    })
+    const fileReadCompletedAt = Date.now()
 
     const scan = await scanFile(buffer, file.name)
+    const scanCompletedAt = Date.now()
     if (!scan.safe) {
       return NextResponse.json({ error: scan.error || "Faylda xavf aniqlandi" }, { status: 400 })
     }
@@ -75,6 +96,22 @@ export const POST = withAuth(async (req, auth) => {
 
     const filename = `uploads/${auth.workspace?.id || "public"}/${Date.now()}-${sanitizedName}`
     const url = await uploadFile(buffer, filename, file.type)
+    const uploadCompletedAt = Date.now()
+
+    logger.info(
+      {
+        userId: auth.user.id,
+        workspaceId: auth.workspace?.id,
+        fileName: file.name,
+        fileSize: file.size,
+        fileType: file.type,
+        fileReadMs: fileReadCompletedAt - fileReadStartedAt,
+        scanMs: scanCompletedAt - fileReadCompletedAt,
+        storageUploadMs: uploadCompletedAt - scanCompletedAt,
+        totalMs: uploadCompletedAt - requestStartedAt,
+      },
+      "Upload request completed",
+    )
 
     if (file.type === "application/pdf" && entityType && entityId && auth.workspace && isPdfEntityType(entityType)) {
       await enqueuePdfProcessingJob({
@@ -95,6 +132,12 @@ export const POST = withAuth(async (req, auth) => {
   } catch (error: unknown) {
     logger.error({ err: error }, "Upload error")
     const errorMessage = error instanceof Error ? error.message : "Upload failed"
+    if (errorMessage.startsWith("UPLOAD_FILE_READ_TIMEOUT:")) {
+      return NextResponse.json(
+        { error: "Faylni o'qish vaqti tugadi. Iltimos, qayta urinib ko'ring." },
+        { status: 408 }
+      )
+    }
     return NextResponse.json({ error: errorMessage }, { status: 500 })
   }
 })

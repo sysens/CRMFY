@@ -27,7 +27,21 @@ export async function GET(req: NextRequest) {
             {
               AND: [
                 { assignedUserId: null },
-                { channelAccount: { userId: auth.user.id } },
+                {
+                  channelAccount: {
+                    OR: [
+                      { userId: auth.user.id },
+                      {
+                        members: {
+                          some: {
+                            workspaceId: auth.workspace.id,
+                            userId: auth.user.id,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
               ],
             },
           ],

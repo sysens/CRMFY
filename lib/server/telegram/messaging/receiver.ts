@@ -19,6 +19,7 @@ import { getPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
 import { downloadProfilePhoto } from '../client/profile-photo'
+import { resolveTelegramAccountDefaultOwnerUserId } from '../../telegram-accounts'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
 import type { TelegramCredentials } from '../types'
@@ -163,14 +164,28 @@ export async function handleIncomingTelegramMessage(
     // Get channel account
     const account = await prisma.channelAccount.findUnique({
       where: { id: channelAccountId },
-      select: { id: true, workspaceId: true, userId: true, credentials: true },
+      select: {
+        id: true,
+        workspaceId: true,
+        userId: true,
+        credentials: true,
+        members: {
+          orderBy: {
+            createdAt: 'asc',
+          },
+          select: {
+            userId: true,
+          },
+          take: 2,
+        },
+      },
     })
 
     if (!account) {
       logger.warn({ channelAccountId }, 'Channel account not found for telegram message')
       return
     }
-    const accountUserId = account.userId ?? undefined
+    const accountUserId = resolveTelegramAccountDefaultOwnerUserId(account)
 
     // Parse credentials safely
     const credentials = parseTelegramCredentials(account.credentials)

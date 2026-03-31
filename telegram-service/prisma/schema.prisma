@@ -62,6 +62,7 @@ model TelegramSession {
   workspaceId         String
   channelAccountId    String         @unique
   phone               String
+  phoneNormalized     String?
   apiId               String
   apiHash             String
   phoneCodeHash       String?

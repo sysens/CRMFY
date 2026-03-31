@@ -4,7 +4,12 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
-import { findTelegramAccountForUser } from "@/lib/server/telegram-accounts"
+import {
+  findTelegramAccountForUser,
+  findWorkspaceTelegramAccountByPhone,
+  linkTelegramAccountToUser,
+  normalizeTelegramPhone,
+} from "@/lib/server/telegram-accounts"
 import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
 import {
   setRedisValue,
@@ -37,11 +42,42 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
 
   const apiId = process.env.TELEGRAM_API_ID ?? ""
   const apiHash = process.env.TELEGRAM_API_HASH ?? ""
+  const normalizedPhone = normalizeTelegramPhone(phone)
 
   try {
     if (!apiId || !apiHash) {
       throw new Error("Telegram API credentials not configured")
     }
+    const existing = await findTelegramAccountForUser(workspaceId, userId, {
+      claimLegacyForUserId: claimLegacyAccount ? userId : undefined,
+    })
+    const workspaceAccount = normalizedPhone
+      ? await findWorkspaceTelegramAccountByPhone(workspaceId, normalizedPhone)
+      : null
+
+    if (workspaceAccount && workspaceAccount.id !== existing?.id) {
+      if (workspaceAccount.status === "active" || workspaceAccount.status === "connected") {
+        await linkTelegramAccountToUser(workspaceId, userId, workspaceAccount.id, userId)
+
+        return {
+          success: true,
+          step: "connected",
+          channelAccountId: workspaceAccount.id,
+          message: "Mavjud Telegram akkaunti profilingizga ulandi.",
+        }
+      }
+
+      if (workspaceAccount.status === "pending_code" || workspaceAccount.status === "pending_2fa") {
+        return {
+          success: false,
+          error: "Bu Telegram akkaunti ayni paytda ulanish jarayonida. Avval mavjud ulanishni yakunlang.",
+          status: 409,
+        }
+      }
+    }
+
+    const accountToReuse = workspaceAccount ?? existing
+
     const client = await createTelegramClient({
       phone,
     })
@@ -49,18 +85,13 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
     const { phoneCodeHash, isCodeViaApp } = await sendPhoneCode(client, phone)
     const sessionString = getSessionString(client)
 
-    const existing = await findTelegramAccountForUser(workspaceId, userId, {
-      claimLegacyForUserId: claimLegacyAccount ? userId : undefined,
-    })
-
-    const account = existing
+    const account = accountToReuse
       ? await prisma.channelAccount.update({
-          where: { id: existing.id },
+          where: { id: accountToReuse.id },
           data: {
-            userId,
             name: name ?? "Telegram Account",
             status: "pending_code",
-            credentials: withPendingAuthSessionId(existing.credentials, client.sessionId),
+            credentials: withPendingAuthSessionId(accountToReuse.credentials, client.sessionId),
           },
         })
       : await prisma.channelAccount.create({
@@ -75,10 +106,13 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
           },
         })
 
+    await linkTelegramAccountToUser(workspaceId, userId, account.id, userId)
+
     await prisma.telegramSession.upsert({
       where: { channelAccountId: account.id },
       update: {
         phone,
+        phoneNormalized: normalizedPhone || null,
         apiId: encryptSecret(apiId),
         apiHash: encryptSecret(apiHash),
         phoneCodeHash,
@@ -89,6 +123,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
         workspaceId,
         channelAccountId: account.id,
         phone,
+        phoneNormalized: normalizedPhone || null,
         apiId: encryptSecret(apiId),
         apiHash: encryptSecret(apiHash),
         phoneCodeHash,

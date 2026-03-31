@@ -308,7 +308,21 @@ async function fetchConversations(
       {
         AND: [
           { assignedUserId: null },
-          { channelAccount: { userId: filters.userId } },
+          {
+            channelAccount: {
+              OR: [
+                { userId: filters.userId },
+                {
+                  members: {
+                    some: {
+                      workspaceId,
+                      userId: filters.userId,
+                    },
+                  },
+                },
+              ],
+            },
+          },
         ],
       },
     ]

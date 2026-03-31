@@ -269,7 +269,14 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
       setChannelAccountId(body.channelAccountId)
       setInfoMessage(typeof body.message === "string" ? body.message : null)
-      setStep("enter_code")
+      if (body.step === "connected") {
+        setSuppressRealtimeWarningUntil(Date.now() + 15000)
+        clearSessionNotification(`telegram-session-terminated:${body.channelAccountId}`)
+        setStep("connected")
+        await loadStatus()
+      } else {
+        setStep("enter_code")
+      }
     } catch (err) {
       setError(resolveErrorMessage(err, "Kod yuborishda xatolik"))
     } finally {

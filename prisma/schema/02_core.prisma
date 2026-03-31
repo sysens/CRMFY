@@ -15,6 +15,7 @@ model Workspace {
   automationActions      AutomationAction[]
   automationRules        AutomationRule[]
   channelAccounts        ChannelAccount[]
+  channelAccountMembers  ChannelAccountMember[]
   contacts               Contact[]
   contactIdentities      ContactIdentity[]
   conversations          Conversation[]
@@ -74,6 +75,8 @@ model User {
   createdAt           DateTime             @default(now())
   isAdmin             Boolean              @default(false)
   channelAccounts     ChannelAccount[]     @relation("UserChannelAccounts")
+  channelAccountMembers ChannelAccountMember[] @relation("ChannelAccountMembers")
+  linkedChannelAccountMembers ChannelAccountMember[] @relation("ChannelAccountMemberLinkedBy")
   ownedContacts       Contact[]            @relation("ContactOwner")
   assignedConvos      Conversation[]       @relation("ConversationAssignee")
   ownedDeals          Deal[]               @relation("DealOwner")
