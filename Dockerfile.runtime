@@ -59,7 +59,7 @@ RUN cd telegram-service && bun install --frozen-lockfile --production
 
 FROM oven/bun:1.3.9-alpine AS runtime
 
-RUN apk add --no-cache libc6-compat
+RUN apk add --no-cache nodejs npm libc6-compat
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -73,6 +73,7 @@ COPY --from=builder --chown=bun:bun /app/public ./public
 COPY --from=builder --chown=bun:bun /app/.next ./.next
 COPY --from=builder --chown=bun:bun /app/prisma ./prisma
 COPY --from=builder --chown=bun:bun /app/scripts/validate-runtime-env.ts ./scripts/validate-runtime-env.ts
+COPY --from=builder --chown=bun:bun /app/scripts/start-runtime.mjs ./scripts/start-runtime.mjs
 COPY --from=builder --chown=bun:bun /app/scripts/run-worker.ts ./scripts/run-worker.ts
 COPY --from=builder --chown=bun:bun /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-service.ts
 COPY --from=builder --chown=bun:bun /app/workers ./workers
@@ -93,4 +94,4 @@ USER bun
 
 EXPOSE 3000
 
-CMD ["bun", "run", "start:runtime"]
+CMD ["node", "scripts/start-runtime.mjs"]

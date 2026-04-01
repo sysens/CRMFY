@@ -18,9 +18,8 @@ services:
     pull_policy: if_not_present
     restart: unless-stopped
     command:
-      - bun
-      - run
-      - start:runtime
+      - node
+      - scripts/start-runtime.mjs
     env_file:
       - .env
     environment:
