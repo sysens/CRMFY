@@ -2,11 +2,11 @@ import Image from "next/image"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import ThemeToggle from "@/components/ThemeToggle"
+import HeroPreviewSwap from "@/components/landing/HeroPreviewSwap"
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion"
 import { AiFillInstagram, AiFillTikTok } from "react-icons/ai";
 import { SiFacebook, SiTelegram  } from "react-icons/si";
 import { IoLogoWhatsapp } from "react-icons/io";
-import { BiSolidDashboard } from "react-icons/bi";
 
 const valueCards = [
   {
@@ -235,29 +235,7 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              {[
-                { title: "Dashboard", src: "/dashboard.png", alt: "Dashboard preview" },
-                { title: "Bitimlar", src: "/deals.png", alt: "Deals preview" },
-                { title: "Kontaktlar", src: "/contacts.png", alt: "Contacts preview" },
-              ].map((preview) => (
-                <article key={preview.title} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-                  <div className="flex items-center gap-2 border-b border-border px-4 py-3 text-sm font-semibold">
-                    <BiSolidDashboard className="size-4 text-primary" />
-                    {preview.title}
-                  </div>
-                  <div className="relative aspect-[16/10] bg-muted/30">
-                    <Image
-                      src={preview.src}
-                      alt={preview.alt}
-                      fill
-                      className="object-cover p-2"
-                      sizes="(max-width: 1024px) 100vw, 40vw"
-                    />
-                  </div>
-                </article>
-              ))}
-            </div>
+            <HeroPreviewSwap />
 
           </div>
         </section>

@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import Script from 'next/script'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -53,11 +52,13 @@ export default async function RootLayout({
     <html lang="uz" suppressHydrationWarning>
       <head>
         {nonce ? (
-          <Script
-            id="webpack-nonce"
+          <script
             nonce={nonce}
-            strategy="beforeInteractive"
-          >{`window.__webpack_nonce__ = ${JSON.stringify(nonce)};`}</Script>
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{
+              __html: `window.__webpack_nonce__ = ${JSON.stringify(nonce)};`,
+            }}
+          />
         ) : null}
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased">
@@ -66,7 +67,7 @@ export default async function RootLayout({
           attribute="class"
           defaultTheme="system"
           enableSystem
-          disableTransitionOnChange
+          nonce={nonce}
         >
           <ErrorBoundary>
             <AppToasters />

@@ -2,6 +2,7 @@
 
 import React, {
   Children,
+  CSSProperties,
   cloneElement,
   forwardRef,
   isValidElement,
@@ -24,6 +25,8 @@ export interface CardSwapProps {
   onCardClick?: (idx: number) => void;
   skewAmount?: number;
   easing?: 'linear' | 'elastic';
+  containerClassName?: string;
+  containerStyle?: CSSProperties;
   children: ReactNode;
 }
 
@@ -78,6 +81,8 @@ const CardSwap: React.FC<CardSwapProps> = ({
   onCardClick,
   skewAmount = 6,
   easing = 'elastic',
+  containerClassName,
+  containerStyle,
   children
 }) => {
   const config = useMemo(
@@ -224,8 +229,8 @@ const CardSwap: React.FC<CardSwapProps> = ({
   return (
     <div
       ref={container}
-      className="absolute top-[calc(50%+70px)] right-0 -translate-y-1/2 transform translate-x-[5%] origin-center perspective-[900px] overflow-visible max-[768px]:translate-x-[25%] max-[768px]:scale-[0.75] max-[480px]:translate-x-[25%] max-[480px]:scale-[0.55]"
-      style={{ width, height }}
+      className={`absolute top-[calc(50%+70px)] right-0 -translate-y-1/2 transform translate-x-[5%] origin-center perspective-[900px] overflow-visible max-[768px]:translate-x-[25%] max-[768px]:scale-[0.75] max-[480px]:translate-x-[25%] max-[480px]:scale-[0.55] ${containerClassName ?? ''}`.trim()}
+      style={{ width, height, ...containerStyle }}
     >
       {rendered}
     </div>
