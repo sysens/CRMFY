@@ -1,3 +1,5 @@
+import { type StageType } from "@/lib/shared/prisma-enums"
+
 export interface PipelineRecord {
   id: string
   workspaceId: string
@@ -13,6 +15,8 @@ export interface StageRecord {
   name: string
   color: string | null
   order: number | null
+  stageType: StageType
+  maxInactiveDays: number
   createdAt: Date
   updatedAt: Date
 }
@@ -45,6 +49,20 @@ export interface StageCreateInput {
   name: string
   color?: string
   order: number
+  stageType?: StageType
+  maxInactiveDays?: number
+  creatorId: string
+  creatorName: string | null
+  workspaceName: string
+  pipelineName: string
+}
+
+export interface PipelineStageCreateInput {
+  name: string
+  color?: string
+  order: number
+  stageType?: StageType
+  maxInactiveDays?: number
   creatorId: string
   creatorName: string | null
   workspaceName: string

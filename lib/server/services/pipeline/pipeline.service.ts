@@ -2,8 +2,14 @@ import * as repo from "./pipeline.repository"
 import { PipelineFilters, PipelineCreateInput, PipelineUpdateInput, StageCreateInput } from "./pipeline.types"
 import { withCache, invalidateCache, invalidateWorkspaceCache, CACHE_TTL } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
+import { type StageType } from "@/lib/shared/prisma-enums"
 
-const DEFAULT_STAGES = [
+const DEFAULT_STAGES: ReadonlyArray<{
+  name: string
+  color: string
+  order: number
+  stageType: StageType
+}> = [
   { name: "New", color: "#3b82f6", order: 1, stageType: "normal" },
   { name: "Contacted", color: "#6366f1", order: 2, stageType: "normal" },
   { name: "Qualified", color: "#a855f7", order: 3, stageType: "normal" },

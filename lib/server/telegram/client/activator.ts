@@ -13,6 +13,33 @@ import { getMe } from './info'
 import { logger } from '../../logger'
 import type { TelegramUserInfo } from '../types'
 
+const ACTIVATION_IN_PROGRESS_ERROR = 'Activation already in progress'
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+async function waitForBackgroundActivation(channelAccountId: string): Promise<TelegramUserInfo | null> {
+  const retryDelaysMs = [250, 500, 1000]
+
+  for (const delayMs of retryDelaysMs) {
+    await sleep(delayMs)
+    try {
+      return await getMe(channelAccountId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('Client not found') || message.includes(ACTIVATION_IN_PROGRESS_ERROR)) {
+        continue
+      }
+      throw error
+    }
+  }
+
+  throw new TelegramAuthError(ACTIVATION_IN_PROGRESS_ERROR, { channelAccountId })
+}
+
 /**
  * Activate Telegram Client
  * 
@@ -55,6 +82,9 @@ export async function activateTelegramClient(
   const response = await responseWait.promise
 
   if (!response.success) {
+    if (response.error === ACTIVATION_IN_PROGRESS_ERROR) {
+      return await waitForBackgroundActivation(channelAccountId)
+    }
     logger.warn({ channelAccountId, requestId, response }, 'Telegram activate response returned success=false')
     throw new TelegramAuthError(
       response.error || 'Failed to activate client',

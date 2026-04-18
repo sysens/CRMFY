@@ -24,6 +24,14 @@ interface ConnectedUserPayload {
   phone?: string
 }
 
+interface TelegramSessionPayload {
+  phone: string | null
+  status: string
+  connectedUsername: string | null
+  connectedFirstName: string | null
+  lastSyncAt: Date | null
+}
+
 function buildConnectedUserFromSession(session: {
   connectedUserId?: string | null
   connectedUsername?: string | null
@@ -45,9 +53,55 @@ function isAuthErrorMessage(message: string): boolean {
   return (
     message.includes("AUTH_KEY_UNREGISTERED") ||
     message.includes("SESSION_REVOKED") ||
+    message.includes("Session not authorized") ||
     message.includes("USER_DEACTIVATED") ||
     message.includes("PHONE_NUMBER_INVALID")
   )
+}
+
+async function disconnectInvalidTelegramSession(
+  account: Awaited<ReturnType<typeof findTelegramAccountForUser>>,
+  message: string
+): Promise<{
+  account: NonNullable<Awaited<ReturnType<typeof findTelegramAccountForUser>>>
+  telegramSessionPayload: TelegramSessionPayload | null
+  connectionError: string
+}> {
+  const validAccount = account
+  if (!validAccount) {
+    throw new Error(`Telegram account required to disconnect invalid session: ${message}`)
+  }
+
+  logger.warn({ accountId: validAccount.id, error: message }, "Telegram auth invalid, disconnecting shared account")
+
+  await disconnectTelegramClient(validAccount.id, true).catch(() => {})
+  await resetTelegramAuthState(validAccount.id)
+
+  return {
+    account: {
+      ...validAccount,
+      status: "disconnected",
+      telegramSession: validAccount.telegramSession
+        ? {
+            ...validAccount.telegramSession,
+            status: "disconnected",
+            connectedUserId: null,
+            connectedUsername: null,
+            connectedFirstName: null,
+          }
+        : validAccount.telegramSession,
+    },
+    telegramSessionPayload: validAccount.telegramSession
+      ? {
+          phone: validAccount.telegramSession.phone,
+          status: "disconnected",
+          connectedUsername: null,
+          connectedFirstName: null,
+          lastSyncAt: validAccount.telegramSession.lastSyncAt,
+        }
+      : null,
+    connectionError: "Telegram sessiyasi bekor bo'lgan. Qayta ulanish kerak.",
+  }
 }
 
 function getConnectionErrorMessage(error: unknown): string {
@@ -133,7 +187,7 @@ export async function GET(req: NextRequest) {
   let connectedUser: ConnectedUserPayload | null = null
   let isOnline = false
   let connectionError: string | null = null
-  let telegramSessionPayload = account.telegramSession
+  let telegramSessionPayload: TelegramSessionPayload | null = account.telegramSession
     ? {
         phone: account.telegramSession.phone,
         status: account.telegramSession.status,
@@ -245,41 +299,38 @@ export async function GET(req: NextRequest) {
             { accountId: account.id, err: activationError },
             "Telegram activation/getMe failed after client not found",
           )
+          const activationMessage = activationError instanceof Error ? activationError.message : String(activationError)
+          if (isAuthErrorMessage(activationMessage)) {
+            const disconnected = await disconnectInvalidTelegramSession(account, activationMessage)
+            account = disconnected.account
+            connectedUser = null
+            isOnline = false
+            connectionError = disconnected.connectionError
+            telegramSessionPayload = disconnected.telegramSessionPayload
+            return NextResponse.json({
+              account: {
+                id: account.id,
+                name: account.name,
+                status: account.status,
+                createdAt: account.createdAt,
+              },
+              telegramSession: telegramSessionPayload,
+              connectedUser,
+              isOnline,
+              connectionError: connectionError ?? undefined,
+            })
+          }
           if (!storedConnectedUser) {
             connectionError = getConnectionErrorMessage(activationError)
           }
         }
       } else if (isAuthErrorMessage(message)) {
-        logger.warn({ accountId: account.id, error: message }, "Telegram auth invalid, disconnecting shared account")
-
-        await disconnectTelegramClient(account.id, true).catch(() => {})
-        await resetTelegramAuthState(account.id)
-
+        const disconnected = await disconnectInvalidTelegramSession(account, message)
+        account = disconnected.account
         connectedUser = null
         isOnline = false
-        connectionError = "Telegram sessiyasi bekor bo'lgan. Qayta ulanish kerak."
-        telegramSessionPayload = account.telegramSession
-          ? {
-              phone: account.telegramSession.phone,
-              status: "disconnected",
-              connectedUsername: null,
-              connectedFirstName: null,
-              lastSyncAt: account.telegramSession.lastSyncAt,
-            }
-          : null
-        account = {
-          ...account,
-          status: "disconnected",
-          telegramSession: account.telegramSession
-            ? {
-                ...account.telegramSession,
-                status: "disconnected",
-                connectedUserId: null,
-                connectedUsername: null,
-                connectedFirstName: null,
-              }
-            : account.telegramSession,
-        }
+        connectionError = disconnected.connectionError
+        telegramSessionPayload = disconnected.telegramSessionPayload
       } else {
         logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
         if (!storedConnectedUser) {

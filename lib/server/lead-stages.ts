@@ -22,12 +22,15 @@ interface LeadStageSummaryRow {
   name: string
   color: string
   order: number | null
+  stageType: StageType
 }
 
 interface LeadStageColorOrderRow {
   id: string
+  name: string
   color: string
   order: number | null
+  stageType: StageType
 }
 
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
@@ -37,6 +40,7 @@ const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
   { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 4 },
 ]
 const DEFAULT_LEAD_STAGE_IDS = new Set(DEFAULT_LEAD_STAGES.map((stage) => stage.id))
+const LEAD_STAGE_DB_ID_PREFIX = "__lead_stage__"
 
 const LEGACY_LEAD_STAGE_ALIASES: Readonly<Record<string, string>> = {
   QUALIFIED: "CONVERTED",
@@ -48,13 +52,32 @@ export function getDefaultLeadStages(): LeadStageItem[] {
 }
 
 function isDefaultLeadStageId(stageId: string): boolean {
-  return DEFAULT_LEAD_STAGE_IDS.has(stageId)
+  return DEFAULT_LEAD_STAGE_IDS.has(normalizeLeadStageId(stageId) ?? "")
+}
+
+function buildLeadStageDbId(workspaceId: string, stageId: string): string {
+  return `${LEAD_STAGE_DB_ID_PREFIX}:${workspaceId}:${stageId}`
+}
+
+function getLeadStageCandidateIds(workspaceId: string, stageId: string): readonly string[] {
+  return [stageId, buildLeadStageDbId(workspaceId, stageId)]
+}
+
+function isDefaultLeadStageRowId(workspaceId: string, rowId: string, stageId: string): boolean {
+  return getLeadStageCandidateIds(workspaceId, stageId).includes(rowId)
 }
 
 export function normalizeLeadStageId(stageId?: string | null): string | null {
   if (!stageId) return null
   const normalized = stageId.trim()
   if (!normalized) return null
+  if (DEFAULT_LEAD_STAGE_IDS.has(normalized)) {
+    return normalized
+  }
+  const prefixedMatch = normalized.match(/^__lead_stage__:[^:]+:(NEW|CONTACTED|CONVERTED|JUNK)$/)
+  if (prefixedMatch) {
+    return prefixedMatch[1]
+  }
   return LEGACY_LEAD_STAGE_ALIASES[normalized] ?? normalized
 }
 
@@ -104,20 +127,29 @@ async function ensureDefaultLeadStages(workspaceId: string, pipelineId: string):
     where: {
       workspaceId,
       pipelineId,
-      id: { in: DEFAULT_LEAD_STAGES.map((stage) => stage.id) },
+      id: {
+        in: DEFAULT_LEAD_STAGES.flatMap((stage) => [
+          ...getLeadStageCandidateIds(workspaceId, stage.id),
+        ]),
+      },
     },
     select: { id: true },
   })) as ExistingLeadStageIdRow[]
 
   const existingIds = new Set(existingStages.map((stage: ExistingLeadStageIdRow) => stage.id))
   for (const stage of DEFAULT_LEAD_STAGES) {
-    if (existingIds.has(stage.id)) {
+    const hasExistingStage = getLeadStageCandidateIds(workspaceId, stage.id).some((id) => existingIds.has(id))
+    if (hasExistingStage) {
       continue
     }
 
-    await prisma.stage.create({
-      data: {
-        id: stage.id,
+    await prisma.stage.upsert({
+      where: { id: buildLeadStageDbId(workspaceId, stage.id) },
+      update: {
+        deletedAt: null,
+      },
+      create: {
+        id: buildLeadStageDbId(workspaceId, stage.id),
         workspaceId,
         pipelineId,
         name: stage.name,
@@ -142,17 +174,41 @@ export async function listLeadStages(workspaceId: string): Promise<LeadStageItem
       name: true,
       color: true,
       order: true,
+      stageType: true,
     },
     orderBy: { order: "asc" },
   })) as LeadStageSummaryRow[]
 
-  return stages.map((stage: LeadStageSummaryRow, index: number) => ({
-    id: stage.id,
-    name: stage.name,
-    color: stage.color,
-    order: stage.order ?? 100 + index,
-    isCustom: !isDefaultLeadStageId(stage.id),
-  }))
+  const items: LeadStageItem[] = []
+  const includedDefaultStageIds = new Set<string>()
+
+  for (const [index, stage] of stages.entries()) {
+    const normalizedId = normalizeLeadStageId(stage.id)
+    if (normalizedId && DEFAULT_LEAD_STAGE_IDS.has(normalizedId)) {
+      if (includedDefaultStageIds.has(normalizedId)) {
+        continue
+      }
+      includedDefaultStageIds.add(normalizedId)
+      items.push({
+        id: normalizedId,
+        name: stage.name,
+        color: stage.color,
+        order: stage.order ?? 100 + index,
+        isCustom: false,
+      })
+      continue
+    }
+
+    items.push({
+      id: stage.id,
+      name: stage.name,
+      color: stage.color,
+      order: stage.order ?? 100 + index,
+      isCustom: true,
+    })
+  }
+
+  return items
 }
 
 export async function isValidLeadStage(workspaceId: string, stageId: string): Promise<boolean> {
@@ -233,6 +289,7 @@ export async function createLeadStage(params: {
       name: true,
       color: true,
       order: true,
+      stageType: true,
     },
   })) as LeadStageSummaryRow
   const createdOrder = created.order ?? (maxOrder._max.order ?? 99) + 1
@@ -257,18 +314,25 @@ export async function updateLeadStage(params: {
     throw new Error("lead_stage_name_required")
   }
   const pipelineId = await ensureLeadStagePipeline(params.workspaceId)
+  const normalizedStageId = normalizeLeadStageId(params.stageId)
+  const stageIdCandidates =
+    normalizedStageId && DEFAULT_LEAD_STAGE_IDS.has(normalizedStageId)
+      ? getLeadStageCandidateIds(params.workspaceId, normalizedStageId)
+      : [params.stageId]
 
   const existingStage = (await prisma.stage.findFirst({
     where: {
-      id: params.stageId,
+      id: { in: [...stageIdCandidates] },
       workspaceId: params.workspaceId,
       deletedAt: null,
       pipelineId,
     },
     select: {
       id: true,
+      name: true,
       color: true,
       order: true,
+      stageType: true,
     },
   })) as LeadStageColorOrderRow | null
 
@@ -279,7 +343,7 @@ export async function updateLeadStage(params: {
   const duplicate = await prisma.stage.findFirst({
     where: {
       workspaceId: params.workspaceId,
-      id: { not: params.stageId },
+      id: { not: existingStage.id },
       deletedAt: null,
       pipelineId,
       name: {
@@ -295,7 +359,7 @@ export async function updateLeadStage(params: {
   }
 
   const updated = (await prisma.stage.update({
-    where: { id: params.stageId },
+    where: { id: existingStage.id },
     data: {
       name,
       color: params.color ?? existingStage.color,
@@ -305,14 +369,20 @@ export async function updateLeadStage(params: {
       name: true,
       color: true,
       order: true,
+      stageType: true,
     },
   })) as LeadStageSummaryRow
   const updatedOrder = updated.order ?? existingStage.order ?? 100
+  const responseId = normalizedStageId && isDefaultLeadStageRowId(params.workspaceId, updated.id, normalizedStageId)
+    ? normalizedStageId
+    : updated.id
 
   return {
-    ...updated,
+    id: responseId,
+    name: updated.name,
+    color: updated.color,
     order: updatedOrder,
-    isCustom: !isDefaultLeadStageId(updated.id),
+    isCustom: !isDefaultLeadStageId(responseId),
   }
 }
 

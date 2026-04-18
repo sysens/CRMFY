@@ -2,6 +2,7 @@ import { prisma } from "@/lib/server/db"
 import {
   PipelineFilters,
   PipelineCreateInput,
+  PipelineStageCreateInput,
   PipelineUpdateMutationData,
   StageCreateInput,
 } from "./pipeline.types"
@@ -50,7 +51,7 @@ export async function createPipeline(data: PipelineCreateInput) {
 
 export async function createPipelineWithStages(
   data: PipelineCreateInput, 
-  stages: Omit<StageCreateInput, "workspaceId" | "pipelineId">[]
+  stages: PipelineStageCreateInput[]
 ) {
   const DEFAULT_COLORS = ["#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899"]
   
@@ -63,7 +64,8 @@ export async function createPipelineWithStages(
           name: s.name,
           color: s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length],
           order: s.order ?? i + 1,
-          workspaceId: data.workspaceId,
+          stageType: s.stageType,
+          maxInactiveDays: s.maxInactiveDays ?? 3,
           creatorId: s.creatorId,
           creatorName: s.creatorName,
           workspaceName: s.workspaceName,
@@ -106,6 +108,8 @@ export async function createStage(data: StageCreateInput) {
       name: data.name,
       color: data.color || DEFAULT_COLOR,
       order: data.order,
+      stageType: data.stageType,
+      maxInactiveDays: data.maxInactiveDays ?? 3,
       creatorId: data.creatorId,
       creatorName: data.creatorName,
       workspaceName: data.workspaceName,
@@ -120,6 +124,7 @@ export async function createManyStages(stages: StageCreateInput[]) {
   const stagesWithColors = stages.map((s, i) => ({
     ...s,
     color: s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length],
+    maxInactiveDays: s.maxInactiveDays ?? 3,
   }))
   
   return prisma.stage.createMany({ data: stagesWithColors })
