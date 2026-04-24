@@ -6,6 +6,14 @@ export interface RequestContext {
   userAgent: string
 }
 
+function normalizeRequestContextIp(ipAddress: string): string {
+  if (ipAddress === "local-dev") {
+    return "unknown"
+  }
+
+  return ipAddress
+}
+
 function normalizeUserAgent(userAgent: string): string {
   return userAgent.trim().toLowerCase().split(" ")[0]?.split("/")[0] || userAgent.trim().toLowerCase()
 }
@@ -29,7 +37,7 @@ function normalizeIpPrefix(ipAddress: string): string | null {
 }
 
 export function extractRequestContext(req?: Pick<NextRequest, "headers"> | Request | null): RequestContext {
-  const ipAddress = req ? getIP(req) : "unknown"
+  const ipAddress = req ? normalizeRequestContextIp(getIP(req)) : "unknown"
   const userAgent = req?.headers.get("user-agent") || "unknown"
 
   return {

@@ -172,7 +172,7 @@ export async function checkRateLimit(
     if (count >= maxRequests) {
       const retryAfter = Math.ceil((windowEnd - now) / 1000)
       
-      logger.debug({
+      logger.debug?.({
         identifier,
         count,
         maxRequests,
@@ -272,7 +272,7 @@ export async function checkRateLimitSliding(
       
       const retryAfter = Math.ceil((oldestTimestamp + windowMs - now) / 1000)
 
-      logger.debug({
+      logger.debug?.({
         identifier,
         count,
         maxRequests,
@@ -371,7 +371,7 @@ export const authRateLimiter = createRateLimiter({
   onError: getDefaultRateLimitOnError(),
 })
 
-logger.debug("Rate limiters initialized")
+logger.debug?.("Rate limiters initialized")
 
 // ✅ Helper function to get IP address from request
 interface HeaderAccessor {
