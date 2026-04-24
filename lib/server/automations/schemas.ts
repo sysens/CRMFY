@@ -25,11 +25,23 @@ export const timeBasedTriggerSchema = z.object({
   afterMinutes: z.number().int().positive(),
 })
 
+export const leadStatusChangedTriggerSchema = z.object({
+  fromStatus: z.string().optional(),
+  toStatus: z.string().min(1),
+})
+
+export const dealValueChangedTriggerSchema = z.object({
+  pipelineId: z.string().min(1).optional(),
+  minValueCents: z.number().int().min(0).optional(),
+})
+
 export const triggerConfigSchemas: Record<TriggerType, z.ZodTypeAny> = {
   stage_entry: stageEntryTriggerSchema,
   lead_created: leadCreatedTriggerSchema,
   message_received: messageReceivedTriggerSchema,
   time_based: timeBasedTriggerSchema,
+  lead_status_changed: leadStatusChangedTriggerSchema,
+  deal_value_changed: dealValueChangedTriggerSchema,
 }
 
 // ============ ACTION SCHEMAS ============
@@ -50,6 +62,12 @@ export const removeTagActionSchema = z.object({
 
 export const assignUserActionSchema = z.object({
   userId: z.string().min(1),
+})
+
+export const assignRoundRobinOnlineActionSchema = z.object({
+  roleName: z.string().trim().min(1).default("Operator"),
+  orgUnitId: z.string().min(1).optional(),
+  requireOnline: z.boolean().default(true),
 })
 
 export const changeFieldActionSchema = z.object({
@@ -112,17 +130,36 @@ export const sendAdEventActionSchema = z.object({
   platform: z.enum(["facebook", "google", "tiktok"]).default("facebook"),
 })
 
+export const sendSmsActionSchema = z.object({
+  phone: z.string().min(1),
+  body: z.string().min(1),
+})
+
+export const sendNotificationActionSchema = z.object({
+  title: z.string().min(1),
+  message: z.string().min(1),
+  recipientId: z.string().min(1).optional(),
+})
+
+export const waitDelayActionSchema = z.object({
+  delayMinutes: z.number().int().positive(),
+})
+
 export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
   create_task: createTaskActionSchema,
   add_tag: addTagActionSchema,
   remove_tag: removeTagActionSchema,
   assign_user: assignUserActionSchema,
+  assign_round_robin_online: assignRoundRobinOnlineActionSchema,
   change_field: changeFieldActionSchema,
   complete_task: completeTaskActionSchema,
   send_email: sendEmailActionSchema,
   send_webhook: sendWebhookActionSchema,
   send_message: sendMessageActionSchema,
   send_ad_event: sendAdEventActionSchema,
+  send_sms: sendSmsActionSchema,
+  send_notification: sendNotificationActionSchema,
+  wait_delay: waitDelayActionSchema,
 }
 
 // ============ TYPES ============
@@ -136,9 +173,15 @@ export type CreateTaskActionConfig = z.infer<typeof createTaskActionSchema>
 export type AddTagActionConfig = z.infer<typeof addTagActionSchema>
 export type RemoveTagActionConfig = z.infer<typeof removeTagActionSchema>
 export type AssignUserActionConfig = z.infer<typeof assignUserActionSchema>
+export type AssignRoundRobinOnlineActionConfig = z.infer<typeof assignRoundRobinOnlineActionSchema>
 export type ChangeFieldActionConfig = z.infer<typeof changeFieldActionSchema>
 export type CompleteTaskActionConfig = z.infer<typeof completeTaskActionSchema>
 export type SendEmailActionConfig = z.infer<typeof sendEmailActionSchema>
 export type SendWebhookActionConfig = z.infer<typeof sendWebhookActionSchema>
 export type SendMessageActionConfig = z.infer<typeof sendMessageActionSchema>
 export type SendAdEventActionConfig = z.infer<typeof sendAdEventActionSchema>
+export type SendSmsActionConfig = z.infer<typeof sendSmsActionSchema>
+export type SendNotificationActionConfig = z.infer<typeof sendNotificationActionSchema>
+export type WaitDelayActionConfig = z.infer<typeof waitDelayActionSchema>
+export type LeadStatusChangedTriggerConfig = z.infer<typeof leadStatusChangedTriggerSchema>
+export type DealValueChangedTriggerConfig = z.infer<typeof dealValueChangedTriggerSchema>

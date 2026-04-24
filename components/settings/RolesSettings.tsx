@@ -78,7 +78,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   leads: 'Lidlar',
   lead_stages: 'Lid bosqichlari',
   applications: 'Arizalar',
-  contacts: 'Kontaktlar',
+  contacts: 'Mijozlar',
   stages: 'Bosqichlar (eski)',
   tasks: 'Vazifalar',
   inbox: 'Xabarlar',
@@ -98,6 +98,10 @@ const ACTION_LABELS: Record<string, string> = {
   edit: 'Tahrirlash',
   delete: "O'chirish",
   export: 'Export',
+  view_all: "Barchasini ko'rish",
+  create_all: 'Barchasida yaratish',
+  edit_all: 'Barchasini tahrirlash',
+  delete_all: "Barchasini o'chirish",
 }
 
 export default function RolesSettings() {
@@ -585,8 +589,8 @@ export default function RolesSettings() {
           }
         }}
       >
-        <DialogContent className="max-h-[88vh] max-w-4xl overflow-hidden rounded-xl border-border/80 p-0">
-          <DialogHeader className="border-b border-border/70 px-6 py-5">
+        <DialogContent className="!flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-xl border-border/80 p-0">
+          <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-5">
             <DialogTitle className="text-xl">
               {editingRole ? 'Rolni tahrirlash' : 'Yangi rol'}
             </DialogTitle>
@@ -595,7 +599,7 @@ export default function RolesSettings() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
               <TabsList className="grid w-full max-w-md grid-cols-2 rounded-2xl">
                 <TabsTrigger value="details">Asosiy</TabsTrigger>
@@ -674,7 +678,7 @@ export default function RolesSettings() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <div className="overflow-hidden rounded-2xl border border-border/70">
+                    <div className="overflow-x-auto rounded-2xl border border-border/70">
                       <Table>
                         <TableHeader>
                           <TableRow className="bg-muted/30">
@@ -713,7 +717,7 @@ export default function RolesSettings() {
             </Tabs>
           </div>
 
-          <DialogFooter className="border-t border-border/70 px-6 py-4">
+          <DialogFooter className="shrink-0 border-t border-border/70 px-6 py-4">
             <Button
               variant="outline"
               className="rounded-2xl"

@@ -25,6 +25,7 @@ export function cachedToAuthContext(cached: CachedSession): AuthContext {
           id: cached.workspace.id,
           name: cached.workspace.name,
           hasBranches: cached.workspace.hasBranches,
+          structureMode: cached.workspace.structureMode,
           autoAssignLeads: cached.workspace.autoAssignLeads ?? false,
           createdAt: new Date(cached.workspace.createdAt),
         }
@@ -35,6 +36,8 @@ export function cachedToAuthContext(cached: CachedSession): AuthContext {
           userId: cached.membership.userId,
           role: cached.membership.role as WorkspaceRole,
           branchId: cached.membership.branchId,
+          departmentId: cached.membership.departmentId,
+          orgUnitId: cached.membership.orgUnitId ?? null,
           customRoleId: cached.membership.customRoleId ?? null,
           customRoleName: cached.membership.customRoleName?.trim() || null,
         }

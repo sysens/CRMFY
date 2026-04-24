@@ -26,6 +26,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { escapeCsvCell } from "@/lib/shared/csv"
+import { RoiMetrics } from "@/components/analytics/RoiMetrics"
+import { CallAnalytics } from "@/components/analytics/CallAnalytics"
+import { SalesFunnel } from "@/components/analytics/SalesFunnel"
 
 interface RoiDataItem {
   source: string
@@ -398,6 +401,15 @@ export default function AnalyticsPage() {
         </CardContent>
       </Card>
 
+      {/* ROI/ROAS/CAC Metrics */}
+      <RoiMetrics />
+
+      {/* Call Analytics & Sales Funnel */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <CallAnalytics />
+        <SalesFunnel />
+      </div>
+
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
@@ -412,7 +424,7 @@ export default function AnalyticsPage() {
                 ROI ma&apos;lumoti yuklanmadi.
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                 <BarChart data={roiData}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="source" />
@@ -444,7 +456,7 @@ export default function AnalyticsPage() {
                 Bosqich statistikasi yuklanmadi.
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                   <LineChart data={velocityData?.stageStats ?? EMPTY_STAGE_STATS}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="stageName" />
@@ -481,7 +493,7 @@ export default function AnalyticsPage() {
             ) : leadSourceData.length === 0 ? (
               <div className="text-sm text-muted-foreground">Lead manbalari bo'yicha ma'lumot yo'q</div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                 <PieChart>
                   <Pie
                     data={leadSourceData}

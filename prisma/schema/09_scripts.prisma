@@ -1,0 +1,38 @@
+// ============================================
+// SALES SCRIPTS - Interactive sales guides
+// prisma/schema/09_scripts.prisma
+// ============================================
+
+model SalesScript {
+  id          String       @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  nodes       ScriptNode[]
+
+  @@index([workspaceId])
+  @@index([workspaceId, isActive])
+}
+
+model ScriptNode {
+  id          String   @id @default(cuid())
+  scriptId    String
+  parentId    String?
+  type        String   // "question", "instruction", "objection_handler", "close"
+  title       String
+  content     String   @db.Text
+  order       Int      @default(0)
+  options     Json?    // [{label: string, nextNodeId: string}]
+  tags        String[] @default([])
+  createdAt   DateTime @default(now())
+
+  script      SalesScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+
+  @@index([scriptId])
+  @@index([scriptId, parentId])
+}

@@ -7,11 +7,13 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from 'sonner'
 import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { playNotificationSound, showBrowserNotification } from '@/lib/client/sound-manager'
 
 import type { Message, Conversation, OutgoingAttachmentPayload } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
 import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea, SmsBroadcastModal } from '@/components/inbox'
 import type { MessageAttachmentDraft } from '@/components/inbox/ChatArea'
+import { ScriptPlayer } from '@/components/inbox/ScriptPlayer'
 import {
   useInboxConversations,
   useInboxMessages,
@@ -102,6 +104,7 @@ export function InboxPage() {
   const [showInfo, setShowInfo] = useState(false)
   const [manualRefreshing, setManualRefreshing] = useState(false)
   const [showSmsModal, setShowSmsModal] = useState(false)
+  const [showScripts, setShowScripts] = useState(false)
   const [userStatusMap, setUserStatusMap] = useState<
     Record<string, { isOnline: boolean; lastSeenAt?: string }>
   >({})
@@ -333,6 +336,26 @@ export function InboxPage() {
       }
 
       if (isIncoming) {
+        const conversationTitle =
+          previousConversation?.contact?.name ||
+          previousConversation?.deal?.title ||
+          previousConversation?.externalChatId ||
+          'Yangi xabar'
+        const notificationBody = event.message?.text?.trim() || 'Yangi xabar'
+
+        playNotificationSound(event.conversationId)
+        if (typeof document !== 'undefined' && document.hidden) {
+          showBrowserNotification(
+            conversationTitle,
+            notificationBody,
+            () => {
+              selectedIdRef.current = event.conversationId
+              setSelectedId(event.conversationId)
+            },
+            event.conversationId
+          )
+        }
+
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
         void globalMutate(INBOX_UNREAD_KEY)
         return
@@ -782,6 +805,8 @@ export function InboxPage() {
                     void loadOlderMessages()
                   }}
                   onToggleInfo={() => setShowInfo(!showInfo)}
+                  showScripts={showScripts}
+                  onToggleScripts={() => setShowScripts(!showScripts)}
                   onLinkClick={() => setShowLinkModal(true)}
                   onCreateLead={() => setShowCreateLeadModal(true)}
                   onDelete={() => selectedId && handleConversationAction(selectedId, 'delete')}
@@ -799,6 +824,13 @@ export function InboxPage() {
                   onRemoveAttachment={handleRemoveAttachment}
                 />
               </div>
+
+              {/* Sales Script Player panel */}
+              {showScripts && (
+                <div className="hidden w-[280px] shrink-0 lg:block">
+                  <ScriptPlayer onClose={() => setShowScripts(false)} />
+                </div>
+              )}
             </div>
           </div>
         </div>

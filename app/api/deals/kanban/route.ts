@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { forbidden } from "@/lib/server/responses"
+import { badRequest, forbidden, notFound } from "@/lib/server/responses"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { stageService } from "@/lib/server/services/stage/stage.service"
 import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
+import { ensurePipelineScope, ensureStageScope } from "@/lib/server/pipeline-scope"
 
 export const dynamic = "force-dynamic"
 
@@ -82,6 +83,28 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const showClosedParam = searchParams.get("showClosed")
   const showClosed =
     showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
+
+  if (pipelineId) {
+    const pipelineScope = await ensurePipelineScope(auth, auth.workspace.id, pipelineId)
+    if (pipelineScope.failure) {
+      return pipelineScope.failure.status === 404
+        ? notFound(pipelineScope.failure.error)
+        : forbidden(pipelineScope.failure.error)
+    }
+  }
+
+  if (stageId) {
+    const stageScope = await ensureStageScope(auth, auth.workspace.id, stageId)
+    if (stageScope.failure) {
+      return stageScope.failure.status === 404
+        ? notFound(stageScope.failure.error)
+        : forbidden(stageScope.failure.error)
+    }
+    if (pipelineId && stageScope.value.pipelineId !== pipelineId) {
+      return badRequest("Stage tanlangan pipeline ichida emas")
+    }
+  }
+
   const hasDateWindow = Boolean(period && period !== "all")
   const effectiveLimit = hasDateWindow ? Math.max(limit, 1000) : limit
   const periodBoundaries =

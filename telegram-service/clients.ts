@@ -8,6 +8,7 @@ import { logger } from './utils/logger'
 import { safeRedisPublish, telegramChannels, withTelegramPrefix } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
 import { getTelegramClientOptions, isTelegramWssEnabled } from './utils/client-options'
+import { logTelegramUpdateLoopTimeout } from './utils/log-throttle'
 import {
   activeClients,
   healthCheckIntervals,
@@ -133,7 +134,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
       // TIMEOUT (ping javob bermasa) va boshqa update xatolarini ushlab, process o'chmasin; kutubxona reconnect qiladi
       client._errorHandler = async (err: Error) => {
         if (err?.message === 'TIMEOUT') {
-          logger.warn(`Telegram update loop TIMEOUT (ping) for ${channel.id}, client will reconnect`)
+          logTelegramUpdateLoopTimeout(channel.id)
         } else {
           logger.error(`Telegram client update error for ${channel.id}:`, err)
         }

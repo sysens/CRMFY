@@ -3,14 +3,14 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@/lib/shared/prisma-enums"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "view"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "view"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
@@ -39,7 +39,7 @@ export async function DELETE(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)

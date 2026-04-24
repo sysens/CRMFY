@@ -25,11 +25,9 @@ vi.mock("next/navigation", () => ({
   })),
 }))
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-  },
+vi.mock("@/lib/client/session-notifications", () => ({
+  clearSessionNotification: vi.fn(),
+  showSessionNotification: vi.fn(),
 }))
 
 vi.mock("../hooks/useCsrfToken", () => ({

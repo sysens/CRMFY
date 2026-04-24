@@ -54,6 +54,8 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const describedBy = props["aria-describedby"]
+
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -64,6 +66,7 @@ function DialogContent({
           className
         )}
         {...props}
+        aria-describedby={describedBy}
       >
         {children}
         {showCloseButton && (

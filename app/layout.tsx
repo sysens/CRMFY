@@ -49,18 +49,7 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') ?? undefined
 
   return (
-    <html lang="uz" suppressHydrationWarning>
-      <head>
-        {nonce ? (
-          <script
-            nonce={nonce}
-            suppressHydrationWarning
-            dangerouslySetInnerHTML={{
-              __html: `window.__webpack_nonce__ = ${JSON.stringify(nonce)};`,
-            }}
-          />
-        ) : null}
-      </head>
+    <html lang="uz" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased">
         <NewRelicBrowserAgent />
         <ThemeProvider

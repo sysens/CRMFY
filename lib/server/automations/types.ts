@@ -1,6 +1,8 @@
 import type { AppEvent } from "../events"
 import type { JsonValue } from "@/lib/shared/json"
 
+export const DELAYED_AUTOMATION_QUEUE = "automation-delay-actions"
+
 export interface DealContext {
   id: string
   workspaceId: string
@@ -37,11 +39,19 @@ export interface TimeBasedContext {
   event: AppEvent
 }
 
+export interface DelayedResumeContext {
+  workspaceId: string
+  dealId: string
+  stageId: string
+  event: AppEvent
+}
+
 export type AutomationContext =
   | { ctx: StageEntryContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: LeadCreatedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: MessageReceivedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: TimeBasedContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: DelayedResumeContext; rule: AutomationRuleRecord; deal: DealContext }
 
 export interface AutomationRuleRecord {
   id: string
@@ -59,5 +69,17 @@ export interface TimeBasedAutomationJob {
   ruleId: string
   stageId: string
   afterMinutes: number
+  [key: string]: string | number
+}
+
+export interface DelayedAutomationJob {
+  workspaceId: string
+  dealId: string
+  ruleId: string
+  expectedStageId: string
+  resumeFromIndex: number
+  scheduledByActionId: string
+  delayMinutes: number
+  idempotencyKey: string
   [key: string]: string | number
 }

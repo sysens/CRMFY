@@ -4,6 +4,7 @@ import { prisma } from "./db"
 import {
   ensureCustomRole as ensureCustomRoleCore,
   ensureWorkspaceAdminRole as ensureWorkspaceAdminRoleCore,
+  ensureWorkspaceDefaultRoles as ensureWorkspaceDefaultRolesCore,
   findCustomRoleByName as findCustomRoleByNameCore,
   type CustomRoleDbClient,
 } from "./custom-roles-core"
@@ -38,4 +39,11 @@ export async function ensureWorkspaceAdminRole(
   db: DbClient = prisma
 ) {
   return ensureWorkspaceAdminRoleCore(workspaceId, db as CustomRoleDbClient)
+}
+
+export async function ensureWorkspaceDefaultRoles(
+  workspaceId: string,
+  db: DbClient = prisma
+) {
+  return ensureWorkspaceDefaultRolesCore(workspaceId, db as CustomRoleDbClient)
 }

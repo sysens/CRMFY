@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
+import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { toast } from 'sonner'
@@ -54,6 +55,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     phone: '',
     email: '',
     leadSourceId: '',
+    ownerId: '',
     status: 'NEW',
   })
   const [isSaving, setIsSaving] = useState(false)
@@ -99,6 +101,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     Boolean(formData.phone.trim()) ||
     Boolean(formData.email.trim()) ||
     Boolean(formData.leadSourceId) ||
+    Boolean(formData.ownerId) ||
     Boolean(newStageName.trim()) ||
     Boolean(universityId || facultyId || programDegree || programId) ||
     (serviceTypeId ? serviceTypeId !== defaultServiceTypeId : false) ||
@@ -281,6 +284,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
         facultyId: isUniversityServiceType ? facultyId || null : null,
         programId: isUniversityServiceType ? programId || null : null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
+        ownerId: formData.ownerId.trim() ? formData.ownerId : (null as string | null),
         status: formData.status,
         customFields: buildCustomFieldPayload(customFieldValues),
       }
@@ -304,19 +308,20 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="z-[60] max-h-[90vh] max-w-2xl overflow-hidden rounded-xl border-border/80 bg-card p-0 shadow-xl"
+        className="z-[60] !flex max-h-[90vh] max-w-2xl flex-col overflow-hidden rounded-xl border-border/80 bg-card p-0 shadow-xl"
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           void attemptClose()
         }}
       >
-        <div className="flex items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
+        <div className="flex shrink-0 items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
           <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
           <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full hover:bg-muted">
             <X size={20} />
           </Button>
         </div>
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] p-6">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
           <div className="space-y-1">
             <label className="text-xs font-bold text-muted-foreground uppercase">Sarlavha (Zarur)</label>
             <Input 
@@ -392,6 +397,15 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-muted-foreground uppercase">Mas'ul xodim</label>
+              <MemberPicker
+                value={formData.ownerId ? { id: formData.ownerId, name: null } : null}
+                onChange={(member) => setFormData((prev) => ({ ...prev, ownerId: member?.id || '' }))}
+                placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
+                roleNames={['Operator']}
+              />
             </div>
           </div>
 
@@ -541,7 +555,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
             </div>
           )}
 
-          <div className="flex gap-3 border-t border-border/60 pt-4">
+          </div>
+
+          <div className="flex shrink-0 gap-3 border-t border-border/60 bg-card/95 p-6">
             <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-muted" onClick={() => void attemptClose()}>Bekor qilish</Button>
             <Button className="flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}

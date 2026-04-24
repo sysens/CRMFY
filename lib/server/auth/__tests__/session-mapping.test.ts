@@ -28,6 +28,7 @@ describe("cachedToAuthContext", () => {
         id: "ws_1",
         name: "Workspace",
         hasBranches: false,
+        structureMode: "FLAT",
         autoAssignLeads: false,
         createdAt: "2024-02-02T09:30:00.000Z",
       },

@@ -1,95 +1,68 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { z } from "zod"
 
-import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { validateCsrfToken } from "@/lib/server/csrf"
+import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
+import { orgStructureService } from "@/lib/server/services"
 
 const updateDepartmentSchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(100).optional(),
+  branchId: z.string().trim().optional().nullable(),
 })
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
+async function resolveDepartmentOrgUnitId(auth: AuthenticatedContext, departmentId: string): Promise<string | null> {
+  await orgStructureService.listSnapshot(auth.workspace.id)
+  const department = await auth.db.department.findFirst({
+    where: { id: departmentId, workspaceId: auth.workspace.id },
+    select: { orgUnitId: true },
+  })
+  return department?.orgUnitId ?? null
+}
 
-  try {
-    const { id } = await params
-    const body = await req.json().catch(() => null)
-    const parsed = updateDepartmentSchema.safeParse(body)
+export const PATCH = withAuth<{ id: string }>(
+  async (req: NextRequest, auth: AuthenticatedContext, params: { id: string }) => {
+    if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+      return forbidden("Missing permission: settings:edit")
+    }
+
+    const parsed = updateDepartmentSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-    }
-    const { name } = parsed.data
-    
-    const department = await prisma.department.findFirst({
-      where: { id, workspaceId: auth.workspace.id },
-    })
-
-    if (!department) {
-      return NextResponse.json({ error: "Department not found" }, { status: 404 })
+      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
     }
 
-    const updated = await prisma.department.update({
-      where: { id },
-      data: { name },
-    })
-
-    return NextResponse.json({ department: updated })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to update department"
-    return NextResponse.json({ error: message }, { status: 500 })
-  }
-}
-
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
-  try {
-    const { id } = await params
-    const department = await prisma.department.findFirst({
-      where: { id, workspaceId: auth.workspace.id },
-    })
-
-    if (!department) {
-      return NextResponse.json({ error: "Department not found" }, { status: 404 })
+    const orgUnitId = await resolveDepartmentOrgUnitId(auth, params.id)
+    if (!orgUnitId) {
+      return notFound("Department topilmadi")
     }
 
-    await prisma.department.delete({
-      where: { id },
-    })
+    const orgUnit = await orgStructureService.update(auth.workspace.id, orgUnitId, parsed.data)
+    if (!orgUnit) {
+      return notFound("Department topilmadi")
+    }
 
-    return NextResponse.json({ success: true })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to delete department"
-    return NextResponse.json({ error: message }, { status: 500 })
+    return jsonSuccess({
+      department: {
+        id: params.id,
+        branchId: parsed.data.branchId ?? orgUnit.compatibility.branchId,
+        name: orgUnit.name,
+      },
+    })
   }
-}
+)
+
+export const DELETE = withAuth<{ id: string }>(
+  async (_req: NextRequest, auth: AuthenticatedContext, params: { id: string }) => {
+    if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+      return forbidden("Missing permission: settings:edit")
+    }
+
+    const orgUnitId = await resolveDepartmentOrgUnitId(auth, params.id)
+    if (!orgUnitId) {
+      return notFound("Department topilmadi")
+    }
+
+    await orgStructureService.delete(auth.workspace.id, orgUnitId)
+    return jsonSuccess({ success: true })
+  }
+)

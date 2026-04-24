@@ -1,30 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { validateActionConfig, runAction } from '../server/automations/actions'
-import type { AutomationAction } from '@prisma/client'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { ActionType } from '../types/automation'
 import type { AutomationContext } from '../server/automations/types'
+import { processDelayedAutomationJob, runAction, runActionsSequentially, validateActionConfig } from '../server/automations/actions'
 
-type AutomationActionType = 'create_task' | 'update_deal' | 'send_notification' | 'assign_deal' | 'send_email' | 'webhook'
-type AutomationEntityType = 'deal' | 'contact' | 'lead' | 'task'
+type MockSafeParse = ReturnType<typeof vi.fn>
+const mocks = vi.hoisted(() => ({
+  queueAdd: vi.fn().mockResolvedValue(undefined),
+  redisSet: vi.fn().mockResolvedValue('OK'),
+}))
 
-type MockFunction<T = unknown> = {
-  (...args: unknown[]): T
-  mockResolvedValue: (value: T) => MockFunction<T>
-  mockRejectedValue: (value: unknown) => MockFunction<T>
-  mockReturnValue: (value: T) => MockFunction<T>
-  mockImplementation: (impl: (...args: unknown[]) => T) => MockFunction<T>
-  mockResolvedValueOnce: (value: T) => MockFunction<T>
-  mockRejectedValueOnce: (value: unknown) => MockFunction<T>
-  mock: {
-    calls: unknown[][]
-  }
-}
-
-// Mock dependencies
 vi.mock('../server/db', () => ({
   prisma: {
-    task: { create: vi.fn() },
-    deal: { update: vi.fn() },
-    contact: { update: vi.fn() },
+    task: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    deal: { update: vi.fn(), findFirst: vi.fn() },
+    contact: { findFirst: vi.fn() },
+    workspaceMember: { findUnique: vi.fn() },
+    stage: { findFirst: vi.fn() },
+    conversation: { findFirst: vi.fn() },
+    message: { create: vi.fn() },
+    notification: { create: vi.fn() },
+    automationRule: { findFirst: vi.fn() },
+    auditLog: { create: vi.fn() },
   },
 }))
 
@@ -38,7 +35,7 @@ vi.mock('../server/webhooks', () => ({
 }))
 
 vi.mock('../server/email', () => ({
-  hasResendConfig: vi.fn(),
+  hasResendConfig: vi.fn(() => false),
   sendEmail: vi.fn(),
 }))
 
@@ -54,41 +51,114 @@ vi.mock('../server/logger', () => ({
   logger: {
     warn: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
   },
 }))
 
+vi.mock('../server/queue', () => ({
+  createQueue: vi.fn(() => ({
+    add: mocks.queueAdd,
+  })),
+}))
+
+vi.mock('../server/redis', () => ({
+  redis: {
+    set: mocks.redisSet,
+  },
+}))
+
+vi.mock('../server/audit-logger', () => ({
+  recordAuditLog: vi.fn().mockResolvedValue(null),
+}))
+
 vi.mock('../server/automations/schemas', () => {
-  const mockSafeParse = vi.fn() as unknown as MockFunction
-  const mockSchema = { safeParse: mockSafeParse }
+  const createSchema = () => ({ safeParse: vi.fn() as MockSafeParse })
   return {
-    createTaskActionSchema: mockSchema,
-    addTagActionSchema: mockSchema,
-    removeTagActionSchema: mockSchema,
-    assignUserActionSchema: mockSchema,
-    changeFieldActionSchema: mockSchema,
-    completeTaskActionSchema: mockSchema,
-    sendEmailActionSchema: mockSchema,
-    sendWebhookActionSchema: mockSchema,
-    sendMessageActionSchema: mockSchema,
-    sendAdEventActionSchema: mockSchema,
+    createTaskActionSchema: createSchema(),
+    addTagActionSchema: createSchema(),
+    removeTagActionSchema: createSchema(),
+    assignUserActionSchema: createSchema(),
+    changeFieldActionSchema: createSchema(),
+    completeTaskActionSchema: createSchema(),
+    sendEmailActionSchema: createSchema(),
+    sendWebhookActionSchema: createSchema(),
+    sendMessageActionSchema: createSchema(),
+    sendAdEventActionSchema: createSchema(),
+    sendSmsActionSchema: createSchema(),
+    sendNotificationActionSchema: createSchema(),
+    waitDelayActionSchema: createSchema(),
     actionConfigSchemas: {
-      create_task: mockSchema,
-      add_tag: mockSchema,
-      remove_tag: mockSchema,
-      assign_user: mockSchema,
-      change_field: mockSchema,
-      complete_task: mockSchema,
-      send_email: mockSchema,
-      send_webhook: mockSchema,
-      send_message: mockSchema,
-      send_ad_event: mockSchema,
+      create_task: createSchema(),
+      add_tag: createSchema(),
+      remove_tag: createSchema(),
+      assign_user: createSchema(),
+      change_field: createSchema(),
+      complete_task: createSchema(),
+      send_email: createSchema(),
+      send_webhook: createSchema(),
+      send_message: createSchema(),
+      send_ad_event: createSchema(),
+      send_sms: createSchema(),
+      send_notification: createSchema(),
+      wait_delay: createSchema(),
     },
   }
 })
 
-// Properly typed mock for the schemas module
 type MockedSchemasModule = {
-  actionConfigSchemas: Record<string, { safeParse: MockFunction }>
+  actionConfigSchemas: Record<string, { safeParse: MockSafeParse }>
+}
+
+interface TestAction {
+  id: string
+  workspaceId: string
+  ruleId: string
+  type: string
+  configJson: Record<string, unknown>
+  order: number
+}
+
+const mockAction: TestAction = {
+  id: 'action-123',
+  workspaceId: 'ws-123',
+  ruleId: 'rule-123',
+  type: 'create_task',
+  configJson: { type: 'call', dueInMinutes: 5 },
+  order: 1,
+}
+
+const mockContext: AutomationContext = {
+  ctx: {
+    workspaceId: 'ws-123',
+    dealId: 'deal-123',
+    stageId: 'stage-123',
+    event: {
+      name: 'deal.stage_changed',
+      workspaceId: 'ws-123',
+      entityType: 'deal',
+      entityId: 'deal-123',
+      payload: {},
+    },
+  },
+  rule: {
+    id: 'rule-123',
+    workspaceId: 'ws-123',
+    pipelineId: 'pipeline-123',
+    stageId: 'stage-123',
+    triggerType: 'stage_entry',
+    triggerConfigJson: { stageId: 'stage-123' },
+    enabled: true,
+  },
+  deal: {
+    id: 'deal-123',
+    workspaceId: 'ws-123',
+    stageId: 'stage-123',
+    pipelineId: 'pipeline-123',
+    contactId: 'contact-123',
+    ownerId: 'user-123',
+    tags: [],
+  },
 }
 
 describe('Automations Actions', () => {
@@ -96,201 +166,171 @@ describe('Automations Actions', () => {
     vi.clearAllMocks()
   })
 
-  describe('validateActionConfig', () => {
-    it('should validate action config successfully', async () => {
-      const actionType = 'create_task'
-      const config = { title: 'Test Task' }
-      const parsedData = { title: 'Test Task' }
-
-      // Access the mocked module
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-      schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
-        success: true,
-        data: parsedData,
-      })
-
-      const result = validateActionConfig(actionType, config)
-
-      expect(schemasModule.actionConfigSchemas.create_task.safeParse).toHaveBeenCalledWith(config)
-      expect(result.success).toBe(true)
-      expect(result.data).toEqual(parsedData)
+  it('validates action config with the matching schema', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
+      success: true,
+      data: { type: 'call', dueInMinutes: 5 },
     })
 
-    it('should return validation error', async () => {
-      const actionType = 'create_task'
-      const config = { title: '' } // Invalid
-      const validationError = { message: 'Title is required' }
+    const result = validateActionConfig('create_task', mockAction.configJson)
 
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-      schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
-        success: false,
-        error: validationError,
-      })
-
-      const result = validateActionConfig(actionType, config)
-
-      expect(schemasModule.actionConfigSchemas.create_task.safeParse).toHaveBeenCalledWith(config)
-      expect(result.success).toBe(false)
-      expect(result.error).toEqual(validationError)
-    })
-
-      it('should handle unknown action type', async () => {
-        const actionType = 'unknown_action' as AutomationActionType
-        const config = {}
-
-        const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-        schemasModule.actionConfigSchemas.unknown_action = { safeParse: vi.fn() as MockFunction }
-        schemasModule.actionConfigSchemas.unknown_action.safeParse.mockReturnValue({
-          success: true,
-          data: {},
-        })
-
-        validateActionConfig(actionType as unknown as Parameters<typeof validateActionConfig>[0], config)
-
-        expect(schemasModule.actionConfigSchemas.unknown_action.safeParse).toHaveBeenCalledWith(config)
-      })
+    expect(schemasModule.actionConfigSchemas.create_task.safeParse).toHaveBeenCalledWith(mockAction.configJson)
+    expect(result.success).toBe(true)
   })
 
-  describe('runAction', () => {
-    const mockAction: AutomationAction = {
-      id: 'action-123',
+  it('logs and skips invalid action config', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const loggerModule = await import('../server/logger')
+
+    schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
+      success: false,
+      error: { message: 'invalid' },
+    })
+
+    await runAction(mockAction, mockContext)
+
+    expect(loggerModule.logger.warn).toHaveBeenCalledWith(
+      { type: 'create_task', actionId: 'action-123' },
+      '[automation] invalid action config'
+    )
+  })
+
+  it('logs and skips unknown action type', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const loggerModule = await import('../server/logger')
+
+    schemasModule.actionConfigSchemas.unknown_action = { safeParse: vi.fn() as MockSafeParse }
+    schemasModule.actionConfigSchemas.unknown_action.safeParse.mockReturnValue({
+      success: true,
+      data: {},
+    })
+
+    await runAction({ ...mockAction, type: 'unknown_action' }, mockContext)
+
+    expect(loggerModule.logger.warn).toHaveBeenCalledWith(
+      { type: 'unknown_action', actionId: 'action-123' },
+      '[automation] unknown action type'
+    )
+  })
+
+  it('exposes the full supported action set', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const actionTypes: ActionType[] = [
+      'create_task',
+      'add_tag',
+      'remove_tag',
+      'assign_user',
+      'change_field',
+      'complete_task',
+      'send_email',
+      'send_webhook',
+      'send_message',
+      'send_ad_event',
+      'send_sms',
+      'send_notification',
+      'wait_delay',
+    ]
+
+    actionTypes.forEach((type) => {
+      expect(schemasModule.actionConfigSchemas[type]).toBeDefined()
+      expect(typeof schemasModule.actionConfigSchemas[type].safeParse).toBe('function')
+    })
+  })
+
+  it('prevents duplicate wait_delay scheduling with idempotency lock', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    mocks.redisSet.mockResolvedValueOnce(null)
+    schemasModule.actionConfigSchemas.wait_delay.safeParse.mockReturnValue({
+      success: true,
+      data: { delayMinutes: 15 },
+    })
+
+    await runActionsSequentially(
+      [
+        {
+          ...mockAction,
+          id: 'action-delay',
+          type: 'wait_delay',
+          configJson: { delayMinutes: 15 },
+        },
+      ],
+      mockContext
+    )
+
+    expect(mocks.redisSet).toHaveBeenCalledWith(
+      'automation:wait-delay:rule-123:deal-123:action-delay:stage-123:1',
+      'scheduled',
+      expect.objectContaining({ nx: true })
+    )
+    expect(mocks.queueAdd).not.toHaveBeenCalled()
+  })
+
+  it('resumes delayed automation jobs and executes subsequent actions', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+
+    schemasModule.actionConfigSchemas.send_notification.safeParse.mockReturnValue({
+      success: true,
+      data: {
+        title: 'Reminder',
+        message: 'Operatorga eslatma',
+      },
+    })
+
+    vi.mocked(dbModule.prisma.automationRule.findFirst).mockResolvedValue({
+      id: 'rule-123',
       workspaceId: 'ws-123',
-      ruleId: 'rule-123',
-      type: 'create_task',
-      configJson: { title: 'Test Task' },
-      order: 1,
-      createdAt: new Date(),
-    }
-
-    const mockContext: AutomationContext = {
-      ctx: {
-        workspaceId: 'ws-123',
-        dealId: 'deal-123',
-        stageId: 'stage-123',
-        event: {
-          name: 'deal.stage_changed',
+      pipelineId: 'pipeline-123',
+      stageId: 'stage-123',
+      triggerType: 'stage_entry',
+      triggerConfigJson: {},
+      enabled: true,
+      actions: [
+        {
+          id: 'notify-1',
           workspaceId: 'ws-123',
-          entityType: 'deal' as AutomationEntityType,
-          entityId: 'deal-123',
-          payload: {
-            dealId: 'deal-123',
-            oldStageId: null,
-            newStageId: 'stage-123',
-            userId: 'user-123'
-          }
-        }
-      },
-      rule: {
-        id: 'rule-123',
-        workspaceId: 'ws-123',
-        pipelineId: 'pipeline-123',
-        stageId: 'stage-123',
-        triggerType: 'deal_created',
-        triggerConfigJson: {},
-        enabled: true,
-        createdAt: new Date(),
-      },
-      deal: {
-        id: 'deal-123',
-        workspaceId: 'ws-123',
-        stageId: 'stage-123',
-        pipelineId: 'pipeline-123',
-        contactId: 'contact-123',
-        ownerId: 'user-123',
-      },
-    }
-
-    it('should run action with valid config', async () => {
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-      schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
-        success: true,
-        data: { title: 'Test Task' },
-      })
-
-      // Mock the handler to do nothing - we need to import it properly
-      vi.doMock('../server/automations/actions', () => ({
-        validateActionConfig: vi.fn(),
-        runAction: vi.fn(),
-        handleCreateTaskAction: vi.fn().mockResolvedValue(undefined),
-      }))
-
-      await runAction(mockAction, mockContext)
-
-      expect(schemasModule.actionConfigSchemas.create_task.safeParse).toHaveBeenCalledWith(mockAction.configJson)
+          ruleId: 'rule-123',
+          type: 'send_notification',
+          configJson: {
+            title: 'Reminder',
+            message: 'Operatorga eslatma',
+          },
+          order: 0,
+        },
+      ],
     })
 
-    it('should skip action with invalid config', async () => {
-      const loggerModule = vi.mocked(await import('../server/logger'))
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-
-      schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
-        success: false,
-        error: { message: 'Invalid config' },
-      })
-
-      await runAction(mockAction, mockContext)
-
-      expect(loggerModule.logger.warn).toHaveBeenCalledWith(
-        { type: 'create_task', actionId: 'action-123' },
-        '[automation] invalid action config'
-      )
+    vi.mocked(dbModule.prisma.deal.findFirst).mockResolvedValue({
+      id: 'deal-123',
+      workspaceId: 'ws-123',
+      stageId: 'stage-123',
+      pipelineId: 'pipeline-123',
+      contactId: 'contact-123',
+      ownerId: 'user-123',
+      tags: [],
     })
 
-    it('should handle unknown action type', async () => {
-      const loggerModule = vi.mocked(await import('../server/logger'))
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-
-      const unknownAction: AutomationAction = { ...mockAction, type: 'unknown_type' as AutomationActionType }
-      schemasModule.actionConfigSchemas.unknown_type = { safeParse: vi.fn() as MockFunction }
-      schemasModule.actionConfigSchemas.unknown_type.safeParse.mockReturnValue({
-        success: true,
-        data: {},
-      })
-
-      await runAction(unknownAction, mockContext)
-
-      expect(loggerModule.logger.warn).toHaveBeenCalledWith(
-        { type: 'unknown_type', actionId: 'action-123' },
-        '[automation] unknown action type'
-      )
+    await processDelayedAutomationJob({
+      workspaceId: 'ws-123',
+      dealId: 'deal-123',
+      ruleId: 'rule-123',
+      expectedStageId: 'stage-123',
+      resumeFromIndex: 0,
+      scheduledByActionId: 'action-delay',
+      delayMinutes: 15,
+      idempotencyKey: 'rule-123:deal-123:action-delay:stage-123:0',
     })
 
-    it('should handle action execution errors', async () => {
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-
-      schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
-        success: true,
-        data: { title: 'Test Task' },
+    expect(vi.mocked(dbModule.prisma.notification.create)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          workspaceId: 'ws-123',
+          userId: 'user-123',
+          title: 'Reminder',
+          body: 'Operatorga eslatma',
+        }),
       })
-
-      // For this test, we just verify that runAction doesn't throw
-      // The error handling logic is complex and depends on the actual action handlers
-      // which would require extensive mocking. We'll test the basic structure instead.
-      await expect(runAction(mockAction, mockContext)).resolves.not.toThrow()
-    })
-  })
-
-  describe('Action Types', () => {
-    it('should support all action types', async () => {
-      const actionTypes = [
-        'create_task',
-        'add_tag',
-        'remove_tag',
-        'assign_user',
-        'change_field',
-        'complete_task',
-        'send_email',
-        'send_webhook',
-        'send_message',
-        'send_ad_event',
-      ]
-
-      const schemasModule = await import('../server/automations/schemas') as unknown as MockedSchemasModule
-
-      actionTypes.forEach(type => {
-        expect(schemasModule.actionConfigSchemas[type]).toBeDefined()
-        expect(typeof schemasModule.actionConfigSchemas[type].safeParse).toBe('function')
-      })
-    })
+    )
   })
 })

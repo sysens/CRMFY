@@ -4,10 +4,10 @@ import { z } from "zod"
 import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { prisma } from "@/lib/server/db"
 import { recordAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import type { JsonObject } from "@/lib/shared/json"
+import { automationRuleService } from "@/lib/server/services/automation-rule"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const triggerCreateSchema = z.discriminatedUnion("triggerType", [
@@ -26,6 +26,9 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("complete_task" satisfies ActionType), configJson: actionConfigSchemas.complete_task, order: z.number().int().nonnegative().optional() }),
   z.object({ type: z.literal("send_email" satisfies ActionType), configJson: actionConfigSchemas.send_email, order: z.number().int().nonnegative().optional() }),
   z.object({ type: z.literal("send_webhook" satisfies ActionType), configJson: actionConfigSchemas.send_webhook, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_sms" satisfies ActionType), configJson: actionConfigSchemas.send_sms, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_notification" satisfies ActionType), configJson: actionConfigSchemas.send_notification, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("wait_delay" satisfies ActionType), configJson: actionConfigSchemas.wait_delay, order: z.number().int().nonnegative().optional() }),
 ])
 
 const createSchema = z.intersection(
@@ -37,13 +40,6 @@ const createSchema = z.intersection(
   }),
   triggerCreateSchema,
 )
-
-type AutomationRuleListWhere = {
-  workspaceId: string
-  pipelineId?: string
-  stageId?: string
-  enabled?: boolean
-}
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -60,21 +56,11 @@ export async function GET(req: NextRequest) {
   const stageId = searchParams.get("stageId")
   const enabled = searchParams.get("enabled")
 
-  const where: AutomationRuleListWhere = {
+  const rules = await automationRuleService.list({
     workspaceId: auth.workspace.id,
     ...(pipelineId ? { pipelineId } : {}),
     ...(stageId ? { stageId } : {}),
     ...(enabled !== null ? { enabled: enabled === "true" } : {}),
-  }
-
-  const rules = await prisma.automationRule.findMany({
-    where,
-    include: {
-      actions: { orderBy: { order: "asc" } },
-      pipeline: { select: { id: true, name: true } },
-      stage: { select: { id: true, name: true } },
-    },
-    orderBy: { createdAt: "desc" },
   })
 
   return NextResponse.json(rules)
@@ -101,39 +87,36 @@ export async function POST(req: NextRequest) {
 
   const { pipelineId, stageId, triggerType, triggerConfigJson, enabled = true, actions } = parsed.data
 
-  const rule = await prisma.automationRule.create({
-    data: {
-      workspaceId: auth.workspace!.id,
+  try {
+    const rule = await automationRuleService.create(auth, {
+      workspaceId: auth.workspace.id,
       pipelineId: pipelineId ?? null,
       stageId: stageId ?? null,
       triggerType,
-      triggerConfigJson,
+      triggerConfigJson: triggerConfigJson as JsonObject,
       enabled,
-      actions: {
-        create: actions.map((action, index) => ({
-          workspaceId: auth.workspace!.id,
-          type: action.type,
-          configJson: action.configJson as JsonObject,
-          order: action.order ?? index,
-        })),
-      },
-    },
-    include: {
-      actions: { orderBy: { order: "asc" } },
-      pipeline: { select: { id: true, name: true } },
-      stage: { select: { id: true, name: true } },
-    },
-  })
+      actions: actions.map((action) => ({
+        type: action.type,
+        configJson: action.configJson as JsonObject,
+        order: action.order,
+      })),
+    })
 
-  await recordAuditLog({
-    workspaceId: auth.workspace.id,
-    userId: auth.user.id,
-    action: "automation.create",
-    entityType: "automation_rule",
-    entityId: rule.id,
-    payload: { triggerType, triggerConfigJson, actions: actions.length },
-    req,
-  })
+    await recordAuditLog({
+      workspaceId: auth.workspace.id,
+      userId: auth.user.id,
+      action: "automation.create",
+      entityType: "automation_rule",
+      entityId: rule.id,
+      payload: { triggerType, triggerConfigJson, actions: actions.length },
+      req,
+    })
 
-  return NextResponse.json(rule, { status: 201 })
+    return NextResponse.json(rule, { status: 201 })
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to create automation rule" },
+      { status: 400 }
+    )
+  }
 }

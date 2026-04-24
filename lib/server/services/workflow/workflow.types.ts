@@ -1,0 +1,174 @@
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import type { AppEvent } from "@/lib/server/events"
+
+export const WORKFLOW_TRIGGER_TYPES = [
+  "deal_created",
+  "deal_stage_changed",
+  "lead_created",
+  "application_status_changed",
+  "visa_status_changed",
+  "deadline_approaching",
+] as const
+
+export const WORKFLOW_NODE_TYPES = [
+  "send_email",
+  "send_notification",
+  "send_telegram",
+  "wait",
+  "condition",
+  "assign_user",
+  "update_status",
+  "create_task",
+  "set_field",
+  "webhook",
+  "approval",
+  "request_form",
+] as const
+
+export const WORKFLOW_EXECUTION_QUEUE = "workflow-executions"
+
+export type WorkflowTriggerType = (typeof WORKFLOW_TRIGGER_TYPES)[number]
+export type WorkflowNodeType = (typeof WORKFLOW_NODE_TYPES)[number]
+
+export interface WorkflowTriggerInput {
+  type: WorkflowTriggerType
+  config?: JsonObject
+}
+
+export interface WorkflowNodeInput {
+  id: string
+  type: WorkflowNodeType
+  config: JsonObject
+  position: { x: number; y: number }
+  nextNodes: string[]
+}
+
+export interface WorkflowCreateInput {
+  workspaceId: string
+  name: string
+  description?: string | null
+  trigger: WorkflowTriggerInput
+  nodes?: WorkflowNodeInput[]
+  isActive?: boolean
+}
+
+export interface WorkflowUpdateInput {
+  name?: string
+  description?: string | null
+  trigger?: WorkflowTriggerInput
+  nodes?: WorkflowNodeInput[]
+  isActive?: boolean
+}
+
+export interface WorkflowRecord {
+  id: string
+  workspaceId: string
+  name: string
+  description: string | null
+  trigger: WorkflowTriggerInput
+  isActive: boolean
+  createdAt: Date
+  updatedAt: Date
+  nodes: WorkflowNodeInput[]
+  executionCount?: number
+}
+
+export interface WorkflowExecutionRecord {
+  id: string
+  workspaceId: string
+  workflowId: string
+  workflowName: string
+  status: string
+  entityType: string | null
+  entityId: string | null
+  currentNodeId: string | null
+  waitingFor: string | null
+  waitUntil: Date | null
+  startedAt: Date
+  completedAt: Date | null
+  error: string | null
+}
+
+export interface WorkflowExecutionDetails extends WorkflowExecutionRecord {
+  steps: WorkflowExecutionStepRecord[]
+  approvals: WorkflowApprovalRecord[]
+  formRequests: WorkflowFormRequestRecord[]
+}
+
+export interface WorkflowExecutionStepRecord {
+  id: string
+  workspaceId: string
+  workflowId: string
+  executionId: string
+  nodeId: string | null
+  nodeType: string
+  status: string
+  startedAt: Date
+  completedAt: Date | null
+  input: JsonValue | null
+  output: JsonValue | null
+  error: string | null
+}
+
+export interface WorkflowApprovalRecord {
+  id: string
+  workspaceId: string
+  executionId: string
+  stepId: string
+  targetType: string
+  targetUserId: string | null
+  targetOrgUnitId: string | null
+  title: string | null
+  description: string | null
+  status: string
+  requestedAt: Date
+  decidedAt: Date | null
+  decisionNote: string | null
+}
+
+export interface WorkflowFormRequestRecord {
+  id: string
+  workspaceId: string
+  executionId: string
+  stepId: string
+  targetType: string
+  targetUserId: string | null
+  targetOrgUnitId: string | null
+  title: string | null
+  description: string | null
+  status: string
+  formSchema: JsonValue
+  submissionJson: JsonValue | null
+  requestedAt: Date
+  submittedAt: Date | null
+}
+
+export interface WorkflowExecutionFilters {
+  workspaceId: string
+  workflowId?: string
+  status?: string
+}
+
+export interface WorkflowResumeJob {
+  workspaceId: string
+  executionId: string
+  stepId: string
+  reason: "wait"
+  [key: string]: string
+}
+
+export interface WorkflowEntitySnapshot {
+  type: string
+  id: string
+  workspaceId: string
+  ownerId: string | null
+  branchId: string | null
+  departmentId: string | null
+  orgUnitId: string | null
+  values: Record<string, JsonValue>
+}
+
+export interface WorkflowRuntimeContext {
+  event: AppEvent
+  snapshot: WorkflowEntitySnapshot
+}

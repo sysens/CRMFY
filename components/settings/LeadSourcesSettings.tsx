@@ -140,7 +140,7 @@ const LeadSourcesSettings = () => {
       <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div>
           <CardTitle>Lid manbalari</CardTitle>
-          <CardDescription>Bitimlar va kontaktlar uchun ishlatiladigan lid manbalari ierarxiyasini boshqaring.</CardDescription>
+          <CardDescription>Bitimlar va mijozlar uchun ishlatiladigan lid manbalari ierarxiyasini boshqaring.</CardDescription>
         </div>
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
           <div className="flex items-center gap-1">
@@ -198,7 +198,7 @@ const LeadSourcesSettings = () => {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-base">Mavjud manbalar</CardTitle>
-                <CardDescription>Lid, kontakt va bitimlarda ishlatiladigan manbalarni shu yerdan yangilang.</CardDescription>
+                <CardDescription>Lid, mijoz va bitimlarda ishlatiladigan manbalarni shu yerdan yangilang.</CardDescription>
               </div>
               {loading ? <span className="text-xs text-muted-foreground">Yuklanmoqda…</span> : null}
             </div>
@@ -216,7 +216,7 @@ const LeadSourcesSettings = () => {
                       <TableHead>Nomi</TableHead>
                       <TableHead>Slug</TableHead>
                       <TableHead>Holat</TableHead>
-                      <TableHead>Kontaktlar</TableHead>
+                      <TableHead>Mijozlar</TableHead>
                       <TableHead>Bitimlar</TableHead>
                       <TableHead className="text-right">Amallar</TableHead>
                     </TableRow>

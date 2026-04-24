@@ -8,9 +8,8 @@
  * - Sales velocity metrics
  * - ROI calculations
  */
-
-import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
+import * as repository from "./analytics.repository"
 import {
   AnalyticsResult,
   FunnelPipeline,
@@ -109,20 +108,7 @@ export class AnalyticsService {
    */
   async getFunnelAnalytics(workspaceId: string, scope: AnalyticsScope): Promise<FunnelPipeline[]> {
     const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
-    const pipelines = (await prisma.pipeline.findMany({
-      where: { workspaceId, deletedAt: null },
-      include: {
-        stages: {
-          where: { deletedAt: null },
-          orderBy: { order: "asc" },
-          include: {
-            _count: {
-              select: { deals: { where: { deletedAt: null, ...ownerWhere } } },
-            },
-          },
-        },
-      },
-    })) as FunnelPipelineRow[]
+    const pipelines = (await repository.findFunnelPipelines(workspaceId, ownerWhere)) as FunnelPipelineRow[]
 
     return pipelines.map((p: FunnelPipelineRow) => ({
       id: p.id,
@@ -147,17 +133,7 @@ export class AnalyticsService {
    */
   async getManagerEfficiency(workspaceId: string, scope: AnalyticsScope): Promise<ManagerEfficiency[]> {
     if (!scope.canViewAllDeals) {
-      const user = (await prisma.user.findFirst({
-        where: {
-          id: scope.userId,
-          memberships: { some: { workspaceId } },
-        },
-        include: {
-          ownedDeals: {
-            where: { workspaceId, deletedAt: null },
-          },
-        },
-      })) as ManagerWithDealsRow | null
+      const user = (await repository.findEfficiencyUser(workspaceId, scope.userId)) as ManagerWithDealsRow | null
       if (!user) return []
 
       const totalDeals = user.ownedDeals.length
@@ -178,16 +154,7 @@ export class AnalyticsService {
       ]
     }
 
-    const managers = (await prisma.user.findMany({
-      where: {
-        memberships: { some: { workspaceId } },
-      },
-      include: {
-        ownedDeals: {
-          where: { workspaceId, deletedAt: null },
-        },
-      },
-    })) as ManagerWithDealsRow[]
+    const managers = (await repository.findEfficiencyManagers(workspaceId)) as ManagerWithDealsRow[]
 
     return managers.map((m: ManagerWithDealsRow) => {
       const totalDeals = m.ownedDeals.length
@@ -213,10 +180,7 @@ export class AnalyticsService {
    */
   async getSalesForecast(workspaceId: string, scope: AnalyticsScope): Promise<SalesForecast> {
     const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
-    const deals = (await prisma.deal.findMany({
-      where: { workspaceId, deletedAt: null, status: "open", ...ownerWhere },
-      include: { stage: true },
-    })) as ForecastDealRow[]
+    const deals = (await repository.findForecastDeals(workspaceId, ownerWhere)) as ForecastDealRow[]
 
     let forecastedRevenue = 0
     deals.forEach((d: ForecastDealRow) => {
@@ -248,30 +212,8 @@ export class AnalyticsService {
     const startDate = new Date()
     startDate.setDate(startDate.getDate() - days)
 
-    const wonDeals = (await prisma.deal.findMany({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        status: "won",
-        closedAt: { gte: startDate },
-        ...ownerWhere,
-      },
-      select: {
-        id: true,
-        valueCents: true,
-        createdAt: true,
-        closedAt: true,
-      },
-    })) as WonDealCycleRow[]
-
-    const totalDeals = await prisma.deal.count({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        closedAt: { gte: startDate },
-        ...ownerWhere,
-      },
-    })
+    const wonDeals = (await repository.findWonDealsForVelocity(workspaceId, startDate, ownerWhere)) as WonDealCycleRow[]
+    const totalDeals = await repository.countClosedDealsForVelocity(workspaceId, startDate, ownerWhere)
 
     if (wonDeals.length === 0) {
       return {
@@ -332,28 +274,9 @@ export class AnalyticsService {
     const end = periodEnd || defaultEnd
 
     const [sources, marketingSpends] = await Promise.all([
-      prisma.leadSource.findMany({
-        where: { workspaceId, deletedAt: null },
-        include: {
-          deals: {
-            where: { 
-              deletedAt: null, 
-              status: "won",
-              closedAt: { gte: start, lte: end },
-              ...ownerWhere,
-            },
-            select: { valueCents: true, utmSource: true },
-          },
-        },
-      }) as Promise<LeadSourceWithDealsRow[]>,
+      repository.findLeadSourcesWithWonDeals(workspaceId, start, end, ownerWhere) as Promise<LeadSourceWithDealsRow[]>,
       resolvedScope.canViewAllDeals
-        ? prisma.marketingSpend.findMany({
-            where: {
-              workspaceId,
-              periodStart: { gte: start },
-              periodEnd: { lte: end },
-            },
-          })
+        ? repository.findMarketingSpends(workspaceId, start, end)
         : Promise.resolve([]),
     ])
 

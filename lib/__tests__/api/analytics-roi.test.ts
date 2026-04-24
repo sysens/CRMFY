@@ -89,5 +89,17 @@ describe('Analytics ROI API', () => {
         dealCount: 1,
       }),
     ])
+    expect(payload.metrics).toEqual(
+      expect.objectContaining({
+        totalRevenue: 200,
+        totalSpend: 50,
+        totalProfit: 150,
+        overallRoi: 300,
+        roas: 4,
+        cac: 50,
+        ltv: 200,
+        newCustomers: 1,
+      })
+    )
   })
 })

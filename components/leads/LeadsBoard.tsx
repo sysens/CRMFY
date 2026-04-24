@@ -152,8 +152,8 @@ const LeadsBoardInner = () => {
   const [editingStageColor, setEditingStageColor] = useState('#0ea5e9')
   const [savingStageId, setSavingStageId] = useState<string | null>(null)
   const [deletingStageId, setDeletingStageId] = useState<string | null>(null)
-  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const [dndKey, setDndKey] = useState(0)
+  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
 

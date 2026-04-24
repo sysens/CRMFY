@@ -1,7 +1,5 @@
 import type { InputJsonValue } from "@prisma/client/runtime/library"
 import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-enums"
-import { prisma } from "@/lib/server/db"
-import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
 import { logger } from "@/lib/server/logger"
@@ -11,6 +9,7 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
+import { orgStructureService } from "@/lib/server/services/org-structure"
 
 const CACHE_TTL = 300
 
@@ -102,31 +101,15 @@ export class DealService {
       ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     }
 
-    const deal = await prisma.$transaction(async (tx: TransactionClient) => {
-      const newDeal = await tx.deal.create({
-        data: createData,
-        include: {
-          contact: { select: { id: true, name: true, email: true, phone: true } },
-          owner: { select: { id: true, name: true, email: true } },
-          stage: { select: { id: true, name: true, color: true } },
-          pipeline: { select: { id: true, name: true } },
-        },
-      })
-
-      if (customFields?.length) {
-        await tx.customFieldValue.createMany({
-          data: customFields.map((fieldValue) => ({
-            workspaceId,
-            entityType: CustomFieldEntityType.deal,
-            entityId: newDeal.id,
-            fieldId: fieldValue.fieldId,
-            valueJson: fieldValue.value as InputJsonValue,
-          })),
-        })
-      }
-
-      return newDeal
-    })
+    const deal = await repo.createDealWithCustomFields(
+      createData,
+      (customFields ?? []).map((fieldValue) => ({
+        workspaceId,
+        entityType: CustomFieldEntityType.deal,
+        fieldId: fieldValue.fieldId,
+        valueJson: fieldValue.value as InputJsonValue,
+      }))
+    )
 
     await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
@@ -193,6 +176,7 @@ export class DealService {
 
     const updateData: DealUpdateMutationData = {
       stageId,
+      orgUnitId: stage.pipeline?.orgUnitId ?? await orgStructureService.getWorkspaceRootOrgUnitId(workspaceId),
       stageChangedAt: new Date(),
       boardOrder: nextBoardOrder,
     }
@@ -291,9 +275,9 @@ export class DealService {
     // vaqtincha "orqaga qaytib ketishi" mumkin.
     const fetchBoard = async () => {
       const [stages, deals, aggregations] = await Promise.all([
-        pipelineId ? repo.findStages(pipelineId) : Promise.resolve([]),
+        pipelineId ? repo.findStages(workspaceId, pipelineId) : Promise.resolve([]),
         repo.findKanbanDeals(filters),
-        repo.findKanbanAggregations(workspaceId, pipelineId)
+        repo.findKanbanAggregations(filters)
       ])
       return { stages, deals, aggregations }
     }

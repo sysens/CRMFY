@@ -58,7 +58,12 @@ export function AddStageDialog({
               <SelectContent>
                 {pipelines.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {pipelineNames[p.id] ?? p.name}
+                    {(pipelineNames[p.id] ?? p.name) +
+                      (p.orgUnit?.name
+                        ? ` · ${p.orgUnit.name}`
+                        : p.department?.name
+                          ? ` · ${p.department.name}`
+                          : "")}
                   </SelectItem>
                 ))}
               </SelectContent>

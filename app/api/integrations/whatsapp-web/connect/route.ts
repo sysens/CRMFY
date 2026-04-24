@@ -7,7 +7,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
 import {
   connectWhatsApp,
@@ -24,7 +24,7 @@ const connectSchema = z.object({
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)

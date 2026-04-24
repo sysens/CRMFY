@@ -13,6 +13,7 @@ import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import { getTelegramClientOptions } from '../utils/client-options'
+import { logTelegramUpdateLoopTimeout } from '../utils/log-throttle'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -152,6 +153,10 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     const activeChannel = channel
     const activeSession = activeChannel.telegramSession!
 
+    if (activeChannel.status === 'disconnected' || activeSession.status === 'disconnected') {
+      throw new Error(`Telegram channel is disconnected for ${channelAccountId}`)
+    }
+
     const sessionString = decrypt(activeSession.sessionString)
     if (!sessionString || sessionString.length === 0) {
       throw new Error(`Empty session string for ${channelAccountId}`)
@@ -162,7 +167,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
     client._errorHandler = async (err: Error) => {
       if (err?.message === 'TIMEOUT') {
-        logger.warn(`Telegram update loop TIMEOUT (ping) for ${channelAccountId}, client will reconnect`)
+        logTelegramUpdateLoopTimeout(channelAccountId)
       } else {
         logger.error(`Telegram client update error for ${channelAccountId}:`, err)
       }
@@ -173,6 +178,8 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
     const isAuthorized = await client.isUserAuthorized()
     if (!isAuthorized) {
+      await client.disconnect().catch(() => {})
+      client = null
       throw new Error(`Session not authorized for ${channelAccountId}`)
     }
 

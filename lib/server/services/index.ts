@@ -13,6 +13,8 @@ export type { ContactFilters, ContactCreateInput, ContactListResult } from "./co
 // Deal Service
 export { dealService, DealService } from "./deal/deal.service"
 export type { DealFilters, DealCreateInput } from "./deal/deal.types"
+export { dealManagementService, DealManagementService } from "./deal-management.service"
+export { dealExportService, DealExportService } from "./deal-export.service"
 
 // Task Service
 export { taskService, TaskService } from "./task/task.service"
@@ -21,9 +23,10 @@ export type { TaskFilters, TaskCreateInput, TaskUpdateInput } from "./task/task.
 // Lead Service
 export { leadService, LeadService } from "./lead.service"
 export type { LeadFilters, LeadCreateInput, LeadUpdateInput } from "./lead.service"
+export { leadManagementService, LeadManagementService } from "./lead-management.service"
 
 // Analytics Service
-export { analyticsService, AnalyticsService } from "./analytics"
+export { analyticsService, AnalyticsService, analyticsApiService, AnalyticsApiService } from "./analytics"
 export type { AnalyticsResult, SalesVelocityResult, ROIMetrics } from "./analytics"
 
 // Report Service
@@ -33,6 +36,29 @@ export type { ReportConfig, ReportCreateInput, ReportUpdateInput } from "./repor
 // Pipeline Service
 export { pipelineService, PipelineService } from "./pipeline"
 export type { PipelineFilters, PipelineCreateInput, PipelineUpdateInput, PipelineWithStages } from "./pipeline"
+
+// Org Structure Service
+export { orgStructureService } from "./org-structure"
+export type { OrgStructureSnapshot, OrgUnitCreateInput, OrgUnitRecord, OrgUnitTreeNode, OrgUnitTypeValue, OrgUnitUpdateInput } from "./org-structure"
+
+// Workflow Service
+export { workflowService, handleWorkflowsForEvent, processWorkflowResumeJob } from "./workflow"
+export type { WorkflowCreateInput, WorkflowExecutionDetails, WorkflowExecutionRecord, WorkflowNodeInput, WorkflowRecord, WorkflowUpdateInput } from "./workflow"
+
+// Automation Rule Service
+export { automationRuleService, AutomationRuleService } from "./automation-rule"
+
+// Presence Service
+export { presenceService, PresenceService } from "./presence"
+export type { PresenceAction, PresenceCurrentState, PresenceDailyStat, PresenceHistoryFilters, PresenceHistoryResult, PresenceStatus, PresenceSyncProvider } from "./presence"
+
+// Conversation / Inbox Services
+export { conversationService, ConversationService } from "./conversation.service"
+export type { ConversationAction, ConversationListInput, ConversationListResult } from "./conversation.service"
+export { conversationMessageService, ConversationMessageService } from "./conversation-message.service"
+export type { ConversationSendInput } from "./conversation-message.service"
+export { conversationEntityService, ConversationEntityService } from "./conversation-entity.service"
+export type { ConversationCreateEntityInput, ConversationEntityType, ConversationLeadStatus } from "./conversation-entity.service"
 
 // Stage Service
 export { stageService, StageService } from "./stage"

@@ -34,8 +34,8 @@ interface LeadStageColorOrderRow {
 }
 
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
-  { id: "NEW", name: "Yangi", color: "#3b82f6", order: 1 },
-  { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b", order: 2 },
+  { id: "NEW", name: "Yangi lid", color: "#3b82f6", order: 1 },
+  { id: "CONTACTED", name: "Aloqa qilindi", color: "#f59e0b", order: 2 },
   { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6", order: 3 },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 4 },
 ]

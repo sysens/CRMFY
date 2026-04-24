@@ -100,7 +100,7 @@ describe('Logout API', () => {
       const mockAuth = {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
-        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, structureMode: 'FLAT', autoAssignLeads: false, createdAt: new Date() },
         membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
       mockGetAuth.mockResolvedValue(mockAuth)
@@ -213,7 +213,7 @@ describe('Logout API', () => {
       const mockAuth = {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
-        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, structureMode: 'FLAT', autoAssignLeads: false, createdAt: new Date() },
         membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
       mockGetAuth.mockResolvedValue(mockAuth)
@@ -259,7 +259,7 @@ describe('Logout API', () => {
       const mockAuth = {
         session: { id: 'session-123', userId: 'user-123', workspaceId: 'workspace-456', ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
         user: { id: 'user-123', email: 'user@example.com', name: 'User', avatarUrl: null, isAdmin: false, createdAt: new Date() },
-        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, autoAssignLeads: false, createdAt: new Date() },
+        workspace: { id: 'workspace-456', name: 'Workspace', hasBranches: false, structureMode: 'FLAT', autoAssignLeads: false, createdAt: new Date() },
         membership: { workspaceId: 'workspace-456', userId: 'user-123', role: Role.admin, branchId: null },
       }
 

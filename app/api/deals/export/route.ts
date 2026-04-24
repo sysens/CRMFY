@@ -1,33 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
-import { prisma } from "@/lib/server/db"
 import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
 import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
-import { escapeCsvCell } from "@/lib/shared/csv"
-import { StageType } from "@/lib/shared/prisma-enums"
+import { dealExportService } from "@/lib/server/services/deal-export.service"
+import { dealManagementService } from "@/lib/server/services/deal-management.service"
 
 const LARGE_EXPORT_THRESHOLD = 5000
-
-interface ExportDealAdminRow {
-  userId: string
-}
-
-interface ExportDealRow {
-  id: string
-  title: string
-  valueCents: number
-  currency: string
-  status: string
-  priority: string
-  createdAt: Date
-  pipeline: { name: string } | null
-  stage: { name: string } | null
-  contact: { name: string | null; email: string | null } | null
-  owner: { name: string | null; email: string } | null
-}
 
 const INSENSITIVE_MODE = "insensitive" as const
 
@@ -67,29 +48,16 @@ export async function GET(req: NextRequest) {
         })()
       : undefined
 
-  const where = {
-    workspaceId,
-    deletedAt: null,
-    ...(ownerScope ? { ownerId: ownerScope } : {}),
-    ...(pipelineId ? { pipelineId } : {}),
-    ...(branchId ? { branchId } : {}),
-    ...(stageId ? { stageId } : {}),
-    ...(leadSourceId ? { contact: { is: { leadSourceId } } } : {}),
-    ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
-    ...(showClosed === false ? { stage: { stageType: StageType.normal } } : {}),
-    ...(search
-      ? {
-          OR: [
-            { title: { contains: search, mode: INSENSITIVE_MODE } },
-            { contact: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
-            { contact: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
-            { contact: { is: { phone: { contains: search, mode: INSENSITIVE_MODE } } } },
-            { owner: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
-            { owner: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
-          ],
-        }
-      : {}),
-  }
+  const where = dealManagementService.createExportQuery(workspaceId, {
+    ownerScope,
+    pipelineId,
+    branchId,
+    stageId,
+    leadSourceId,
+    search,
+    showClosed,
+    createdAtFilter,
+  })
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -123,8 +91,15 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const totalCount = await prisma.deal.count({
-    where,
+  const totalCount = await dealManagementService.countExportDeals(workspaceId, {
+    ownerScope,
+    pipelineId,
+    branchId,
+    stageId,
+    leadSourceId,
+    search,
+    showClosed,
+    createdAtFilter,
   })
 
   await createAuditLog({
@@ -171,137 +146,17 @@ export async function GET(req: NextRequest) {
       },
     })
 
-      const admins = (await prisma.workspaceMember.findMany({
-        where: {
-          workspaceId,
-          role: "admin",
-          userId: { not: userId },
-        },
-        include: { user: { select: { id: true, email: true } } },
-      })) as ExportDealAdminRow[]
-
-    if (admins.length > 0) {
-      await prisma.notification.createMany({
-        data: admins.map((admin: ExportDealAdminRow) => ({
-          userId: admin.userId,
-          workspaceId,
-          type: "security_alert",
-          title: "Large Data Export",
-          body: `${auth.user.name || auth.user.email} is exporting ${totalCount} deals`,
-        })),
-      })
-    }
+    const admins = await dealManagementService.findExportAdmins(workspaceId, userId)
+    await dealManagementService.notifyExportAdmins(
+      workspaceId,
+      admins.map((admin) => admin.userId),
+      `${auth.user.name || auth.user.email} is exporting ${totalCount} deals`
+    )
   }
-
-  const headers = [
-    "ID",
-    "Title",
-    "Value",
-    "Currency",
-    "Status",
-    "Priority",
-    "Pipeline",
-    "Stage",
-    "Contact",
-    "Owner",
-    "Created At",
-  ]
-
-  const encoder = new TextEncoder()
-  let exportedCount = 0
-  const exportStartTime = Date.now()
-
-  const stream = new ReadableStream({
-    async start(controller) {
-      try {
-        controller.enqueue(encoder.encode(headers.join(",") + "\n"))
-
-        let skip = 0
-        const take = 1000
-
-        while (true) {
-          const deals = (await prisma.deal.findMany({
-            where,
-            include: {
-              pipeline: { select: { name: true } },
-              stage: { select: { name: true } },
-              contact: { select: { name: true, email: true } },
-              owner: { select: { name: true, email: true } },
-            },
-            orderBy: { createdAt: "desc" },
-            skip,
-            take,
-          })) as unknown as ExportDealRow[]
-
-          if (deals.length === 0) break
-
-          const chunk = deals
-            .map((deal: ExportDealRow) => {
-              const row = [
-                deal.id,
-                deal.title,
-                deal.valueCents / 100,
-                deal.currency,
-                deal.status,
-                deal.priority,
-                deal.pipeline?.name || "",
-                deal.stage?.name || "",
-                deal.contact?.name || deal.contact?.email || "",
-                deal.owner?.name || deal.owner?.email || "",
-                deal.createdAt.toISOString(),
-              ]
-              return row.map((cell) => escapeCsvCell(cell)).join(",")
-            })
-            .join("\n") + "\n"
-
-          controller.enqueue(encoder.encode(chunk))
-          skip += take
-          exportedCount += deals.length
-        }
-
-        const exportDuration = Date.now() - exportStartTime
-
-        await createAuditLog({
-          action: AuditAction.EXPORT,
-          entityType: "deal",
-          entityId: "export_completed",
-          payload: { 
-            count: exportedCount,
-            durationMs: exportDuration,
-            completedAt: new Date().toISOString(),
-          },
-          userId,
-          workspaceId,
-        })
-
-        logger.info({
-          type: "business_event",
-          event: "deals_exported",
-          userId,
-          workspaceId,
-          count: exportedCount,
-          durationMs: exportDuration,
-        })
-
-        controller.close()
-      } catch (error) {
-        logger.error({ err: error }, "Deals export stream error")
-
-        await createAuditLog({
-          action: AuditAction.EXPORT,
-          entityType: "deal",
-          entityId: "export_failed",
-          payload: { 
-            error: error instanceof Error ? error.message : "Unknown error",
-            exportedBeforeError: exportedCount,
-          },
-          userId,
-          workspaceId,
-        })
-
-        controller.error(error)
-      }
-    },
+  const stream = dealExportService.createCsvStream({
+    workspaceId,
+    userId,
+    where,
   })
 
   return new NextResponse(stream, {

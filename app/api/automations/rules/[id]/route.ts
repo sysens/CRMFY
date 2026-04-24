@@ -4,9 +4,9 @@ import { z } from "zod"
 import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import type { JsonObject } from "@/lib/shared/json"
+import { automationRuleService } from "@/lib/server/services/automation-rule"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 interface RouteParams {
@@ -22,6 +22,9 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("complete_task" satisfies ActionType), configJson: actionConfigSchemas.complete_task, order: z.number().int().nonnegative().optional() }),
   z.object({ type: z.literal("send_email" satisfies ActionType), configJson: actionConfigSchemas.send_email, order: z.number().int().nonnegative().optional() }),
   z.object({ type: z.literal("send_webhook" satisfies ActionType), configJson: actionConfigSchemas.send_webhook, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_sms" satisfies ActionType), configJson: actionConfigSchemas.send_sms, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("send_notification" satisfies ActionType), configJson: actionConfigSchemas.send_notification, order: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal("wait_delay" satisfies ActionType), configJson: actionConfigSchemas.wait_delay, order: z.number().int().nonnegative().optional() }),
 ])
 
 const triggerUpdateSchema = z.union([
@@ -54,14 +57,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
   const { id } = await params
 
-  const rule = await prisma.automationRule.findFirst({
-    where: { id, workspaceId: auth.workspace.id },
-    include: {
-      actions: { orderBy: { order: "asc" } },
-      pipeline: { select: { id: true, name: true } },
-      stage: { select: { id: true, name: true } },
-    },
-  })
+  const rule = await automationRuleService.getById(auth.workspace.id, id)
 
   if (!rule) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
@@ -91,78 +87,34 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const existing = await prisma.automationRule.findFirst({
-    where: { id, workspaceId: auth.workspace.id },
-  })
+  const existing = await automationRuleService.getById(auth.workspace.id, id)
 
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
   const { actions, triggerType, triggerConfigJson, pipelineId, stageId, enabled } = parsed.data
-
-  const updateData = {
-    ...(pipelineId !== undefined
-      ? {
-          pipeline: pipelineId
-            ? {
-                connect: {
-                  workspaceId_id: {
-                    workspaceId: auth.workspace.id,
-                    id: pipelineId,
-                  },
-                },
-              }
-            : { disconnect: true },
-        }
-      : {}),
-    ...(stageId !== undefined
-      ? {
-          stage: stageId
-            ? {
-                connect: {
-                  workspaceId_id: {
-                    workspaceId: auth.workspace.id,
-                    id: stageId,
-                  },
-                },
-              }
-            : { disconnect: true },
-        }
-      : {}),
-    ...(enabled !== undefined ? { enabled } : {}),
-    ...(triggerType !== undefined ? { triggerType } : {}),
-    ...(triggerConfigJson !== undefined ? { triggerConfigJson } : {}),
-  }
-
-  if (actions) {
-    await prisma.automationAction.deleteMany({
-      where: {
-        workspaceId: auth.workspace.id,
-        ruleId: id,
-      },
+  try {
+    const rule = await automationRuleService.update(auth, auth.workspace.id, id, {
+      pipelineId,
+      stageId,
+      enabled,
+      triggerType,
+      triggerConfigJson: triggerConfigJson as JsonObject | undefined,
+      actions: actions?.map((action) => ({
+        type: action.type,
+        configJson: action.configJson as JsonObject,
+        order: action.order,
+      })),
     })
-    const createActions = actions.map((action, index) => ({
-      workspaceId: auth.workspace!.id,
-      ruleId: id,
-      type: action.type,
-      configJson: action.configJson as JsonObject,
-      order: action.order ?? index,
-    }))
-    await prisma.automationAction.createMany({ data: createActions })
+
+    return NextResponse.json(rule)
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to update automation rule" },
+      { status: 400 }
+    )
   }
-
-  const rule = await prisma.automationRule.update({
-    where: { id },
-    data: updateData,
-    include: {
-      actions: { orderBy: { order: "asc" } },
-      pipeline: { select: { id: true, name: true } },
-      stage: { select: { id: true, name: true } },
-    },
-  })
-
-  return NextResponse.json(rule)
 }
 
 export async function DELETE(req: NextRequest, { params }: RouteParams) {
@@ -181,15 +133,13 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
   const { id } = await params
 
-  const existing = await prisma.automationRule.findFirst({
-    where: { id, workspaceId: auth.workspace.id },
-  })
+  const existing = await automationRuleService.getById(auth.workspace.id, id)
 
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
-  await prisma.automationRule.delete({ where: { id } })
+  await automationRuleService.delete(auth.workspace.id, id)
 
   return NextResponse.json({ success: true })
 }

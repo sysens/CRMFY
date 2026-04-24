@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { internalMessageService } from "@/lib/server/services"
+import { dealService, internalMessageService } from "@/lib/server/services"
 
 const internalMessageSchema = z.object({
   body: z.string().min(1, "Message body is required").max(10000),
@@ -20,10 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const { id } = await params
-  const deal = await prisma.deal.findFirst({
-    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
-    select: { id: true, ownerId: true },
-  })
+  const deal = await dealService.findById(id, auth.workspace.id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
@@ -48,10 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params
-  const deal = await prisma.deal.findFirst({
-    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
-    select: { id: true, ownerId: true },
-  })
+  const deal = await dealService.findById(id, auth.workspace.id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })

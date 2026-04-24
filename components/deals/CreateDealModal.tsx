@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { MemberPicker } from '@/components/ui/MemberPicker'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldInput } from './components/CustomFieldInput'
@@ -91,6 +92,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
         pipelineId,
         stageId: form.stageId,
         ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
+        ...(form.ownerId ? { ownerId: form.ownerId } : {}),
         valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
         currency: form.currency,
         serviceTypeId: form.serviceTypeId || null,
@@ -289,6 +291,16 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                 ))}
               </SelectContent>
             </Select>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-muted-foreground uppercase">Mas'ul xodim</label>
+            <MemberPicker
+              value={form.ownerId ? { id: form.ownerId, name: null } : null}
+              onChange={(member) => form.setOwnerId(member?.id || '')}
+              placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
+              roleNames={['Sotuvchi']}
+            />
           </div>
 
           {form.customFields.length > 0 && (

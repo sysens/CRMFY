@@ -25,6 +25,7 @@ export function useCreateDealForm() {
   const [value, setValue] = useState('')
   const [currency, setCurrency] = useState('USD')
   const [stageId, setStageId] = useState('')
+  const [ownerId, setOwnerId] = useState('')
   const [loading, setLoading] = useState(false)
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, EditableCustomFieldValue>>({})
@@ -187,6 +188,7 @@ export function useCreateDealForm() {
     setValue('')
     setCurrency('USD')
     setStageId('')
+    setOwnerId('')
     setCustomFieldValues({})
     setUniversityId('')
     setFacultyId('')
@@ -205,6 +207,8 @@ export function useCreateDealForm() {
     setCurrency,
     stageId,
     setStageId,
+    ownerId,
+    setOwnerId,
     loading,
     setLoading,
     customFields,

@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { Role } from "@/lib/shared/workspace-role"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

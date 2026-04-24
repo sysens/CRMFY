@@ -1,5 +1,11 @@
 import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
+export type WorkspaceStructureMode =
+  | "FLAT"
+  | "DEPARTMENT_ONLY"
+  | "BRANCH_DEPARTMENT"
+  | "CUSTOM"
+
 export interface ApiResponse<T> {
   data?: T
   error?: string
@@ -27,6 +33,8 @@ export interface Workspace {
   id: string
   name: string
   hasBranches: boolean
+  structureMode: WorkspaceStructureMode
+  autoAssignLeads?: boolean
   createdAt: string
 }
 
@@ -38,6 +46,8 @@ export interface WorkspaceMember {
   customRoleName?: string | null
   displayRole?: string
   branchId: string | null
+  departmentId?: string | null
+  orgUnitId?: string | null
   user?: User
 }
 
@@ -66,6 +76,7 @@ export interface Deal {
   status: "open" | "won" | "lost"
   stageId: string
   pipelineId: string
+  orgUnitId?: string | null
   contactId: string | null
   ownerId: string | null
   expectedCloseDate: string | null
@@ -88,6 +99,7 @@ export interface Lead {
   status: string
   qualification: string | null
   ownerId: string | null
+  orgUnitId?: string | null
   leadSourceId: string | null
   owner?: User | null
   leadSource?: LeadSource | null
@@ -110,6 +122,7 @@ export interface Task {
   contactId: string | null
   dealId: string | null
   ownerId: string | null
+  orgUnitId?: string | null
   contact?: Pick<Contact, "id" | "name" | "email" | "avatarUrl"> | null
   deal?: Pick<Deal, "id" | "title" | "valueCents" | "currency"> | null
   owner?: Pick<User, "id" | "name" | "email" | "avatarUrl"> | null
@@ -121,6 +134,8 @@ export interface Task {
 export interface Pipeline {
   id: string
   workspaceId: string
+  departmentId?: string | null
+  orgUnitId?: string | null
   name: string
   isDefault: boolean
   stages?: Stage[]
@@ -151,6 +166,7 @@ export interface Conversation {
   workspaceId: string
   channelAccountId: string
   externalChatId: string
+  orgUnitId?: string | null
   contactId: string | null
   status: "open" | "closed" | "pending"
   lastMessageAt: string | null

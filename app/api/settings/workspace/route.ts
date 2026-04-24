@@ -12,6 +12,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   autoAssignLeads: z.boolean().optional(),
+  structureMode: z.enum(["FLAT", "DEPARTMENT_ONLY", "BRANCH_DEPARTMENT", "CUSTOM"]).optional(),
 })
 
 export async function GET(req: NextRequest) {
@@ -21,9 +22,6 @@ export async function GET(req: NextRequest) {
   }
   if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
-    return NextResponse.json({ error: "Missing permission: settings:view" }, { status: 403 })
   }
 
   const workspaceId = auth.workspace?.id
@@ -60,11 +58,16 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { name, autoAssignLeads } = parsed.data
+    const { name, autoAssignLeads, structureMode } = parsed.data
     
-      const updateData: { name?: string; autoAssignLeads?: boolean } = {}
+      const updateData: {
+        name?: string
+        autoAssignLeads?: boolean
+        structureMode?: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM"
+      } = {}
       if (name !== undefined) updateData.name = name
       if (autoAssignLeads !== undefined) updateData.autoAssignLeads = autoAssignLeads
+      if (structureMode !== undefined) updateData.structureMode = structureMode
 
       const updated = await prisma.workspace.update({
         where: { id: auth.workspace!.id },
@@ -87,6 +90,7 @@ export async function PATCH(req: NextRequest) {
         id: updated.id,
         name: updated.name,
         hasBranches: updated.hasBranches,
+        structureMode: updated.structureMode,
         autoAssignLeads: updated.autoAssignLeads ?? false,
         createdAt: updated.createdAt.toISOString(),
       }, auth.membership ? {
@@ -94,6 +98,8 @@ export async function PATCH(req: NextRequest) {
         userId: auth.membership.userId,
         role: auth.membership.role,
         branchId: auth.membership.branchId,
+        departmentId: auth.membership.departmentId,
+        orgUnitId: auth.membership.orgUnitId ?? null,
         customRoleId: auth.membership.customRoleId,
         customRoleName: auth.membership.customRoleName,
       } : null)

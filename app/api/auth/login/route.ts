@@ -11,6 +11,7 @@ import {
   clearRefreshCookie,
   revokeRefreshTokenValue,
 } from "@/lib/server/auth"
+import { authMembershipSelect } from "@/lib/server/auth/workspace-membership-select"
 import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
     key: `login:${ip}`,
     limit: 5,
     windowSeconds: 900,
-    onError: resolveRateLimitOnError("deny"),
+    onError: resolveRateLimitOnError("memory-fallback"),
   })
 
   if (!limiter.isAllowed) {
@@ -96,12 +97,7 @@ export async function POST(req: NextRequest) {
 
     const memberships = (await prisma.workspaceMember.findMany({
       where: { userId: user.id },
-      include: {
-        workspace: true,
-        customRole: {
-          select: { name: true },
-        },
-      },
+      select: authMembershipSelect,
     })) as LoginMembership[]
 
     if (memberships.length === 0) {

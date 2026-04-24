@@ -61,6 +61,8 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       { prefix: '/inbox', view: 'inbox' },
       { prefix: '/tasks', view: 'tasks' },
       { prefix: '/contacts', view: 'contacts' },
+      { prefix: '/applications', view: 'applications' },
+      { prefix: '/presence', view: 'presence' },
       { prefix: '/university', view: 'universities' },
       { prefix: '/settings/universities', view: 'universities' },
       { prefix: '/settings', view: 'settings' },
@@ -78,21 +80,23 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
 
   const getPageTitle = (view: View) => {
     switch (view) {
-      case 'desktop': return 'Dashboard'
-      case 'deals': return 'Deals'
+      case 'desktop': return 'Ish stoli'
+      case 'deals': return 'Bitimlar'
       case 'leads': return 'Lidlar'
-      case 'inbox': return 'Inbox'
-      case 'tasks': return 'Tasks'
-      case 'contacts': return 'Contacts'
+      case 'inbox': return 'Xabarlar'
+      case 'tasks': return 'Vazifalar'
+      case 'contacts': return 'Mijozlar'
+      case 'applications': return 'Hujjatlar'
+      case 'presence': return 'Ish vaqti tarixi'
       case 'universities': return 'Universitetlar'
       case 'settings': return 'Sozlamalar'
       case 'admin': return 'Workspace boshqaruvi'
-      case 'administrator': return 'System Admin'
+      case 'administrator': return 'Tizim admini'
       case 'webhooks': return 'Admin panel'
       case 'trash': return 'Savatcha'
       case 'audit': return 'Audit logi'
-      case 'analytics': return 'Analytics'
-      default: return 'Dashboard'
+      case 'analytics': return 'Analitika'
+      default: return 'Ish stoli'
     }
   }
 
@@ -104,6 +108,8 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       inbox: '/inbox',
       tasks: '/tasks',
       contacts: '/contacts',
+      applications: '/applications',
+      presence: '/presence/history',
       universities: '/university',
       settings: '/settings',
       admin: '/admin',

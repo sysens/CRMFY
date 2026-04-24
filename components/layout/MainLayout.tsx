@@ -22,7 +22,7 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
         case 'inbox': return 'Kiruvchi';
         case 'tasks': return 'Vazifalar';
         case 'leads': return 'Lidlar';
-        case 'contacts': return 'Kontaktlar';
+        case 'contacts': return 'Mijozlar';
         case 'settings': return 'Sozlamalar';
         case 'analytics': return 'Analitika';
         case 'trash': return 'Savatcha';

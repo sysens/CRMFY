@@ -61,27 +61,27 @@ const ROLE_PERMISSIONS: Partial<Record<WorkspaceRole, Permission[]>> = {
 
 const PERMISSION_TO_RESOURCE_ACTION: Partial<Record<Permission, { resource: string; action: string }>> = {
   "workspace:manage": { resource: "settings", action: "edit" },
-  "contacts:view_all": { resource: "contacts", action: "view" },
+  "contacts:view_all": { resource: "contacts", action: "view_all" },
   "contacts:create": { resource: "contacts", action: "create" },
-  "contacts:edit_all": { resource: "contacts", action: "edit" },
-  "contacts:delete_all": { resource: "contacts", action: "delete" },
+  "contacts:edit_all": { resource: "contacts", action: "edit_all" },
+  "contacts:delete_all": { resource: "contacts", action: "delete_all" },
   "contacts:export": { resource: "contacts", action: "export" },
-  "deals:view_all": { resource: "deals", action: "view" },
+  "deals:view_all": { resource: "deals", action: "view_all" },
   "deals:create": { resource: "deals", action: "create" },
-  "deals:edit_all": { resource: "deals", action: "edit" },
-  "deals:delete_all": { resource: "deals", action: "delete" },
+  "deals:edit_all": { resource: "deals", action: "edit_all" },
+  "deals:delete_all": { resource: "deals", action: "delete_all" },
   "deals:export": { resource: "deals", action: "export" },
-  "leads:view_all": { resource: "leads", action: "view" },
+  "leads:view_all": { resource: "leads", action: "view_all" },
   "leads:create": { resource: "leads", action: "create" },
-  "leads:edit_all": { resource: "leads", action: "edit" },
-  "leads:delete_all": { resource: "leads", action: "delete" },
-  "inbox:view_all": { resource: "inbox", action: "view" },
-  "inbox:create_all": { resource: "inbox", action: "create" },
-  "inbox:edit_all": { resource: "inbox", action: "edit" },
-  "inbox:delete_all": { resource: "inbox", action: "delete" },
-  "tasks:view_all": { resource: "tasks", action: "view" },
-  "tasks:edit_all": { resource: "tasks", action: "edit" },
-  "tasks:delete_all": { resource: "tasks", action: "delete" },
+  "leads:edit_all": { resource: "leads", action: "edit_all" },
+  "leads:delete_all": { resource: "leads", action: "delete_all" },
+  "inbox:view_all": { resource: "inbox", action: "view_all" },
+  "inbox:create_all": { resource: "inbox", action: "create_all" },
+  "inbox:edit_all": { resource: "inbox", action: "edit_all" },
+  "inbox:delete_all": { resource: "inbox", action: "delete_all" },
+  "tasks:view_all": { resource: "tasks", action: "view_all" },
+  "tasks:edit_all": { resource: "tasks", action: "edit_all" },
+  "tasks:delete_all": { resource: "tasks", action: "delete_all" },
   "audit:view": { resource: "analytics", action: "view" },
 }
 
@@ -237,6 +237,17 @@ export async function canViewAnalyticsForAuth(auth: AuthContext): Promise<boolea
   if (!auth.workspace || !auth.membership) return false
   if (auth.membership.role === Role.admin || auth.user.isAdmin) return true
   return hasResourceActionForAuth(auth, "analytics", "view")
+}
+
+export async function hasIntegrationSettingsAccessForAuth(
+  auth: AuthContext,
+  action: "view" | "edit"
+): Promise<boolean> {
+  if (await hasResourceActionForAuth(auth, "settings", action)) {
+    return true
+  }
+
+  return hasResourceActionForAuth(auth, "inbox", action)
 }
 
 export async function hasPermissionForAuth(auth: AuthContext, permission: Permission): Promise<boolean> {

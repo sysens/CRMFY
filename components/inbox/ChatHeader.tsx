@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Phone,
   Video,
@@ -9,6 +9,11 @@ import {
   Archive,
   MessageSquareText,
   Search,
+  Bell,
+  BellOff,
+  VolumeX,
+  Volume2,
+  BookOpen,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
@@ -67,12 +72,41 @@ export function ConversationListHeader({
   onOpenSms,
   showSms,
 }: ConversationHeaderProps) {
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const { isGloballyMuted } = require('@/lib/client/sound-manager');
+    setMuted(isGloballyMuted());
+
+    const handler = (e: CustomEvent<{ muted: boolean }>) => setMuted(e.detail.muted);
+    window.addEventListener('crmfy:mute-changed', handler as EventListener);
+    return () => window.removeEventListener('crmfy:mute-changed', handler as EventListener);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const { toggleGlobalMute } = require('@/lib/client/sound-manager');
+    toggleGlobalMute();
+  }, []);
+
   return (
     <div className="flex h-14 items-center justify-between border-b px-4">
       <div className="space-y-0.5">
         <h1 className="text-sm font-semibold tracking-tight text-foreground">Inbox</h1>
       </div>
       <div className="flex items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={muted ? "secondary" : "ghost"}
+              size="icon"
+              className={cn("h-8 w-8 rounded-md", muted && "bg-orange-500/10 text-orange-500")}
+              onClick={handleToggleMute}
+            >
+              {muted ? <BellOff size={16} /> : <Bell size={16} />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{muted ? "Ovozni yoqish" : "Ovozni o'chirish"}</TooltipContent>
+        </Tooltip>
         {showSms && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -201,11 +235,13 @@ interface ChatHeaderProps {
   conversation: Conversation;
   showInfo: boolean;
   onToggleInfo: () => void;
+  showScripts?: boolean;
+  onToggleScripts?: () => void;
   /** Real-time status override (Pusher dan) */
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
 }
 
-export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatusOverride }: ChatHeaderProps) {
+export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, onToggleScripts, contactStatusOverride }: ChatHeaderProps) {
   const displayName = getConversationDisplayName(conversation);
   const status = contactStatusOverride ?? conversation.contactStatus;
   const isOnline = status?.isOnline ?? false;
@@ -246,6 +282,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
         </div>
       </div>
       <div className="flex items-center gap-1.5">
+        <ConversationMuteButton conversationId={conversation.id} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-muted/60">
@@ -263,6 +300,24 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
           <TooltipContent>Video qo'ng'iroq</TooltipContent>
         </Tooltip>
         <Separator orientation="vertical" className="mx-1 h-5" />
+        {onToggleScripts && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button 
+                variant="secondary" 
+                size="icon" 
+                className={cn(
+                  "h-8 w-8 rounded-md border border-border shadow-none transition-all mr-1",
+                  showScripts && "border-primary bg-primary text-primary-foreground"
+                )}
+                onClick={onToggleScripts}
+              >
+                <BookOpen size={16} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Sotuv skriptlari</TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button 
@@ -281,5 +336,37 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, contactStatus
         </Tooltip>
       </div>
     </div>
+  );
+}
+
+/** Per-conversation mute toggle button */
+function ConversationMuteButton({ conversationId }: { conversationId: string }) {
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const { isConversationMuted } = require('@/lib/client/sound-manager');
+    setMuted(isConversationMuted(conversationId));
+  }, [conversationId]);
+
+  const handleToggle = useCallback(() => {
+    const { toggleConversationMute } = require('@/lib/client/sound-manager');
+    const nowMuted = toggleConversationMute(conversationId);
+    setMuted(nowMuted);
+  }, [conversationId]);
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("h-8 w-8 rounded-md hover:bg-muted/60", muted && "text-orange-500")}
+          onClick={handleToggle}
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{muted ? "Chatni bezzvuk qilish bekor" : "Chatni bezzvukka olish"}</TooltipContent>
+    </Tooltip>
   );
 }

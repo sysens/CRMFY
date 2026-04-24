@@ -1,0 +1,222 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, Clock, Loader2, TimerReset, Users } from 'lucide-react'
+
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Button } from '@/components/ui/button'
+
+type PresenceStatus = 'ONLINE' | 'AWAY' | 'OFFLINE'
+
+interface PresenceDailyStat {
+  userId: string
+  user: {
+    id: string
+    name: string | null
+    email: string
+  }
+  status: PresenceStatus
+  clockInCount: number
+  firstClockIn: string | null
+  lastAction: string | null
+  onlineMinutes: number
+  awayMinutes: number
+  offlineMinutes: number
+  statusTransitions: number
+  intervalStart: string
+  intervalEnd: string
+}
+
+interface PresenceHistoryResponse {
+  dailyStats?: PresenceDailyStat[]
+  error?: string
+}
+
+function formatMinutes(minutes: number): string {
+  const safeMinutes = Math.max(0, Math.round(minutes))
+  const hours = Math.floor(safeMinutes / 60)
+  const mins = safeMinutes % 60
+  if (hours === 0) return `${mins} daq`
+  return `${hours} soat ${mins} daq`
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) return '-'
+  return new Intl.DateTimeFormat('uz-UZ', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value))
+}
+
+function statusLabel(status: PresenceStatus): string {
+  if (status === 'ONLINE') return 'Liniyada'
+  if (status === 'AWAY') return 'Band'
+  return 'Ishda emas'
+}
+
+export function PresenceHistoryPage() {
+  const [stats, setStats] = useState<PresenceDailyStat[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadHistory = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const response = await fetch('/api/presence/history?limit=100', {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      })
+      const body = (await response.json().catch(() => ({}))) as PresenceHistoryResponse
+      if (!response.ok) {
+        throw new Error(body.error || "Ish vaqti tarixini yuklab bo'lmadi")
+      }
+      setStats(Array.isArray(body.dailyStats) ? body.dailyStats : [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ish vaqti tarixini yuklab bo'lmadi")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadHistory()
+  }, [])
+
+  const totals = useMemo(
+    () => ({
+      employees: stats.length,
+      online: stats.reduce((sum, item) => sum + item.onlineMinutes, 0),
+      away: stats.reduce((sum, item) => sum + item.awayMinutes, 0),
+      transitions: stats.reduce((sum, item) => sum + item.statusTransitions, 0),
+    }),
+    [stats]
+  )
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-4 px-4 pb-8">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Ish vaqti tarixi</h1>
+          <p className="text-sm text-muted-foreground">
+            Xodimlarning ishga kelishi, liniyada bo'lgan va band holatdagi vaqtlari.
+          </p>
+        </div>
+        <Button type="button" variant="outline" onClick={() => void loadHistory()} disabled={loading}>
+          {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TimerReset className="mr-2 h-4 w-4" />}
+          Yangilash
+        </Button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Xodimlar</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-2xl">
+              <Users className="h-5 w-5 text-muted-foreground" />
+              {totals.employees}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Liniyada</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-2xl">
+              <Clock className="h-5 w-5 text-emerald-500" />
+              {formatMinutes(totals.online)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Band</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-2xl">
+              <Clock className="h-5 w-5 text-amber-500" />
+              {formatMinutes(totals.away)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Status almashinuvi</CardDescription>
+            <CardTitle className="flex items-center gap-2 text-2xl">
+              <Activity className="h-5 w-5 text-sky-500" />
+              {totals.transitions}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Xodimlar kesimida</CardTitle>
+          <CardDescription>Bugungi interval bo'yicha KPI uchun asosiy agregatlar.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {error ? (
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Yuklanmoqda...
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Xodim</TableHead>
+                    <TableHead>Holat</TableHead>
+                    <TableHead>Liniyada</TableHead>
+                    <TableHead>Band</TableHead>
+                    <TableHead>Ishga kelish</TableHead>
+                    <TableHead>Almashuvlar</TableHead>
+                    <TableHead>Oxirgi amal</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {stats.map((item) => (
+                    <TableRow key={item.userId}>
+                      <TableCell>
+                        <div className="font-medium">{item.user.name || item.user.email}</div>
+                        <div className="text-xs text-muted-foreground">{item.user.email}</div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={item.status === 'ONLINE' ? 'default' : 'secondary'}>
+                          {statusLabel(item.status)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{formatMinutes(item.onlineMinutes)}</TableCell>
+                      <TableCell>{formatMinutes(item.awayMinutes)}</TableCell>
+                      <TableCell>{formatDateTime(item.firstClockIn)}</TableCell>
+                      <TableCell>{item.statusTransitions}</TableCell>
+                      <TableCell>{item.lastAction || '-'}</TableCell>
+                    </TableRow>
+                  ))}
+
+                  {stats.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="h-24 text-center text-sm text-muted-foreground">
+                        Hozircha ish vaqti yozuvlari yo'q.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

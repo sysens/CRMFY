@@ -10,7 +10,7 @@ import { AddStageDialog } from './pipelines/AddStageDialog'
 import { EditStageDialog } from './pipelines/EditStageDialog'
 
 export default function PipelinesSettings() {
-  const { pipelines, pipelineNames, selectedPipelineId, setSelectedPipelineId, selectedPipeline, hasData, isLoading, isValidating, refreshing, setRefreshing, revalidate, displayError, searchQuery, setSearchQuery, stageTypeFilter, setStageTypeFilter, rowsPerPage, setRowsPerPage, stagePage, setStagePage, filteredStages, paginatedStages, totalStagePages, newPipelineName, setNewPipelineName, creatingPipeline, handleCreatePipeline, deletingPipelineId, renamingPipelineId, handleRenamePipeline, handleDeletePipeline, editPipelineId, editPipelineName, setEditPipelineName, setEditPipelineId, openEditPipeline, selectedStageIds, toggleStageSelection, toggleAllStages, addStageOpen, setAddStageOpen, addStagePipelineId, setAddStagePipelineId, addStageName, setAddStageName, addStageColor, setAddStageColor, addStageType, setAddStageType, handleCreateStage, savingStageId, deletingStageId, handleDeleteStage, editStage, setEditStage, editStageName, setEditStageName, editStageColor, setEditStageColor, editStageType, setEditStageType, editStageOrder, setEditStageOrder, handleUpdateStage, openEditStage, } = usePipelinesSettings()
+  const { pipelines, pipelineNames, selectedPipelineId, setSelectedPipelineId, selectedPipeline, hasData, isLoading, isValidating, refreshing, setRefreshing, revalidate, displayError, searchQuery, setSearchQuery, stageTypeFilter, setStageTypeFilter, rowsPerPage, setRowsPerPage, stagePage, setStagePage, filteredStages, paginatedStages, totalStagePages, newPipelineName, setNewPipelineName, newPipelineOrgUnitId, setNewPipelineOrgUnitId, orgUnits, creatingPipeline, handleCreatePipeline, deletingPipelineId, renamingPipelineId, handleRenamePipeline, handleDeletePipeline, editPipelineId, editPipelineName, editPipelineOrgUnitId, setEditPipelineName, setEditPipelineOrgUnitId, setEditPipelineId, openEditPipeline, selectedStageIds, toggleStageSelection, toggleAllStages, addStageOpen, setAddStageOpen, addStagePipelineId, setAddStagePipelineId, addStageName, setAddStageName, addStageColor, setAddStageColor, addStageType, setAddStageType, handleCreateStage, savingStageId, deletingStageId, handleDeleteStage, editStage, setEditStage, editStageName, setEditStageName, editStageColor, setEditStageColor, editStageType, setEditStageType, editStageOrder, setEditStageOrder, handleUpdateStage, openEditStage, } = usePipelinesSettings()
 
   const handleRefresh = () => {
     setRefreshing(true)
@@ -50,6 +50,9 @@ export default function PipelinesSettings() {
           onSearchChange={setSearchQuery}
           newPipelineName={newPipelineName}
           onNewPipelineNameChange={setNewPipelineName}
+          newPipelineOrgUnitId={newPipelineOrgUnitId}
+          onNewPipelineOrgUnitIdChange={setNewPipelineOrgUnitId}
+          orgUnits={orgUnits}
           onCreatePipeline={() => void handleCreatePipeline()}
           creatingPipeline={creatingPipeline}
           stageTypeFilter={stageTypeFilter}
@@ -61,15 +64,18 @@ export default function PipelinesSettings() {
         />
 
         {hasData && (
-          <PipelineSelect
-            pipelines={pipelines}
-            pipelineNames={pipelineNames}
-            selectedPipelineId={selectedPipelineId}
-            onSelectPipelineId={setSelectedPipelineId}
-            editPipelineId={editPipelineId}
-            editPipelineName={editPipelineName}
-            onEditPipelineNameChange={setEditPipelineName}
-            onOpenEditPipeline={openEditPipeline}
+        <PipelineSelect
+          pipelines={pipelines}
+          orgUnits={orgUnits}
+          pipelineNames={pipelineNames}
+          selectedPipelineId={selectedPipelineId}
+          onSelectPipelineId={setSelectedPipelineId}
+          editPipelineId={editPipelineId}
+          editPipelineName={editPipelineName}
+          editPipelineOrgUnitId={editPipelineOrgUnitId}
+          onEditPipelineNameChange={setEditPipelineName}
+          onEditPipelineOrgUnitIdChange={setEditPipelineOrgUnitId}
+          onOpenEditPipeline={openEditPipeline}
             onSaveRename={(id) => void handleRenamePipeline(id)}
             onCancelEdit={() => setEditPipelineId(null)}
             onDeletePipeline={(id) => void handleDeletePipeline(id)}

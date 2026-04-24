@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     windowMs: 60 * 1000, // 1 minute
     maxRequests: 30,
     keyPrefix: 'ratelimit:session',
-    onError: resolveRateLimitOnError('deny'),
+    onError: resolveRateLimitOnError('memory-fallback'),
   })
   
   const headers = getRateLimitHeaders(rateLimitResult)

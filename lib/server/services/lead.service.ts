@@ -7,14 +7,15 @@
  * - Status management
  */
 
-import { prisma } from "../db"
 import { logger } from "../logger"
-import { getLeadStageFilterIds, listLeadStages, normalizeLeadStageId } from "../lead-stages"
+import { listLeadStages, normalizeLeadStageId } from "../lead-stages"
+import type { TransactionClient } from "../db/transaction-client"
+import * as repository from "./lead.repository"
 
 /** Lead status definitions for kanban board */
 export const LEAD_STATUSES = [
-  { id: "NEW", name: "Yangi", color: "#3b82f6" },
-  { id: "CONTACTED", name: "Bog'lanildi", color: "#f59e0b" },
+  { id: "NEW", name: "Yangi lid", color: "#3b82f6" },
+  { id: "CONTACTED", name: "Aloqa qilindi", color: "#f59e0b" },
   { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6" },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
 ] as const
@@ -42,9 +43,6 @@ export interface LeadFilters {
   cursor?: string | null
 }
 
-const HIDDEN_LEAD_STATUSES = ["CONVERTED", "QUALIFIED"] as const
-const INSENSITIVE_MODE = "insensitive" as const
-
 export interface LeadCreateInput {
   workspaceId: string
   contactId?: string | null
@@ -60,6 +58,7 @@ export interface LeadCreateInput {
   programId?: string | null
   leadSourceId?: string
   ownerId: string
+  orgUnitId?: string | null
   status?: string
   boardOrder?: number
 }
@@ -78,122 +77,24 @@ export interface LeadUpdateInput {
   programId?: string | null
   leadSourceId?: string | null
   ownerId?: string
+  orgUnitId?: string | null
   status?: string
   boardOrder?: number
 }
 
-type DbClient = import("@prisma/client").Prisma.TransactionClient | typeof prisma
-
-interface LeadTextSearchClause {
-  contains: string
-  mode: "insensitive"
-}
-
-interface LeadStatusFilter {
-  in?: string[]
-  notIn?: string[]
-}
-
-interface LeadWhereClause {
-  workspaceId: string
-  deletedAt: null
-  status?: LeadStatusFilter
-  leadSourceId?: string
-  ownerId?: string
-  OR?: Array<{
-    title?: LeadTextSearchClause
-    name?: LeadTextSearchClause
-    email?: LeadTextSearchClause
-    phone?: LeadTextSearchClause
-  }>
-}
-
-interface LeadUpdateMutationData {
-  contactId?: string | null
-  title?: string | null
-  firstName?: string | null
-  lastName?: string | null
-  name?: string | null
-  phone?: string | null
-  email?: string | null
-  serviceTypeId?: string | null
-  universityId?: string | null
-  facultyId?: string | null
-  programId?: string | null
-  leadSourceId?: string | null
-  ownerId?: string
-  status?: string
-  boardOrder?: number
-}
+type LeadDbClient = TransactionClient
 
 export class LeadService {
-  private async getNextBoardOrder(workspaceId: string, status: string, db: DbClient = prisma) {
-    const result = await db.lead.aggregate({
-      where: {
-        workspaceId,
-        status,
-        deletedAt: null,
-      },
-      _max: {
-        boardOrder: true,
-      },
-    })
-
-    return (result._max.boardOrder ?? -1) + 1
+  private async getNextBoardOrder(workspaceId: string, status: string, db?: LeadDbClient) {
+    return repository.findNextLeadBoardOrder(workspaceId, status, db)
   }
 
   async findMany(filters: LeadFilters) {
-    const { workspaceId, q, status, leadSourceId, ownerId, page = 1, limit = 50, cursor } = filters
-    const statusFilterIds = getLeadStageFilterIds(status)
-    
-    const where: LeadWhereClause = {
-      workspaceId,
-      deletedAt: null,
-      ...(statusFilterIds.length > 0
-        ? {
-            status: { in: statusFilterIds },
-          }
-        : {
-            status: { notIn: [...HIDDEN_LEAD_STATUSES] },
-          }),
-      ...(leadSourceId && { leadSourceId }),
-      ...(ownerId && { ownerId }),
-      ...(q && {
-        OR: [
-          { title: { contains: q, mode: INSENSITIVE_MODE } },
-          { name: { contains: q, mode: INSENSITIVE_MODE } },
-          { email: { contains: q, mode: INSENSITIVE_MODE } },
-          { phone: { contains: q, mode: INSENSITIVE_MODE } },
-        ],
-      }),
-    }
-
-    const take = limit + 1
-
-    const [leads, total] = await Promise.all([
-      prisma.lead.findMany({
-        where,
-        include: {
-          owner: { select: { id: true, name: true, email: true } },
-          leadSource: { select: { id: true, name: true, slug: true } },
-          serviceType: { select: { id: true, key: true, name: true } },
-          university: { select: { id: true, name: true } },
-          faculty: { select: { id: true, name: true } },
-          program: { select: { id: true, name: true, degree: true } },
-        },
-        orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }, { id: "desc" }],
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
-        take,
-      }),
-      prisma.lead.count({ where }),
-    ])
-
-    const hasMore = leads.length > limit
-    const resultLeads = hasMore ? leads.slice(0, limit) : leads
-    const nextCursor = hasMore && resultLeads.length > 0 ? resultLeads[resultLeads.length - 1].id : null
+    const { page = 1, limit = 50, cursor } = filters
+    const { leads, total, nextCursor, hasMore } = await repository.findLeads(filters)
 
     return {
-      data: resultLeads.map((lead: (typeof resultLeads)[number]) => mapLeadStatus(lead)),
+      data: leads.map((lead: (typeof leads)[number]) => mapLeadStatus(lead)),
       pagination: {
         page: cursor ? 1 : page,
         limit,
@@ -206,33 +107,11 @@ export class LeadService {
   }
 
   async findById(id: string, workspaceId: string) {
-    const lead = await prisma.lead.findFirst({
-      where: { id, workspaceId, deletedAt: null },
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        leadSource: { select: { id: true, name: true, slug: true } },
-        serviceType: { select: { id: true, key: true, name: true } },
-        university: { select: { id: true, name: true } },
-        faculty: { select: { id: true, name: true } },
-        program: { select: { id: true, name: true, degree: true } },
-        contact: {
-          select: {
-            identities: {
-              select: {
-                provider: true,
-                username: true,
-                externalId: true,
-              },
-            },
-          },
-        },
-      },
-    })
-
+    const lead = await repository.findLeadById(id, workspaceId)
     return lead ? mapLeadStatus(lead) : null
   }
 
-  async create(input: LeadCreateInput, db: DbClient = prisma, options?: { skipLogging?: boolean }) {
+  async create(input: LeadCreateInput, db?: LeadDbClient, options?: { skipLogging?: boolean }) {
     const { workspaceId, ...data } = input
     const normalizedStatus = normalizeLeadStageId(data.status)
     const targetStatus = normalizedStatus || "NEW"
@@ -241,22 +120,15 @@ export class LeadService {
         ? data.boardOrder
         : await this.getNextBoardOrder(workspaceId, targetStatus, db)
 
-    const lead = await db.lead.create({
-      data: {
+    const lead = await repository.createLeadRecord(
+      {
         ...data,
         workspaceId,
         status: targetStatus,
         boardOrder,
       },
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        leadSource: { select: { id: true, name: true, slug: true } },
-        serviceType: { select: { id: true, key: true, name: true } },
-        university: { select: { id: true, name: true } },
-        faculty: { select: { id: true, name: true } },
-        program: { select: { id: true, name: true, degree: true } },
-      },
-    })
+      db
+    )
 
     if (!options?.skipLogging) {
       logger.info({
@@ -274,16 +146,13 @@ export class LeadService {
     const normalizedStatus = input.status !== undefined
       ? normalizeLeadStageId(input.status) ?? input.status
       : undefined
-    const existingLead = await prisma.lead.findFirst({
-      where: { id, workspaceId, deletedAt: null },
-      select: { status: true },
-    })
+    const existingLead = await repository.findLeadStatusRecord(id, workspaceId)
 
     if (!existingLead) {
       throw new Error("Lead not found")
     }
 
-    const data: LeadUpdateMutationData = {
+    const data: LeadUpdateInput = {
       ...input,
       status: normalizedStatus,
     }
@@ -292,29 +161,7 @@ export class LeadService {
       data.boardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
     }
 
-    const lead = await prisma.lead.update({
-      where: { id, workspaceId },
-      data,
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        leadSource: { select: { id: true, name: true, slug: true } },
-        serviceType: { select: { id: true, key: true, name: true } },
-        university: { select: { id: true, name: true } },
-        faculty: { select: { id: true, name: true } },
-        program: { select: { id: true, name: true, degree: true } },
-        contact: {
-          select: {
-            identities: {
-              select: {
-                provider: true,
-                username: true,
-                externalId: true,
-              },
-            },
-          },
-        },
-      },
-    })
+    const lead = await repository.updateLeadRecord(id, workspaceId, data)
 
     logger.info({
       type: "business_event",
@@ -327,10 +174,7 @@ export class LeadService {
   }
 
   async delete(id: string, workspaceId: string) {
-    await prisma.lead.update({
-      where: { id, workspaceId },
-      data: { deletedAt: new Date() },
-    })
+    await repository.softDeleteLeadRecord(id, workspaceId)
 
     logger.info({
       type: "business_event",
@@ -343,9 +187,9 @@ export class LeadService {
   async updateStatus(id: string, workspaceId: string, status: string) {
     const normalizedStatus = normalizeLeadStageId(status) ?? status
     const nextBoardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
-    const lead = await prisma.lead.update({
-      where: { id, workspaceId },
-      data: { status: normalizedStatus, boardOrder: nextBoardOrder },
+    const lead = await repository.updateLeadRecord(id, workspaceId, {
+      status: normalizedStatus,
+      boardOrder: nextBoardOrder,
     })
 
     logger.info({
@@ -359,34 +203,11 @@ export class LeadService {
     return mapLeadStatus(lead)
   }
 
-  /**
-   * Get kanban board data with leads grouped by status
-   * Includes overdue task count for each lead
-   */
   async getKanbanData(workspaceId: string, ownerId?: string) {
-    const leadStages = await listLeadStages(workspaceId)
-    const leads = await prisma.lead.findMany({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        status: { notIn: [...HIDDEN_LEAD_STATUSES] },
-        ...(ownerId ? { ownerId } : {}),
-      },
-      include: {
-        owner: true,
-        leadSource: true,
-        contact: true,
-        serviceType: { select: { id: true, key: true, name: true } },
-        university: { select: { id: true, name: true } },
-        faculty: { select: { id: true, name: true } },
-        program: { select: { id: true, name: true, degree: true } },
-        tasks: {
-          where: { isDone: false, dueAt: { lt: new Date() }, deletedAt: null },
-          select: { id: true }
-        }
-      },
-      orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
-    })
+    const [leadStages, leads] = await Promise.all([
+      listLeadStages(workspaceId),
+      repository.findKanbanLeads(workspaceId, ownerId),
+    ])
 
     const mappedLeads = leads.map((lead: (typeof leads)[number]) => ({
       ...mapLeadStatus(lead),
@@ -404,32 +225,15 @@ export class LeadService {
     }
   }
 
-  /**
-   * Get kanban board data (legacy method)
-   */
   async getKanbanBoard(workspaceId: string, ownerId?: string) {
-    const leads = await prisma.lead.findMany({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        status: { notIn: [...HIDDEN_LEAD_STATUSES] },
-        ...(ownerId ? { ownerId } : {}),
-      },
-      include: {
-        owner: { select: { id: true, name: true, avatarUrl: true } },
-        leadSource: { select: { id: true, name: true } },
-      },
-      orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
-    })
-
+    const leads = await repository.findLegacyKanbanLeads(workspaceId, ownerId)
     const normalizedLeads = leads.map((lead: (typeof leads)[number]) => mapLeadStatus(lead))
     const statuses = LEAD_STATUSES.map((stage) => stage.id)
-    const board = statuses.map((status) => ({
+
+    return statuses.map((status) => ({
       status,
       leads: normalizedLeads.filter((lead: (typeof normalizedLeads)[number]) => lead.status === status),
     }))
-
-    return board
   }
 }
 

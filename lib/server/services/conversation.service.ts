@@ -1,0 +1,399 @@
+import type { AuthenticatedContext } from "@/lib/server/api-handler"
+import { getCachedConversations, invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
+import { canAccessEntity, hasPermissionForAuth } from "@/lib/server/permissions"
+import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
+import * as repository from "@/lib/server/services/conversation.repository"
+import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
+import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
+import { normalizePublicFileUrl } from "@/lib/server/storage"
+import type { Prisma } from "@prisma/client"
+
+interface ConversationWhereOptions {
+  workspaceId: string
+  contactId?: string
+  dealId?: string
+  unreadOnly: boolean
+  includeArchived: boolean
+  restrictToCurrentUser: boolean
+  userId?: string
+}
+
+type ConversationAssignmentScope =
+  | { assignedUserId: string }
+  | {
+      AND: [
+        { assignedUserId: null },
+        { channelAccount: { userId: string } },
+      ]
+    }
+
+type CachedConversationResult = Awaited<ReturnType<typeof getCachedConversations>>
+type CachedConversationRow = CachedConversationResult["conversations"][number]
+
+export type ConversationAction = "archive" | "unarchive" | "block" | "unblock"
+
+export interface ConversationListInput {
+  limit: number
+  cursor?: string
+  contactId?: string
+  dealId?: string
+  unreadOnly: boolean
+  includeArchived: boolean
+  includeStatus: boolean
+}
+
+export interface ConversationListResult {
+  conversations: Array<{
+    id: string
+    externalChatId: string
+    unreadCount: number
+    lastMessageAt: Date | null
+    archivedAt: string | null
+    contact: CachedConversationRow["contact"] | null
+    deal: CachedConversationRow["deal"] | null
+    channel: CachedConversationRow["channelAccount"]
+    lastMessage: CachedConversationRow["messages"][number] | null
+    contactStatus?: { isOnline: boolean; lastSeenAt?: string }
+  }>
+  nextCursor: string | null
+  availableProviders: string[]
+  totalCount: number
+  unreadConversationCount: number
+}
+
+function buildTelegramStatusLookupCandidates(externalChatId: string): string[] {
+  const trimmed = externalChatId.trim()
+  const candidates = new Set<string>()
+  if (trimmed) candidates.add(trimmed)
+
+  const unsigned = trimmed.startsWith("-") ? trimmed.slice(1) : trimmed
+  if (unsigned) candidates.add(unsigned)
+
+  const digitsOnly = unsigned.replace(/\D/g, "")
+  if (digitsOnly) {
+    candidates.add(digitsOnly)
+    if (digitsOnly.startsWith("100") && digitsOnly.length > 3) {
+      candidates.add(digitsOnly.slice(3))
+    }
+  }
+
+  if (unsigned.startsWith("100") && unsigned.length > 3) {
+    candidates.add(unsigned.slice(3))
+  }
+
+  return Array.from(candidates)
+}
+
+function buildConversationWhere({
+  workspaceId,
+  contactId,
+  dealId,
+  unreadOnly,
+  includeArchived,
+  restrictToCurrentUser,
+  userId,
+}: ConversationWhereOptions) {
+  const baseWhere = {
+    workspaceId,
+    deletedAt: null,
+    blockedAt: null,
+    ...(includeArchived ? {} : { archivedAt: null }),
+    ...(contactId ? { contactId } : {}),
+    ...(dealId ? { dealId } : {}),
+    ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
+  }
+
+  return restrictToCurrentUser && userId
+    ? {
+        ...baseWhere,
+        OR: [
+          { assignedUserId: userId },
+          {
+            AND: [
+              { assignedUserId: null },
+              { channelAccount: { userId } },
+            ],
+          },
+        ] as ConversationAssignmentScope[],
+      }
+    : baseWhere
+}
+
+async function fetchAvailableProviders(where: ReturnType<typeof buildConversationWhere>): Promise<string[]> {
+  return repository.findAvailableConversationProviders(where as Prisma.ConversationWhereInput)
+}
+
+async function fetchConversationCounts(where: ReturnType<typeof buildConversationWhere>): Promise<{
+  totalCount: number
+  unreadConversationCount: number
+}> {
+  return repository.countConversationTotals(where as Prisma.ConversationWhereInput)
+}
+
+async function ensureConversationPermission(
+  auth: AuthenticatedContext,
+  conversation: {
+    assignedUserId: string | null
+    channelAccount: { userId: string | null } | null
+  },
+  permission: "inbox:view_all" | "inbox:edit_all" | "inbox:delete_all" | "inbox:create_all",
+): Promise<void> {
+  const hasAllPermission = await hasPermissionForAuth(auth, permission)
+  if (hasAllPermission) {
+    return
+  }
+
+  const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+  const isOwnUnassigned =
+    !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+  if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+    throw new Error("Forbidden")
+  }
+}
+
+export class ConversationService {
+  async listConversations(auth: AuthenticatedContext, input: ConversationListInput): Promise<ConversationListResult> {
+    const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+    const restrictToCurrentUser = !canViewAllConversations
+    const conversationWhere = buildConversationWhere({
+      workspaceId: auth.workspace.id,
+      contactId: input.contactId,
+      dealId: input.dealId,
+      unreadOnly: input.unreadOnly,
+      includeArchived: input.includeArchived,
+      restrictToCurrentUser,
+      userId: restrictToCurrentUser ? auth.user.id : undefined,
+    })
+
+    const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
+      getCachedConversations(
+        auth.workspace.id,
+        {
+          contactId: input.contactId,
+          dealId: input.dealId,
+          unreadOnly: input.unreadOnly,
+          includeArchived: input.includeArchived,
+          userId: restrictToCurrentUser ? auth.user.id : undefined,
+          restrictToCurrentUser: restrictToCurrentUser || undefined,
+        },
+        input.cursor,
+        input.limit
+      ),
+      fetchAvailableProviders(conversationWhere),
+      fetchConversationCounts(conversationWhere),
+    ])
+
+    const mappedConversations = await Promise.all(
+      conversations.map(async (conversation: CachedConversationRow) => {
+        let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
+        if (
+          input.includeStatus &&
+          conversation.channelAccount?.provider === "telegram" &&
+          conversation.channelAccount?.id
+        ) {
+          const lookupIds = buildTelegramStatusLookupCandidates(conversation.externalChatId)
+          for (const lookupId of lookupIds) {
+            contactStatus = await getTelegramUserStatus(
+              auth.workspace.id,
+              conversation.channelAccount.id,
+              lookupId
+            )
+            if (contactStatus) {
+              break
+            }
+          }
+        }
+
+        return {
+          id: conversation.id,
+          externalChatId: conversation.externalChatId,
+          unreadCount: conversation.unreadCount,
+          lastMessageAt: conversation.lastMessageAt,
+          archivedAt: conversation.archivedAt?.toISOString() ?? null,
+          contact: conversation.contact
+            ? {
+                ...conversation.contact,
+                avatarUrl: normalizePublicFileUrl(conversation.contact.avatarUrl),
+              }
+            : null,
+          deal: conversation.deal,
+          channel: conversation.channelAccount,
+          lastMessage: conversation.messages[0] ?? null,
+          contactStatus: contactStatus ?? undefined,
+        }
+      })
+    )
+
+    return {
+      conversations: mappedConversations,
+      nextCursor,
+      availableProviders,
+      totalCount: counts.totalCount,
+      unreadConversationCount: counts.unreadConversationCount,
+    }
+  }
+
+  async getConversation(auth: AuthenticatedContext, id: string) {
+    const conversation = await repository.findConversationDetail(auth.workspace.id, id)
+
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+
+    await ensureConversationPermission(auth, conversation, "inbox:view_all")
+
+    const { channelAccount, ...conversationBase } = conversation
+    return {
+      ...conversationBase,
+      contact: conversationBase.contact
+        ? {
+            ...conversationBase.contact,
+            avatarUrl: normalizePublicFileUrl(conversationBase.contact.avatarUrl),
+          }
+        : null,
+      channel: {
+        id: channelAccount.id,
+        name: channelAccount.name,
+        provider: channelAccount.provider,
+      },
+    }
+  }
+
+  async updateConversationState(auth: AuthenticatedContext, id: string, action: ConversationAction) {
+    const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
+
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+
+    await ensureConversationPermission(auth, conversation, "inbox:edit_all")
+
+    const updateData: Record<"archivedAt" | "blockedAt", Date | null | undefined> = {
+      archivedAt: undefined,
+      blockedAt: undefined,
+    }
+    if (action === "archive") updateData.archivedAt = new Date()
+    if (action === "unarchive") updateData.archivedAt = null
+    if (action === "block") updateData.blockedAt = new Date()
+    if (action === "unblock") updateData.blockedAt = null
+
+    const updatedConversation = await repository.updateConversationStateRecord(id, updateData)
+
+    await Promise.all([
+      invalidateConversationsCache(auth.workspace.id),
+      broadcastRealtime(auth.workspace.id, {
+        type: "conversation_updated",
+        payload: {
+          conversationId: updatedConversation.id,
+          unreadCount: updatedConversation.unreadCount,
+          archivedAt: updatedConversation.archivedAt?.toISOString() ?? null,
+          blockedAt: updatedConversation.blockedAt?.toISOString() ?? null,
+        },
+      }),
+    ])
+  }
+
+  async deleteConversation(auth: AuthenticatedContext, id: string) {
+    const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
+
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+    await ensureConversationPermission(auth, conversation, "inbox:delete_all")
+
+    await repository.deleteConversationCascade(auth.workspace.id, id)
+
+    await Promise.all([
+      invalidateConversationsCache(auth.workspace.id),
+      broadcastRealtime(auth.workspace.id, {
+        type: "conversation_updated",
+        payload: {
+          conversationId: id,
+          deletedAt: new Date().toISOString(),
+        },
+      }),
+    ])
+  }
+
+  async linkConversation(auth: AuthenticatedContext, id: string, contactId?: string, dealId?: string) {
+    const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
+
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+
+    await ensureConversationPermission(auth, conversation, "inbox:edit_all")
+
+    if (contactId) {
+      const contact = await repository.findContactAccessRecord(auth.workspace.id, contactId)
+      if (!contact) {
+        throw new Error("Contact not found")
+      }
+      if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
+        throw new Error("Forbidden: No access to contact")
+      }
+    }
+
+    if (dealId) {
+      const deal = await repository.findDealAccessRecord(auth.workspace.id, dealId)
+      if (!deal) {
+        throw new Error("Deal not found")
+      }
+      if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
+        throw new Error("Forbidden: No access to deal")
+      }
+    }
+
+    return repository.updateConversationLinks(id, { contactId, dealId })
+  }
+
+  async markRead(auth: AuthenticatedContext, id: string, lastMessageAt?: string | null) {
+    const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
+
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+
+    await ensureConversationPermission(auth, conversation, "inbox:edit_all")
+
+    const requestedCutoff = lastMessageAt ? new Date(lastMessageAt) : conversation.lastMessageAt
+
+    const updated = await repository.updateConversationUnreadState(conversation.id, requestedCutoff)
+
+    const latestConversation = await repository.findConversationUnreadSnapshot(conversation.id)
+
+    if (updated.count > 0) {
+      await Promise.all([
+        broadcastConversationUpdated(auth.workspace.id, conversation.id, {
+          unreadCount: 0,
+        }),
+        invalidateConversationsCache(auth.workspace.id),
+      ])
+
+      if (conversation.channelAccount?.provider === "telegram") {
+        await markTelegramChatRead(
+          conversation.channelAccount.id,
+          conversation.externalChatId,
+          auth.workspace.id
+        )
+      }
+    }
+
+    return {
+      provider: conversation.channelAccount?.provider ?? null,
+      readApplied: updated.count > 0,
+      unreadCount: latestConversation?.unreadCount ?? 0,
+    }
+  }
+
+  async getUnreadCount(auth: AuthenticatedContext) {
+    const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+    return repository.findConversationCountByUserScope({
+      workspaceId: auth.workspace.id,
+      userId: auth.user.id,
+      canViewAll: canViewAllConversations,
+    })
+  }
+}
+
+export const conversationService = new ConversationService()

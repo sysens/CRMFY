@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -27,6 +27,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
 import { Role, type WorkspaceRole } from '@/lib/shared/workspace-role'
+import {
+  isCallCenterDepartmentName,
+  isDocumentsDepartmentName,
+  isDocumentRoleName,
+  isOperatorRoleName,
+  isSalesDepartmentName,
+  isSellerRoleName,
+} from '@/lib/shared/business-rules'
 
 interface CustomRole {
   id: string
@@ -42,6 +50,7 @@ interface Member {
   customRole?: CustomRole | null
   branchId: string | null
   departmentId: string | null
+  orgUnitId?: string | null
   user: {
     id: string
     email: string
@@ -55,50 +64,48 @@ interface Member {
     id: string
     name: string
   }
+  orgUnit?: {
+    id: string
+    name: string
+    type: string
+    parentId: string | null
+  } | null
 }
 
-interface Branch {
+interface OrgUnitOption {
   id: string
   name: string
-}
-
-interface Department {
-  id: string
-  name: string
-  branchId: string
+  type: string
+  parentId: string | null
 }
 
 const NEW_ROLE_VALUE = '__new_role__'
 const UNASSIGNED_ROLE_VALUE = '__unassigned_role__'
 const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
 
+function isDepartmentOrgUnit(unit: OrgUnitOption) {
+  return unit.type === 'DEPARTMENT'
+}
+
 const MembersSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [members, setMembers] = useState<Member[]>([])
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([])
-  const [branches, setBranches] = useState<Branch[]>([])
-  const [departments, setDepartments] = useState<Department[]>([])
+  const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<WorkspaceRole | null>(null)
   const [membersPermissions, setMembersPermissions] = useState<Record<string, boolean>>({})
-  const [workspaceHasBranches, setWorkspaceHasBranches] = useState(true)
 
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRoleSelection, setInviteRoleSelection] = useState<string>('admin')
   const [inviteNewRoleName, setInviteNewRoleName] = useState('')
-  const [inviteBranchId, setInviteBranchId] = useState<string | 'none'>('none')
-  const [inviteDeptId, setInviteDeptId] = useState<string | 'none'>('none')
+  const [inviteOrgUnitId, setInviteOrgUnitId] = useState<string | 'none'>('none')
   const [inviting, setInviting] = useState(false)
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null)
   const [newRoleDialogMember, setNewRoleDialogMember] = useState<Member | null>(null)
   const [newRoleName, setNewRoleName] = useState('')
   const [creatingRoleForMember, setCreatingRoleForMember] = useState(false)
-
-  const inviteBranchIdRef = useRef(inviteBranchId)
-  useEffect(() => {
-    inviteBranchIdRef.current = inviteBranchId
-  }, [inviteBranchId])
 
   const selectableCustomRoles = useMemo(
     () =>
@@ -107,6 +114,54 @@ const MembersSettings = () => {
         return normalizedName !== 'admin' && !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName)
       }),
     [customRoles]
+  )
+
+  const findDepartmentIdForRoleName = useCallback(
+    (roleName: string): string | null => {
+      const matcher = isOperatorRoleName(roleName)
+        ? isCallCenterDepartmentName
+        : isSellerRoleName(roleName)
+          ? isSalesDepartmentName
+          : isDocumentRoleName(roleName)
+            ? isDocumentsDepartmentName
+          : null
+
+      if (!matcher) {
+        return null
+      }
+
+      return orgUnits.find((unit) => matcher(unit.name))?.id ?? null
+    },
+    [orgUnits]
+  )
+
+  const getRoleNameFromSelection = useCallback(
+    (selection: string): string | null => {
+      if (selection === 'admin' || selection === UNASSIGNED_ROLE_VALUE) {
+        return null
+      }
+      if (selection === NEW_ROLE_VALUE) {
+        return inviteNewRoleName.trim() || null
+      }
+      if (selection.startsWith('role:')) {
+        const roleId = selection.replace('role:', '')
+        return customRoles.find((role) => role.id === roleId)?.name ?? null
+      }
+      return null
+    },
+    [customRoles, inviteNewRoleName]
+  )
+
+  const handleInviteRoleSelectionChange = useCallback(
+    (selection: string) => {
+      setInviteRoleSelection(selection)
+      const roleName = getRoleNameFromSelection(selection)
+      const departmentId = roleName ? findDepartmentIdForRoleName(roleName) : null
+      if (departmentId) {
+        setInviteOrgUnitId(departmentId)
+      }
+    },
+    [findDepartmentIdForRoleName, getRoleNameFromSelection]
   )
 
   const showForbiddenToast = useCallback((message?: string) => {
@@ -146,9 +201,6 @@ const MembersSettings = () => {
         setCurrentUserRole(null)
         return
       }
-      if (typeof data.workspace?.hasBranches === 'boolean') {
-        setWorkspaceHasBranches(data.workspace.hasBranches)
-      }
       if (data.membership?.role) {
         setCurrentUserRole(data.membership.role as WorkspaceRole)
       }
@@ -173,30 +225,9 @@ const MembersSettings = () => {
     }
   }, [showForbiddenToast])
 
-  const loadBranches = useCallback(async () => {
-    if (!workspaceHasBranches) return
+  const loadOrgUnits = useCallback(async () => {
     try {
-      const bRes = await fetch('/api/branches', { credentials: 'include', cache: 'no-store' })
-      const bData = await bRes.json().catch(() => ({}))
-      if (!bRes.ok) {
-        if (bRes.status === 401 || bRes.status === 403) {
-          showForbiddenToast(typeof bData.error === 'string' ? bData.error : undefined)
-        }
-        return
-      }
-      if (bData.branches) setBranches(bData.branches)
-    } catch {
-      setBranches([])
-    }
-  }, [showForbiddenToast, workspaceHasBranches])
-
-  const fetchDeptsForBranch = useCallback(async (branchId: string) => {
-    if (!workspaceHasBranches || branchId === 'none') {
-      setDepartments([])
-      return
-    }
-    try {
-      const res = await fetch(`/api/departments?branchId=${branchId}`, { credentials: 'include', cache: 'no-store' })
+      const res = await fetch('/api/org-structure', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -204,11 +235,15 @@ const MembersSettings = () => {
         }
         return
       }
-      if (data.departments) setDepartments(data.departments)
+      const nextUnits = Array.isArray(data.flatUnits)
+        ? (data.flatUnits as OrgUnitOption[]).filter(isDepartmentOrgUnit)
+        : []
+      setOrgUnits(nextUnits)
+      setInviteOrgUnitId((prev) => (prev !== 'none' && nextUnits.some((unit) => unit.id === prev) ? prev : 'none'))
     } catch {
-      setDepartments([])
+      setOrgUnits([])
     }
-  }, [showForbiddenToast, workspaceHasBranches])
+  }, [showForbiddenToast])
 
   const loadMembers = useCallback(async () => {
     setLoading(true)
@@ -231,18 +266,13 @@ const MembersSettings = () => {
   }, [showForbiddenToast])
 
   useEffect(() => {
-    void Promise.all([loadMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions()])
+    void Promise.all([loadMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions(), loadOrgUnits()])
 
     const handleUpdate = () => {
       void loadCurrentUser()
       void loadPermissions()
-      if (workspaceHasBranches) {
-        void loadBranches()
-      }
+      void loadOrgUnits()
       void loadCustomRoles()
-      if (inviteBranchIdRef.current !== 'none') {
-        void fetchDeptsForBranch(inviteBranchIdRef.current)
-      }
     }
 
     const handleProfileUpdate = () => {
@@ -259,19 +289,7 @@ const MembersSettings = () => {
       window.removeEventListener('crm:branches-updated', handleUpdate)
       window.removeEventListener('crm:profile-updated', handleProfileUpdate)
     }
-  }, [fetchDeptsForBranch, loadBranches, loadCurrentUser, loadCustomRoles, loadMembers, loadPermissions, workspaceHasBranches])
-
-  useEffect(() => {
-    if (workspaceHasBranches) {
-      void loadBranches()
-      return
-    }
-
-    setBranches([])
-    setDepartments([])
-    setInviteBranchId('none')
-    setInviteDeptId('none')
-  }, [loadBranches, workspaceHasBranches])
+  }, [loadCurrentUser, loadCustomRoles, loadMembers, loadOrgUnits, loadPermissions])
 
   const buildRolePayload = (selection: string, newRoleName?: string) => {
     if (selection === 'admin') {
@@ -315,8 +333,7 @@ const MembersSettings = () => {
         body: JSON.stringify({
           email: inviteEmail.trim(),
           role: rolePayload,
-          branchId: workspaceHasBranches ? (inviteBranchId === 'none' ? null : inviteBranchId) : null,
-          departmentId: workspaceHasBranches ? (inviteDeptId === 'none' ? null : inviteDeptId) : null,
+          orgUnitId: inviteOrgUnitId === 'none' ? null : inviteOrgUnitId,
         }),
       })
 
@@ -339,8 +356,7 @@ const MembersSettings = () => {
     memberId: string,
     updates: {
       role?: { type: 'admin' } | { type: 'custom'; customRoleId?: string; customRoleName?: string }
-      branchId?: string | null
-      departmentId?: string | null
+      orgUnitId?: string | null
     }
   ) => {
     setError(null)
@@ -375,7 +391,12 @@ const MembersSettings = () => {
 
     if (value.startsWith('role:')) {
       const roleId = value.replace('role:', '')
-      await handleUpdateMember(member.id, { role: { type: 'custom', customRoleId: roleId } })
+      const roleName = getRoleNameFromSelection(value)
+      const departmentId = roleName ? findDepartmentIdForRoleName(roleName) : null
+      await handleUpdateMember(member.id, {
+        role: { type: 'custom', customRoleId: roleId },
+        ...(departmentId ? { orgUnitId: departmentId } : {}),
+      })
     }
   }
 
@@ -442,6 +463,16 @@ const MembersSettings = () => {
     return UNASSIGNED_ROLE_VALUE
   }
 
+  const getMemberDepartmentName = (member: Member) => {
+    if (member.orgUnit?.type === 'DEPARTMENT') return member.orgUnit.name
+    return member.department?.name || "Bo'limsiz"
+  }
+
+  const getMemberDepartmentSelectValue = (member: Member) => {
+    if (member.orgUnit?.type === 'DEPARTMENT' && member.orgUnitId) return member.orgUnitId
+    return 'none'
+  }
+
   if (!loading && !canViewMembers) {
     return (
       <Card>
@@ -464,10 +495,10 @@ const MembersSettings = () => {
           <Card className="border-border/70 bg-muted/20 shadow-none">
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Yangi a&apos;zo taklif qilish</CardTitle>
-              <CardDescription>Email, rol va kerak bo&apos;lsa filialni biriktirib taklif yuboring.</CardDescription>
+              <CardDescription>Email, rol va bo&apos;limni biriktirib taklif yuboring.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_220px_220px_176px_auto]">
+              <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_220px_220px_auto]">
                 <div className="space-y-1">
                 <Label htmlFor="invite-email">Email manzili</Label>
                 <Input
@@ -481,7 +512,7 @@ const MembersSettings = () => {
 
                 <div className="space-y-1">
                   <Label htmlFor="invite-role">Rol</Label>
-                  <Select value={inviteRoleSelection} onValueChange={setInviteRoleSelection}>
+                  <Select value={inviteRoleSelection} onValueChange={handleInviteRoleSelectionChange}>
                     <SelectTrigger id="invite-role">
                       <SelectValue />
                     </SelectTrigger>
@@ -509,39 +540,22 @@ const MembersSettings = () => {
                   </div>
                 )}
 
-                {workspaceHasBranches && (
-                  <div className="space-y-1">
-                  <Label>Filial</Label>
-                  <Select value={inviteBranchId} onValueChange={(v) => { setInviteBranchId(v); void fetchDeptsForBranch(v); setInviteDeptId('none') }}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Filialni tanlang" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Tanlanmagan</SelectItem>
-                      {branches.map((b) => (
-                        <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  </div>
-                )}
-
-                {workspaceHasBranches && (
-                  <div className="space-y-1">
+                <div className="space-y-1">
                   <Label>Bo&apos;lim</Label>
-                  <Select value={inviteDeptId} onValueChange={setInviteDeptId} disabled={inviteBranchId === 'none'}>
+                  <Select value={inviteOrgUnitId} onValueChange={setInviteOrgUnitId}>
                     <SelectTrigger>
                       <SelectValue placeholder="Bo'limni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Tanlanmagan</SelectItem>
-                      {departments.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                      <SelectItem value="none">Bo&apos;limsiz</SelectItem>
+                      {orgUnits.map((orgUnit) => (
+                        <SelectItem key={orgUnit.id} value={orgUnit.id}>
+                          {orgUnit.name}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  </div>
-                )}
+                </div>
 
                 <div className="flex items-end">
                   <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim()} className="w-full gap-2 sm:w-auto">
@@ -588,7 +602,7 @@ const MembersSettings = () => {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-base">Ish maydoni a&apos;zolari</CardTitle>
-                <CardDescription>Rollar, filiallar va kirish darajasini shu yerdan boshqaring.</CardDescription>
+                <CardDescription>Rollar, bo&apos;limlar va kirish darajasini shu yerdan boshqaring.</CardDescription>
               </div>
               <Badge variant="secondary">{members.length} ta a&apos;zo</Badge>
             </div>
@@ -605,7 +619,7 @@ const MembersSettings = () => {
                   <TableRow>
                     <TableHead>Foydalanuvchi</TableHead>
                     <TableHead>Rol</TableHead>
-                    {workspaceHasBranches ? <TableHead>Filial / Bo&apos;lim</TableHead> : null}
+                    <TableHead>Bo&apos;lim</TableHead>
                     <TableHead className="w-[360px] text-right">Amallar</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -629,14 +643,13 @@ const MembersSettings = () => {
                           {member.role === Role.admin ? 'Admin' : 'Custom'}
                         </Badge>
                       </TableCell>
-                      {workspaceHasBranches ? (
-                        <TableCell className="align-top">
-                          <div className="flex flex-wrap gap-2">
-                            <Badge variant="secondary">{member.branch?.name || 'Filial tanlanmagan'}</Badge>
-                            <Badge variant="outline">{member.department?.name || "Bo'lim tanlanmagan"}</Badge>
-                          </div>
-                        </TableCell>
-                      ) : null}
+                      <TableCell className="align-top">
+                        <div className="flex flex-wrap gap-2">
+                          <Badge variant="secondary">
+                            {getMemberDepartmentName(member)}
+                          </Badge>
+                        </div>
+                      </TableCell>
                       <TableCell className="align-top">
                         <div className="flex flex-wrap justify-end gap-2">
                           <Select
@@ -659,23 +672,21 @@ const MembersSettings = () => {
                             </SelectContent>
                           </Select>
 
-                          {workspaceHasBranches && (
-                            <Select
-                              value={member.branchId || 'none'}
-                              onValueChange={(v) => { void handleUpdateMember(member.id, { branchId: v === 'none' ? null : v, departmentId: null }) }}
-                              disabled={!canEditMembers}
-                            >
-                              <SelectTrigger className="h-9 w-[180px]">
-                                <SelectValue placeholder="Filial" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none">Filial yo&apos;q</SelectItem>
-                                {branches.map((b) => (
-                                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          )}
+                          <Select
+                            value={getMemberDepartmentSelectValue(member)}
+                            onValueChange={(value) => { void handleUpdateMember(member.id, { orgUnitId: value === 'none' ? null : value }) }}
+                            disabled={!canEditMembers}
+                          >
+                            <SelectTrigger className="h-9 w-[220px]">
+                              <SelectValue placeholder="Bo'lim" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">Bo&apos;limsiz</SelectItem>
+                              {orgUnits.map((orgUnit) => (
+                                <SelectItem key={orgUnit.id} value={orgUnit.id}>{orgUnit.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
 
                           {canDeleteMembers && (
                             <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-red-600" onClick={() => void handleRemove(member.id)}>
@@ -689,7 +700,7 @@ const MembersSettings = () => {
 
                   {members.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={workspaceHasBranches ? 4 : 3} className="h-24 text-center text-sm text-muted-foreground italic">
+                      <TableCell colSpan={4} className="h-24 text-center text-sm text-muted-foreground italic">
                         A&apos;zolar topilmadi.
                       </TableCell>
                     </TableRow>

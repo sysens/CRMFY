@@ -16,7 +16,7 @@ import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const setupPasswordSchema = z.object({
-  token: z.string().min(1, "Token majburiy"),
+  token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Kirish uchun havola noto'g'ri yoki yo'q."),
   password: z.string().min(1, "Parol majburiy").max(128),
 })
 

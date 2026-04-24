@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { noteService } from "@/lib/server/services"
+import { dealService, noteService } from "@/lib/server/services"
 
 const createSchema = z.object({
   body: z.string().trim().min(1),
@@ -20,9 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const { id } = await params
-  const deal = await prisma.deal.findUnique({
-    where: { id, workspaceId: auth.workspace.id },
-  })
+  const deal = await dealService.findById(id, auth.workspace.id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
@@ -52,9 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params
-  const deal = await prisma.deal.findUnique({
-    where: { id, workspaceId: auth.workspace.id },
-  })
+  const deal = await dealService.findById(id, auth.workspace.id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })

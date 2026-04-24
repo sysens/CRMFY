@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server'
 
 import { POST } from '../route'
 
+const VALID_SETUP_TOKEN = '4d40edd39a2dc10e2adbc2ba4ec39181286134cbb9f929299eee0482da091574'
+
 const {
   txOnboardingUpdateMany,
   txOnboardingFindUnique,
@@ -148,7 +150,7 @@ describe('POST /api/auth/setup-password', () => {
     const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
       method: 'POST',
       body: JSON.stringify({
-        token: 'valid-token',
+        token: VALID_SETUP_TOKEN,
         password: 'StrongPass!123',
       }),
     })
@@ -162,7 +164,7 @@ describe('POST /api/auth/setup-password', () => {
     const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
       method: 'POST',
       body: JSON.stringify({
-        token: 'valid-token',
+        token: VALID_SETUP_TOKEN,
         password: 'StrongPass!123',
       }),
     })
@@ -187,7 +189,7 @@ describe('POST /api/auth/setup-password', () => {
         Cookie: 'rid=legacy-refresh-token',
       },
       body: JSON.stringify({
-        token: 'valid-token',
+        token: VALID_SETUP_TOKEN,
         password: 'StrongPass!123',
       }),
     })

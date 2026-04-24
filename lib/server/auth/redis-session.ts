@@ -1,3 +1,4 @@
+import type { WorkspaceStructureMode } from "@prisma/client"
 import { redis, deleteWithCache, invalidateLocalCacheKey } from "../redis"
 import crypto from "crypto"
 import { logger } from "../logger"
@@ -39,6 +40,7 @@ interface WorkspaceSessionInfo {
   id: string
   name: string
   hasBranches: boolean
+  structureMode: WorkspaceStructureMode
   autoAssignLeads?: boolean
   createdAt: string
 }
@@ -48,6 +50,8 @@ interface MembershipSessionInfo {
   userId: string
   role: string
   branchId: string | null
+  departmentId: string | null
+  orgUnitId?: string | null
   customRoleId?: string | null
   customRoleName?: string | null
 }

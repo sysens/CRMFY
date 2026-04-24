@@ -130,6 +130,8 @@ export function isAuthError(error: unknown): boolean {
   const errorMessage = error instanceof Error ? error.message : String(error)
   return (
     errorMessage.includes('AUTH_KEY') ||
+    errorMessage.includes('Session not authorized') ||
+    errorMessage.includes('SESSION_REVOKED') ||
     errorMessage.includes('SESSION_PASSWORD') ||
     errorMessage.includes('PHONE_CODE') ||
     errorMessage.includes('PASSWORD_HASH')

@@ -20,6 +20,7 @@
 import { NextRequest } from "next/server"
 import { cookies } from "next/headers"
 import crypto from "crypto"
+import type { WorkspaceStructureMode } from "@prisma/client"
 
 import { prisma } from "../db"
 import { logger } from "../logger"
@@ -46,6 +47,7 @@ import {
   type RequestContext,
 } from "./request-context"
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from "./cookies"
+import { authMembershipSelect } from "./workspace-membership-select"
 import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
 import { Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import { clearDbRequestScope, enterDbRequestScope } from "../db/request-scope"
@@ -63,6 +65,7 @@ interface AuthWorkspace {
   id: string
   name: string
   hasBranches: boolean
+  structureMode: WorkspaceStructureMode
   autoAssignLeads: boolean
   createdAt: Date
 }
@@ -72,6 +75,8 @@ interface AuthMembership {
   userId: string
   role: WorkspaceRole
   branchId: string | null
+  departmentId: string | null
+  orgUnitId?: string | null
   customRoleId?: string | null
   customRoleName?: string | null
 }
@@ -89,6 +94,7 @@ interface DbSessionWorkspaceRow {
   id: string
   name: string
   hasBranches: boolean
+  structureMode: WorkspaceStructureMode
   autoAssignLeads: boolean
   createdAt: Date
 }
@@ -103,6 +109,8 @@ interface DbSessionMembershipRow {
   userId: string
   role: WorkspaceRole
   branchId: string | null
+  departmentId: string | null
+  orgUnitId?: string | null
   customRoleId: string | null
   customRole: DbSessionCustomRoleRow | null
   workspace: DbSessionWorkspaceRow
@@ -157,6 +165,7 @@ interface SessionWorkspaceCacheInfo {
   id: string
   name: string
   hasBranches: boolean
+  structureMode: WorkspaceStructureMode
   autoAssignLeads: boolean
   createdAt: string
 }
@@ -166,6 +175,8 @@ interface SessionMembershipCacheInfo {
   userId: string
   role: WorkspaceRole
   branchId: string | null
+  departmentId: string | null
+  orgUnitId: string | null
   customRoleId: string | null
   customRoleName: string | null
 }
@@ -184,8 +195,28 @@ interface PersistedSessionInput {
 }
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
-const REDIS_SESSION_OP_TIMEOUT_MS = Number(process.env.REDIS_SESSION_OP_TIMEOUT_MS || "2000")
+const REDIS_SESSION_OP_TIMEOUT_MS = Number(
+  process.env.REDIS_SESSION_OP_TIMEOUT_MS || (process.env.NODE_ENV === "production" ? "2000" : "300")
+)
+const REDIS_SESSION_FAILURE_BACKOFF_MS = Number(
+  process.env.REDIS_SESSION_FAILURE_BACKOFF_MS || (process.env.NODE_ENV === "production" ? "1000" : "5000")
+)
 const REDIS_SESSION_ID_REGEX = /^[a-f0-9]{64}$/i
+let redisSessionUnavailableUntilMs = 0
+
+function resolveRedisSessionStoreEnabled(): boolean {
+  if (process.env.REDIS_SESSIONS_ENABLED === "false") {
+    return false
+  }
+
+  if (process.env.REDIS_SESSIONS_ENABLED === "true") {
+    return true
+  }
+
+  return process.env.NODE_ENV === "production" || process.env.ENABLE_DEV_REDIS_SESSIONS === "true"
+}
+
+const REDIS_SESSION_STORE_ENABLED = resolveRedisSessionStoreEnabled()
 
 function sanitizeCustomRoleName(name?: string | null): string | null {
   const normalized = (name ?? "").trim()
@@ -201,6 +232,14 @@ function getDisplayRole(role: WorkspaceRole, customRoleName?: string | null): st
 
 function isRedisBackedSessionId(sessionId: string): boolean {
   return REDIS_SESSION_ID_REGEX.test(sessionId)
+}
+
+function canUseRedisSessionStore(): boolean {
+  return REDIS_SESSION_STORE_ENABLED && Date.now() >= redisSessionUnavailableUntilMs
+}
+
+function pauseRedisSessionStore(): void {
+  redisSessionUnavailableUntilMs = Date.now() + REDIS_SESSION_FAILURE_BACKOFF_MS
 }
 
 async function withOperationTimeout<T>(
@@ -234,10 +273,7 @@ async function getDbAuthBySessionId(
         user: {
           include: {
             memberships: {
-              include: {
-                workspace: true,
-                customRole: { select: { id: true, name: true } },
-              },
+              select: authMembershipSelect,
             },
           },
         },
@@ -289,6 +325,7 @@ async function getDbAuthBySessionId(
             id: workspace.id,
             name: workspace.name,
             hasBranches: workspace.hasBranches,
+            structureMode: workspace.structureMode,
             autoAssignLeads: workspace.autoAssignLeads,
             createdAt: workspace.createdAt,
           }
@@ -299,6 +336,8 @@ async function getDbAuthBySessionId(
             userId: membership.userId,
             role: membership.role,
             branchId: membership.branchId,
+            departmentId: membership.departmentId,
+            orgUnitId: membership.orgUnitId ?? null,
             customRoleId: membership.customRoleId ?? null,
             customRoleName: cleanedCustomRoleName,
           }
@@ -357,12 +396,7 @@ async function syncCachedMembership(
           userId: cached.user.id,
         },
       },
-      include: {
-        workspace: true,
-        customRole: {
-          select: { id: true, name: true },
-        },
-      },
+      select: authMembershipSelect,
     })
 
     if (!membership) {
@@ -379,6 +413,7 @@ async function syncCachedMembership(
       id: membership.workspace.id,
       name: membership.workspace.name,
       hasBranches: membership.workspace.hasBranches,
+      structureMode: membership.workspace.structureMode,
       autoAssignLeads: membership.workspace.autoAssignLeads ?? false,
       createdAt: membership.workspace.createdAt.toISOString(),
     }
@@ -387,6 +422,8 @@ async function syncCachedMembership(
       userId: membership.userId,
       role: membership.role,
       branchId: membership.branchId,
+      departmentId: membership.departmentId,
+      orgUnitId: membership.orgUnitId ?? null,
       customRoleId: membership.customRoleId,
       customRoleName: cleanedCustomRoleName,
     }
@@ -403,6 +440,8 @@ async function syncCachedMembership(
       cached.membership.userId !== membershipInfo.userId ||
       cached.membership.role !== membershipInfo.role ||
       (cached.membership.branchId ?? null) !== (membershipInfo.branchId ?? null) ||
+      (cached.membership.departmentId ?? null) !== (membershipInfo.departmentId ?? null) ||
+      (cached.membership.orgUnitId ?? null) !== (membershipInfo.orgUnitId ?? null) ||
       (cached.membership.customRoleId ?? null) !== (membershipInfo.customRoleId ?? null) ||
       cachedRoleName !== membershipInfo.customRoleName
 
@@ -446,6 +485,13 @@ async function persistSession(
     select: { id: true },
   })
 
+  if (!canUseRedisSessionStore()) {
+    return {
+      id: input.sessionId,
+      expiresAt: input.expiresAt,
+    }
+  }
+
   try {
     await withOperationTimeout(
       createRedisSession(
@@ -466,6 +512,7 @@ async function persistSession(
       "create_redis_session"
     )
   } catch (error) {
+    pauseRedisSessionStore()
     logger.warn({ err: error, userId: input.userId, sessionId: input.sessionId }, "[Session] Redis cache unavailable, DB shadow session remains primary")
   }
 
@@ -480,7 +527,7 @@ export async function getSession() {
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
   if (!sessionId) return null
 
-  if (isRedisBackedSessionId(sessionId)) {
+  if (isRedisBackedSessionId(sessionId) && canUseRedisSessionStore()) {
     try {
       const cached = await withOperationTimeout(
         getRedisSession(sessionId),
@@ -497,6 +544,7 @@ export async function getSession() {
         }
       }
     } catch (error) {
+      pauseRedisSessionStore()
       logger.warn({ err: error, sessionId }, "[Session] Redis getSession failed, trying DB fallback")
     }
   }
@@ -529,7 +577,7 @@ export async function getAuthBySessionId(
   requestContext?: RequestContext | null,
   options?: GetAuthOptions
 ): Promise<AuthContext | null> {
-  if (isRedisBackedSessionId(sessionId)) {
+  if (isRedisBackedSessionId(sessionId) && canUseRedisSessionStore()) {
     try {
       const cached = await withOperationTimeout(
         getRedisSession(sessionId),
@@ -558,6 +606,7 @@ export async function getAuthBySessionId(
         return authContext
       }
     } catch (error) {
+      pauseRedisSessionStore()
       logger.warn({ err: error, sessionId }, "[Session] Redis lookup failed in getAuthBySessionId, trying DB fallback")
     }
   }
@@ -600,17 +649,12 @@ export async function createSession(
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
-      memberships: {
-        where: workspaceId ? { workspaceId } : undefined,
-        include: {
-          workspace: true,
-          customRole: {
-            select: { id: true, name: true },
-          },
-        },
-        take: 1,
-      },
+    memberships: {
+      where: workspaceId ? { workspaceId } : undefined,
+      select: authMembershipSelect,
+      take: 1,
     },
+  },
   })
 
   if (!user) {
@@ -633,6 +677,7 @@ export async function createSession(
     id: workspace.id,
     name: workspace.name,
     hasBranches: workspace.hasBranches,
+    structureMode: workspace.structureMode,
     autoAssignLeads: workspace.autoAssignLeads,
     createdAt: workspace.createdAt.toISOString(),
   } : null
@@ -643,6 +688,8 @@ export async function createSession(
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    departmentId: membership.departmentId,
+    orgUnitId: membership.orgUnitId ?? null,
     customRoleId: membership.customRoleId,
     customRoleName: cleanedCustomRoleName,
   } : null
@@ -729,7 +776,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
   const sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value
 
   if (sessionId) {
-    if (isRedisBackedSessionId(sessionId)) {
+    if (isRedisBackedSessionId(sessionId) && canUseRedisSessionStore()) {
       try {
         const cached = await withOperationTimeout(
           getRedisSession(sessionId),
@@ -774,6 +821,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
           return authContext
         }
       } catch (error) {
+        pauseRedisSessionStore()
         logger.warn({ err: error, sessionId }, "[Session] Redis auth lookup failed, trying DB fallback")
       }
     }
@@ -805,13 +853,8 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
   const user = await prisma.user.findUnique({
     where: { id: refreshData.userId },
     include: {
-      memberships: {
-        include: {
-          workspace: true,
-          customRole: {
-            select: { id: true, name: true },
-          },
-        },
+    memberships: {
+        select: authMembershipSelect,
         take: 1,
       },
     },
@@ -839,6 +882,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
     id: workspace.id,
     name: workspace.name,
     hasBranches: workspace.hasBranches,
+    structureMode: workspace.structureMode,
     autoAssignLeads: workspace.autoAssignLeads,
     createdAt: workspace.createdAt.toISOString(),
   } : null
@@ -849,6 +893,8 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    departmentId: membership.departmentId,
+    orgUnitId: membership.orgUnitId ?? null,
     customRoleId: membership.customRoleId,
     customRoleName: cleanedCustomRoleName,
   } : null
@@ -903,6 +949,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
       id: workspace.id,
       name: workspace.name,
       hasBranches: workspace.hasBranches,
+      structureMode: workspace.structureMode,
       autoAssignLeads: workspace.autoAssignLeads,
       createdAt: workspace.createdAt,
     } : null,
@@ -911,6 +958,8 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
       userId: membership.userId,
       role: membership.role,
       branchId: membership.branchId,
+      departmentId: membership.departmentId,
+      orgUnitId: membership.orgUnitId ?? null,
       customRoleId: membership.customRoleId,
       customRoleName: cleanedCustomRoleName,
     } : null,
@@ -923,12 +972,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
 export async function switchWorkspace(sessionId: string, workspaceId: string, userId: string): Promise<boolean> {
   const membership = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
-    include: {
-      workspace: true,
-      customRole: {
-        select: { id: true, name: true },
-      },
-    },
+    select: authMembershipSelect,
   })
 
   if (!membership) {
@@ -939,6 +983,8 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     id: membership.workspace.id,
     name: membership.workspace.name,
     hasBranches: membership.workspace.hasBranches,
+    structureMode: membership.workspace.structureMode,
+    autoAssignLeads: membership.workspace.autoAssignLeads,
     createdAt: membership.workspace.createdAt.toISOString(),
   }
 
@@ -948,6 +994,8 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     userId: membership.userId,
     role: membership.role,
     branchId: membership.branchId,
+    departmentId: membership.departmentId,
+    orgUnitId: membership.orgUnitId ?? null,
     customRoleId: membership.customRoleId,
     customRoleName: cleanedCustomRoleName,
   }
@@ -983,12 +1031,17 @@ export function sanitizeAuth(auth: AuthContext) {
       id: auth.workspace.id,
       name: auth.workspace.name,
       hasBranches: auth.workspace.hasBranches,
+      structureMode: auth.workspace.structureMode,
+      autoAssignLeads: auth.workspace.autoAssignLeads,
       createdAt: auth.workspace.createdAt,
     } : null,
     membership: auth.membership ? {
       workspaceId: auth.membership.workspaceId,
       role: auth.membership.role,
       userId: auth.membership.userId,
+      branchId: auth.membership.branchId,
+      departmentId: auth.membership.departmentId,
+      orgUnitId: auth.membership.orgUnitId ?? null,
       customRoleId: auth.membership.customRoleId,
       customRoleName: cleanedCustomRoleName,
       displayRole: getDisplayRole(auth.membership.role, cleanedCustomRoleName),

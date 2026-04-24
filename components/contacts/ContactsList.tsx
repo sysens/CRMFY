@@ -132,9 +132,9 @@ export function ContactsList() {
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-lg">Kontaktlar</CardTitle>
+              <CardTitle className="text-lg">Mijozlar</CardTitle>
               <Badge variant="secondary">
-                {contactsData.total} ta kontakt
+                {contactsData.total} ta mijoz
               </Badge>
             </div>
           </div>
@@ -146,7 +146,7 @@ export function ContactsList() {
             </Button>
             <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
               <Plus size={16} />
-              Kontakt qo&apos;shish
+              Mijoz qo&apos;shish
             </Button>
           </div>
         </div>
@@ -156,7 +156,7 @@ export function ContactsList() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
             <Input
               type="text"
-              placeholder="Kontaktlarni qidirish..."
+              placeholder="Mijozlarni qidirish..."
               value={contactsData.search}
               onChange={(e) => contactsData.setSearch(e.target.value)}
               className="h-8 rounded-md bg-background pl-9"
@@ -169,7 +169,7 @@ export function ContactsList() {
             onClick={() => contactsData.setIncludeArchived(!contactsData.includeArchived)}
           >
             <Filter size={16} />
-            {contactsData.includeArchived ? 'Barcha kontaktlar' : 'Faqat faollar'}
+            {contactsData.includeArchived ? 'Barcha mijozlar' : 'Faqat faollar'}
           </Button>
 
           <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
@@ -193,7 +193,7 @@ export function ContactsList() {
           <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm font-medium text-primary">
-                {actions.selectedIds.length} ta kontakt tanlandi
+                {actions.selectedIds.length} ta mijoz tanlandi
               </span>
               <Select
                 onValueChange={(ownerId) =>
@@ -256,7 +256,7 @@ export function ContactsList() {
         ) : contactsData.contacts.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-muted-foreground">
             <User size={48} className="mb-4 opacity-50" />
-            <p className="text-base font-medium text-foreground">Kontaktlar topilmadi</p>
+            <p className="text-base font-medium text-foreground">Mijozlar topilmadi</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Filter yoki qidiruv natijasi bo&apos;yicha yozuv topilmadi.
             </p>
@@ -282,7 +282,7 @@ export function ContactsList() {
                         />
                       </TableHead>
                       <TableHead className="text-muted-foreground">Ism</TableHead>
-                      <TableHead className="text-muted-foreground">Kontakt ma'lumotlari</TableHead>
+                      <TableHead className="text-muted-foreground">Mijoz ma'lumotlari</TableHead>
                       <TableHead className="text-muted-foreground">Mas'ul</TableHead>
                       <TableHead className="text-muted-foreground">Manba</TableHead>
                       <TableHead className="text-muted-foreground">Yaratilgan</TableHead>

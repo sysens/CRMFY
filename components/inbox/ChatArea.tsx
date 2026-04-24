@@ -26,6 +26,8 @@ export interface ChatAreaProps {
   onSend: () => void
   onLoadOlderMessages: () => void
   onToggleInfo: () => void
+  showScripts?: boolean
+  onToggleScripts?: () => void
   onLinkClick: () => void
   onCreateLead: () => void
   onDelete: () => void
@@ -55,6 +57,8 @@ export function ChatArea({
   onSend,
   onLoadOlderMessages,
   onToggleInfo,
+  showScripts,
+  onToggleScripts,
   onLinkClick,
   onCreateLead,
   onDelete,
@@ -75,6 +79,8 @@ export function ChatArea({
         conversation={conversation}
         showInfo={showInfo}
         onToggleInfo={onToggleInfo}
+        showScripts={showScripts}
+        onToggleScripts={onToggleScripts}
         contactStatusOverride={contactStatusOverride}
       />
 

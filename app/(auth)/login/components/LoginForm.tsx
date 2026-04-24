@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import { detectCapsLock } from '@/lib/client/validation'
-import { toast } from 'sonner'
+import { clearSessionNotification, showSessionNotification } from '@/lib/client/session-notifications'
 import {
   Card,
   CardContent,
@@ -51,6 +51,7 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
   const submitAttempted = useRef<boolean>(false)
   const resetToastShown = useRef(false)
   const lastErrorToast = useRef<string | null>(null)
+  const lastErrorNotificationKey = useRef<string | null>(null)
 
   // CSRF Token
   const { csrfToken, csrfError, csrfLoading, fetchCsrfToken } = useCsrfToken()
@@ -123,7 +124,14 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     if (typeof window === 'undefined') return
 
     const handleQuotaExceeded = () => {
-      toast.error('Xotira to\'lib ketdi. Brauzer ma\'lumotlarini tozalang.')
+      const notificationKey = 'login:quota-exceeded'
+      clearSessionNotification(notificationKey)
+      showSessionNotification({
+        key: notificationKey,
+        title: "Xotira to'lib ketdi",
+        description: "Brauzer ma'lumotlarini tozalang.",
+        type: 'error',
+      })
     }
     
     window.addEventListener('storage-quota-exceeded', handleQuotaExceeded)
@@ -135,11 +143,20 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     if (resetStatus !== 'success') return
 
     resetToastShown.current = true
-    toast.success("Parol yangilandi. Endi yangi parol bilan kiring.")
+    showSessionNotification({
+      key: 'login:reset-success',
+      title: 'Parol yangilandi',
+      description: 'Endi yangi parol bilan kiring.',
+      type: 'success',
+    })
   }, [resetStatus])
 
   useEffect(() => {
     if (!error) {
+      if (lastErrorNotificationKey.current) {
+        clearSessionNotification(lastErrorNotificationKey.current)
+        lastErrorNotificationKey.current = null
+      }
       lastErrorToast.current = null
       return
     }
@@ -149,7 +166,18 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     }
 
     lastErrorToast.current = error
-    toast.error(error)
+    const notificationKey = `login:error:${error}`
+    if (lastErrorNotificationKey.current && lastErrorNotificationKey.current !== notificationKey) {
+      clearSessionNotification(lastErrorNotificationKey.current)
+    }
+    clearSessionNotification(notificationKey)
+    showSessionNotification({
+      key: notificationKey,
+      title: 'Kirish xatosi',
+      description: error,
+      type: 'error',
+    })
+    lastErrorNotificationKey.current = notificationKey
   }, [error])
 
   // Clear errors on input change

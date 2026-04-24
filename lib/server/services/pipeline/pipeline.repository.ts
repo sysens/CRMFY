@@ -10,19 +10,27 @@ import {
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 
 export async function findPipelines(filters: PipelineFilters) {
-  const { workspaceId, includeStages = true } = filters
+  const { workspaceId, departmentId, orgUnitId, includeStages = true } = filters
 
   return prisma.pipeline.findMany({
     where: {
       workspaceId,
       deletedAt: null,
       name: { not: LEAD_STAGE_PIPELINE_NAME },
+      ...(orgUnitId === undefined ? {} : { orgUnitId }),
+      ...(departmentId === undefined
+        ? {}
+        : departmentId
+          ? { OR: [{ departmentId }, { departmentId: null }] }
+          : { departmentId: null }),
     },
     include: includeStages ? { 
       stages: { 
         where: { deletedAt: null }, 
         orderBy: { order: "asc" } 
-      } 
+      },
+      department: { select: { id: true, name: true, branchId: true } },
+      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
     } : undefined,
     orderBy: { createdAt: "asc" },
   })
@@ -35,7 +43,9 @@ export async function findPipelineById(id: string, workspaceId: string, includeS
       stages: { 
         where: { deletedAt: null }, 
         orderBy: { order: "asc" } 
-      } 
+      },
+      department: { select: { id: true, name: true, branchId: true } },
+      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
     } : undefined,
   })
 }
@@ -44,7 +54,14 @@ export async function createPipeline(data: PipelineCreateInput) {
   return prisma.pipeline.create({
     data: {
       workspaceId: data.workspaceId,
+      departmentId: data.departmentId,
+      orgUnitId: data.orgUnitId,
       name: data.name,
+    },
+    include: {
+      department: { select: { id: true, name: true, branchId: true } },
+      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
+      stages: { where: { deletedAt: null }, orderBy: { order: "asc" } },
     },
   })
 }
@@ -58,6 +75,8 @@ export async function createPipelineWithStages(
   return prisma.pipeline.create({
     data: {
       workspaceId: data.workspaceId,
+      departmentId: data.departmentId,
+      orgUnitId: data.orgUnitId,
       name: data.name,
       stages: {
         create: stages.map((s, i) => ({
@@ -73,7 +92,11 @@ export async function createPipelineWithStages(
         })),
       },
     },
-    include: { stages: { orderBy: { order: "asc" } } },
+    include: {
+      department: { select: { id: true, name: true, branchId: true } },
+      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
+      stages: { orderBy: { order: "asc" } },
+    },
   })
 }
 
@@ -81,6 +104,11 @@ export async function updatePipeline(id: string, workspaceId: string, data: Pipe
   return prisma.pipeline.update({
     where: { id, workspaceId },
     data,
+    include: {
+      department: { select: { id: true, name: true, branchId: true } },
+      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
+      stages: { where: { deletedAt: null }, orderBy: { order: "asc" } },
+    },
   })
 }
 
@@ -128,4 +156,42 @@ export async function createManyStages(stages: StageCreateInput[]) {
   }))
   
   return prisma.stage.createMany({ data: stagesWithColors })
+}
+
+export async function departmentExists(workspaceId: string, departmentId: string): Promise<boolean> {
+  const department = await prisma.department.findFirst({
+    where: {
+      id: departmentId,
+      workspaceId,
+    },
+    select: { id: true },
+  })
+
+  return Boolean(department)
+}
+
+export async function orgUnitExists(workspaceId: string, orgUnitId: string): Promise<boolean> {
+  const orgUnit = await prisma.orgUnit.findFirst({
+    where: {
+      id: orgUnitId,
+      workspaceId,
+      isActive: true,
+    },
+    select: { id: true },
+  })
+
+  return Boolean(orgUnit)
+}
+
+export async function getNextStageOrder(workspaceId: string, pipelineId: string): Promise<number> {
+  const aggregate = await prisma.stage.aggregate({
+    where: {
+      pipelineId,
+      workspaceId,
+      deletedAt: null,
+    },
+    _max: { order: true },
+  })
+
+  return (aggregate._max.order ?? -1) + 1
 }

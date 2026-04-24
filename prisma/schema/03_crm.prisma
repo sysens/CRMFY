@@ -91,16 +91,22 @@ model ContactIdentity {
 model Pipeline {
   id              String           @id @default(cuid())
   workspaceId     String
+  departmentId    String?
+  orgUnitId       String?
   name            String
   deletedAt       DateTime?
   createdAt       DateTime         @default(now())
   automationRules AutomationRule[]
   deals           Deal[]
+  department      Department?      @relation(fields: [workspaceId, departmentId], references: [workspaceId, id], onDelete: SetNull)
+  orgUnit         OrgUnit?         @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   stages          Stage[]
   webforms        Webform[]
 
   @@index([workspaceId])
+  @@index([workspaceId, departmentId])
+  @@index([workspaceId, orgUnitId])
   @@unique([workspaceId, id])
 }
 
@@ -135,6 +141,7 @@ model Deal {
   id            String         @id @default(cuid())
   workspaceId   String
   branchId      String?
+  orgUnitId     String?
   pipelineId    String
   stageId       String
   contactId     String?
@@ -173,6 +180,7 @@ model Deal {
   lead          Lead?          @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
   leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?          @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  orgUnit       OrgUnit?       @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   pipeline      Pipeline       @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
   stage         Stage          @relation(fields: [workspaceId, stageId], references: [workspaceId, id], onDelete: Cascade)
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -191,6 +199,7 @@ model Deal {
   @@index([workspaceId, stageId, stageChangedAt(sort: Desc)])
   @@index([workspaceId, stageId, boardOrder])
   @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([workspaceId, orgUnitId])
   @@index([stageId, workspaceId, deletedAt])
   @@index([branchId])
   @@index([stageId])
@@ -209,6 +218,7 @@ model Deal {
 model Lead {
   id            String    @id @default(cuid())
   workspaceId   String
+  orgUnitId     String?
   ownerId       String?
   contactId     String?
   serviceTypeId String?
@@ -235,6 +245,7 @@ model Lead {
 
   leadSource    LeadSource? @relation("LeadSourceLeads", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  orgUnit       OrgUnit?    @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   serviceType   ServiceType? @relation("ServiceTypeLeads", fields: [workspaceId, serviceTypeId], references: [workspaceId, id], onDelete: Restrict)
   university    University?  @relation("LeadUniversityPreference", fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Restrict)
   faculty       Faculty?     @relation("LeadFacultyPreference", fields: [workspaceId, facultyId], references: [workspaceId, id], onDelete: Restrict)
@@ -249,6 +260,7 @@ model Lead {
 
   @@index([workspaceId, deletedAt])
   @@index([ownerId])
+  @@index([workspaceId, orgUnitId])
   @@index([leadSourceId])
   @@index([status])
   @@index([workspaceId, status, deletedAt])
@@ -264,6 +276,7 @@ model Task {
   id          String    @id @default(cuid())
   workspaceId String
   branchId    String?
+  orgUnitId   String?
   dealId      String?
   contactId   String?
   leadId      String?
@@ -284,11 +297,13 @@ model Task {
   lead          Lead?     @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
   owner       User      @relation("TaskOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   assignees   User[]    @relation("TaskAssignees")
+  orgUnit     OrgUnit?  @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   branch      Branch?   @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
 
   @@index([workspaceId, deletedAt])
   @@index([workspaceId, ownerId])
+  @@index([workspaceId, orgUnitId])
   @@index([workspaceId, dueAt, isDone])
   @@index([workspaceId, dueAt])
   @@index([workspaceId, ownerId, isDone])

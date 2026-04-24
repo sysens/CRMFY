@@ -1,0 +1,445 @@
+import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { Provider } from "@/lib/shared/prisma-enums"
+import type { Prisma } from "@prisma/client"
+
+type ConversationDbClient = TransactionClient | typeof prisma
+
+export const messageSelect = {
+  id: true,
+  direction: true,
+  text: true,
+  mediaUrl: true,
+  mediaType: true,
+  mediaGroupId: true,
+  status: true,
+  createdAt: true,
+  externalMessageId: true,
+  callType: true,
+  callDurationSeconds: true,
+} as const
+
+export async function findAvailableConversationProviders(where: Prisma.ConversationWhereInput): Promise<string[]> {
+  const providerRows = await prisma.conversation.findMany({
+    where,
+    distinct: ["channelAccountId"],
+    select: {
+      channelAccount: {
+        select: {
+          provider: true,
+        },
+      },
+    },
+  })
+
+  const providers = new Set<string>()
+  for (const row of providerRows) {
+    const provider = row.channelAccount?.provider?.trim().toLowerCase()
+    if (provider) {
+      providers.add(provider)
+    }
+  }
+
+  return Array.from(providers).sort((left, right) => left.localeCompare(right))
+}
+
+export async function countConversationTotals(where: Prisma.ConversationWhereInput): Promise<{
+  totalCount: number
+  unreadConversationCount: number
+}> {
+  const [totalCount, unreadConversationCount] = await Promise.all([
+    prisma.conversation.count({ where }),
+    prisma.conversation.count({
+      where: {
+        ...where,
+        unreadCount: { gt: 0 },
+      },
+    }),
+  ])
+
+  return { totalCount, unreadConversationCount }
+}
+
+export async function findConversationDetail(workspaceId: string, id: string) {
+  return prisma.conversation.findFirst({
+    where: { id, workspaceId },
+    select: {
+      id: true,
+      externalChatId: true,
+      unreadCount: true,
+      lastMessageAt: true,
+      assignedUserId: true,
+      archivedAt: true,
+      blockedAt: true,
+      channelAccount: { select: { id: true, name: true, provider: true, userId: true } },
+      contact: {
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          email: true,
+          avatarUrl: true,
+          ownerId: true,
+        },
+      },
+      deal: { select: { id: true, title: true, stageId: true, ownerId: true } },
+    },
+  })
+}
+
+export async function findConversationPermissionRecord(workspaceId: string, id: string) {
+  return prisma.conversation.findFirst({
+    where: { id, workspaceId },
+    select: {
+      id: true,
+      externalChatId: true,
+      unreadCount: true,
+      lastMessageAt: true,
+      firstResponseAt: true,
+      assignedUserId: true,
+      contactId: true,
+      leadId: true,
+      dealId: true,
+      orgUnitId: true,
+      channelAccount: {
+        select: {
+          id: true,
+          userId: true,
+          provider: true,
+          name: true,
+        },
+      },
+    },
+  })
+}
+
+export async function updateConversationStateRecord(
+  id: string,
+  data: { archivedAt?: Date | null; blockedAt?: Date | null }
+) {
+  return prisma.conversation.update({
+    where: { id },
+    data,
+    select: {
+      id: true,
+      archivedAt: true,
+      blockedAt: true,
+      unreadCount: true,
+    },
+  })
+}
+
+export async function deleteConversationCascade(workspaceId: string, id: string) {
+  await prisma.$transaction([
+    prisma.message.deleteMany({ where: { conversationId: id, workspaceId } }),
+    prisma.conversation.delete({ where: { id } }),
+  ])
+}
+
+export async function findContactAccessRecord(workspaceId: string, contactId: string) {
+  return prisma.contact.findFirst({
+    where: { id: contactId, workspaceId, deletedAt: null },
+    select: { id: true, ownerId: true },
+  })
+}
+
+export async function findDealAccessRecord(workspaceId: string, dealId: string) {
+  return prisma.deal.findFirst({
+    where: { id: dealId, workspaceId, deletedAt: null },
+    select: { id: true, ownerId: true },
+  })
+}
+
+export async function findWorkspaceMemberOrgScope(workspaceId: string, userId: string) {
+  return prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId,
+        userId,
+      },
+    },
+    select: {
+      orgUnitId: true,
+      branchId: true,
+      departmentId: true,
+    },
+  })
+}
+
+export async function updateConversationLinks(
+  id: string,
+  input: { contactId?: string; dealId?: string; orgUnitId?: string | null }
+) {
+  const updated = await prisma.conversation.update({
+    where: { id },
+    data: {
+      ...(input.contactId !== undefined ? { contactId: input.contactId } : {}),
+      ...(input.dealId !== undefined ? { dealId: input.dealId } : {}),
+      ...(input.orgUnitId !== undefined ? { orgUnitId: input.orgUnitId } : {}),
+    },
+    include: {
+      contact: { select: { id: true, name: true } },
+      deal: { select: { id: true, title: true } },
+    },
+  })
+
+  return {
+    id: updated.id,
+    contact: updated.contact,
+    deal: updated.deal,
+  }
+}
+
+export async function updateConversationUnreadState(
+  conversationId: string,
+  requestedCutoff: Date | null
+) {
+  return prisma.conversation.updateMany({
+    where: {
+      id: conversationId,
+      unreadCount: { gt: 0 },
+      ...(requestedCutoff
+        ? {
+            OR: [{ lastMessageAt: { lte: requestedCutoff } }, { lastMessageAt: null }],
+          }
+        : {}),
+    },
+    data: { unreadCount: 0 },
+  })
+}
+
+export async function findConversationUnreadSnapshot(id: string) {
+  return prisma.conversation.findUnique({
+    where: { id },
+    select: { id: true, unreadCount: true },
+  })
+}
+
+export async function countUnreadConversations(where: Prisma.ConversationWhereInput): Promise<number> {
+  return prisma.conversation.count({ where })
+}
+
+export async function listConversationMessages(
+  workspaceId: string,
+  conversationId: string,
+  limit: number,
+  cursor?: string
+) {
+  return prisma.message.findMany({
+    where: { conversationId, workspaceId, deletedAt: null },
+    take: limit + 1,
+    cursor: cursor ? { id: cursor } : undefined,
+    skip: cursor ? 1 : 0,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: messageSelect,
+  })
+}
+
+export async function runConversationTransaction<T>(
+  handler: (tx: TransactionClient) => Promise<T>
+): Promise<T> {
+  return prisma.$transaction(async (tx: TransactionClient) => handler(tx))
+}
+
+export async function createOutboundMessages(
+  input: {
+    workspaceId: string
+    conversationId: string
+    text: string
+    attachments: Array<{
+      url: string
+      mediaType: string
+    }>
+    mediaGroupId: string | null
+  },
+  db: ConversationDbClient
+) {
+  const selectedMessages = []
+  if (input.attachments.length > 0) {
+    for (const [index, attachment] of input.attachments.entries()) {
+      const createdMessage = await db.message.create({
+        data: {
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+          direction: "out",
+          text: index === 0 ? input.text : "",
+          mediaUrl: attachment.url,
+          mediaType: attachment.mediaType,
+          mediaGroupId: input.mediaGroupId,
+          status: "pending",
+        },
+        select: messageSelect,
+      })
+      selectedMessages.push(createdMessage)
+    }
+
+    return selectedMessages
+  }
+
+  const createdMessage = await db.message.create({
+    data: {
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      direction: "out",
+      text: input.text,
+      status: "pending",
+    },
+    select: messageSelect,
+  })
+
+  selectedMessages.push(createdMessage)
+  return selectedMessages
+}
+
+export async function updateConversationAfterSend(
+  id: string,
+  data: {
+    lastMessageAt: Date
+    unreadCount: number
+    slaStatus: string
+    slaBreachAt: null
+    firstResponseAt?: Date
+  }
+) {
+  await prisma.conversation.update({
+    where: { id },
+    data,
+  })
+}
+
+export async function findMessagesByIds(messageIds: string[]) {
+  return prisma.message.findMany({
+    where: { id: { in: messageIds } },
+    select: messageSelect,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  })
+}
+
+export async function findConversationCountByUserScope(input: {
+  workspaceId: string
+  userId: string
+  canViewAll: boolean
+}) {
+  return prisma.conversation.count({
+    where: {
+      workspaceId: input.workspaceId,
+      unreadCount: { gt: 0 },
+      deletedAt: null,
+      archivedAt: null,
+      blockedAt: null,
+      ...(!input.canViewAll
+        ? {
+            OR: [
+              { assignedUserId: input.userId },
+              {
+                AND: [
+                  { assignedUserId: null },
+                  {
+                    channelAccount: {
+                      OR: [
+                        { userId: input.userId },
+                        {
+                          members: {
+                            some: {
+                              workspaceId: input.workspaceId,
+                              userId: input.userId,
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          }
+        : {}),
+    },
+  })
+}
+
+export async function findUniversityValidationRecord(workspaceId: string, universityId: string) {
+  return prisma.university.findFirst({
+    where: { id: universityId, workspaceId },
+    select: { id: true, isActive: true },
+  })
+}
+
+export async function findProgramValidationRecord(universityId: string, programId: string) {
+  return prisma.program.findFirst({
+    where: { id: programId, universityId },
+    select: { id: true, isActive: true },
+  })
+}
+
+export async function findStageByIdInPipeline(
+  workspaceId: string,
+  pipelineId: string,
+  stageId: string
+) {
+  return prisma.stage.findFirst({
+    where: { id: stageId, pipelineId, workspaceId },
+    select: {
+      id: true,
+      stageType: true,
+      pipelineId: true,
+      pipeline: {
+        select: {
+          orgUnitId: true,
+        },
+      },
+    },
+  })
+}
+
+export async function findConversationContact(workspaceId: string, contactId: string) {
+  return prisma.contact.findFirst({
+    where: { id: contactId, workspaceId },
+  })
+}
+
+export async function findLatestActiveLeadByContact(workspaceId: string, contactId: string) {
+  return prisma.lead.findFirst({
+    where: {
+      workspaceId,
+      contactId,
+      deletedAt: null,
+      status: { notIn: ["CONVERTED", "JUNK"] },
+    },
+    orderBy: [{ createdAt: "desc" }],
+    select: { id: true },
+  })
+}
+
+export async function executeConversationEntityTransaction(
+  input: {
+    workspaceId: string
+    conversationId: string
+    externalChatId: string
+    leadSourceId: string
+    serviceTypeId: string | null
+    universityId: string | null
+    facultyId: string | null
+    programId: string | null
+    contactName: string
+    ownerId: string
+    username: string
+    provider: Provider
+    leadTitle: string
+    leadStatus: string
+    pipelineId?: string
+    stageId?: string
+    valueCents: number
+    stageType: string | null
+    customFieldEntityType: "lead" | "deal"
+    linkedLeadId: string | null
+    contactAge?: number
+  },
+  handler: (tx: TransactionClient) => Promise<{
+    contact: { id: string; name: string | null; leadSourceId: string | null; serviceTypeId: string | null; universityId: string | null; facultyId: string | null; programId: string | null }
+    lead: { id: string; title: string | null } | null
+    deal: { id: string; title: string | null } | null
+  }>
+) {
+  return prisma.$transaction(async (tx: TransactionClient) => handler(tx))
+}

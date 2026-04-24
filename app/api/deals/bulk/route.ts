@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
-import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { dealManagementService } from "@/lib/server/services/deal-management.service"
 const MAX_BULK_ITEMS = 100
 
 type BulkDealRow = {
@@ -37,14 +36,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return NextResponse.json({ error: `Missing permission: deals:${requiredAction}` }, { status: 403 })
   }
 
-  const deals = (await prisma.deal.findMany({
-    where: {
-      workspaceId,
-      id: { in: uniqueIds },
-      deletedAt: null,
-    },
-    select: { id: true, ownerId: true },
-  })) as BulkDealRow[]
+  const deals = (await dealManagementService.resolveBulkAccessRows(workspaceId, uniqueIds)) as BulkDealRow[]
 
   if (deals.length !== uniqueIds.length) {
     return NextResponse.json({ error: "One or more deals not found" }, { status: 404 })
@@ -64,33 +56,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const scopedDealIds = deals.map((deal: BulkDealRow) => deal.id)
 
   if (action === "delete") {
-    const now = new Date()
-    // Soft delete deals and their related tasks/notes
-    await prisma.$transaction([
-      prisma.deal.updateMany({
-        where: { id: { in: scopedDealIds }, workspaceId },
-        data: { deletedAt: now },
-      }),
-      prisma.task.updateMany({
-        where: { dealId: { in: scopedDealIds }, workspaceId, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-      prisma.note.updateMany({
-        where: { dealId: { in: scopedDealIds }, workspaceId, deletedAt: null },
-        data: { deletedAt: now },
-      }),
-    ])
-
-    await createAuditLog({
-      action: AuditAction.DELETE,
-      entityType: "deal",
-      entityId: "bulk",
-      userId: auth.user.id,
-      workspaceId,
-      payload: { ids: scopedDealIds, count: scopedDealIds.length },
-    })
-
-    return NextResponse.json({ success: true, count: scopedDealIds.length })
+    const result = await dealManagementService.bulkDelete(workspaceId, scopedDealIds, auth.user.id)
+    return NextResponse.json({ success: true, count: result.count })
   }
 
   if (action === "move") {
@@ -98,32 +65,13 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return NextResponse.json({ error: "stageId is required for move action" }, { status: 400 })
     }
 
-    const stage = await prisma.stage.findFirst({
-      where: { id: stageId, workspaceId },
-    })
-
-    if (!stage) {
-      return NextResponse.json({ error: "Stage not found" }, { status: 404 })
+    try {
+      const result = await dealManagementService.bulkMove(auth, scopedDealIds, stageId)
+      return NextResponse.json({ success: true, count: result.count })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid stage"
+      return NextResponse.json({ error: message }, { status: 400 })
     }
-
-    await prisma.deal.updateMany({
-      where: { id: { in: scopedDealIds }, workspaceId },
-      data: { 
-        stageId,
-        pipelineId: stage.pipelineId
-      },
-    })
-
-    await createAuditLog({
-      action: AuditAction.UPDATE,
-      entityType: "deal",
-      entityId: "bulk",
-      userId: auth.user.id,
-      workspaceId,
-      payload: { ids: scopedDealIds, action: "move", stageId, pipelineId: stage.pipelineId },
-    })
-
-    return NextResponse.json({ success: true, count: scopedDealIds.length })
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 })

@@ -3,7 +3,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
 import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-code"
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  if (!auth.membership || !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
+import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -156,6 +157,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [canDeleteLead, setCanDeleteLead] = useState(false)
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const [selectedStageId, setSelectedStageId] = useState('')
+  const [selectedDealOwnerId, setSelectedDealOwnerId] = useState('')
   const [newNote, setNewNote] = useState('')
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
@@ -248,6 +250,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
         if (data.pipelines[0].stages?.length > 0) {
           setSelectedStageId(data.pipelines[0].stages[0].id)
         }
+        setSelectedDealOwnerId('')
       }
     } catch {
       setPipelines([])
@@ -401,7 +404,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     try {
       await api.request(`/api/leads/${leadId}/convert`, {
         method: 'POST',
-        body: JSON.stringify({ pipelineId: selectedPipelineId, stageId: selectedStageId })
+        body: JSON.stringify({
+          pipelineId: selectedPipelineId,
+          stageId: selectedStageId,
+          ownerId: selectedDealOwnerId || null,
+        })
       })
       toast.success('Lid muvaffaqiyatli bitimga aylantirildi')
       onUpdated()
@@ -749,7 +756,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               Zarur bo'lsa lidni bitimga o'tkazing. Tizim kontakt yaratadi va tanlangan voronka bosqichiga bitim qo'shadi.
             </p>
             
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-muted-foreground uppercase">Voronka</label>
                 <Select value={selectedPipelineId} onValueChange={(val) => {
@@ -764,6 +771,15 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     {pipelines.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-muted-foreground uppercase">Mas'ul sotuvchi</label>
+                <MemberPicker
+                  value={selectedDealOwnerId ? { id: selectedDealOwnerId, name: null } : null}
+                  onChange={(member) => setSelectedDealOwnerId(member?.id || '')}
+                  placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
+                  roleNames={['Sotuvchi']}
+                />
               </div>
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-muted-foreground uppercase">Bosqich</label>

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { ensureCustomRole, ensureWorkspaceAdminRole, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
+import { ensureCustomRole, ensureWorkspaceDefaultRoles, findCustomRoleByName, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
@@ -53,6 +53,8 @@ const permissionUpdateSchema = z.object({
 })
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+const DEPARTMENT_NAME_AS_ROLE_ERROR =
+  "Bu nom bo'lim nomi. Rol uchun Operator, Sotuvchi, Menejer kabi vazifa/ruxsat nomini kiriting."
 
 function normalizeRoleName(name: string) {
   return name.trim().toLowerCase()
@@ -60,6 +62,65 @@ function normalizeRoleName(name: string) {
 
 function isLegacyReservedRoleName(name: string) {
   return LEGACY_RESERVED_ROLE_NAMES.has(normalizeRoleName(name))
+}
+
+async function getWorkspaceDepartmentRoleNames(workspaceId: string) {
+  const departments = await prisma.orgUnit.findMany({
+    where: {
+      workspaceId,
+      type: "DEPARTMENT",
+      isActive: true,
+    },
+    select: { name: true },
+  })
+
+  return new Set(departments.map((department) => normalizeRoleName(department.name)))
+}
+
+async function getRoleNameValidationError(workspaceId: string, name: string) {
+  if (isLegacyReservedRoleName(name)) {
+    return "Role name is reserved"
+  }
+
+  const departmentNames = await getWorkspaceDepartmentRoleNames(workspaceId)
+  if (departmentNames.has(normalizeRoleName(name))) {
+    return DEPARTMENT_NAME_AS_ROLE_ERROR
+  }
+
+  return null
+}
+
+async function cleanupUnusedDepartmentNamedRoles(workspaceId: string) {
+  const departmentNames = await getWorkspaceDepartmentRoleNames(workspaceId)
+  if (departmentNames.size === 0) {
+    return departmentNames
+  }
+
+  const roles = await prisma.customRole.findMany({
+    where: { workspaceId },
+    select: {
+      id: true,
+      name: true,
+      _count: {
+        select: { members: true },
+      },
+    },
+  })
+
+  const removableRoleIds = roles
+    .filter((role) => departmentNames.has(normalizeRoleName(role.name)) && role._count.members === 0)
+    .map((role) => role.id)
+
+  if (removableRoleIds.length > 0) {
+    await prisma.customRole.deleteMany({
+      where: {
+        workspaceId,
+        id: { in: removableRoleIds },
+      },
+    })
+  }
+
+  return departmentNames
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -70,7 +131,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const url = new URL(req.url)
   const includePermissions = url.searchParams.get("includePermissions") === "true"
 
-  await ensureWorkspaceAdminRole(auth.workspace.id)
+  await ensureWorkspaceDefaultRoles(auth.workspace.id)
+  await cleanupUnusedDepartmentNamedRoles(auth.workspace.id)
 
   const roles = (await prisma.customRole.findMany({
     where: { workspaceId: auth.workspace.id },
@@ -101,8 +163,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
-  if (isLegacyReservedRoleName(parsed.data.name)) {
-    return badRequest("Role name is reserved")
+  const roleNameError = await getRoleNameValidationError(auth.workspace.id, parsed.data.name)
+  if (roleNameError) {
+    return badRequest(roleNameError)
   }
 
   const existing = await findCustomRoleByName(auth.workspace.id, parsed.data.name)
@@ -202,8 +265,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   if (parsed.data.name && parsed.data.name.trim().toLowerCase() !== existing.name.trim().toLowerCase()) {
-    if (isLegacyReservedRoleName(parsed.data.name)) {
-      return badRequest("Role name is reserved")
+    const roleNameError = await getRoleNameValidationError(auth.workspace.id, parsed.data.name)
+    if (roleNameError) {
+      return badRequest(roleNameError)
     }
     const duplicate = await findCustomRoleByName(auth.workspace.id, parsed.data.name)
     if (duplicate && duplicate.id !== existing.id) {

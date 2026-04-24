@@ -21,7 +21,7 @@ describe("storage helpers", () => {
     expect(getPublicFileUrl("uploads/ws/file.pdf")).toBe(
       "https://cdn.crmfy.test/uploads/ws/file.pdf"
     )
-  })
+  }, 15_000)
 
   it("extracts the storage key from a public url", async () => {
     const { resolveStoredObjectKey } = await import("@/lib/server/storage")

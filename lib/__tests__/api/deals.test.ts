@@ -36,8 +36,8 @@ const createMockKanbanDeal = (
 // Full mock auth context helper
 const createMockAuth = (overrides: Partial<{
   user: Partial<{ id: string; email: string; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date }>;
-  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }>;
-  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null }>;
+  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; structureMode: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM"; createdAt: Date }>;
+  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null; departmentId: string | null; orgUnitId: string | null; permissions: string[] }>;
   session: Partial<{ id: string; userId: string; workspaceId: string | null; ipAddress: string; userAgent: string; expiresAt: Date }>;
 }> = {}) => ({
   user: {
@@ -54,6 +54,7 @@ const createMockAuth = (overrides: Partial<{
     name: 'Test Workspace',
     hasBranches: false,
     autoAssignLeads: false,
+    structureMode: 'FLAT' as const,
     createdAt: new Date(),
     ...overrides.workspace,
   },
@@ -62,6 +63,9 @@ const createMockAuth = (overrides: Partial<{
     userId: 'user-1',
     role: 'admin' as Role,
     branchId: null,
+    departmentId: null,
+    orgUnitId: 'org-root',
+    permissions: [],
     ...overrides.membership,
   },
   session: {
@@ -145,6 +149,12 @@ vi.mock('@/lib/server/services/deal/deal.service', () => ({
     findMany: vi.fn(),
     create: vi.fn(),
     getKanbanBoard: vi.fn(),
+  },
+}))
+
+vi.mock('@/lib/server/services/deal-management.service', () => ({
+  dealManagementService: {
+    createDeal: vi.fn(),
   },
 }))
 
@@ -251,28 +261,11 @@ describe('Deals API', () => {
   describe('POST /api/deals', () => {
     it('should create deal with valid data', async () => {
       const { getAuth } = await import('@/lib/server/auth')
-      const { prisma } = await import('@/lib/server/db')
+      const { dealManagementService } = await import('@/lib/server/services/deal-management.service')
 
       vi.mocked(getAuth).mockResolvedValue(createMockAuth())
 
-      vi.mocked(prisma.stage.findFirst).mockResolvedValue({
-        id: 'stage-1',
-        workspaceId: 'ws-1',
-        pipelineId: 'pipe-1',
-        creatorId: null,
-        workspaceName: null,
-        pipelineName: null,
-        creatorName: null,
-        name: 'Test Stage',
-        color: '#000000',
-        order: 1,
-        deletedAt: null,
-        createdAt: new Date(),
-        maxInactiveDays: 30,
-        stageType: 'normal',
-      } satisfies Prisma.StageGetPayload<{}>)
-
-      vi.mocked(prisma.deal.create).mockResolvedValue({
+      vi.mocked(dealManagementService.createDeal).mockResolvedValue({
         id: 'new-deal',
         title: 'New Deal',
         valueCents: 500000,
@@ -305,11 +298,6 @@ describe('Deals API', () => {
         utmTerm: null,
         utmContent: null,
       } satisfies Prisma.DealGetPayload<{}>)
-
-      vi.mocked(prisma.workspaceMember.findUnique).mockResolvedValue({
-        workspaceId: 'ws-1',
-        userId: 'user-1',
-      } as Prisma.WorkspaceMemberGetPayload<{}>)
 
       const req = new NextRequest('http://localhost:3000/api/deals', {
         method: 'POST',

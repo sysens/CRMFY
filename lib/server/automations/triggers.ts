@@ -2,7 +2,7 @@ import { prisma } from "../db"
 import type { AppEvent } from "../events"
 import { createQueue } from "../queue"
 import { QueueConfigValues } from "@/lib/constants"
-import { runAction } from "./actions"
+import { runActionsSequentially } from "./actions"
 import {
   stageEntryTriggerSchema,
   leadCreatedTriggerSchema,
@@ -93,16 +93,16 @@ async function runStageEntryAutomations(ctx: StageEntryContext) {
     const parsedTrigger = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success || parsedTrigger.data.stageId !== ctx.stageId) continue
     const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
 
-    for (const action of rule.actions) {
-      await runAction(
-        {
-          ...action,
-          configJson: toSharedJsonValue(action.configJson),
-        },
-        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
-      )
-    }
+    await runActionsSequentially(actions, {
+      ctx,
+      rule: typedRule,
+      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+    })
   }
 }
 
@@ -121,16 +121,16 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
     if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
     if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
     const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
 
-    for (const action of rule.actions) {
-      await runAction(
-        {
-          ...action,
-          configJson: toSharedJsonValue(action.configJson),
-        },
-        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
-      )
-    }
+    await runActionsSequentially(actions, {
+      ctx,
+      rule: typedRule,
+      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+    })
   }
 }
 
@@ -151,17 +151,17 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== ctx.conversationId) continue
     const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
 
     const deal = conversation.deal
-    for (const action of rule.actions) {
-      await runAction(
-        {
-          ...action,
-          configJson: toSharedJsonValue(action.configJson),
-        },
-        { ctx, rule: typedRule, deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] } }
-      )
-    }
+    await runActionsSequentially(actions, {
+      ctx,
+      rule: typedRule,
+      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+    })
   }
 }
 
@@ -215,15 +215,14 @@ export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
 
   const ctx: TimeBasedContext = { workspaceId: job.workspaceId, dealId: deal.id, stageId: job.stageId, event }
   const typedRule = toAutomationRuleRecord(rule)
+  const actions = rule.actions.map((action) => ({
+    ...action,
+    configJson: toSharedJsonValue(action.configJson),
+  }))
 
-  for (const action of rule.actions) {
-    await runAction({
-      ...action,
-      configJson: toSharedJsonValue(action.configJson),
-    }, {
-      ctx,
-      rule: typedRule,
-      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
-    })
-  }
+  await runActionsSequentially(actions, {
+    ctx,
+    rule: typedRule,
+    deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+  })
 }

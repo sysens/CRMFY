@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
+import { ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const moveSchema = z.object({
   stageId: z.string().min(1),
@@ -30,10 +30,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const workspaceId = auth.workspace.id
-  const existingDeal = await prisma.deal.findFirst({
-    where: { id, workspaceId, deletedAt: null },
-    select: { id: true, ownerId: true },
-  })
+  const existingDeal = await dealService.findById(id, workspaceId)
   if (!existingDeal) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
@@ -42,10 +39,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   try {
+    const scopedStage = await ensureStageScope(auth, workspaceId, parsed.data.stageId)
+    if (scopedStage.failure) {
+      return NextResponse.json({ error: scopedStage.failure.error }, { status: scopedStage.failure.status })
+    }
+
     const updatedDeal = await dealService.moveStage(
       id,
       workspaceId,
-      parsed.data.stageId,
+      scopedStage.value.id,
       auth.user.id,
       parsed.data.boardOrder
     )

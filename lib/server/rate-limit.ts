@@ -11,7 +11,9 @@ import { redis } from "./redis"
 import { logger } from "./logger"
 import { isIP } from "node:net"
 
-const REDIS_RATE_LIMIT_TIMEOUT_MS = Number(process.env.REDIS_RATE_LIMIT_TIMEOUT_MS || "800")
+const REDIS_RATE_LIMIT_TIMEOUT_MS = Number(
+  process.env.REDIS_RATE_LIMIT_TIMEOUT_MS || (process.env.NODE_ENV === "production" ? "800" : "250")
+)
 const rateLimitMemoryFallback = new Map<string, { count: number; resetAtMs: number }>()
 
 function cleanupRateLimitMemoryFallback(now: number): void {
@@ -199,9 +201,8 @@ export async function checkRateLimit(
       resetAt,
     }
   } catch (error) {
-    logger.error({ err: error, identifier }, "Rate limit check failed")
-
     if (effectiveOnError === "deny") {
+      logger.error({ err: error, identifier }, "Rate limit check failed")
       return {
         allowed: false,
         remaining: 0,
@@ -211,9 +212,11 @@ export async function checkRateLimit(
     }
 
     if (effectiveOnError === "memory-fallback") {
+      logger.warn({ err: error, identifier }, "Rate limit Redis unavailable; using memory fallback")
       return checkRateLimitInMemory(key, windowMs, maxRequests)
     }
 
+    logger.warn({ err: error, identifier }, "Rate limit Redis unavailable; allowing request")
     return {
       allowed: true,
       remaining: maxRequests,
@@ -296,9 +299,8 @@ export async function checkRateLimitSliding(
       resetAt,
     }
   } catch (error) {
-    logger.error({ err: error, identifier }, "Sliding rate limit check failed")
-
     if (effectiveOnError === "deny") {
+      logger.error({ err: error, identifier }, "Sliding rate limit check failed")
       return {
         allowed: false,
         remaining: 0,
@@ -308,9 +310,11 @@ export async function checkRateLimitSliding(
     }
 
     if (effectiveOnError === "memory-fallback") {
+      logger.warn({ err: error, identifier }, "Sliding rate limit Redis unavailable; using memory fallback")
       return checkRateLimitInMemory(key, windowMs, maxRequests)
     }
 
+    logger.warn({ err: error, identifier }, "Sliding rate limit Redis unavailable; allowing request")
     return {
       allowed: true,
       remaining: maxRequests,
@@ -364,10 +368,10 @@ export const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000, // 15 minutes
   maxRequests: 5, // 5 attempts per 15 minutes
   keyPrefix: "ratelimit:auth",
-  onError: "deny",
+  onError: getDefaultRateLimitOnError(),
 })
 
-logger.info("Rate limiters initialized")
+logger.debug("Rate limiters initialized")
 
 // ✅ Helper function to get IP address from request
 interface HeaderAccessor {
@@ -564,6 +568,10 @@ export function getIP(req: RequestLike): string {
   const remoteAddress = normalizeIpCandidate(req.socket?.remoteAddress)
   if (remoteAddress) {
     return remoteAddress
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    return "local-dev"
   }
 
   return "unknown"

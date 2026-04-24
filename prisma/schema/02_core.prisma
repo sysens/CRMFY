@@ -3,6 +3,13 @@
 // prisma/schema/02_core.prisma
 // ============================================
 
+enum WorkspaceStructureMode {
+  FLAT
+  DEPARTMENT_ONLY
+  BRANCH_DEPARTMENT
+  CUSTOM
+}
+
 model Workspace {
   id                     String                  @id @default(cuid())
   name                   String
@@ -10,6 +17,7 @@ model Workspace {
   expiresAt              DateTime?
   isPaid                 Boolean                 @default(false)
   hasBranches            Boolean                 @default(false)
+  structureMode          WorkspaceStructureMode  @default(FLAT)
   trialEndsAt            DateTime?
   autoAssignLeads        Boolean                 @default(false)
   automationActions      AutomationAction[]
@@ -60,8 +68,16 @@ model Workspace {
   permissions            Permission[]
   customRoles            CustomRole[]
   workflows              Workflow[]
+  workflowExecutions     WorkflowExecution[]
+  workflowExecutionSteps WorkflowExecutionStep[]
+  workflowApprovals      WorkflowApproval[]
+  workflowFormRequests   WorkflowFormRequest[]
   savedReports           SavedReport[]
   randevuChecks          RandevuCheck[]       @relation("WorkspaceRandevuChecks")
+  employeePresences      EmployeePresence[]
+  presenceLogs           PresenceLog[]
+  salesScripts           SalesScript[]
+  orgUnits               OrgUnit[]
 
   @@index([id])
 }
@@ -101,6 +117,11 @@ model User {
   observedDeals            Deal[]              @relation("DealObservers")
   salesTargets             SalesTarget[]
   randevuChecks            RandevuCheck[]      @relation("UserRandevuChecks")
+  employeePresence         EmployeePresence[]
+  presenceLogs             PresenceLog[]
+  managedOrgUnits          OrgUnit[]           @relation("OrgUnitManager")
+  workflowApprovals        WorkflowApproval[]  @relation("WorkflowApprovalTargetUser")
+  workflowFormRequests     WorkflowFormRequest[] @relation("WorkflowFormTargetUser")
 }
 
 model OnboardingToken {
@@ -161,6 +182,7 @@ model WorkspaceMember {
   userId       String
   branchId     String?
   departmentId String?
+  orgUnitId    String?
   customRoleId String?
   role         Role
   lastAssignedAt DateTime?
@@ -169,23 +191,27 @@ model WorkspaceMember {
   workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   branch       Branch?   @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
   department   Department? @relation(fields: [workspaceId, departmentId], references: [workspaceId, id])
+  orgUnit      OrgUnit?  @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id])
   customRole   CustomRole? @relation("CustomRoleMembers", fields: [workspaceId, customRoleId], references: [workspaceId, id], onDelete: Restrict)
 
   @@unique([workspaceId, userId])
   @@index([workspaceId, customRoleId])
   @@index([workspaceId, branchId])
   @@index([workspaceId, departmentId])
+  @@index([workspaceId, orgUnitId])
 }
 
 model Branch {
   id          String   @id @default(cuid())
   workspaceId String
+  orgUnitId   String?  @unique
   name        String
   address     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  orgUnit     OrgUnit?  @relation("BranchOrgUnit", fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   departments Department[]
   members     WorkspaceMember[]
   deals       Deal[]
@@ -199,16 +225,61 @@ model Branch {
 model Department {
   id        String   @id @default(cuid())
   workspaceId String
-  branchId  String
+  branchId  String?
+  orgUnitId String?  @unique
   name      String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  branch    Branch            @relation(fields: [workspaceId, branchId], references: [workspaceId, id], onDelete: Cascade)
+  branch    Branch?           @relation(fields: [workspaceId, branchId], references: [workspaceId, id], onDelete: Cascade)
+  orgUnit   OrgUnit?          @relation("DepartmentOrgUnit", fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   members   WorkspaceMember[]
+  pipelines Pipeline[]
 
   @@index([workspaceId, branchId])
+  @@unique([workspaceId, id])
+}
+
+enum OrgUnitType {
+  ROOT
+  BRANCH
+  DEPARTMENT
+  TEAM
+  POSITION
+  CUSTOM
+}
+
+model OrgUnit {
+  id            String       @id @default(cuid())
+  workspaceId    String
+  parentId       String?
+  type           OrgUnitType
+  name           String
+  managerUserId  String?
+  sortOrder      Int         @default(0)
+  isActive       Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  workspace      Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent         OrgUnit?    @relation("OrgUnitTree", fields: [workspaceId, parentId], references: [workspaceId, id], onDelete: SetNull)
+  children       OrgUnit[]   @relation("OrgUnitTree")
+  manager        User?       @relation("OrgUnitManager", fields: [managerUserId], references: [id], onDelete: SetNull)
+  members        WorkspaceMember[]
+  branchCompat   Branch[]    @relation("BranchOrgUnit")
+  departmentCompat Department[] @relation("DepartmentOrgUnit")
+  pipelines      Pipeline[]
+  leads          Lead[]
+  deals          Deal[]
+  tasks          Task[]
+  conversations  Conversation[]
+  workflowApprovals WorkflowApproval[]
+  workflowFormRequests WorkflowFormRequest[]
+
+  @@index([workspaceId, parentId])
+  @@index([workspaceId, type, isActive])
+  @@index([managerUserId])
   @@unique([workspaceId, id])
 }
 

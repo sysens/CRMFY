@@ -39,10 +39,18 @@ import SavedRepliesSettings from './SavedRepliesSettings'
 import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
+import SalesScriptsSettings from './SalesScriptsSettings'
+import type { WorkspaceStructureMode } from '@/lib/types/api'
+import {
+  isDocumentRoleName,
+  isManagerRoleName,
+  isOperatorRoleName,
+  isSellerRoleName,
+} from '@/lib/shared/business-rules'
 
 type BootstrapWorkspaceResponse = {
   workspace?: {
-    hasBranches?: boolean
+    structureMode?: WorkspaceStructureMode
   }
 }
 
@@ -144,7 +152,7 @@ const SettingsPage = () => {
   const pathname = usePathname() ?? '/settings'
   const searchParams = useSearchParams()
   const [activeTab, setActiveTab] = useState<TabType>('workspace')
-  const [hasBranches, setHasBranches] = useState<boolean | null>(null)
+  const [structureMode, setStructureMode] = useState<WorkspaceStructureMode>('FLAT')
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
@@ -165,7 +173,7 @@ const SettingsPage = () => {
     ])
 
     if (workspaceResult.status === 'rejected' || meResult.status === 'rejected') {
-      setHasBranches(false)
+      setStructureMode('FLAT')
       setUserRole(null)
       setSystemRole(null)
       setWorkspaceId(undefined)
@@ -179,8 +187,9 @@ const SettingsPage = () => {
     const meData = meResult.value
     const nextSystemRole = meData.membership?.role || null
     const isAdmin = nextSystemRole === 'admin'
+    const nextStructureMode = workspaceData.workspace?.structureMode || 'FLAT'
 
-    setHasBranches(workspaceData.workspace?.hasBranches || false)
+    setStructureMode(nextStructureMode)
     setUserRole(
       meData.membership?.displayRole ||
         meData.membership?.customRoleName ||
@@ -195,7 +204,7 @@ const SettingsPage = () => {
       setPermissions({})
     } else {
       setPermissions({})
-      setPermissionsError("Ruxsatlarni yuklab bo'lmadi. Bo'limlar ko'rsatiladi, lekin ayrim amallar ichki API tekshiruvlarida rad etilishi mumkin.")
+      setPermissionsError("Ruxsatlarni yuklab bo'lmadi. Ruxsat aniqlanmaguncha yopiq bo'limlar ko'rsatilmaydi.")
     }
 
     setLoading(false)
@@ -216,25 +225,38 @@ const SettingsPage = () => {
 
   const isAdmin = systemRole === 'admin'
   const can = (resource: string, action: string = 'view') =>
-    isAdmin || permissionsError !== null || !!permissions?.[resource]?.[action]
+    isAdmin || !!permissions?.[resource]?.[action]
+  const normalizedRole = userRole?.trim() || ''
+  const isOperator = isOperatorRoleName(normalizedRole)
+  const isSeller = isSellerRoleName(normalizedRole)
+  const isDocuments = isDocumentRoleName(normalizedRole)
+  const isManager = isManagerRoleName(normalizedRole)
+
+  const shouldShowBranchTab = structureMode === 'BRANCH_DEPARTMENT'
+  const shouldShowDepartmentTab = true
+  const canOpenWorkspaceTab = true
+  const canOpenSettingsAdminTabs = isAdmin || can('settings', 'view')
+  const canOpenIntegrationsTab = isAdmin || ((isOperator || isManager) && can('inbox', 'view'))
 
   const tabs = useMemo(() => [
-    { id: 'workspace', label: 'Ish maydoni', icon: Building2, resource: 'settings', action: 'view' },
-    { id: 'pipelines', label: 'Voronkalar', icon: GitFork, resource: 'pipelines', action: 'view' },
-    { id: 'reminders', label: 'Eslatmalar', icon: Bell, resource: 'automations', action: 'view' },
-    ...(hasBranches ? [
-      { id: 'branches', label: 'Filiallar', icon: MapPin, resource: 'settings', action: 'view' },
-      { id: 'departments', label: 'Bo\'limlar', icon: Layers, resource: 'settings', action: 'view' },
+    { id: 'workspace', label: 'Ish maydoni', icon: Building2, visible: canOpenWorkspaceTab },
+    { id: 'pipelines', label: 'Voronkalar', icon: GitFork, visible: can('pipelines', 'view') },
+    { id: 'reminders', label: 'Eslatmalar', icon: Bell, visible: can('automations', 'view') },
+    ...(shouldShowBranchTab ? [
+      { id: 'branches', label: 'Filiallar', icon: MapPin, visible: canOpenSettingsAdminTabs },
     ] : []),
-    { id: 'members', label: 'Xodimlar', icon: Users, resource: 'members', action: 'view' },
-    { id: 'roles', label: 'Rollar', icon: Shield, resource: 'settings', action: 'view' },
-    { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, resource: 'settings', action: 'view' },
-    { id: 'workflows', label: 'Workflow', icon: Zap, resource: 'workflows', action: 'view' },
-    { id: 'reports', label: 'Hisobotlar', icon: BarChart3, resource: 'reports', action: 'view' },
-    { id: 'others', label: 'Boshqalar', icon: SettingsIcon, resource: 'settings', action: 'view' },
-  ] as const, [hasBranches])
+    ...(shouldShowDepartmentTab ? [
+      { id: 'departments', label: 'Bo\'limlar', icon: Layers, visible: canOpenSettingsAdminTabs },
+    ] : []),
+    { id: 'members', label: 'Xodimlar', icon: Users, visible: can('members', 'view') },
+    { id: 'roles', label: 'Rollar', icon: Shield, visible: canOpenSettingsAdminTabs },
+    { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, visible: canOpenIntegrationsTab },
+    { id: 'workflows', label: 'Workflow', icon: Zap, visible: can('workflows', 'view') },
+    { id: 'reports', label: 'Hisobotlar', icon: BarChart3, visible: can('reports', 'view') },
+    { id: 'others', label: 'Boshqalar', icon: SettingsIcon, visible: canOpenSettingsAdminTabs },
+  ] as const, [can, canOpenIntegrationsTab, canOpenSettingsAdminTabs, canOpenWorkspaceTab, shouldShowBranchTab, shouldShowDepartmentTab])
 
-  const visibleTabs = tabs.filter((tab) => can(tab.resource, tab.action))
+  const visibleTabs = tabs.filter((tab) => tab.visible)
   const effectiveActiveTab: TabType = visibleTabs.length
     ? (visibleTabs.some((tab) => tab.id === selectedTab) ? selectedTab : (visibleTabs[0].id as TabType))
     : selectedTab
@@ -264,22 +286,21 @@ const SettingsPage = () => {
   }
 
   const renderContent = () => {
-    const tabPermissionMap: Record<TabType, { resource: string; action: string }> = {
-      workspace: { resource: 'settings', action: 'view' },
-      pipelines: { resource: 'pipelines', action: 'view' },
-      reminders: { resource: 'automations', action: 'view' },
-      branches: { resource: 'settings', action: 'view' },
-      departments: { resource: 'settings', action: 'view' },
-      members: { resource: 'members', action: 'view' },
-      integrations: { resource: 'settings', action: 'view' },
-      roles: { resource: 'settings', action: 'view' },
-      workflows: { resource: 'workflows', action: 'view' },
-      reports: { resource: 'reports', action: 'view' },
-      others: { resource: 'settings', action: 'view' },
+    const tabVisibilityMap: Record<TabType, boolean> = {
+      workspace: true,
+      pipelines: can('pipelines', 'view'),
+      reminders: can('automations', 'view'),
+      branches: canOpenSettingsAdminTabs,
+      departments: canOpenSettingsAdminTabs,
+      members: can('members', 'view'),
+      integrations: canOpenIntegrationsTab,
+      roles: canOpenSettingsAdminTabs,
+      workflows: can('workflows', 'view'),
+      reports: can('reports', 'view'),
+      others: canOpenSettingsAdminTabs,
     }
 
-    const tabPermission = tabPermissionMap[effectiveActiveTab]
-    if (tabPermission && !can(tabPermission.resource, tabPermission.action)) {
+    if (!tabVisibilityMap[effectiveActiveTab]) {
       return <div className="p-8 text-center text-muted-foreground">Bu bo'limga kirish huquqingiz yo'q.</div>
     }
 
@@ -291,9 +312,9 @@ const SettingsPage = () => {
       case 'reminders':
         return <AutomationsSettings />
       case 'branches':
-        return hasBranches ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-muted-foreground">Filiallar yoqilgan emas.</div>
+        return shouldShowBranchTab ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-muted-foreground">Filiallar bu workspace uchun yoqilmagan.</div>
       case 'departments':
-        return hasBranches ? <BranchesSettings defaultView="departments" /> : <div className="p-8 text-center text-muted-foreground">Bo'limlar uchun avval filiallarni yoqing.</div>
+        return <BranchesSettings defaultView="departments" />
       case 'members':
         return <MembersSettings />
       case 'integrations':
@@ -313,6 +334,7 @@ const SettingsPage = () => {
           <div className="space-y-6">
             <CustomFieldsSettings canEdit={can('settings', 'edit')} />
             <LeadSourcesSettings />
+            <SalesScriptsSettings canEdit={can('settings', 'edit')} />
             <WebformsSettings />
             <SavedRepliesSettings />
             {can('settings', 'edit') ? (
@@ -362,6 +384,11 @@ const SettingsPage = () => {
                 </Badge>
               </div>
               <CardDescription>Workspace konfiguratsiyasi.</CardDescription>
+              {!isAdmin && (isOperator || isSeller || isDocuments || isManager) ? (
+                <div className="pt-1 text-xs text-muted-foreground">
+                  Faol rol: {userRole}
+                </div>
+              ) : null}
             </div>
           </div>
         </CardHeader>

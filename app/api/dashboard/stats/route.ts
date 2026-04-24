@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import {
@@ -60,11 +60,6 @@ async function fetchDashboardStatsWithInFlightDedup(
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const canViewAnalytics = await canViewAnalyticsForAuth(auth)
-  if (!canViewAnalytics) {
-    return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 })
-  }
-
   const url = new URL(req.url)
   const pipelineIdFilter = url.searchParams.get("pipelineId") || undefined
   const branchIdFilter = url.searchParams.get("branchId") || undefined
@@ -93,6 +88,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const workspaceId = auth.workspace.id
+  // Dashboard is a per-user workspace landing page, not the restricted analytics module.
+  // Limited roles are scoped below through canViewAllDeals=false instead of being blocked.
   const canViewAllDeals = auth.member.role === "admin"
     ? true
     : await hasPermissionForAuth(auth, "deals:view_all")

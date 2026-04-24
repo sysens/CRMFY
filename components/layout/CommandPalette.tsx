@@ -111,10 +111,10 @@ export function CommandPalette() {
             <div className="p-2">
               <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-2 px-2">Tezkor o'tish</p>
               <div className="grid grid-cols-2 gap-1">
-                <NavItem icon={LayoutDashboard} label="Dashboard" onClick={() => onSelect("/dashboard")} />
+                <NavItem icon={LayoutDashboard} label="Ish stoli" onClick={() => onSelect("/dashboard")} />
                 <NavItem icon={Briefcase} label="Bitimlar" onClick={() => onSelect("/deals")} />
-                <NavItem icon={Users} label="Kontaktlar" onClick={() => onSelect("/contacts")} />
-                <NavItem icon={Mail} label="Inbox" onClick={() => onSelect("/inbox")} />
+                <NavItem icon={Users} label="Mijozlar" onClick={() => onSelect("/contacts")} />
+                <NavItem icon={Mail} label="Xabarlar" onClick={() => onSelect("/inbox")} />
                 <NavItem icon={Zap} label="Lidlar" onClick={() => onSelect("/leads")} />
                 <NavItem icon={Settings} label="Sozlamalar" onClick={() => onSelect("/settings")} />
               </div>
@@ -152,7 +152,7 @@ export function CommandPalette() {
             )}
 
             {(results.contacts?.length ?? 0) > 0 && (
-              <ResultGroup label="Kontaktlar">
+              <ResultGroup label="Mijozlar">
                 {results.contacts?.map((item: ContactResult) => (
                   <ResultItem 
                     key={item.id} 

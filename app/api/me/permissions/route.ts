@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
+import { ensureWorkspaceDefaultRoles, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
 import { jsonSuccess } from "@/lib/server/responses"
 
@@ -19,6 +19,8 @@ function buildEmptyPermissions(): PermissionMatrix {
 }
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+  await ensureWorkspaceDefaultRoles(auth.workspace.id, prisma)
+
   const permissions = buildEmptyPermissions()
 
   let roleId = auth.member.customRoleId ?? null

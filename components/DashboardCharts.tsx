@@ -114,7 +114,7 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
             maxWidth: `${layout.wrapperWidthPx}px`,
           }}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
               <RadialBarChart 
                 cx={layout.chartCenterX}
                 cy="50%" 
@@ -181,7 +181,7 @@ export const ForecastChart = ({ data = [] }: ForecastChartProps) => {
   }
   return (
     <div className="w-full h-full">
-      <ResponsiveContainer width="100%" height={180}>
+      <ResponsiveContainer width="100%" height={180} minWidth={1} minHeight={1}>
       <AreaChart
         data={chartData}
         margin={{ top: 10, right: 0, left: 0, bottom: 0 }}

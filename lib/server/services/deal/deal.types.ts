@@ -32,6 +32,7 @@ export interface DealCreateInput {
   title: string
   pipelineId: string
   stageId: string
+  orgUnitId?: string | null
   contactId?: string
   ownerId?: string
   serviceTypeId?: string | null
@@ -75,6 +76,7 @@ export type CachedKanbanBoard = KanbanStage[]
 
 export interface DealBulkUpdateInput {
   stageId?: string
+  orgUnitId?: string | null
   ownerId?: string | null
   status?: string
 }

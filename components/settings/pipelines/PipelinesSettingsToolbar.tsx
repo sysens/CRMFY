@@ -6,13 +6,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { STAGE_TYPE_OPTIONS } from './types'
-import type { StageType } from './types'
+import type { OrgUnitScopeOption, StageType } from './types'
 
 interface PipelinesSettingsToolbarProps {
   searchQuery: string
   onSearchChange: (v: string) => void
   newPipelineName: string
   onNewPipelineNameChange: (v: string) => void
+  newPipelineOrgUnitId: string
+  onNewPipelineOrgUnitIdChange: (v: string) => void
+  orgUnits: OrgUnitScopeOption[]
   onCreatePipeline: () => void
   creatingPipeline: boolean
   stageTypeFilter: StageType | 'all'
@@ -28,6 +31,9 @@ export function PipelinesSettingsToolbar({
   onSearchChange,
   newPipelineName,
   onNewPipelineNameChange,
+  newPipelineOrgUnitId,
+  onNewPipelineOrgUnitIdChange,
+  orgUnits,
   onCreatePipeline,
   creatingPipeline,
   stageTypeFilter,
@@ -57,6 +63,18 @@ export function PipelinesSettingsToolbar({
             onChange={(e) => onNewPipelineNameChange(e.target.value)}
             className="h-8 w-36"
           />
+          <Select value={newPipelineOrgUnitId} onValueChange={onNewPipelineOrgUnitIdChange}>
+            <SelectTrigger className="h-8 w-44">
+              <SelectValue placeholder="Bo'limni tanlang" />
+            </SelectTrigger>
+            <SelectContent>
+              {orgUnits.map((orgUnit) => (
+                <SelectItem key={orgUnit.id} value={orgUnit.id}>
+                  {orgUnit.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button size="sm" className="h-8" onClick={onCreatePipeline} disabled={creatingPipeline || !newPipelineName.trim()}>
             {creatingPipeline ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             <span className="ml-1">Qo'shish</span>

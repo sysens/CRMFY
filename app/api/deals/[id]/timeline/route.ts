@@ -2,8 +2,9 @@ import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { dealService } from "@/lib/server/services"
+import { dealManagementService } from "@/lib/server/services/deal-management.service"
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getAuth(req)
@@ -14,23 +15,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const { id } = await params
-  const deal = await prisma.deal.findUnique({
-    where: { id, workspaceId: auth.workspace.id },
-  })
+  const deal = await dealService.findById(id, auth.workspace.id)
   if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const timeline = await prisma.timelineEvent.findMany({
-    where: {
-      workspaceId: auth.workspace.id,
-      entityType: TimelineEntityType.deal,
-      entityId: deal.id,
-    },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  })
+  const timeline = await dealManagementService.getTimeline(auth.workspace.id, deal.id)
 
   return NextResponse.json({ timeline })
 }

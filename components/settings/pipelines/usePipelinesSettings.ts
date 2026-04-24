@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import { api } from '@/lib/client/api'
-import type { Pipeline, Stage, StageRow, StageType } from './types'
+import type { OrgUnitScopeOption, Pipeline, Stage, StageRow, StageType } from './types'
 import { DEFAULT_STAGE_COLOR, PIPELINES_KEY } from './types'
 
 const pipelinesFetcher = (url: string) =>
@@ -33,10 +33,12 @@ export function usePipelinesSettings() {
   const [stagePage, setStagePage] = useState(0)
 
   const [newPipelineName, setNewPipelineName] = useState('')
+  const [newPipelineOrgUnitId, setNewPipelineOrgUnitId] = useState('')
   const [creatingPipeline, setCreatingPipeline] = useState(false)
   const [deletingPipelineId, setDeletingPipelineId] = useState<string | null>(null)
   const [renamingPipelineId, setRenamingPipelineId] = useState<string | null>(null)
   const [pipelineNames, setPipelineNames] = useState<Record<string, string>>({})
+  const [orgUnits, setOrgUnits] = useState<OrgUnitScopeOption[]>([])
 
   const [selectedStageIds, setSelectedStageIds] = useState<string[]>([])
   const [addStageOpen, setAddStageOpen] = useState(false)
@@ -55,6 +57,7 @@ export function usePipelinesSettings() {
 
   const [editPipelineId, setEditPipelineId] = useState<string | null>(null)
   const [editPipelineName, setEditPipelineName] = useState('')
+  const [editPipelineOrgUnitId, setEditPipelineOrgUnitId] = useState('')
 
   const hasData = pipelines.length > 0
 
@@ -68,6 +71,23 @@ export function usePipelinesSettings() {
       return next
     })
   }, [pipelines])
+
+  useEffect(() => {
+    void fetch('/api/org-structure', { credentials: 'include' })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(body.error || "Failed to load org units")
+        return body
+      })
+      .then((body: { flatUnits?: OrgUnitScopeOption[] }) => {
+        const nextUnits = (body.flatUnits ?? []).filter((unit) => unit.type === 'DEPARTMENT')
+        setOrgUnits(nextUnits)
+        setNewPipelineOrgUnitId((prev) => prev || nextUnits[0]?.id || '')
+      })
+      .catch(() => {
+        setOrgUnits([])
+      })
+  }, [])
 
   useEffect(() => {
     if (selectedPipelineId && !pipelines.some((p) => p.id === selectedPipelineId)) {
@@ -121,9 +141,13 @@ export function usePipelinesSettings() {
     try {
       await api.request('/api/pipelines', {
         method: 'POST',
-        body: JSON.stringify({ name: newPipelineName.trim() }),
+        body: JSON.stringify({
+          name: newPipelineName.trim(),
+          orgUnitId: newPipelineOrgUnitId || null,
+        }),
       })
       setNewPipelineName('')
+      setNewPipelineOrgUnitId(orgUnits[0]?.id || '')
       await revalidate()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create pipeline')
@@ -134,16 +158,21 @@ export function usePipelinesSettings() {
 
   const handleRenamePipeline = async (id: string) => {
     const nextName = (id === editPipelineId ? editPipelineName : pipelineNames[id])?.trim()
+    const nextOrgUnitId =
+      id === editPipelineId
+        ? editPipelineOrgUnitId
+        : pipelines.find((pipeline) => pipeline.id === id)?.orgUnitId ?? ''
     if (!nextName) return
     setRenamingPipelineId(id)
     setError(null)
     try {
       await api.request(`/api/pipelines/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ name: nextName }),
+        body: JSON.stringify({ name: nextName, orgUnitId: nextOrgUnitId || null }),
       })
       setEditPipelineId(null)
       setEditPipelineName('')
+      setEditPipelineOrgUnitId('')
       await revalidate()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to rename pipeline')
@@ -244,6 +273,7 @@ export function usePipelinesSettings() {
   const openEditPipeline = (p: Pipeline) => {
     setEditPipelineId(p.id)
     setEditPipelineName(pipelineNames[p.id] ?? p.name)
+    setEditPipelineOrgUnitId(p.orgUnit?.type === 'DEPARTMENT' ? p.orgUnitId ?? '' : orgUnits[0]?.id ?? '')
   }
 
   return {
@@ -272,6 +302,9 @@ export function usePipelinesSettings() {
     totalStagePages,
     newPipelineName,
     setNewPipelineName,
+    newPipelineOrgUnitId,
+    setNewPipelineOrgUnitId,
+    orgUnits,
     creatingPipeline,
     handleCreatePipeline,
     deletingPipelineId,
@@ -280,7 +313,9 @@ export function usePipelinesSettings() {
     handleDeletePipeline,
     editPipelineId,
     editPipelineName,
+    editPipelineOrgUnitId,
     setEditPipelineName,
+    setEditPipelineOrgUnitId,
     setEditPipelineId,
     openEditPipeline,
     selectedStageIds,

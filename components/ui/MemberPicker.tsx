@@ -16,13 +16,23 @@ interface MemberPickerProps {
   onChange: (member: { id: string; name: string | null } | null) => void
   placeholder?: string
   className?: string
+  roleNames?: string[]
+  orgUnitId?: string | null
 }
 
 interface WorkspaceMemberResponse {
   user: Member
 }
 
-export function MemberPicker({ value, onChange, placeholder = 'Select owner', className }: MemberPickerProps) {
+export function MemberPicker({
+  value,
+  onChange,
+  placeholder = 'Select owner',
+  className,
+  roleNames = [],
+  orgUnitId = null,
+}: MemberPickerProps) {
+  const roleNamesKey = roleNames.join('|')
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [members, setMembers] = useState<Member[]>([])
@@ -32,7 +42,16 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
   const fetchMembers = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/settings/workspace/members')
+      const params = new URLSearchParams()
+      if (roleNames.length > 0) {
+        params.set('roleNames', roleNames.join(','))
+      }
+      if (orgUnitId) {
+        params.set('orgUnitId', orgUnitId)
+      }
+
+      const url = `/api/settings/workspace/members${params.toString() ? `?${params.toString()}` : ''}`
+      const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
       if (res.ok) {
         const data = await res.json()
         setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
@@ -42,7 +61,12 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [orgUnitId, roleNamesKey]) 
+
+  useEffect(() => {
+    setMembers([])
+    setSearchText('')
+  }, [orgUnitId, roleNamesKey])
 
   useEffect(() => {
     if (isOpen && members.length === 0) {
@@ -75,6 +99,9 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
   }
 
   const displayName = (m: { name: string | null } | Member) => m.name || 'Unnamed'
+  const selectedMember =
+    (value?.id ? members.find((member) => member.id === value.id) : null) ||
+    (value ? { id: value.id, name: value.name, email: null } : null)
 
   const filteredMembers = members.filter(m => 
     !searchText || 
@@ -87,8 +114,8 @@ export function MemberPicker({ value, onChange, placeholder = 'Select owner', cl
       <div className="relative">
         <Input
           type="text"
-          placeholder={value ? displayName(value) : placeholder}
-          value={isOpen ? searchText : (value ? displayName(value) : '')}
+          placeholder={selectedMember ? displayName(selectedMember) : placeholder}
+          value={isOpen ? searchText : (selectedMember ? displayName(selectedMember) : '')}
           onChange={(e) => setSearchText(e.target.value)}
           onFocus={() => setIsOpen(true)}
           className="pr-10"

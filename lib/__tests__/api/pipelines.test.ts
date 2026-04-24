@@ -4,8 +4,8 @@ import type { Role, Prisma, Stage } from '@prisma/client'
 
 interface MockAuthContext {
   user: { id: string; name: string }
-  workspace: { id: string; name: string }
-  membership: { role: Role }
+  workspace: { id: string; name: string; hasBranches?: boolean; autoAssignLeads?: boolean; structureMode?: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM" }
+  membership: { role: Role; departmentId?: string | null; branchId?: string | null; orgUnitId?: string | null; permissions?: string[] }
   session: { id: string }
 }
 
@@ -22,8 +22,8 @@ interface MockStage {
 // Mock auth first
 const mockAuth = {
   user: { id: 'user-1', name: 'Test User' },
-  workspace: { id: 'ws-1', name: 'Test Workspace' },
-  membership: { role: 'admin' as Role },
+  workspace: { id: 'ws-1', name: 'Test Workspace', hasBranches: false, autoAssignLeads: false, structureMode: 'FLAT' as const },
+  membership: { role: 'admin' as Role, departmentId: null, branchId: null, orgUnitId: 'org-root', permissions: [] },
   session: { id: 'sess-1' },
 }
 
@@ -72,6 +72,12 @@ vi.mock('@/lib/server/permissions', () => ({
   hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
+vi.mock('@/lib/server/pipeline-scope', () => ({
+  canAccessPipelineScope: vi.fn(() => Promise.resolve(true)),
+  ensurePipelineScope: vi.fn(() => Promise.resolve({ value: { id: 'p1', departmentId: null, orgUnitId: 'org-root' } })),
+  ensureStageScope: vi.fn(() => Promise.resolve({ value: { id: 's1', pipelineId: 'p1', pipeline: { id: 'p1', departmentId: null, orgUnitId: 'org-root' } } })),
+}))
+
 vi.mock('@/lib/server/cache', () => ({
   withCache: vi.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
   invalidateCache: vi.fn(),
@@ -107,10 +113,14 @@ vi.mock('@/lib/server/tenant', () => ({
 vi.mock('@/lib/server/services', () => ({
   pipelineService: {
     listWithDefault: vi.fn(() => Promise.resolve([mockPipeline])),
+    departmentExists: vi.fn(() => Promise.resolve(true)),
+    orgUnitExists: vi.fn(() => Promise.resolve(true)),
     create: vi.fn(() => Promise.resolve({
       id: 'new-pipeline',
       name: 'New Pipeline',
       workspaceId: 'ws-1',
+      departmentId: 'dep-1',
+      orgUnitId: 'org-root',
       deletedAt: null,
       createdAt: new Date(),
     })),
@@ -155,8 +165,8 @@ vi.mock('@/lib/server/services', () => ({
 // Full mock auth context
 const createMockAuth = (overrides: Partial<{
   user: Partial<{ id: string; email: string; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date }>;
-  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }>;
-  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null }>;
+  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; structureMode: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM"; createdAt: Date }>;
+  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null; departmentId: string | null; orgUnitId: string | null; permissions: string[] }>;
   session: Partial<{ id: string; userId: string; workspaceId: string | null; ipAddress: string; userAgent: string; expiresAt: Date }>;
 }> = {}) => ({
   user: {
@@ -173,6 +183,7 @@ const createMockAuth = (overrides: Partial<{
     name: 'Test Workspace',
     hasBranches: false,
     autoAssignLeads: false,
+    structureMode: 'FLAT' as const,
     createdAt: new Date(),
     ...overrides.workspace,
   },
@@ -181,6 +192,9 @@ const createMockAuth = (overrides: Partial<{
     userId: 'user-1',
     role: 'admin' as Role,
     branchId: null,
+    departmentId: null,
+    orgUnitId: 'org-root',
+    permissions: [],
     ...overrides.membership,
   },
   session: {
@@ -229,6 +243,8 @@ describe('Pipelines API', () => {
         id: 'new-pipeline',
         name: 'New Pipeline',
         workspaceId: 'ws-1',
+        departmentId: null,
+        orgUnitId: 'org-root',
         deletedAt: null,
         createdAt: new Date(),
       } satisfies Prisma.PipelineGetPayload<{}>)
@@ -238,6 +254,7 @@ describe('Pipelines API', () => {
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
         body: JSON.stringify({
           name: 'New Pipeline',
+          orgUnitId: 'org-root',
         }),
       })
 
@@ -261,8 +278,8 @@ describe('Stages API', () => {
 
         const mockAuth: MockAuthContext = {
           user: { id: 'user-1', name: 'Test User' },
-          workspace: { id: 'ws-1', name: 'Test Workspace' },
-          membership: { role: 'admin' },
+          workspace: { id: 'ws-1', name: 'Test Workspace', hasBranches: false, autoAssignLeads: false, structureMode: 'FLAT' },
+          membership: { role: 'admin', departmentId: null, branchId: null, orgUnitId: 'org-root', permissions: [] },
           session: { id: 'sess-1' },
         }
         vi.mocked(getAuth).mockResolvedValue(mockAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)

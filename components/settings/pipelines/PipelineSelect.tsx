@@ -16,16 +16,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { Pipeline } from './types'
+import type { OrgUnitScopeOption, Pipeline } from './types'
 
 interface PipelineSelectProps {
   pipelines: Pipeline[]
+  orgUnits: OrgUnitScopeOption[]
   pipelineNames: Record<string, string>
   selectedPipelineId: string | null
   onSelectPipelineId: (id: string | null) => void
   editPipelineId: string | null
   editPipelineName: string
+  editPipelineOrgUnitId: string
   onEditPipelineNameChange: (v: string) => void
+  onEditPipelineOrgUnitIdChange: (v: string) => void
   onOpenEditPipeline: (p: Pipeline) => void
   onSaveRename: (id: string) => void
   onCancelEdit: () => void
@@ -36,12 +39,15 @@ interface PipelineSelectProps {
 
 export function PipelineSelect({
   pipelines,
+  orgUnits,
   pipelineNames,
   selectedPipelineId,
   onSelectPipelineId,
   editPipelineId,
   editPipelineName,
+  editPipelineOrgUnitId,
   onEditPipelineNameChange,
+  onEditPipelineOrgUnitIdChange,
   onOpenEditPipeline,
   onSaveRename,
   onCancelEdit,
@@ -66,6 +72,18 @@ export function PipelineSelect({
                 className="h-9 w-56"
                 autoFocus
               />
+              <Select value={editPipelineOrgUnitId} onValueChange={onEditPipelineOrgUnitIdChange}>
+                <SelectTrigger className="h-9 w-48">
+                  <SelectValue placeholder="Bo'lim" />
+                </SelectTrigger>
+                <SelectContent>
+                  {orgUnits.map((orgUnit) => (
+                    <SelectItem key={orgUnit.id} value={orgUnit.id}>
+                      {orgUnit.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button
                 size="sm"
                 className="h-9"
@@ -88,11 +106,14 @@ export function PipelineSelect({
                   <SelectValue placeholder="Voronkani tanlang" />
                 </SelectTrigger>
                 <SelectContent>
-                  {pipelines.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {pipelineNames[p.id] ?? p.name} ({p.stages.length} bosqich)
-                    </SelectItem>
-                  ))}
+                  {pipelines.map((p) => {
+                    const departmentName = p.orgUnit?.type === 'DEPARTMENT' ? p.orgUnit.name : p.department?.name ?? ''
+                    return (
+                      <SelectItem key={p.id} value={p.id}>
+                        {(pipelineNames[p.id] ?? p.name) + (departmentName ? ` · ${departmentName}` : '')} ({p.stages.length} bosqich)
+                      </SelectItem>
+                    )
+                  })}
                 </SelectContent>
               </Select>
               {selectedPipeline && (

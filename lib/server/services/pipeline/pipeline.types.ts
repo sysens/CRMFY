@@ -3,9 +3,10 @@ import { type StageType } from "@/lib/shared/prisma-enums"
 export interface PipelineRecord {
   id: string
   workspaceId: string
+  departmentId: string | null
+  orgUnitId: string | null
   name: string
   createdAt: Date
-  updatedAt: Date
 }
 
 export interface StageRecord {
@@ -23,20 +24,28 @@ export interface StageRecord {
 
 export interface PipelineFilters {
   workspaceId: string
+  departmentId?: string | null
+  orgUnitId?: string | null
   includeStages?: boolean
 }
 
 export interface PipelineCreateInput {
   workspaceId: string
+  departmentId?: string | null
+  orgUnitId?: string | null
   name: string
 }
 
 export interface PipelineUpdateInput {
   name?: string
+  departmentId?: string | null
+  orgUnitId?: string | null
 }
 
 export interface PipelineUpdateMutationData {
   name?: string
+  departmentId?: string | null
+  orgUnitId?: string | null
 }
 
 export interface PipelineWithStages extends PipelineRecord {

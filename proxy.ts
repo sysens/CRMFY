@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { checkApiRateLimit, getApiRateLimitId, getIP } from '@/lib/server/rate-limit'
 import { getDevelopmentConnectSources } from '@/lib/shared/dev-origins'
 
 function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
@@ -13,6 +12,10 @@ function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds
     return { limit: 300, windowSeconds: 60 }
   }
   return { limit: 120, windowSeconds: 60 }
+}
+
+function shouldApplyProxyApiRateLimit(isProduction: boolean): boolean {
+  return isProduction || process.env.ENABLE_DEV_PROXY_RATE_LIMIT === 'true'
 }
 
 function getApiRateLimitBucket(pathname: string): string {
@@ -84,8 +87,9 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com${isProduction ? '' : " 'unsafe-eval'"}`,
-    `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
-    `style-src-elem 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,
+    // Sileo/Next dev overlay kabi client-side UI kutubxonalari runtime style tag inject qiladi.
+    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
+    `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: https: blob:",
     "media-src 'self' data: https: blob:",
@@ -130,6 +134,7 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const sessionId = request.cookies.get('sid')?.value
   const isCsrfTokenRoute = pathname === '/api/auth/csrf'
+  const isAuthApiRoute = pathname.startsWith('/api/auth')
   const isHealthcheckRoute = pathname === '/api/health' || pathname === '/api/metrics/telegram'
   const isProduction = process.env.NODE_ENV === 'production'
   const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER
@@ -150,7 +155,14 @@ export async function proxy(request: NextRequest) {
   )
   
   // 2. Rate Limiting for API — bitta umumiy kalit (api:IP), Redis GET+INCR kamayadi
-  if (pathname.startsWith('/api') && !isCsrfTokenRoute && !isHealthcheckRoute) {
+  if (
+    shouldApplyProxyApiRateLimit(isProduction) &&
+    pathname.startsWith('/api') &&
+    !isCsrfTokenRoute &&
+    !isAuthApiRoute &&
+    !isHealthcheckRoute
+  ) {
+    const { checkApiRateLimit, getApiRateLimitId, getIP } = await import('@/lib/server/rate-limit')
     const ip = getIP(request)
     const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
     const bucket = getApiRateLimitBucket(pathname)

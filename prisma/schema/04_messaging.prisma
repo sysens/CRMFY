@@ -37,6 +37,7 @@ model Conversation {
   contactId        String?
   dealId           String?
   leadId           String?
+  orgUnitId        String?
   assignedUserId   String?
   lastMessageAt    DateTime?
   unreadCount      Int            @default(0)
@@ -54,6 +55,7 @@ model Conversation {
   contact          Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
   deal             Deal?          @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
   lead             Lead?          @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  orgUnit          OrgUnit?       @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages         Message[]
 
@@ -63,6 +65,7 @@ model Conversation {
   @@index([contactId])
   @@index([dealId])
   @@index([leadId])
+  @@index([workspaceId, orgUnitId])
   @@index([workspaceId, contactId])
   @@index([workspaceId, dealId])
   @@index([workspaceId, leadId])

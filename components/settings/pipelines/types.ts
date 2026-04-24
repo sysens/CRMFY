@@ -1,5 +1,12 @@
 export type StageType = 'normal' | 'won' | 'lost'
 
+export interface OrgUnitScopeOption {
+  id: string
+  name: string
+  type: 'ROOT' | 'BRANCH' | 'DEPARTMENT' | 'TEAM' | 'POSITION' | 'CUSTOM'
+  parentId: string | null
+}
+
 export interface Stage {
   id: string
   name: string
@@ -11,6 +18,14 @@ export interface Stage {
 export interface Pipeline {
   id: string
   name: string
+  departmentId: string | null
+  orgUnitId: string | null
+  department?: {
+    id: string
+    name: string
+    branchId: string | null
+  } | null
+  orgUnit?: OrgUnitScopeOption | null
   stages: Stage[]
 }
 

@@ -2,6 +2,7 @@
  * Leads Kanban API Route
  * 
  * GET - Get leads kanban board data with statuses and leads
+ *       Supports ?mine=true to force owner-only view
  */
 
 import { NextRequest } from "next/server"
@@ -12,15 +13,21 @@ import { forbidden, jsonSuccess } from "@/lib/server/responses"
 
 export const dynamic = "force-dynamic"
 
-export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "leads", "view"))) {
     return forbidden("Missing permission: leads:view")
   }
 
+  const url = new URL(req.url)
+  const forceMine = url.searchParams.get("mine") === "true"
   const canViewAllLeads = await hasPermissionForAuth(auth, "leads:view_all")
+
+  // If user explicitly wants "mine" or doesn't have view_all permission, filter by owner
+  const ownerId = (forceMine || !canViewAllLeads) ? auth.user.id : undefined
+
   const kanbanData = await leadService.getKanbanData(
     auth.workspace.id,
-    canViewAllLeads ? undefined : auth.user.id
+    ownerId
   )
   return jsonSuccess(kanbanData)
 })

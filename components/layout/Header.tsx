@@ -25,6 +25,7 @@ import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { toast } from 'sonner';
 import { formatCurrencyValue } from '@/lib/currency';
+import { PresenceToggle } from '@/components/layout/PresenceToggle';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -253,7 +254,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                         <div>
                           <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                             <Users size={12} />
-                            Kontaktlar
+                            Mijozlar
                           </div>
                           {searchResults.contacts.map((contact) => (
                             <button
@@ -357,7 +358,8 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
         </div>
   
         <div className="flex items-center gap-2 px-3 lg:px-0">
-          
+
+          <PresenceToggle />
           <Popover
             open={showNotifications}
             onOpenChange={(open) => {

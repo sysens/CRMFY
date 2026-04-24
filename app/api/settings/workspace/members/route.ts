@@ -10,6 +10,8 @@ import { sendEmail } from "@/lib/server/email"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
+import { orgStructureService } from "@/lib/server/services"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { ROLE_VALUES, Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import crypto from "crypto"
 
@@ -22,6 +24,13 @@ type WorkspaceMemberUserRow = {
 type WorkspaceMemberNamedRow = {
   id: string
   name: string
+}
+
+type WorkspaceMemberOrgUnitRow = {
+  id: string
+  name: string
+  type: string
+  parentId: string | null
 }
 
 type WorkspaceMemberCustomRoleRow = {
@@ -39,9 +48,11 @@ type WorkspaceMemberListRow = {
   customRoleId: string | null
   branchId: string | null
   departmentId: string | null
+  orgUnitId: string | null
   user: WorkspaceMemberUserRow
   branch: WorkspaceMemberNamedRow | null
   department: WorkspaceMemberNamedRow | null
+  orgUnit: WorkspaceMemberOrgUnitRow | null
   customRole: WorkspaceMemberCustomRoleRow | null
 }
 
@@ -89,6 +100,7 @@ const addMemberSchema = z.object({
   role: roleInputSchema,
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
+  orgUnitId: z.string().optional().nullable(),
 })
 
 const updateMemberSchema = z.object({
@@ -96,7 +108,25 @@ const updateMemberSchema = z.object({
   role: roleInputSchema.optional(),
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
+  orgUnitId: z.string().optional().nullable(),
 })
+
+const memberQuerySchema = z.object({
+  roleNames: z.string().trim().optional(),
+  orgUnitId: z.string().trim().optional(),
+})
+
+type MembershipAssignmentInput = {
+  branchId?: string | null
+  departmentId?: string | null
+  orgUnitId?: string | null
+}
+
+type ResolvedMembershipAssignment = {
+  branchId: string | null
+  departmentId: string | null
+  orgUnitId: string | null
+}
 
 async function resolveRoleAssignment(
   workspaceId: string,
@@ -163,10 +193,88 @@ async function resolveRoleAssignment(
   throw new Error("Custom role tanlanmagan")
 }
 
-export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+async function resolveMembershipAssignment(
+  workspaceId: string,
+  input: MembershipAssignmentInput
+): Promise<ResolvedMembershipAssignment> {
+  if (input.orgUnitId !== undefined) {
+    if (input.orgUnitId) {
+      const orgUnit = await orgStructureService.getById(workspaceId, input.orgUnitId)
+      if (!orgUnit) {
+        throw new Error("Org unit topilmadi")
+      }
+
+      return {
+        branchId: orgUnit.compatibility.branchId,
+        departmentId: orgUnit.compatibility.departmentId,
+        orgUnitId: orgUnit.id,
+      }
+    }
+
+    const rootOrgUnitId = await orgStructureService.getWorkspaceRootOrgUnitId(workspaceId)
+    return {
+      branchId: null,
+      departmentId: null,
+      orgUnitId: rootOrgUnitId,
+    }
+  }
+
+  const branchId = input.branchId ?? null
+  const departmentId = input.departmentId ?? null
+  const orgUnitId = await orgStructureService.resolveMembershipOrgUnitId(
+    workspaceId,
+    branchId,
+    departmentId
+  )
+
+  return {
+    branchId,
+    departmentId,
+    orgUnitId,
+  }
+}
+
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
+    const url = new URL(req.url)
+    const parsedQuery = memberQuerySchema.safeParse(Object.fromEntries(url.searchParams))
+
+    if (!parsedQuery.success) {
+      return NextResponse.json({ error: "Invalid query", issues: parsedQuery.error.flatten() }, { status: 400 })
+    }
+
+    const roleNames = parsedQuery.data.roleNames
+      ? parsedQuery.data.roleNames
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean)
+      : []
+    const orgUnitId = parsedQuery.data.orgUnitId || null
+    const canViewMembers = await hasResourceActionForAuth(auth, "members", "view")
+
+    if (!canViewMembers && roleNames.length === 0 && !orgUnitId) {
+      return NextResponse.json({ error: "Missing permission: members:view" }, { status: 403 })
+    }
+
     const members = (await prisma.workspaceMember.findMany({
-      where: { workspaceId: auth.workspace.id },
+      where: {
+        workspaceId: auth.workspace.id,
+        ...(orgUnitId ? { orgUnitId } : {}),
+        ...(roleNames.length > 0
+          ? {
+              OR: roleNames.map((roleName) => ({
+                customRole: {
+                  is: {
+                    name: {
+                      equals: roleName,
+                      mode: "insensitive",
+                    },
+                  },
+                },
+              })),
+            }
+          : {}),
+      },
       include: {
         user: {
           select: {
@@ -177,6 +285,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
         },
         branch: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
+        orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
         customRole: { select: { id: true, name: true, description: true, isDefault: true } },
       },
       orderBy: { user: { name: "asc" } },
@@ -188,10 +297,14 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   } catch (error) {
     return handleApiError(error, "Fetching workspace members")
   }
-}, { requireCsrf: false, requiredPermission: "workspace:manage" })
+}, { requireCsrf: false })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
+    if (!(await hasResourceActionForAuth(auth, "members", "create"))) {
+      return NextResponse.json({ error: "Missing permission: members:create" }, { status: 403 })
+    }
+
     const body = await req.json().catch(() => null)
     const parsed = addMemberSchema.safeParse(body)
 
@@ -199,10 +312,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { email, role, branchId, departmentId } = parsed.data
-    const workspaceHasBranches = !!auth.workspace.hasBranches
-    const effectiveBranchId = workspaceHasBranches ? branchId ?? null : null
-    const effectiveDepartmentId = workspaceHasBranches ? departmentId ?? null : null
+    const { email, role, branchId, departmentId, orgUnitId } = parsed.data
 
     if (!isAllowedEmailDomain(email)) {
       return NextResponse.json({ error: "Faqat gmail.com va mail.ru emaillari qabul qilinadi." }, { status: 400 })
@@ -274,21 +384,21 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return NextResponse.json({ error: "User is already a member" }, { status: 400 })
     }
 
-    if (workspaceHasBranches && effectiveBranchId) {
+    if (branchId) {
       const branch = await prisma.branch.findFirst({
-        where: { id: effectiveBranchId, workspaceId: auth.workspace.id },
+        where: { id: branchId, workspaceId: auth.workspace.id },
         select: { id: true },
       })
       if (!branch) {
         return NextResponse.json({ error: "Filial topilmadi" }, { status: 400 })
       }
     }
-    if (workspaceHasBranches && effectiveDepartmentId) {
+    if (departmentId) {
       const department = await prisma.department.findFirst({
         where: {
-          id: effectiveDepartmentId,
+          id: departmentId,
           workspaceId: auth.workspace.id,
-          ...(effectiveBranchId ? { branchId: effectiveBranchId } : {}),
+          ...(branchId ? { branchId } : {}),
         },
         select: { id: true },
       })
@@ -296,6 +406,12 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         return NextResponse.json({ error: "Bo'lim topilmadi yoki filialga mos emas" }, { status: 400 })
       }
     }
+
+    const assignment = await resolveMembershipAssignment(auth.workspace.id, {
+      branchId,
+      departmentId,
+      orgUnitId,
+    })
 
     const member = await prisma.$transaction(async (tx: TransactionClient) => {
       const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
@@ -306,8 +422,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           userId: user.id,
           role: resolvedRole.role,
           customRoleId: resolvedRole.customRoleId,
-          branchId: effectiveBranchId,
-          departmentId: effectiveDepartmentId,
+          branchId: assignment.branchId,
+          departmentId: assignment.departmentId,
+          orgUnitId: assignment.orgUnitId,
         },
         include: {
           user: {
@@ -317,6 +434,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
               name: true,
             },
           },
+          branch: { select: { id: true, name: true } },
+          department: { select: { id: true, name: true } },
+          orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
           customRole: { select: { id: true, name: true, description: true, isDefault: true } },
         },
       })
@@ -327,10 +447,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}, { requiredPermission: "workspace:manage" })
+})
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
+    if (!(await hasResourceActionForAuth(auth, "members", "edit"))) {
+      return NextResponse.json({ error: "Missing permission: members:edit" }, { status: 403 })
+    }
+
     const body = await req.json().catch(() => null)
     const parsed = updateMemberSchema.safeParse(body)
 
@@ -338,37 +462,29 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { memberId, role, branchId, departmentId } = parsed.data
-    const workspaceHasBranches = !!auth.workspace.hasBranches
+    const { memberId, role, branchId, departmentId, orgUnitId } = parsed.data
 
     const existingMember = await prisma.workspaceMember.findFirst({
       where: { id: memberId, workspaceId: auth.workspace.id },
-      select: { id: true, role: true, branchId: true },
+      select: { id: true, role: true, branchId: true, departmentId: true, orgUnitId: true },
     })
     if (!existingMember) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 })
     }
 
-    let effectiveBranchId: string | null | undefined = undefined
-    let effectiveDepartmentId: string | null | undefined = undefined
+    const hasAssignmentOverride =
+      orgUnitId !== undefined || branchId !== undefined || departmentId !== undefined
+    const nextBranchId = branchId !== undefined ? branchId : existingMember.branchId
+    const nextDepartmentId =
+      departmentId !== undefined
+        ? departmentId
+        : branchId === null
+          ? null
+          : existingMember.departmentId
 
-    if (!workspaceHasBranches) {
-      effectiveBranchId = null
-      effectiveDepartmentId = null
-    } else {
-      if (branchId !== undefined) effectiveBranchId = branchId
-      if (departmentId !== undefined) effectiveDepartmentId = departmentId
-      if (effectiveBranchId === null) {
-        effectiveDepartmentId = null
-      }
-    }
-
-    const resolvedBranchForDepartment =
-      effectiveBranchId !== undefined ? effectiveBranchId : existingMember.branchId
-
-    if (workspaceHasBranches && effectiveBranchId) {
+    if (nextBranchId) {
       const branch = await prisma.branch.findFirst({
-        where: { id: effectiveBranchId, workspaceId: auth.workspace.id },
+        where: { id: nextBranchId, workspaceId: auth.workspace.id },
         select: { id: true },
       })
       if (!branch) {
@@ -376,12 +492,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       }
     }
 
-    if (workspaceHasBranches && effectiveDepartmentId) {
+    if (nextDepartmentId) {
       const department = await prisma.department.findFirst({
         where: {
-          id: effectiveDepartmentId,
+          id: nextDepartmentId,
           workspaceId: auth.workspace.id,
-          ...(resolvedBranchForDepartment ? { branchId: resolvedBranchForDepartment } : {}),
+          ...(nextBranchId ? { branchId: nextBranchId } : {}),
         },
         select: { id: true },
       })
@@ -390,16 +506,28 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       }
     }
 
+    const assignment = hasAssignmentOverride
+      ? await resolveMembershipAssignment(auth.workspace.id, {
+          branchId: nextBranchId ?? null,
+          departmentId: nextDepartmentId ?? null,
+          orgUnitId,
+        })
+      : null
+
     const member = await prisma.$transaction(async (tx: TransactionClient) => {
       const updateData: {
         role?: WorkspaceRole
         customRoleId?: string | null
         branchId?: string | null
         departmentId?: string | null
+        orgUnitId?: string | null
       } = {}
 
-      if (effectiveBranchId !== undefined) updateData.branchId = effectiveBranchId
-      if (effectiveDepartmentId !== undefined) updateData.departmentId = effectiveDepartmentId
+      if (assignment) {
+        updateData.branchId = assignment.branchId
+        updateData.departmentId = assignment.departmentId
+        updateData.orgUnitId = assignment.orgUnitId
+      }
 
       if (role !== undefined) {
         const resolvedRole = await resolveRoleAssignment(auth.workspace!.id, role, tx)
@@ -427,6 +555,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
                 name: true,
               },
             },
+            branch: { select: { id: true, name: true } },
+            department: { select: { id: true, name: true } },
+            orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
             customRole: { select: { id: true, name: true, description: true, isDefault: true } },
           },
         })
@@ -443,6 +574,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
               name: true,
             },
           },
+          branch: { select: { id: true, name: true } },
+          department: { select: { id: true, name: true } },
+          orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
           customRole: { select: { id: true, name: true, description: true, isDefault: true } },
         },
       })
@@ -454,10 +588,14 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}, { requiredPermission: "workspace:manage" })
+})
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
+    if (!(await hasResourceActionForAuth(auth, "members", "delete"))) {
+      return NextResponse.json({ error: "Missing permission: members:delete" }, { status: 403 })
+    }
+
     const { searchParams } = new URL(req.url)
     const memberId = searchParams.get("id")
 
@@ -494,4 +632,4 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })
   }
-}, { requiredPermission: "workspace:manage" })
+})

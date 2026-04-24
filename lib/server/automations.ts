@@ -7,8 +7,11 @@ export {
   validateActionConfig,
   handleAutomationsForEvent,
   processTimeBasedAutomation,
+  runActionsSequentially,
+  processDelayedAutomationJob,
+  DELAYED_AUTOMATION_QUEUE,
 } from "./automations/index"
 
-export type { TimeBasedAutomationJob } from "./automations/types"
+export type { TimeBasedAutomationJob, DelayedAutomationJob } from "./automations/types"
 
 export const TIME_BASED_AUTOMATION_QUEUE = "time-based-automation"

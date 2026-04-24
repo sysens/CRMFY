@@ -21,25 +21,37 @@ interface UseLoginFormReturn {
 }
 
 export function useLoginForm(): UseLoginFormReturn {
-  const [formData, setFormData] = useState<LoginFormData>(() => {
-    if (typeof window !== 'undefined') {
-      const savedEmail = sessionStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
-      const rememberMe = localStorage.getItem(STORAGE_KEY_REMEMBER_ME) === 'true'
-      return { 
-        email: savedEmail, 
-        password: '', 
-        rememberMe 
-      }
-    }
-    return { email: '', password: '', rememberMe: false }
+  const [formData, setFormData] = useState<LoginFormData>({
+    email: '',
+    password: '',
+    rememberMe: false,
   })
-  
+  const [hasLoadedStoredLogin, setHasLoadedStoredLogin] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [capsLockOn, setCapsLockOn] = useState(false)
 
-  // Save email preference
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    try {
+      const savedEmail = sessionStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
+      const rememberMe = localStorage.getItem(STORAGE_KEY_REMEMBER_ME) === 'true'
+
+      setFormData((current) => ({
+        ...current,
+        email: savedEmail,
+        rememberMe,
+      }))
+    } finally {
+      setHasLoadedStoredLogin(true)
+    }
+  }, [])
+
+  // Save email preference after browser storage has been loaded.
+  useEffect(() => {
+    if (!hasLoadedStoredLogin) {
+      return
+    }
+
+    try {
       if (formData.rememberMe && formData.email) {
         sessionStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, formData.email)
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'true')
@@ -47,8 +59,10 @@ export function useLoginForm(): UseLoginFormReturn {
         // Only update rememberMe preference, don't clear email until logout
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'false')
       }
+    } catch {
+      // Some browsers block storage in strict privacy modes; login must still work.
     }
-  }, [formData.rememberMe, formData.email])
+  }, [hasLoadedStoredLogin, formData.rememberMe, formData.email])
 
   return {
     formData,

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import {
+  Briefcase,
   DollarSign,
   GraduationCap,
   History,
@@ -48,6 +49,11 @@ const unreadFetcher = (url: string) =>
     res.ok ? res.json() : Promise.reject(new Error('Not ok'))
   )
 
+const permissionsFetcher = (url: string) =>
+  fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) =>
+    res.ok ? res.json() : Promise.reject(new Error('Not ok'))
+  )
+
 export type View =
   | 'desktop'
   | 'deals'
@@ -55,6 +61,8 @@ export type View =
   | 'inbox'
   | 'tasks'
   | 'contacts'
+  | 'applications'
+  | 'presence'
   | 'universities'
   | 'settings'
   | 'admin'
@@ -91,8 +99,15 @@ interface MenuItem {
   badge?: number
 }
 
+type PermissionMatrix = Record<string, Record<string, boolean>>
+
+interface SidebarPermissionsResponse {
+  permissions?: PermissionMatrix
+}
+
 const UNREAD_KEY = '/api/inbox/unread-count'
 const ME_KEY = '/api/me'
+const PERMISSIONS_KEY = '/api/me/permissions'
 
 export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boolean {
   return (
@@ -197,11 +212,25 @@ export function Sidebar({
     unreadFetcher,
     { revalidateOnFocus: false }
   )
+  const { data: permissionsData } = useSWR<SidebarPermissionsResponse>(
+    PERMISSIONS_KEY,
+    permissionsFetcher,
+    { revalidateOnFocus: false, shouldRetryOnError: false }
+  )
 
   const isAdmin = !!meData?.user?.isAdmin
   const isWorkspaceAdmin = isAdmin || meData?.membership?.role === 'admin'
   const workspaceId = meData?.workspace?.id ?? null
   const inboxUnread = unreadData?.totalUnread ?? 0
+  const permissions = permissionsData?.permissions ?? {}
+
+  const can = useCallback(
+    (resource: string, action = 'view') =>
+      isWorkspaceAdmin || Boolean(permissions[resource]?.[action]),
+    [isWorkspaceAdmin, permissions]
+  )
+
+  const canOpenSettings = useMemo(() => Boolean(meData?.workspace?.id), [meData?.workspace?.id])
 
   const handleUnreadUpdate = useCallback((data: { totalUnread?: number }) => {
     if (typeof data.totalUnread === 'number') {
@@ -247,15 +276,38 @@ export function Sidebar({
   const menuItems = useMemo<MenuItem[]>(() => {
     const baseItems: MenuItem[] = [
       { icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' },
-      { icon: DollarSign, label: 'Bitimlar', id: 'deals' },
-      { icon: Zap, label: 'Talabalar', id: 'leads' },
-      { icon: Users, label: 'Kontaktlar', id: 'contacts' },
-      { icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread },
-      { icon: ListTodo, label: 'Vazifalar', id: 'tasks' },
-      { icon: PieChart, label: 'Analitika', id: 'analytics' },
-      { icon: GraduationCap, label: 'Universitetlar', id: 'universities' },
-      { icon: Settings, label: 'Sozlamalar', id: 'settings' },
     ]
+
+    if (can('deals')) {
+      baseItems.push({ icon: DollarSign, label: 'Bitimlar', id: 'deals' })
+    }
+    if (can('leads')) {
+      baseItems.push({ icon: Zap, label: 'Lidlar', id: 'leads' })
+    }
+    if (can('contacts')) {
+      baseItems.push({ icon: Users, label: 'Mijozlar', id: 'contacts' })
+    }
+    if (can('applications')) {
+      baseItems.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
+    }
+    if (can('inbox')) {
+      baseItems.push({ icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread })
+    }
+    if (can('tasks')) {
+      baseItems.push({ icon: ListTodo, label: 'Vazifalar', id: 'tasks' })
+    }
+    if (can('analytics')) {
+      baseItems.push({ icon: PieChart, label: 'Analitika', id: 'analytics' })
+    }
+    if (can('members')) {
+      baseItems.push({ icon: History, label: 'Ish vaqti', id: 'presence' })
+    }
+    if (can('universities')) {
+      baseItems.push({ icon: GraduationCap, label: 'Universitetlar', id: 'universities' })
+    }
+    if (canOpenSettings) {
+      baseItems.push({ icon: Settings, label: 'Sozlamalar', id: 'settings' })
+    }
 
     if (isWorkspaceAdmin) {
       baseItems.push({ icon: ShieldCheck, label: 'Admin panel', id: 'admin' })
@@ -269,7 +321,7 @@ export function Sidebar({
     }
 
     return baseItems
-  }, [inboxUnread, isAdmin, isWorkspaceAdmin])
+  }, [can, canOpenSettings, inboxUnread, isAdmin, isWorkspaceAdmin])
 
   return (
     <TooltipProvider delayDuration={100}>

@@ -1,0 +1,132 @@
+import type { Prisma } from "@prisma/client"
+import { logger } from "@/lib/server/logger"
+import { escapeCsvCell } from "@/lib/shared/csv"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import * as repository from "@/lib/server/services/deal/deal.repository"
+
+type ExportDealRow = {
+  id: string
+  title: string
+  valueCents: number
+  currency: string
+  status: string
+  priority: string
+  createdAt: Date
+  pipeline: { name: string } | null
+  stage: { name: string } | null
+  contact: { name: string | null; email: string | null } | null
+  owner: { name: string | null; email: string } | null
+}
+
+interface DealExportStreamInput {
+  workspaceId: string
+  userId: string
+  where: Prisma.DealWhereInput
+}
+
+export class DealExportService {
+  createCsvStream(input: DealExportStreamInput) {
+    const headers = [
+      "ID",
+      "Title",
+      "Value",
+      "Currency",
+      "Status",
+      "Priority",
+      "Pipeline",
+      "Stage",
+      "Contact",
+      "Owner",
+      "Created At",
+    ]
+
+    const encoder = new TextEncoder()
+    let exportedCount = 0
+    const exportStartTime = Date.now()
+
+    return new ReadableStream({
+      async start(controller) {
+        try {
+          controller.enqueue(encoder.encode(headers.join(",") + "\n"))
+
+          let skip = 0
+          const take = 1000
+
+          while (true) {
+            const deals = (await repository.findDealExportChunk(input.where, skip, take)) as ExportDealRow[]
+
+            if (deals.length === 0) {
+              break
+            }
+
+            const chunk = deals
+              .map((deal) => {
+                const row = [
+                  deal.id,
+                  deal.title,
+                  deal.valueCents / 100,
+                  deal.currency,
+                  deal.status,
+                  deal.priority,
+                  deal.pipeline?.name || "",
+                  deal.stage?.name || "",
+                  deal.contact?.name || deal.contact?.email || "",
+                  deal.owner?.name || deal.owner?.email || "",
+                  deal.createdAt.toISOString(),
+                ]
+                return row.map((cell) => escapeCsvCell(cell)).join(",")
+              })
+              .join("\n") + "\n"
+
+            controller.enqueue(encoder.encode(chunk))
+            skip += take
+            exportedCount += deals.length
+          }
+
+          const exportDuration = Date.now() - exportStartTime
+          await createAuditLog({
+            action: AuditAction.EXPORT,
+            entityType: "deal",
+            entityId: "export_completed",
+            payload: {
+              count: exportedCount,
+              durationMs: exportDuration,
+              completedAt: new Date().toISOString(),
+            },
+            userId: input.userId,
+            workspaceId: input.workspaceId,
+          })
+
+          logger.info({
+            type: "business_event",
+            event: "deals_exported",
+            userId: input.userId,
+            workspaceId: input.workspaceId,
+            count: exportedCount,
+            durationMs: exportDuration,
+          })
+
+          controller.close()
+        } catch (error) {
+          logger.error({ err: error }, "Deals export stream error")
+
+          await createAuditLog({
+            action: AuditAction.EXPORT,
+            entityType: "deal",
+            entityId: "export_failed",
+            payload: {
+              error: error instanceof Error ? error.message : "Unknown error",
+              exportedBeforeError: exportedCount,
+            },
+            userId: input.userId,
+            workspaceId: input.workspaceId,
+          })
+
+          controller.error(error)
+        }
+      },
+    })
+  }
+}
+
+export const dealExportService = new DealExportService()

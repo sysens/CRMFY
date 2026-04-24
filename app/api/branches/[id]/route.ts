@@ -1,82 +1,62 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 import { z } from "zod"
 
-import { getAuth } from "@/lib/server/auth"
-import { prisma } from "@/lib/server/db"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { validateCsrfToken } from "@/lib/server/csrf"
+import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
+import { orgStructureService } from "@/lib/server/services"
 
 const updateBranchSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   address: z.string().trim().max(255).optional().nullable(),
 })
 
-type RouteParams = { params: Promise<{ id: string }> }
+async function resolveBranchOrgUnitId(auth: AuthenticatedContext, branchId: string): Promise<string | null> {
+  await orgStructureService.listSnapshot(auth.workspace.id)
+  const branch = await auth.db.branch.findFirst({
+    where: { id: branchId, workspaceId: auth.workspace.id },
+    select: { orgUnitId: true },
+  })
+  return branch?.orgUnitId ?? null
+}
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: RouteParams
-) {
-  const { id } = await params
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
-  try {
-    const body = await req.json().catch(() => null)
-    const parsed = updateBranchSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+export const PATCH = withAuth<{ id: string }>(
+  async (req: NextRequest, auth: AuthenticatedContext, params: { id: string }) => {
+    if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+      return forbidden("Missing permission: settings:edit")
     }
 
-    const { name, address } = parsed.data
-    const branch = await prisma.branch.update({
-      where: { id, workspaceId: auth.workspace.id },
-      data: { name, address },
-    })
+    const parsed = updateBranchSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+    }
 
-    return NextResponse.json({ branch })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error"
-    return NextResponse.json({ error: message }, { status: 500 })
-  }
-}
+    const orgUnitId = await resolveBranchOrgUnitId(auth, params.id)
+    if (!orgUnitId) {
+      return notFound("Branch topilmadi")
+    }
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: RouteParams
-) {
-  const { id } = await params
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
+    const orgUnit = await orgStructureService.update(auth.workspace.id, orgUnitId, parsed.data)
+    if (!orgUnit) {
+      return notFound("Branch topilmadi")
+    }
 
-  try {
-    await prisma.branch.delete({
-      where: { id, workspaceId: auth.workspace.id },
-    })
-
-    return NextResponse.json({ success: true })
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error"
-    return NextResponse.json({ error: message }, { status: 500 })
+    return jsonSuccess({ branch: { id: params.id, name: orgUnit.name, address: parsed.data.address ?? null } })
   }
-}
+)
+
+export const DELETE = withAuth<{ id: string }>(
+  async (_req: NextRequest, auth: AuthenticatedContext, params: { id: string }) => {
+    if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
+      return forbidden("Missing permission: settings:edit")
+    }
+
+    const orgUnitId = await resolveBranchOrgUnitId(auth, params.id)
+    if (!orgUnitId) {
+      return notFound("Branch topilmadi")
+    }
+
+    await orgStructureService.delete(auth.workspace.id, orgUnitId)
+    return jsonSuccess({ success: true })
+  }
+)

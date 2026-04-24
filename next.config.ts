@@ -23,6 +23,7 @@ const nextConfig: NextConfig = {
   ...(distDir ? { distDir } : {}),
   compress: true,
   images: {
+    qualities: [75, 100],
     remotePatterns: imageHost ? [
       {
         protocol: "https",

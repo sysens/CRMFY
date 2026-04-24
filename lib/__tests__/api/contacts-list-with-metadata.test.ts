@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 
 interface MockAuthenticatedContext {
   user: { id: string; email: string; name: string }
-  workspace: { id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }
-  member: { role: 'admin' | 'custom'; workspaceId: string; userId: string; branchId: string | null }
-  membership: { role: 'admin' | 'custom'; workspaceId: string; userId: string; branchId: string | null }
+  workspace: { id: string; name: string; hasBranches: boolean; structureMode: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM"; autoAssignLeads: boolean; createdAt: Date }
+  member: { role: 'admin' | 'custom'; workspaceId: string; userId: string; branchId: string | null; departmentId: string | null; orgUnitId: string | null; permissions: string[] }
+  membership: { role: 'admin' | 'custom'; workspaceId: string; userId: string; branchId: string | null; departmentId: string | null; orgUnitId: string | null; permissions: string[] }
   session: {
     id: string
     userId: string
@@ -23,11 +23,12 @@ const mockAuth: MockAuthenticatedContext = {
     id: 'ws-1',
     name: 'Workspace',
     hasBranches: false,
+    structureMode: 'FLAT',
     autoAssignLeads: false,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
   },
-  member: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1', branchId: null },
-  membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1', branchId: null },
+  member: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1', branchId: null, departmentId: null, orgUnitId: 'org-root', permissions: [] },
+  membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1', branchId: null, departmentId: null, orgUnitId: 'org-root', permissions: [] },
   session: {
     id: 'sess-1',
     userId: 'user-1',

@@ -5,8 +5,8 @@ import type { Role } from '@prisma/client'
 // Full mock auth context helper
 const createMockAuth = (overrides: Partial<{
   user: Partial<{ id: string; email: string; name: string | null; avatarUrl: string | null; isAdmin: boolean; createdAt: Date }>;
-  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; createdAt: Date }>;
-  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null }>;
+  workspace: Partial<{ id: string; name: string; hasBranches: boolean; autoAssignLeads: boolean; structureMode: "FLAT" | "DEPARTMENT_ONLY" | "BRANCH_DEPARTMENT" | "CUSTOM"; createdAt: Date }>;
+  membership: Partial<{ workspaceId: string; userId: string; role: Role; branchId: string | null; departmentId: string | null; orgUnitId: string | null; permissions: string[] }>;
   session: Partial<{ id: string; userId: string; workspaceId: string | null; ipAddress: string; userAgent: string; expiresAt: Date }>;
 }> = {}) => ({
   user: {
@@ -23,6 +23,7 @@ const createMockAuth = (overrides: Partial<{
     name: 'Test Workspace',
     hasBranches: false,
     autoAssignLeads: false,
+    structureMode: 'FLAT' as const,
     createdAt: new Date(),
     ...overrides.workspace,
   },
@@ -31,6 +32,9 @@ const createMockAuth = (overrides: Partial<{
     userId: 'user-1',
     role: 'admin' as Role,
     branchId: null,
+    departmentId: null,
+    orgUnitId: 'org-root',
+    permissions: [],
     ...overrides.membership,
   },
   session: {
@@ -157,6 +161,27 @@ describe('Dashboard Stats API', () => {
       const response = await GET(req)
 
       expect(response.status).toBe(200)
+    })
+
+    it('should return user-scoped dashboard stats for roles without analytics permission', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { hasPermissionForAuth } = await import('@/lib/server/permissions')
+      const { fetchDashboardStatsOptimized } = await import('@/lib/server/services/dashboard')
+
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth({
+        membership: { role: 'custom' as Role, permissions: [] },
+      }))
+      vi.mocked(hasPermissionForAuth).mockResolvedValue(false)
+
+      const req = new NextRequest('http://localhost:3000/api/dashboard/stats')
+      const { GET } = await import('@/app/api/dashboard/stats/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      expect(fetchDashboardStatsOptimized).toHaveBeenCalledWith(expect.objectContaining({
+        userId: 'user-1',
+        canViewAllDeals: false,
+      }))
     })
   })
 })

@@ -6,9 +6,12 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { pipelineService } from "@/lib/server/services"
+import { canAccessPipelineScope } from "@/lib/server/pipeline-scope"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
+  departmentId: z.string().trim().min(1).nullable().optional(),
+  orgUnitId: z.string().trim().min(1).nullable().optional(),
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -23,7 +26,20 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     auth.workspace.name
   )
 
-  return jsonSuccess({ pipelines })
+  const visiblePipelines =
+    auth.user.isAdmin || auth.member.role === "admin"
+      ? pipelines
+      : (await Promise.all(
+          pipelines.map(async (pipeline) => {
+            const isVisible = await canAccessPipelineScope(auth, auth.workspace.id, {
+              departmentId: pipeline.departmentId ?? null,
+              orgUnitId: pipeline.orgUnitId ?? null,
+            })
+            return isVisible ? pipeline : null
+          })
+        )).filter((pipeline): pipeline is (typeof pipelines)[number] => pipeline !== null)
+
+  return jsonSuccess({ pipelines: visiblePipelines })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -36,9 +52,25 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
+  if (parsed.data.departmentId) {
+    const departmentExists = await pipelineService.departmentExists(auth.workspace.id, parsed.data.departmentId)
+    if (!departmentExists) {
+      return badRequest("Bo'lim topilmadi")
+    }
+  }
+
+  if (parsed.data.orgUnitId) {
+    const orgUnitExists = await pipelineService.orgUnitExists(auth.workspace.id, parsed.data.orgUnitId)
+    if (!orgUnitExists) {
+      return badRequest("Org unit topilmadi")
+    }
+  }
+
   const pipeline = await pipelineService.create({
     workspaceId: auth.workspace.id,
     name: parsed.data.name,
+    departmentId: parsed.data.departmentId ?? null,
+    orgUnitId: parsed.data.orgUnitId ?? null,
   })
 
   await createAuditLog({
@@ -47,7 +79,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     entityId: pipeline.id,
     userId: auth.user.id,
     workspaceId: auth.workspace.id,
-    payload: { name: pipeline.name }
+    payload: {
+      name: pipeline.name,
+      departmentId: pipeline.departmentId,
+      orgUnitId: pipeline.orgUnitId,
+    }
   })
 
   return jsonSuccess({ pipeline })

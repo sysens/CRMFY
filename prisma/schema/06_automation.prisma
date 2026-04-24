@@ -234,6 +234,7 @@ model Workflow {
   workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   nodes       WorkflowNode[]
   executions  WorkflowExecution[]
+  steps       WorkflowExecutionStep[]
 
   @@index([workspaceId])
 }
@@ -254,18 +255,110 @@ model WorkflowNode {
 
 model WorkflowExecution {
   id          String    @id @default(cuid())
+  workspaceId String
   workflowId  String
   status      String    @default("running")
   triggeredBy Json?
+  entityType  String?
+  entityId    String?
+  currentNodeId String?
+  waitingFor  String?
+  waitUntil   DateTime?
   startedAt   DateTime  @default(now())
   completedAt DateTime?
   error       String?
   logs        Json[]    @default([])
 
   workflow    Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps       WorkflowExecutionStep[]
+  approvals   WorkflowApproval[]
+  formRequests WorkflowFormRequest[]
 
+  @@index([workspaceId, workflowId])
   @@index([workflowId])
   @@index([status])
+}
+
+model WorkflowExecutionStep {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workflowId  String
+  executionId String
+  nodeId      String?
+  nodeType    String
+  status      String    @default("completed")
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  input       Json?
+  output      Json?
+  error       String?
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow    Workflow  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  execution   WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  approvals   WorkflowApproval[]
+  formRequests WorkflowFormRequest[]
+
+  @@index([workspaceId, executionId])
+  @@index([workspaceId, workflowId])
+  @@index([status])
+}
+
+model WorkflowApproval {
+  id             String    @id @default(cuid())
+  workspaceId     String
+  executionId     String
+  stepId          String
+  targetType      String
+  targetUserId    String?
+  targetOrgUnitId String?
+  title           String?
+  description     String?
+  status          String    @default("pending")
+  requestedAt     DateTime  @default(now())
+  decidedAt       DateTime?
+  decisionNote    String?
+  decisionPayload Json?
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution       WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  step            WorkflowExecutionStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  targetUser      User?     @relation("WorkflowApprovalTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetOrgUnit   OrgUnit?  @relation(fields: [workspaceId, targetOrgUnitId], references: [workspaceId, id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+  @@index([executionId])
+  @@index([stepId])
+  @@index([targetUserId])
+}
+
+model WorkflowFormRequest {
+  id             String    @id @default(cuid())
+  workspaceId     String
+  executionId     String
+  stepId          String
+  targetType      String
+  targetUserId    String?
+  targetOrgUnitId String?
+  title           String?
+  description     String?
+  status          String    @default("pending")
+  formSchema      Json
+  submissionJson  Json?
+  requestedAt     DateTime  @default(now())
+  submittedAt     DateTime?
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  execution       WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  step            WorkflowExecutionStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  targetUser      User?     @relation("WorkflowFormTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetOrgUnit   OrgUnit?  @relation(fields: [workspaceId, targetOrgUnitId], references: [workspaceId, id], onDelete: SetNull)
+
+  @@index([workspaceId, status])
+  @@index([executionId])
+  @@index([stepId])
+  @@index([targetUserId])
 }
 
 model SavedReport {

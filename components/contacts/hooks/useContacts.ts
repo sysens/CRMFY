@@ -208,17 +208,17 @@ export function useContactActions(): UseContactActionsReturn {
         method: 'PATCH',
         body: JSON.stringify({ archived: !isArchived }),
       })
-      toast.success(isArchived ? 'Kontakt tiklandi' : 'Kontakt arxivlandi')
+      toast.success(isArchived ? 'Mijoz tiklandi' : 'Mijoz arxivlandi')
       onSuccess()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Kontaktni yangilashda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Mijozni yangilashda xatolik')
     }
   }, [])
 
   const handleDelete = useCallback(async (contact: Contact, onSuccess: () => void) => {
-    const name = contact.name || contact.email || contact.phone || 'Kontakt'
+    const name = contact.name || contact.email || contact.phone || 'Mijoz'
     const confirmed = await confirmAsync({
-      title: "Kontaktni o'chirish",
+      title: "Mijozni o'chirish",
       message: `${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
@@ -229,17 +229,17 @@ export function useContactActions(): UseContactActionsReturn {
     }
     try {
       await api.request(`/api/contacts/${contact.id}`, { method: 'DELETE' })
-      toast.success('Kontakt ro\'yxatdan va bazadan o\'chirildi')
+      toast.success('Mijoz ro\'yxatdan va bazadan o\'chirildi')
       onSuccess()
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Kontaktni o\'chirishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Mijozni o\'chirishda xatolik')
     }
   }, [confirmAsync])
 
   const handleBulkDelete = useCallback(async (onSuccess: () => void) => {
     const confirmed = await confirmAsync({
-      title: "Kontaktlarni ommaviy o'chirish",
-      message: `${selectedIds.length} ta kontaktni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
+      title: "Mijozlarni ommaviy o'chirish",
+      message: `${selectedIds.length} ta mijozni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -251,7 +251,7 @@ export function useContactActions(): UseContactActionsReturn {
         method: 'DELETE',
         body: JSON.stringify({ ids: selectedIds }),
       })
-      toast.success(`${selectedIds.length} ta kontakt o'chirildi`)
+      toast.success(`${selectedIds.length} ta mijoz o'chirildi`)
       setSelectedIds([])
       onSuccess()
     } catch (err) {
@@ -268,7 +268,7 @@ export function useContactActions(): UseContactActionsReturn {
         method: 'PATCH',
         body: JSON.stringify({ ids: selectedIds, ownerId }),
       })
-      toast.success('Tanlangan kontaktlar mas\'uli o\'zgartirildi')
+      toast.success('Tanlangan mijozlar mas\'uli o\'zgartirildi')
       setSelectedIds([])
       onSuccess()
     } catch (err) {
@@ -286,7 +286,7 @@ export function useContactActions(): UseContactActionsReturn {
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `kontaktlar-eksport-${new Date().toISOString().split('T')[0]}.csv`
+        a.download = `mijozlar-eksport-${new Date().toISOString().split('T')[0]}.csv`
         document.body.appendChild(a)
         a.click()
         a.remove()

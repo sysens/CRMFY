@@ -1,0 +1,183 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import type {
+  PresenceCurrentState,
+  PresenceLogRecord,
+  PresenceRecord,
+  PresenceSyncProvider,
+  PresenceTimelineRecord,
+} from "@/lib/server/services/presence"
+
+const findCurrentPresence = vi.fn()
+const upsertPresence = vi.fn()
+const createPresenceLog = vi.fn()
+const listPresenceLogs = vi.fn()
+const listCurrentPresences = vi.fn()
+const listIntervalLogs = vi.fn()
+const listPriorLogs = vi.fn()
+
+vi.mock("@/lib/server/services/presence/presence.repository", () => ({
+  findCurrentPresence,
+  upsertPresence,
+  createPresenceLog,
+  listPresenceLogs,
+  listCurrentPresences,
+  listIntervalLogs,
+  listPriorLogs,
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: {
+    info: vi.fn(),
+  },
+}))
+
+function createPresence(overrides: Partial<PresenceRecord>): PresenceRecord {
+  const now = new Date("2026-04-22T09:00:00.000Z")
+  return {
+    id: overrides.id ?? "presence-1",
+    workspaceId: overrides.workspaceId ?? "ws-1",
+    userId: overrides.userId ?? "user-1",
+    status: overrides.status ?? "OFFLINE",
+    clockedInAt: overrides.clockedInAt ?? null,
+    clockedOutAt: overrides.clockedOutAt ?? null,
+    totalMinutesToday: overrides.totalMinutesToday ?? 0,
+    createdAt: overrides.createdAt ?? now,
+    updatedAt: overrides.updatedAt ?? now,
+  }
+}
+
+function createLog(overrides: Partial<PresenceLogRecord>): PresenceLogRecord {
+  return {
+    id: overrides.id ?? "log-1",
+    workspaceId: overrides.workspaceId ?? "ws-1",
+    userId: overrides.userId ?? "user-1",
+    action: overrides.action ?? "CLOCK_IN",
+    timestamp: overrides.timestamp ?? new Date("2026-04-22T09:00:00.000Z"),
+    ipAddress: overrides.ipAddress ?? null,
+    userAgent: overrides.userAgent ?? null,
+    user: overrides.user ?? {
+      id: overrides.userId ?? "user-1",
+      name: "User",
+      email: "user@example.com",
+      avatarUrl: null,
+    },
+  }
+}
+
+function createTimeline(overrides: Partial<PresenceTimelineRecord>): PresenceTimelineRecord {
+  return {
+    userId: overrides.userId ?? "user-1",
+    action: overrides.action ?? "CLOCK_IN",
+    timestamp: overrides.timestamp ?? new Date("2026-04-22T09:00:00.000Z"),
+  }
+}
+
+class TestPresenceSyncProvider implements PresenceSyncProvider {
+  readonly setAvailable = vi.fn(async (_input: { workspaceId: string; userId: string }): Promise<void> => {})
+  readonly setAway = vi.fn(async (_input: { workspaceId: string; userId: string }): Promise<void> => {})
+  readonly setOffline = vi.fn(async (_input: { workspaceId: string; userId: string }): Promise<void> => {})
+}
+
+describe("PresenceService", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    findCurrentPresence.mockResolvedValue(null)
+    upsertPresence.mockImplementation(async (input: PresenceCurrentState & { workspaceId?: string; userId?: string }) =>
+      createPresence({
+        workspaceId: input.workspaceId ?? "ws-1",
+        userId: input.userId ?? "user-1",
+        status: input.status,
+        clockedInAt: input.clockedInAt,
+        clockedOutAt: input.clockedOutAt,
+        totalMinutesToday: input.totalMinutesToday,
+      })
+    )
+    createPresenceLog.mockResolvedValue(undefined)
+    listPresenceLogs.mockResolvedValue([])
+    listCurrentPresences.mockResolvedValue([])
+    listIntervalLogs.mockResolvedValue([])
+    listPriorLogs.mockResolvedValue([])
+  })
+
+  it("adds worked minutes on clock out and syncs offline provider state", async () => {
+    const syncProvider = new TestPresenceSyncProvider()
+    const { PresenceService } = await import("@/lib/server/services/presence")
+
+    findCurrentPresence.mockResolvedValue(
+      createPresence({
+        status: "ONLINE",
+        clockedInAt: new Date("2026-04-22T09:00:00.000Z"),
+        totalMinutesToday: 15,
+      })
+    )
+
+    const service = new PresenceService(syncProvider)
+    const result = await service.update({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      action: "CLOCK_OUT",
+      ipAddress: "127.0.0.1",
+      userAgent: "vitest",
+      now: new Date("2026-04-22T10:00:00.000Z"),
+    })
+
+    expect(upsertPresence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "OFFLINE",
+        totalMinutesToday: 75,
+      })
+    )
+    expect(syncProvider.setOffline).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      userId: "user-1",
+    })
+    expect(result.totalMinutesToday).toBe(75)
+  })
+
+  it("builds KPI aggregates from presence history", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const service = new PresenceService(new TestPresenceSyncProvider())
+
+    listPresenceLogs.mockResolvedValue([
+      createLog({ action: "CLOCK_OUT", timestamp: new Date("2026-04-22T10:00:00.000Z") }),
+    ])
+    listCurrentPresences.mockResolvedValue([
+      {
+        ...createPresence({
+          status: "OFFLINE",
+          clockedInAt: new Date("2026-04-22T09:00:00.000Z"),
+        }),
+        user: createLog({}).user,
+      },
+    ])
+    listIntervalLogs.mockResolvedValue([
+      createTimeline({ action: "CLOCK_IN", timestamp: new Date("2026-04-22T09:00:00.000Z") }),
+      createTimeline({ action: "GO_AWAY", timestamp: new Date("2026-04-22T09:30:00.000Z") }),
+      createTimeline({ action: "GO_AVAILABLE", timestamp: new Date("2026-04-22T09:45:00.000Z") }),
+      createTimeline({ action: "CLOCK_OUT", timestamp: new Date("2026-04-22T10:00:00.000Z") }),
+    ])
+    listPriorLogs.mockResolvedValue([])
+
+    const result = await service.getHistory({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      from: "2026-04-22T09:00:00.000Z",
+      to: "2026-04-22T10:30:00.000Z",
+      limit: 100,
+    })
+
+    expect(result.logs).toHaveLength(1)
+    expect(result.dailyStats).toHaveLength(1)
+    expect(result.dailyStats[0]).toEqual(
+      expect.objectContaining({
+        clockInCount: 1,
+        onlineMinutes: 45,
+        awayMinutes: 15,
+        offlineMinutes: 30,
+        statusTransitions: 4,
+        lastAction: "CLOCK_OUT",
+      })
+    )
+  })
+})

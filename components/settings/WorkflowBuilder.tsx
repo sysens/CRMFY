@@ -19,6 +19,9 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowDown,
+  Webhook,
+  ClipboardCheck,
+  FileSignature,
 } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -40,6 +43,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/client/api'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
+import { WorkflowExecutionPanel } from './workflows/WorkflowExecutionPanel'
 
 interface WorkflowListResponse {
   workflows: Workflow[]
@@ -100,6 +104,11 @@ const NODE_TYPES = [
   { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-violet-500/90' },
   { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-emerald-500/90' },
   { value: 'update_status', label: 'Status o\'zgartirish', icon: Settings, color: 'bg-orange-500/90' },
+  { value: 'create_task', label: 'Task yaratish', icon: ClipboardCheck, color: 'bg-rose-500/90' },
+  { value: 'set_field', label: 'Field update', icon: Settings, color: 'bg-teal-500/90' },
+  { value: 'webhook', label: 'Webhook', icon: Webhook, color: 'bg-indigo-500/90' },
+  { value: 'approval', label: 'Approval', icon: ClipboardCheck, color: 'bg-lime-500/90' },
+  { value: 'request_form', label: 'Form request', icon: FileSignature, color: 'bg-fuchsia-500/90' },
 ] as const
 
 function synchronizeNextNodes(nodes: WorkflowNode[]): WorkflowNode[] {
@@ -121,6 +130,31 @@ function synchronizeNextNodes(nodes: WorkflowNode[]): WorkflowNode[] {
     return {
       ...node,
       nextNodes: nextNodeId ? [nextNodeId] : [],
+    }
+  })
+}
+
+function normalizeWorkflowNodesForSave(nodes: WorkflowNode[]): WorkflowNode[] {
+  return synchronizeNextNodes(nodes).map((node) => {
+    if (node.type !== 'request_form') {
+      return node
+    }
+
+    const rawSchema = node.config.formSchema
+    if (typeof rawSchema !== 'string') {
+      return node
+    }
+
+    try {
+      return {
+        ...node,
+        config: {
+          ...node.config,
+          formSchema: JSON.parse(rawSchema) as JsonValue,
+        },
+      }
+    } catch {
+      return node
     }
   })
 }
@@ -157,7 +191,19 @@ function isConfiguredNode(node: WorkflowNode): boolean {
     case 'condition':
       return typeof node.config.field === 'string' && node.config.field.trim().length > 0 &&
         typeof node.config.operator === 'string' && node.config.operator.trim().length > 0 &&
-        typeof node.config.value === 'string' && node.config.value.trim().length > 0
+        node.config.value !== undefined
+    case 'create_task':
+      return typeof node.config.title === 'string' && node.config.title.trim().length > 0
+    case 'set_field':
+      return typeof node.config.field === 'string' && node.config.field.trim().length > 0 &&
+        node.config.value !== undefined
+    case 'webhook':
+      return typeof node.config.url === 'string' && node.config.url.trim().length > 0
+    case 'approval':
+      return typeof node.config.title === 'string' && node.config.title.trim().length > 0
+    case 'request_form':
+      return typeof node.config.title === 'string' && node.config.title.trim().length > 0 &&
+        typeof node.config.formSchema === 'string' && node.config.formSchema.trim().length > 0
     default:
       return false
   }
@@ -256,7 +302,7 @@ export default function WorkflowBuilder() {
     
     setSaving(true)
     try {
-      const normalizedNodes = synchronizeNextNodes(nodes)
+      const normalizedNodes = normalizeWorkflowNodesForSave(nodes)
         if (editingWorkflow) {
           await api.request(`/api/workflows?id=${editingWorkflow.id}`, {
             method: 'PATCH',
@@ -368,69 +414,72 @@ export default function WorkflowBuilder() {
             <p className="text-sm">Yangi workflow yaratib, jarayonlarni avtomatlashtirishni boshlang</p>
           </div>
         ) : (
-          <div className="grid gap-3">
-            {workflows.map((workflow) => {
-              const TriggerIcon = TRIGGER_TYPES.find(t => t.value === workflow.trigger.type)?.icon || Zap
-              
-              return (
-                <div
-                  key={workflow.id}
-                  className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50"
-                >
-                  <div className="flex items-center gap-4">
-                    <div
-                      className={cn(
-                        "flex h-10 w-10 items-center justify-center rounded-full border",
-                        workflow.isActive
-                          ? "border-emerald-500/30 bg-emerald-500/10"
-                          : "border-border bg-muted/60"
-                      )}
-                    >
-                      <TriggerIcon className={cn(
-                        "w-5 h-5",
-                        workflow.isActive ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
-                      )} />
+          <div className="space-y-4">
+            <div className="grid gap-3">
+              {workflows.map((workflow) => {
+                const TriggerIcon = TRIGGER_TYPES.find(t => t.value === workflow.trigger.type)?.icon || Zap
+                
+                return (
+                  <div
+                    key={workflow.id}
+                    className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div
+                        className={cn(
+                          "flex h-10 w-10 items-center justify-center rounded-full border",
+                          workflow.isActive
+                            ? "border-emerald-500/30 bg-emerald-500/10"
+                            : "border-border bg-muted/60"
+                        )}
+                      >
+                        <TriggerIcon className={cn(
+                          "w-5 h-5",
+                          workflow.isActive ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                        )} />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium">{workflow.name}</p>
+                          <Badge variant={workflow.isActive ? "default" : "secondary"}>
+                            {workflow.isActive ? "Faol" : "O'chirilgan"}
+                          </Badge>
+                        </div>
+                        {workflow.description && (
+                          <p className="text-sm text-muted-foreground">{workflow.description}</p>
+                        )}
+                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                          <span>{workflow.nodes?.length || 0} ta qadam</span>
+                          <span>•</span>
+                          <span>{workflow._count?.executions || 0} marta ishga tushirilgan</span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium">{workflow.name}</p>
-                        <Badge variant={workflow.isActive ? "default" : "secondary"}>
-                          {workflow.isActive ? "Faol" : "O'chirilgan"}
-                        </Badge>
-                      </div>
-                      {workflow.description && (
-                        <p className="text-sm text-muted-foreground">{workflow.description}</p>
-                      )}
-                      <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                        <span>{workflow.nodes?.length || 0} ta qadam</span>
-                        <span>•</span>
-                        <span>{workflow._count?.executions || 0} marta ishga tushirilgan</span>
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={workflow.isActive}
+                        onCheckedChange={() => handleToggleActive(workflow)}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => { setEditingWorkflow(workflow); setIsDialogOpen(true) }}
+                      >
+                        <Settings className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleDelete(workflow.id)}
+                      >
+                        <Trash2 className="w-4 h-4 text-destructive" />
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      checked={workflow.isActive}
-                      onCheckedChange={() => handleToggleActive(workflow)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => { setEditingWorkflow(workflow); setIsDialogOpen(true) }}
-                    >
-                      <Settings className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleDelete(workflow.id)}
-                    >
-                      <Trash2 className="w-4 h-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
+            <WorkflowExecutionPanel />
           </div>
         )}
       </CardContent>
@@ -782,6 +831,123 @@ export default function WorkflowBuilder() {
                                     ))}
                                 </SelectContent>
                               </Select>
+                            </div>
+                          </>
+                        )}
+
+                        {selectedNodeData.type === 'create_task' && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Task sarlavhasi</Label>
+                              <Input
+                                value={String(selectedNodeData.config.title || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { title: e.target.value })}
+                                placeholder="Follow-up task"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Izoh</Label>
+                              <Textarea
+                                value={String(selectedNodeData.config.description || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { description: e.target.value })}
+                                placeholder="Task uchun izoh"
+                                rows={2}
+                                className="text-sm"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        {selectedNodeData.type === 'set_field' && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Field</Label>
+                              <Input
+                                value={String(selectedNodeData.config.field || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { field: e.target.value })}
+                                placeholder="status"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Value</Label>
+                              <Input
+                                value={String(selectedNodeData.config.value || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { value: e.target.value })}
+                                placeholder="won"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                          </>
+                        )}
+
+                        {selectedNodeData.type === 'webhook' && (
+                          <div className="space-y-1">
+                            <Label className="text-xs">Webhook URL</Label>
+                            <Input
+                              value={String(selectedNodeData.config.url || '')}
+                              onChange={(e) => updateNodeConfig(selectedNode, { url: e.target.value })}
+                              placeholder="https://example.com/webhook"
+                              className="h-8 text-sm"
+                            />
+                          </div>
+                        )}
+
+                        {selectedNodeData.type === 'approval' && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Sarlavha</Label>
+                              <Input
+                                value={String(selectedNodeData.config.title || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { title: e.target.value })}
+                                placeholder="Tasdiq talab qilinadi"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Target turi</Label>
+                              <Select
+                                value={String(selectedNodeData.config.targetType || 'owner')}
+                                onValueChange={(value) => updateNodeConfig(selectedNode, { targetType: value })}
+                              >
+                                <SelectTrigger className="h-8 text-sm">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="owner">Owner</SelectItem>
+                                  <SelectItem value="org_manager">Org manager</SelectItem>
+                                  <SelectItem value="user">Aniq user</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </>
+                        )}
+
+                        {selectedNodeData.type === 'request_form' && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Sarlavha</Label>
+                              <Input
+                                value={String(selectedNodeData.config.title || '')}
+                                onChange={(e) => updateNodeConfig(selectedNode, { title: e.target.value })}
+                                placeholder="Forma to'ldirish"
+                                className="h-8 text-sm"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Form schema (JSON string)</Label>
+                              <Textarea
+                                value={
+                                  typeof selectedNodeData.config.formSchema === 'string'
+                                    ? selectedNodeData.config.formSchema
+                                    : JSON.stringify(selectedNodeData.config.formSchema || {}, null, 2)
+                                }
+                                onChange={(e) => updateNodeConfig(selectedNode, { formSchema: e.target.value })}
+                                placeholder='{"fields":[{"key":"comment","label":"Izoh"}]}'
+                                rows={4}
+                                className="text-sm"
+                              />
                             </div>
                           </>
                         )}

@@ -4,6 +4,7 @@
  */
 
 export { analyticsService, AnalyticsService } from "./analytics.service"
+export { analyticsApiService, AnalyticsApiService } from "./analytics-api.service"
 export type {
   AnalyticsResult,
   FunnelPipeline,

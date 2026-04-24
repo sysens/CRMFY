@@ -2,7 +2,21 @@ import "dotenv/config"
 
 import { createWorker } from "../lib/server/queue"
 import { APP_EVENTS_QUEUE, type AppEvent, recordTimelineEvent } from "../lib/server/events"
-import { TIME_BASED_AUTOMATION_QUEUE, handleAutomationsForEvent, processTimeBasedAutomation, type TimeBasedAutomationJob } from "../lib/server/automations"
+import {
+  DELAYED_AUTOMATION_QUEUE,
+  TIME_BASED_AUTOMATION_QUEUE,
+  handleAutomationsForEvent,
+  processDelayedAutomationJob,
+  processTimeBasedAutomation,
+  type DelayedAutomationJob,
+  type TimeBasedAutomationJob,
+} from "../lib/server/automations"
+import {
+  WORKFLOW_EXECUTION_QUEUE,
+  handleWorkflowsForEvent,
+  processWorkflowResumeJob,
+  type WorkflowResumeJob,
+} from "../lib/server/services/workflow"
 import {
   WEBHOOK_DELIVERY_QUEUE,
   type WebhookDeliveryPayload,
@@ -35,6 +49,7 @@ const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QU
   }
 
   await handleAutomationsForEvent(event)
+  await handleWorkflowsForEvent(event)
   await dispatchWebhooksForEvent(event)
 })
 
@@ -67,6 +82,14 @@ const timeBasedWorker = createWorker<TimeBasedAutomationJob>(TIME_BASED_AUTOMATI
   await processTimeBasedAutomation(data)
 })
 
+const delayedAutomationWorker = createWorker<DelayedAutomationJob>(DELAYED_AUTOMATION_QUEUE, async (data) => {
+  await processDelayedAutomationJob(data)
+})
+
+const workflowExecutionWorker = createWorker<WorkflowResumeJob>(WORKFLOW_EXECUTION_QUEUE, async (data) => {
+  await processWorkflowResumeJob(data)
+})
+
 const pdfWorker = createWorker<PdfProcessingJob>(PDF_PROCESSING_QUEUE, async (data) => {
   await processPdfProcessingJob(data)
 })
@@ -89,6 +112,8 @@ worker.start()
 inboundWorker.start()
 webhookWorker.start()
 timeBasedWorker.start()
+delayedAutomationWorker.start()
+workflowExecutionWorker.start()
 pdfWorker.start()
 outboundWorker.start()
 startTelegramHealthCheck()
@@ -100,6 +125,8 @@ logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
 logger.info({ queue: WEBHOOK_DELIVERY_QUEUE }, "[webhooks] listening on queue")
 logger.info({ queue: OUTBOUND_MESSAGE_QUEUE }, "[outbound] listening on queue")
 logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] listening on queue")
+logger.info({ queue: DELAYED_AUTOMATION_QUEUE }, "[automation-delayed] listening on queue")
+logger.info({ queue: WORKFLOW_EXECUTION_QUEUE }, "[workflow-executions] listening on queue")
 logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
 logger.info("[telegram] Health check started via worker")
 logger.info("[telegram-media] Worker started via worker runtime")
@@ -144,6 +171,8 @@ async function shutdown() {
     inboundWorker.close(),
     webhookWorker.close(),
     timeBasedWorker.close(),
+    delayedAutomationWorker.close(),
+    workflowExecutionWorker.close(),
     pdfWorker.close(),
     outboundWorker.close(),
   ])

@@ -5,17 +5,20 @@ import * as React from "react"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { showSessionNotification } from "@/lib/client/session-notifications"
 import { usePusher } from "@/lib/client/use-pusher"
+import { playNotificationSound, showBrowserNotification, requestNotificationPermission } from "@/lib/client/sound-manager"
 
 interface Notification {
   id?: string
   title?: string
   message?: string
+  body?: string
   description?: string
   type?: string
   taskId?: string
   ts?: string
   link?: string
   totalUnread?: number
+  conversationId?: string
 }
 
 interface RealtimeContextValue {
@@ -40,7 +43,7 @@ function normalizeNotification(input: Notification): Notification {
   return {
     ...input,
     title: input.title || "New Notification",
-    message: input.message || input.description || "",
+    message: input.message || input.body || input.description || "",
   }
 }
 
@@ -95,6 +98,19 @@ export function RealtimeProvider({
     if (!isDuplicate) {
       notificationKeysRef.current.add(notificationKey)
       setNotifications((prev) => [notif, ...prev].slice(0, 50))
+
+      // Play notification sound for new notifications
+      playNotificationSound(notif.conversationId)
+
+      // Show browser notification when tab is not focused
+      if (typeof document !== "undefined" && document.hidden) {
+        showBrowserNotification(
+          notif.title || "Yangi bildirishnoma",
+          notif.message || "",
+          notificationLink ? () => { window.location.href = notificationLink } : undefined,
+          notif.conversationId,
+        )
+      }
     }
 
     setUnreadCount((prev) => {
@@ -118,6 +134,11 @@ export function RealtimeProvider({
           }
         : undefined,
     })
+  }, [])
+
+  // Request browser notification permission on mount
+  React.useEffect(() => {
+    requestNotificationPermission()
   }, [])
 
   const markAllAsRead = React.useCallback(() => {

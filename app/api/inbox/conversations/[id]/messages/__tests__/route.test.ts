@@ -7,6 +7,7 @@ import { POST } from "../route"
 const {
   getAuth,
   validateCsrfToken,
+  isMutatingMethod,
   hasPermissionForAuth,
   hasResourceActionForAuth,
   invalidateConversationsCache,
@@ -22,6 +23,7 @@ const {
 } = vi.hoisted(() => ({
   getAuth: vi.fn(),
   validateCsrfToken: vi.fn(),
+  isMutatingMethod: vi.fn(),
   hasPermissionForAuth: vi.fn(),
   hasResourceActionForAuth: vi.fn(),
   invalidateConversationsCache: vi.fn(),
@@ -42,6 +44,7 @@ vi.mock("@/lib/server/auth", () => ({
 
 vi.mock("@/lib/server/csrf", () => ({
   validateCsrfToken,
+  isMutatingMethod,
 }))
 
 vi.mock("@/lib/server/permissions", () => ({
@@ -68,7 +71,10 @@ vi.mock("@/lib/server/app-url", () => ({
 
 vi.mock("@/lib/server/logger", () => ({
   logger: {
+    info: vi.fn(),
     warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }))
 
@@ -83,6 +89,8 @@ vi.mock("@/lib/server/db", () => ({
       findMany: messageFindMany,
     },
   },
+  getIsolatedPrisma: vi.fn(() => ({})),
+  runWithDbRequestScope: vi.fn(async (_scope: { workspaceId: string }, fn: () => Promise<Response>) => fn()),
 }))
 
 interface AuthContextMock {
@@ -126,6 +134,7 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
     } satisfies AuthContextMock)
 
     validateCsrfToken.mockResolvedValue({ valid: true })
+    isMutatingMethod.mockReturnValue(true)
     hasResourceActionForAuth.mockResolvedValue(true)
     hasPermissionForAuth.mockResolvedValue(true)
     invalidateConversationsCache.mockResolvedValue(undefined)

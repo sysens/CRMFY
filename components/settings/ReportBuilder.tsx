@@ -149,7 +149,7 @@ interface FilterFormState {
 
 const ENTITY_OPTIONS: Array<{ value: ReportEntity; label: string; icon: typeof BarChart3 }> = [
   { value: 'deals', label: 'Bitimlar', icon: BarChart3 },
-  { value: 'contacts', label: 'Kontaktlar', icon: FileText },
+  { value: 'contacts', label: 'Mijozlar', icon: FileText },
 ]
 
 const REPORT_TYPES: Array<{ value: ReportFormType; label: string; icon: typeof Table }> = [

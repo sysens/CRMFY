@@ -3,7 +3,6 @@ import { Provider } from "@/lib/shared/prisma-enums"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { activateTelegramClient, getMe } from "@/lib/server/telegram-client"
 
 type FailedAccount = {
   id: string
@@ -24,39 +23,6 @@ async function resolveFailedAccount(
 ): Promise<FailedAccount | null> {
   if (!(account.status === "error" || account.status === "disconnected")) {
     return null
-  }
-
-  if (account.provider === Provider.telegram) {
-    try {
-      await activateTelegramClient(account.id)
-      const me = await getMe(account.id)
-
-      if (me) {
-        await prisma.channelAccount.update({
-          where: { id: account.id },
-          data: {
-            status: "active",
-            externalId: me.id?.toString() || undefined,
-            name: me.firstName || me.username || account.name,
-          },
-        })
-
-        await prisma.telegramSession.updateMany({
-          where: { channelAccountId: account.id },
-          data: {
-            status: "connected",
-            connectedUserId: me.id?.toString() || null,
-            connectedUsername: me.username || null,
-            connectedFirstName: me.firstName || null,
-            lastSyncAt: new Date(),
-          },
-        })
-
-        return null
-      }
-    } catch {
-      // Real getMe/activation failure bo'lsa failed listda qoldiramiz.
-    }
   }
 
   return {

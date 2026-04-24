@@ -1,0 +1,47 @@
+// ============================================
+// PRESENCE - Employee status tracking & KPI
+// prisma/schema/08_presence.prisma
+// ============================================
+
+enum EmployeeStatus {
+  ONLINE   // Ishda, liniyada
+  AWAY     // Ishda, lekin liniyada emas
+  OFFLINE  // Ishda emas
+}
+
+model EmployeePresence {
+  id           String         @id @default(cuid())
+  workspaceId  String
+  userId       String
+  status       EmployeeStatus @default(OFFLINE)
+  clockedInAt  DateTime?
+  clockedOutAt DateTime?
+  totalMinutesToday Int       @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  workspace    Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([workspaceId, status])
+}
+
+model PresenceLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  action      String   // "CLOCK_IN", "CLOCK_OUT", "GO_AVAILABLE", "GO_AWAY"  
+  timestamp   DateTime @default(now())
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId])
+  @@index([workspaceId, timestamp])
+  @@index([userId, timestamp])
+}

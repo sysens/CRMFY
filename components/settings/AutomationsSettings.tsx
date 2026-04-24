@@ -35,10 +35,14 @@ const ACTION_TYPES = [
   { value: 'add_tag', label: 'Teg qo\'shish' },
   { value: 'remove_tag', label: 'Tegni olib tashlash' },
   { value: 'assign_user', label: 'Xodimga biriktirish' },
+  { value: 'assign_round_robin_online', label: 'Online operatorlarga navbat bilan biriktirish' },
   { value: 'change_field', label: 'Maydonni o\'zgartirish' },
   { value: 'complete_task', label: 'Vazifani yakunlash' },
   { value: 'send_email', label: 'Email yuborish' },
   { value: 'send_webhook', label: 'Webhook yuborish' },
+  { value: 'send_sms', label: 'SMS yuborish' },
+  { value: 'send_notification', label: 'Bildirishnoma yuborish' },
+  { value: 'wait_delay', label: 'Kutish (delay)' },
 ] as const
 
 const TASK_TYPES = [
@@ -68,9 +72,18 @@ interface Pipeline {
   stages: Stage[]
 }
 
+interface OrgUnitOption {
+  id: string
+  name: string
+  type: string
+}
+
 interface ActionConfig {
   tag?: string
   userId?: string
+  roleName?: string
+  orgUnitId?: string
+  requireOnline?: boolean
   taskType?: string
   dueInMinutes?: number
   ownerId?: string
@@ -81,9 +94,14 @@ interface ActionConfig {
   to?: string
   subject?: string
   body?: string
+  phone?: string
   url?: string
   secret?: string
   type?: string
+  title?: string
+  recipientId?: string
+  message?: string
+  delayMinutes?: number
 }
 
 interface AutomationAction {
@@ -115,7 +133,7 @@ interface AutomationRule {
 
 type ActionDraft = {
   type: (typeof ACTION_TYPES)[number]['value']
-  config: Record<string, string | number | undefined>
+  config: Record<string, string | number | boolean | undefined>
 }
 
 type TriggerValues = {
@@ -137,6 +155,11 @@ interface RulesResponse {
   error?: string
 }
 
+interface OrgStructureResponse {
+  flatUnits?: OrgUnitOption[]
+  error?: string
+}
+
 interface RuleResponse {
   error?: string
 }
@@ -152,10 +175,12 @@ const defaultTriggerValues: TriggerValues = {
 }
 
 const defaultAction = (): ActionDraft => ({ type: 'add_tag', config: { tag: '' } })
+const normalizeOptionalSelectValue = (value: string) => (value && value !== 'any' ? value : undefined)
 
 const AutomationsSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
+  const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([])
   const [rules, setRules] = useState<AutomationRule[]>([])
 
   const [loading, setLoading] = useState(true)
@@ -185,13 +210,20 @@ const AutomationsSettings = () => {
     setRefreshing(true)
     setError(null)
     try {
-      const [pipelinesRes, rulesRes] = await Promise.all([fetch('/api/pipelines'), fetch('/api/automations/rules')])
+      const [pipelinesRes, rulesRes, orgUnitsRes] = await Promise.all([
+        fetch('/api/pipelines'),
+        fetch('/api/automations/rules'),
+        fetch('/api/org-structure'),
+      ])
       const pipelinesBody: PipelinesResponse = await pipelinesRes.json().catch(() => ({}))
       const rulesBody = await rulesRes.json().catch(() => []) as AutomationRule[] | RulesResponse
+      const orgUnitsBody: OrgStructureResponse = await orgUnitsRes.json().catch(() => ({}))
       if (!pipelinesRes.ok) throw new Error(pipelinesBody.error || 'Failed to load pipelines')
       if (!rulesRes.ok) throw new Error((rulesBody as RulesResponse).error || 'Failed to load automation rules')
+      if (!orgUnitsRes.ok) throw new Error(orgUnitsBody.error || "Bo'limlarni yuklab bo'lmadi")
       setPipelines(pipelinesBody.pipelines || [])
       setRules(rulesBody as AutomationRule[])
+      setOrgUnits((orgUnitsBody.flatUnits || []).filter((unit) => unit.type === 'DEPARTMENT'))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load automations')
     } finally {
@@ -227,8 +259,8 @@ const AutomationsSettings = () => {
         return { stageId: tv.stageEntryStageId }
       case 'lead_created':
         return {
-          pipelineId: tv.leadCreatedPipelineId || undefined,
-          stageId: tv.leadCreatedStageId || undefined,
+          pipelineId: normalizeOptionalSelectValue(tv.leadCreatedPipelineId),
+          stageId: normalizeOptionalSelectValue(tv.leadCreatedStageId),
         }
       case 'message_received':
         return {
@@ -259,6 +291,16 @@ const AutomationsSettings = () => {
         return { type: action.type, configJson: { tag: action.config.tag || '' }, order: index }
       case 'assign_user':
         return { type: action.type, configJson: { userId: action.config.userId || '' }, order: index }
+      case 'assign_round_robin_online':
+        return {
+          type: action.type,
+          configJson: {
+            roleName: action.config.roleName || 'Operator',
+            orgUnitId: normalizeOptionalSelectValue(String(action.config.orgUnitId || '')),
+            requireOnline: action.config.requireOnline !== false,
+          },
+          order: index,
+        }
       case 'change_field':
         return {
           type: action.type,
@@ -292,6 +334,33 @@ const AutomationsSettings = () => {
           },
           order: index,
         }
+      case 'send_sms':
+        return {
+          type: action.type,
+          configJson: {
+            phone: action.config.phone || '',
+            body: action.config.body || '',
+          },
+          order: index,
+        }
+      case 'send_notification':
+        return {
+          type: action.type,
+          configJson: {
+            recipientId: action.config.recipientId || undefined,
+            title: action.config.subject || '',
+            message: action.config.message || '',
+          },
+          order: index,
+        }
+      case 'wait_delay':
+        return {
+          type: action.type,
+          configJson: {
+            delayMinutes: action.config.delayMinutes ? Number(action.config.delayMinutes) : 0,
+          },
+          order: index,
+        }
       default:
         return { type: action.type, configJson: {}, order: index }
     }
@@ -313,6 +382,9 @@ const AutomationsSettings = () => {
         if (action.type === 'assign_user' && !String(action.config.userId || '').trim()) {
           throw new Error('User ID is required for assign user action')
         }
+        if (action.type === 'assign_round_robin_online' && !String(action.config.roleName || 'Operator').trim()) {
+          throw new Error('Round-robin uchun rol nomi majburiy')
+        }
         if (action.type === 'change_field' && (action.config.value === undefined || String(action.config.value).trim() === '')) {
           throw new Error('Value is required for change field action')
         }
@@ -324,6 +396,25 @@ const AutomationsSettings = () => {
         }
         if (action.type === 'send_webhook' && !String(action.config.url || '').trim()) {
           throw new Error('Webhook URL is required')
+        }
+        if (action.type === 'send_sms') {
+          if (!String(action.config.phone || '').trim()) {
+            throw new Error('SMS uchun telefon raqami majburiy')
+          }
+          if (!String(action.config.body || '').trim()) {
+            throw new Error('SMS matni majburiy')
+          }
+        }
+        if (action.type === 'send_notification') {
+          if (!String(action.config.subject || '').trim()) {
+            throw new Error('Bildirishnoma sarlavhasi majburiy')
+          }
+          if (!String(action.config.message || '').trim()) {
+            throw new Error('Bildirishnoma matni majburiy')
+          }
+        }
+        if (action.type === 'wait_delay' && Number(action.config.delayMinutes ?? 0) <= 0) {
+          throw new Error('Delay daqiqasi 0 dan katta bo\'lishi kerak')
         }
       }
 
@@ -411,6 +502,7 @@ const AutomationsSettings = () => {
   }
 
   const stageOptions = allStages.map((s) => ({ value: s.id, label: `${s.pipelineName || ''} – ${s.name}` }))
+  const orgUnitOptions = orgUnits.map((unit) => ({ value: unit.id, label: unit.name }))
 
   const renderActionFields = (action: ActionDraft, index: number) => {
     switch (action.type) {
@@ -447,7 +539,11 @@ const AutomationsSettings = () => {
                 <Label>Muddati (daqiqa)</Label>
                 <Input
                   type="number"
-                  value={action.config.dueInMinutes ?? ''}
+                  value={
+                    typeof action.config.dueInMinutes === 'number' || typeof action.config.dueInMinutes === 'string'
+                      ? action.config.dueInMinutes
+                      : ''
+                  }
                   onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, dueInMinutes: Number(e.target.value) } }))}
                   placeholder="60"
                 />
@@ -466,7 +562,7 @@ const AutomationsSettings = () => {
               />
             </div>
           )
-          case 'assign_user':
+        case 'assign_user':
           return (
             <div className="space-y-1">
               <Label>Xodim</Label>
@@ -475,6 +571,74 @@ const AutomationsSettings = () => {
                 onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, userId: v?.id || '' } }))}
                 placeholder="Xodimni tanlang"
               />
+            </div>
+          )
+        case 'assign_round_robin_online':
+          return (
+            <div className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>Rol nomi</Label>
+                  <Input
+                    value={String(action.config.roleName || 'Operator')}
+                    onChange={(e) =>
+                      updateAction(index, (draft) => ({
+                        ...draft,
+                        config: {
+                          ...draft.config,
+                          roleName: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="Operator"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Bo'lim</Label>
+                  <Select
+                    value={String(action.config.orgUnitId || 'pipeline')}
+                    onValueChange={(value) =>
+                      updateAction(index, (draft) => ({
+                        ...draft,
+                        config: {
+                          ...draft.config,
+                          orgUnitId: value === 'pipeline' ? '' : value,
+                        },
+                      }))
+                    }
+                  >
+                    <SelectTrigger className="bg-background border-border">
+                      <SelectValue placeholder="Pipeline bo'limi" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pipeline">Pipeline bo'limi</SelectItem>
+                      {orgUnitOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`round-robin-online-${index}`}
+                  checked={action.config.requireOnline !== false}
+                  onCheckedChange={(checked) =>
+                    updateAction(index, (draft) => ({
+                      ...draft,
+                      config: {
+                        ...draft.config,
+                        requireOnline: Boolean(checked),
+                      },
+                    }))
+                  }
+                />
+                <Label htmlFor={`round-robin-online-${index}`} className="cursor-pointer text-sm font-normal">
+                  Faqat liniyadagi xodimlarni hisobga olsin
+                </Label>
+              </div>
             </div>
           )
         case 'change_field':
@@ -596,6 +760,75 @@ const AutomationsSettings = () => {
             </div>
           </div>
         )
+      case 'send_sms':
+        return (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label>Telefon raqami</Label>
+              <Input
+                value={String(action.config.phone || '')}
+                onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, phone: e.target.value } }))}
+                placeholder="+998901234567"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>SMS matni</Label>
+              <Textarea
+                className="min-h-[100px]"
+                value={String(action.config.body || '')}
+                onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
+                placeholder="Xabar matni"
+              />
+            </div>
+          </div>
+        )
+      case 'send_notification':
+        return (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label>Qabul qiluvchi (ixtiyoriy)</Label>
+              <MemberPicker
+                value={action.config.recipientId ? { id: String(action.config.recipientId), name: null } : null}
+                onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, recipientId: v?.id || '' } }))}
+                placeholder="Bitim egasi bo\'sh qolsa ishlatiladi"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Sarlavha</Label>
+              <Input
+                value={String(action.config.subject || '')}
+                onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, subject: e.target.value } }))}
+                placeholder="Bildirishnoma sarlavhasi"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Matn</Label>
+              <Textarea
+                className="min-h-[100px]"
+                value={String(action.config.message || '')}
+                onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, message: e.target.value } }))}
+                placeholder="Bildirishnoma matni"
+              />
+            </div>
+          </div>
+        )
+      case 'wait_delay':
+        return (
+          <div className="space-y-1">
+            <Label>Kutish vaqti (daqiqa)</Label>
+            <Input
+              type="number"
+              min={1}
+              value={
+                typeof action.config.delayMinutes === 'number' || typeof action.config.delayMinutes === 'string'
+                  ? action.config.delayMinutes
+                  : ''
+              }
+              onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, delayMinutes: Number(e.target.value) } }))}
+              placeholder="15"
+            />
+          </div>
+        )
       default:
         return null
     }
@@ -626,6 +859,8 @@ const AutomationsSettings = () => {
         return `"${action.configJson?.tag || ''}" tegini olib tashlash`
       case 'assign_user':
         return `Xodimga biriktirish`
+      case 'assign_round_robin_online':
+        return `Online xodimlarga navbat bilan biriktirish`
       case 'change_field':
         return `Maydonni o'zgartirish: ${action.configJson?.field || 'maydon'}`
       case 'complete_task':
@@ -634,6 +869,12 @@ const AutomationsSettings = () => {
         return `Email yuborish${action.configJson?.to ? ` (${action.configJson.to}ga)` : ''}`
       case 'send_webhook':
         return `Webhook yuborish: ${action.configJson?.url || ''}`
+      case 'send_sms':
+        return `SMS yuborish${action.configJson?.phone ? ` (${action.configJson.phone}ga)` : ''}`
+      case 'send_notification':
+        return `Bildirishnoma yuborish: ${action.configJson?.title || ''}`
+      case 'wait_delay':
+        return `${action.configJson?.delayMinutes || 0} daqiqa kutish`
       default:
         return action.type
     }
