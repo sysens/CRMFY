@@ -31,20 +31,22 @@ function formatCurrency(value: number): string {
 export function SalesFunnel({ period = '30d' }: { period?: string }) {
   const [data, setData] = useState<FunnelData | null>(null)
   const [selectedPipeline, setSelectedPipeline] = useState<string>('')
-  const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
 
   useEffect(() => {
-    setLoading(true)
     const params = new URLSearchParams({ period })
     if (selectedPipeline) params.set('pipelineId', selectedPipeline)
 
     fetch(`/api/analytics/funnel?${params}`)
       .then(r => r.json())
-      .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
+      .then(d => {
+        setData(d)
+        setHasLoaded(true)
+      })
+      .catch(() => setHasLoaded(true))
   }, [period, selectedPipeline])
 
-  if (loading) {
+  if (!hasLoaded && !data) {
     return (
       <div className="rounded-xl border border-border bg-card p-6">
         <div className="h-6 w-40 animate-pulse rounded bg-muted mb-4" />

@@ -38,7 +38,6 @@ export function createAutomationRule(input: AutomationRuleCreateInput) {
       enabled: input.enabled ?? true,
       actions: {
         create: input.actions.map((action, index) => ({
-          workspaceId: input.workspaceId,
           type: action.type,
           configJson: action.configJson,
           order: action.order ?? index,

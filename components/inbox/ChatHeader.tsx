@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useSyncExternalStore } from 'react';
 import {
   Phone,
   Video,
@@ -42,6 +42,14 @@ import {
   getConversationDisplayName,
   getProviderLabel,
 } from './shared';
+import {
+  isConversationMuted,
+  isGloballyMuted,
+  subscribeToConversationMute,
+  subscribeToGlobalMute,
+  toggleConversationMute,
+  toggleGlobalMute,
+} from '@/lib/client/sound-manager';
 
 function formatLastSeen(lastSeenAt: string): string {
   try {
@@ -72,19 +80,9 @@ export function ConversationListHeader({
   onOpenSms,
   showSms,
 }: ConversationHeaderProps) {
-  const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    const { isGloballyMuted } = require('@/lib/client/sound-manager');
-    setMuted(isGloballyMuted());
-
-    const handler = (e: CustomEvent<{ muted: boolean }>) => setMuted(e.detail.muted);
-    window.addEventListener('crmfy:mute-changed', handler as EventListener);
-    return () => window.removeEventListener('crmfy:mute-changed', handler as EventListener);
-  }, []);
+  const muted = useSyncExternalStore(subscribeToGlobalMute, isGloballyMuted, () => false);
 
   const handleToggleMute = useCallback(() => {
-    const { toggleGlobalMute } = require('@/lib/client/sound-manager');
     toggleGlobalMute();
   }, []);
 
@@ -341,17 +339,14 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
 
 /** Per-conversation mute toggle button */
 function ConversationMuteButton({ conversationId }: { conversationId: string }) {
-  const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    const { isConversationMuted } = require('@/lib/client/sound-manager');
-    setMuted(isConversationMuted(conversationId));
-  }, [conversationId]);
+  const muted = useSyncExternalStore(
+    (onChange) => subscribeToConversationMute(conversationId, onChange),
+    () => isConversationMuted(conversationId),
+    () => false
+  );
 
   const handleToggle = useCallback(() => {
-    const { toggleConversationMute } = require('@/lib/client/sound-manager');
-    const nowMuted = toggleConversationMute(conversationId);
-    setMuted(nowMuted);
+    toggleConversationMute(conversationId);
   }, [conversationId]);
 
   return (

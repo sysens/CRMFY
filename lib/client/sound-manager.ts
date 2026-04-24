@@ -9,6 +9,17 @@
 
 const STORAGE_KEY_GLOBAL_MUTE = "crmfy:sound:globalMute"
 const STORAGE_KEY_MUTED_CONVERSATIONS = "crmfy:sound:mutedConversations"
+const GLOBAL_MUTE_EVENT = "crmfy:mute-changed"
+const CONVERSATION_MUTE_EVENT = "crmfy:conversation-mute-changed"
+
+interface GlobalMuteChangedDetail {
+  muted: boolean
+}
+
+interface ConversationMuteChangedDetail {
+  conversationId: string
+  muted: boolean
+}
 
 let audioElement: HTMLAudioElement | null = null
 
@@ -32,7 +43,9 @@ export function isGloballyMuted(): boolean {
 export function setGlobalMute(muted: boolean): void {
   if (typeof window === "undefined") return
   localStorage.setItem(STORAGE_KEY_GLOBAL_MUTE, String(muted))
-  window.dispatchEvent(new CustomEvent("crmfy:mute-changed", { detail: { muted } }))
+  window.dispatchEvent(
+    new CustomEvent<GlobalMuteChangedDetail>(GLOBAL_MUTE_EVENT, { detail: { muted } })
+  )
 }
 
 export function toggleGlobalMute(): boolean {
@@ -76,7 +89,53 @@ export function toggleConversationMute(conversationId: string): boolean {
     set.add(conversationId)
   }
   saveMutedConversations(set)
-  return !wasMuted
+  const muted = !wasMuted
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<ConversationMuteChangedDetail>(CONVERSATION_MUTE_EVENT, {
+        detail: { conversationId, muted },
+      })
+    )
+  }
+
+  return muted
+}
+
+export function subscribeToGlobalMute(onChange: () => void): () => void {
+  if (typeof window === "undefined") {
+    return () => {}
+  }
+
+  const handler: EventListener = () => {
+    onChange()
+  }
+
+  window.addEventListener(GLOBAL_MUTE_EVENT, handler)
+  return () => {
+    window.removeEventListener(GLOBAL_MUTE_EVENT, handler)
+  }
+}
+
+export function subscribeToConversationMute(
+  conversationId: string,
+  onChange: () => void
+): () => void {
+  if (typeof window === "undefined") {
+    return () => {}
+  }
+
+  const handler: EventListener = (event) => {
+    const customEvent = event as CustomEvent<ConversationMuteChangedDetail>
+    if (customEvent.detail?.conversationId === conversationId) {
+      onChange()
+    }
+  }
+
+  window.addEventListener(CONVERSATION_MUTE_EVENT, handler)
+  return () => {
+    window.removeEventListener(CONVERSATION_MUTE_EVENT, handler)
+  }
 }
 
 /* ------------------------------------------------------------------ */
