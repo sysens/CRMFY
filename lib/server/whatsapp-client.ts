@@ -16,6 +16,7 @@ import { ensureLeadSource } from "./lead-sources"
 import { broadcastToWorkspace } from "./realtime"
 import { getPrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
+import { notifyIntegrationActivity } from "./monitoring/activity-alerts"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
 import { uploadMediaBufferToR2 } from "./media-storage"
 import {
@@ -45,6 +46,23 @@ function isTerminalWhatsAppDisconnect(statusCode: number | undefined): boolean {
     statusCode === DisconnectReason.badSession ||
     statusCode === DisconnectReason.forbidden
   )
+}
+
+function describeWhatsAppDisconnectReason(statusCode: number | undefined): string {
+  switch (statusCode) {
+    case DisconnectReason.loggedOut:
+      return "whatsapp_logged_out"
+    case DisconnectReason.connectionReplaced:
+      return "whatsapp_connection_replaced"
+    case DisconnectReason.multideviceMismatch:
+      return "whatsapp_multidevice_mismatch"
+    case DisconnectReason.badSession:
+      return "whatsapp_bad_session"
+    case DisconnectReason.forbidden:
+      return "whatsapp_forbidden"
+    default:
+      return "whatsapp_connection_closed"
+  }
 }
 
 async function getWhatsAppWebVersion(): Promise<[number, number, number] | undefined> {
@@ -161,6 +179,11 @@ export async function createWhatsAppClient(
           reconnectWhatsApp(channelAccountId, workspaceId)
         }, 5000)
       } else {
+        const previousSession = await prisma.whatsAppSession.findUnique({
+          where: { channelAccountId },
+          select: { status: true },
+        }).catch(() => null)
+
         await prisma.whatsAppSession
           .update({
             where: { channelAccountId },
@@ -174,6 +197,19 @@ export async function createWhatsAppClient(
             data: { status: "disconnected" },
           })
           .catch(() => {})
+
+        if (previousSession?.status !== "disconnected") {
+          void notifyIntegrationActivity({
+            event: "session_expired",
+            provider: "whatsapp",
+            channelAccountId,
+            workspaceId,
+            status: "disconnected",
+            reason: describeWhatsAppDisconnectReason(statusCode),
+          }).catch((error: unknown) => {
+            logger.warn({ err: error, channelAccountId }, "[monitoring-bot] failed to report WhatsApp disconnect")
+          })
+        }
 
         onDisconnected?.()
       }
@@ -190,6 +226,10 @@ export async function createWhatsAppClient(
       const me = sock.user
       const jid = me?.id || ""
       const name = me?.name || me?.verifiedName || jid.split("@")[0]
+      const previousSession = await prisma.whatsAppSession.findUnique({
+        where: { channelAccountId },
+        select: { status: true },
+      }).catch(() => null)
 
       await prisma.whatsAppSession
         .update({
@@ -210,6 +250,19 @@ export async function createWhatsAppClient(
           data: { status: "connected", name: `WhatsApp (${name})` },
         })
         .catch(() => {})
+
+      if (previousSession?.status !== "connected") {
+        void notifyIntegrationActivity({
+          event: "connected",
+          provider: "whatsapp",
+          channelAccountId,
+          workspaceId,
+          status: "connected",
+          reason: "whatsapp_session_connected",
+        }).catch((error: unknown) => {
+          logger.warn({ err: error, channelAccountId }, "[monitoring-bot] failed to report WhatsApp connect")
+        })
+      }
 
       onConnected?.(jid, name)
       setupMessageHandler(sock, channelAccountId, workspaceId)

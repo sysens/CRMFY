@@ -16,6 +16,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { deleteRedisValue, getRedisValue, setRedisValue } from "@/lib/server/redis"
 import * as crypto from "crypto"
 import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { Role } from "@/lib/shared/workspace-role"
 
 const initiateSchema = z.object({
@@ -251,6 +252,18 @@ export async function POST(req: NextRequest) {
             pageName: resolvedPageName,
           },
         },
+      })
+
+      void notifyIntegrationActivity({
+        event: "connected",
+        provider: "facebook",
+        channelAccountId: account.id,
+        workspaceId,
+        actorUserId: userId,
+        status: account.status,
+        reason: "facebook_connected",
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report Facebook connect")
       })
 
       return NextResponse.json({

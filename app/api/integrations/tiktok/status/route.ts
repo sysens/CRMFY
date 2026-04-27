@@ -4,6 +4,8 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@/lib/shared/prisma-enums"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -65,6 +67,18 @@ export async function DELETE(req: NextRequest) {
   if (deleted.count === 0) {
     return NextResponse.json({ error: "TikTok akkaunt topilmadi" }, { status: 404 })
   }
+
+  void notifyIntegrationActivity({
+    event: "disconnected",
+    provider: "tiktok",
+    channelAccountId: id,
+    workspaceId: auth.workspace.id,
+    actorUserId: auth.user.id,
+    status: "disconnected",
+    reason: "tiktok_disconnected",
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId: id }, "[monitoring-bot] failed to report TikTok disconnect")
+  })
 
   return NextResponse.json({ ok: true })
 }

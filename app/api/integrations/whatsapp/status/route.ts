@@ -4,6 +4,8 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import {
   findWhatsAppCloudAccountForWorkspace,
@@ -67,6 +69,18 @@ export async function DELETE(req: NextRequest) {
   }
 
   await prisma.channelAccount.delete({ where: { id: account.id } })
+
+  void notifyIntegrationActivity({
+    event: "disconnected",
+    provider: "whatsapp",
+    channelAccountId: account.id,
+    workspaceId: auth.workspace.id,
+    actorUserId: auth.user.id,
+    status: "disconnected",
+    reason: "whatsapp_cloud_disconnected",
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report WhatsApp cloud disconnect")
+  })
 
   return NextResponse.json({ success: true })
 }

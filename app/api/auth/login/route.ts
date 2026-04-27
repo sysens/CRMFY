@@ -14,6 +14,7 @@ import {
 import { authMembershipSelect } from "@/lib/server/auth/workspace-membership-select"
 import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
+import { notifyAuthActivity } from "@/lib/server/monitoring/activity-alerts"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
 import type { WorkspaceRole } from "@/lib/shared/workspace-role"
 
@@ -146,6 +147,15 @@ export async function POST(req: NextRequest) {
     }
 
     logger.info({ userId: user.id, ip: sessionResult.ipAddress }, "User logged in")
+    void notifyAuthActivity({
+      event: "login",
+      userId: user.id,
+      workspaceId: chosen.workspaceId,
+      sessionId: sessionResult.session.id,
+      ipAddress: sessionResult.ipAddress,
+    }).catch((error: unknown) => {
+      logger.warn({ err: error, userId: user.id }, "[monitoring-bot] failed to report login activity")
+    })
     return res
   } catch (error) {
     const dbError = error as { code?: string; message?: string }

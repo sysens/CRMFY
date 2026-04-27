@@ -5,6 +5,8 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { Provider } from "@/lib/shared/prisma-enums"
 import { requireRole } from "@/lib/server/tenant"
 import { Role } from "@/lib/shared/workspace-role"
+import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -66,6 +68,18 @@ export async function DELETE(req: NextRequest) {
 
   await prisma.channelAccount.delete({
     where: { id: account.id },
+  })
+
+  void notifyIntegrationActivity({
+    event: "disconnected",
+    provider: "facebook",
+    channelAccountId: account.id,
+    workspaceId,
+    actorUserId: userId,
+    status: "disconnected",
+    reason: "facebook_disconnected",
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report Facebook disconnect")
   })
 
   return NextResponse.json({ success: true })

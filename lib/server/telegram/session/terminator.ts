@@ -5,6 +5,7 @@
  */
 
 import { logger } from '../../logger'
+import { notifyIntegrationActivity } from '../../monitoring/activity-alerts'
 import { broadcastRealtime, broadcastNotification } from '../../realtime'
 import type { SessionTerminatedEvent } from '../types'
 
@@ -24,6 +25,17 @@ export async function handleSessionTerminated(
     { channelAccountId, workspaceId, reason },
     'Telegram session terminated from device'
   )
+
+  void notifyIntegrationActivity({
+    event: 'session_expired',
+    provider: 'telegram',
+    channelAccountId,
+    workspaceId,
+    status: 'disconnected',
+    reason,
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId, workspaceId }, '[monitoring-bot] failed to report terminated telegram session')
+  })
 
   // Broadcast realtime event
   broadcastRealtime(workspaceId, {

@@ -8,6 +8,7 @@ import { disconnectClient } from "@/lib/server/whatsapp-client"
 import { disconnectWhatsApp, isWhatsAppServiceConfigured } from "@/lib/server/whatsapp-service"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { Role } from "@/lib/shared/workspace-role"
 
 export async function POST(req: NextRequest) {
@@ -45,6 +46,18 @@ export async function POST(req: NextRequest) {
       await prisma.channelAccount.delete({
         where: { id: account.id },
       }).catch(() => {})
+
+      void notifyIntegrationActivity({
+        event: "disconnected",
+        provider: "whatsapp",
+        channelAccountId: account.id,
+        workspaceId,
+        actorUserId: auth.user.id,
+        status: "disconnected",
+        reason: "whatsapp_web_disconnected",
+      }).catch((notifyError: unknown) => {
+        logger.warn({ err: notifyError, channelAccountId: account.id }, "[monitoring-bot] failed to report WhatsApp web disconnect")
+      })
 
       return NextResponse.json({
         success: true,

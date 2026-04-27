@@ -6,6 +6,7 @@ import crypto from "crypto"
 import { encryptSecret } from "@/lib/server/crypto"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -114,7 +115,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    await prisma.channelAccount.upsert({
+    const account = await prisma.channelAccount.upsert({
       where: {
         workspaceId_provider_externalId: {
           workspaceId,
@@ -137,6 +138,18 @@ export async function GET(req: NextRequest) {
         accessTokenEncrypted: encryptSecret(access_token),
         status: "connected",
       },
+    })
+
+    void notifyIntegrationActivity({
+      event: "connected",
+      provider: "tiktok",
+      channelAccountId: account.id,
+      workspaceId,
+      actorUserId: userId,
+      status: account.status,
+      reason: "tiktok_connected",
+    }).catch((error: unknown) => {
+      logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report TikTok connect")
     })
 
     // 4. Redirect back to settings (cookie ni o'chirish bilan)

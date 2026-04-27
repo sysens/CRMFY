@@ -4,6 +4,8 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
 import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-code"
@@ -76,10 +78,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.step === "verify_code") {
+    const channelAccountId = parsed.data.channelAccountId
     const result = await handleVerifyCode({
       workspaceId,
       userId: auth.user.id,
-      channelAccountId: parsed.data.channelAccountId,
+      channelAccountId,
       code: parsed.data.code,
     })
 
@@ -99,6 +102,21 @@ export async function POST(req: NextRequest) {
       })
     }
 
+    void notifyIntegrationActivity({
+      event: "connected",
+      provider: "telegram",
+      channelAccountId,
+      workspaceId,
+      actorUserId: auth.user.id,
+      status: "active",
+      reason: "telegram_oauth_completed",
+    }).catch((error: unknown) => {
+      logger.warn(
+        { err: error, channelAccountId },
+        "[monitoring-bot] failed to report telegram connection"
+      )
+    })
+
     return NextResponse.json({
       success: true,
       step: result.step,
@@ -107,10 +125,11 @@ export async function POST(req: NextRequest) {
   }
 
   if (parsed.data.step === "verify_2fa") {
+    const channelAccountId = parsed.data.channelAccountId
     const result = await handleVerify2FA({
       workspaceId,
       userId: auth.user.id,
-      channelAccountId: parsed.data.channelAccountId,
+      channelAccountId,
       password: parsed.data.password,
     })
 
@@ -120,6 +139,21 @@ export async function POST(req: NextRequest) {
         { status: result.status || 400 }
       )
     }
+
+    void notifyIntegrationActivity({
+      event: "connected",
+      provider: "telegram",
+      channelAccountId,
+      workspaceId,
+      actorUserId: auth.user.id,
+      status: "active",
+      reason: "telegram_2fa_completed",
+    }).catch((error: unknown) => {
+      logger.warn(
+        { err: error, channelAccountId },
+        "[monitoring-bot] failed to report telegram 2fa connection"
+      )
+    })
 
     return NextResponse.json({
       success: true,

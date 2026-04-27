@@ -5,6 +5,8 @@ import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { findWhatsAppCloudAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
 
@@ -74,6 +76,18 @@ export async function POST(req: NextRequest) {
           },
         },
       })
+
+  void notifyIntegrationActivity({
+    event: "connected",
+    provider: "whatsapp",
+    channelAccountId: account.id,
+    workspaceId,
+    actorUserId: auth.user.id,
+    status: account.status,
+    reason: "whatsapp_cloud_connected",
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report WhatsApp cloud connect")
+  })
 
   return NextResponse.json({
     success: true,

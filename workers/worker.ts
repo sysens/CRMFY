@@ -30,6 +30,7 @@ import { logger } from "../lib/server/logger"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob, type PdfProcessingJob } from "../lib/server/pdf-processing"
 import { startTelegramHealthCheck, stopTelegramHealthCheck } from "../lib/server/telegram-health-check"
 import { startTelegramMediaWorker, stopTelegramMediaWorker } from "./telegram-media.worker"
+import { startTelegramMonitoringBot, stopTelegramMonitoringBot } from "./telegram-monitoring-bot.worker"
 import { startTelegramBridge, stopTelegramBridge } from "../lib/server/telegram-client"
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
@@ -118,6 +119,7 @@ pdfWorker.start()
 outboundWorker.start()
 startTelegramHealthCheck()
 startTelegramMediaWorker()
+startTelegramMonitoringBot()
 void startTelegramBridge()
 
 logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
@@ -130,6 +132,7 @@ logger.info({ queue: WORKFLOW_EXECUTION_QUEUE }, "[workflow-executions] listenin
 logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
 logger.info("[telegram] Health check started via worker")
 logger.info("[telegram-media] Worker started via worker runtime")
+logger.info("[monitoring-bot] Worker started via worker runtime")
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -166,6 +169,7 @@ async function shutdown() {
   await stopTelegramBridge().catch(() => {})
   await stopTelegramHealthCheck().catch(() => {})
   stopTelegramMediaWorker()
+  stopTelegramMonitoringBot()
   await Promise.allSettled([
     worker.close(),
     inboundWorker.close(),

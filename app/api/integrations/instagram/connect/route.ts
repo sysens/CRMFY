@@ -16,6 +16,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { deleteRedisValue, getRedisValue, setRedisValue } from "@/lib/server/redis"
 import * as crypto from "crypto"
 import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
 const initiateSchema = z.object({
   step: z.literal("initiate"),
@@ -285,6 +286,18 @@ export async function POST(req: NextRequest) {
       })
 
       await deleteRedisValue(selectionKey(selectionTicket))
+
+      void notifyIntegrationActivity({
+        event: "connected",
+        provider: "instagram",
+        channelAccountId: account.id,
+        workspaceId,
+        actorUserId: userId,
+        status: account.status,
+        reason: "instagram_connected",
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report Instagram connect")
+      })
 
       return NextResponse.json({
         success: true,

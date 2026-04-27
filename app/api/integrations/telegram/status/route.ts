@@ -4,6 +4,7 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { findTelegramAccountForUser, unlinkTelegramAccountFromUser } from "@/lib/server/telegram-accounts"
 import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
@@ -76,6 +77,20 @@ async function disconnectInvalidTelegramSession(
 
   await disconnectTelegramClient(validAccount.id, true).catch(() => {})
   await resetTelegramAuthState(validAccount.id)
+  void notifyIntegrationActivity({
+    event: "session_expired",
+    provider: "telegram",
+    channelAccountId: validAccount.id,
+    workspaceId: validAccount.workspaceId,
+    actorUserId: validAccount.userId,
+    status: "disconnected",
+    reason: message,
+  }).catch((error: unknown) => {
+    logger.warn(
+      { err: error, channelAccountId: validAccount.id },
+      "[monitoring-bot] failed to report invalid telegram session"
+    )
+  })
 
   return {
     account: {
@@ -376,6 +391,18 @@ export async function DELETE(req: NextRequest) {
   const unlinkResult = await unlinkTelegramAccountFromUser(auth.workspace.id, auth.user.id, account.id)
 
   if (unlinkResult.remainingMemberCount > 0) {
+    void notifyIntegrationActivity({
+      event: "member_unlinked",
+      provider: "telegram",
+      channelAccountId: account.id,
+      workspaceId: auth.workspace.id,
+      actorUserId: auth.user.id,
+      status: account.status,
+      reason: "telegram_member_unlinked",
+    }).catch((error: unknown) => {
+      logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report telegram unlink")
+    })
+
     return NextResponse.json({ success: true, mode: "unlinked" })
   }
 
@@ -387,6 +414,18 @@ export async function DELETE(req: NextRequest) {
     data: {
       userId: null,
     },
+  })
+
+  void notifyIntegrationActivity({
+    event: "disconnected",
+    provider: "telegram",
+    channelAccountId: account.id,
+    workspaceId: auth.workspace.id,
+    actorUserId: auth.user.id,
+    status: "disconnected",
+    reason: "telegram_manual_disconnect",
+  }).catch((error: unknown) => {
+    logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report telegram disconnect")
   })
 
   return NextResponse.json({ success: true, mode: "deactivated" })
