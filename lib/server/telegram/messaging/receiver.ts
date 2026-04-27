@@ -806,6 +806,7 @@ function sanitizeAvatarUrl(value?: string | null): string | undefined {
 
 async function resolveTelegramAvatarUrl(
   channelAccountId: string,
+  workspaceId: string,
   chatId: string,
   info: TelegramContactInfo,
   isHistory?: boolean
@@ -815,7 +816,7 @@ async function resolveTelegramAvatarUrl(
   if (isHistory) return undefined
 
   try {
-    const profilePhoto = await downloadProfilePhoto(channelAccountId, chatId)
+    const profilePhoto = await downloadProfilePhoto(channelAccountId, workspaceId, chatId)
     return sanitizeAvatarUrl(profilePhoto.url)
   } catch (error) {
     logger.debug(
@@ -891,6 +892,7 @@ async function getOrCreateContact(
     if (contact && (!contact.avatarUrl || shouldReplaceSelfProfileName)) {
       const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
         channelAccountId,
+        workspaceId,
         chatId,
         info,
         isHistory
@@ -964,6 +966,7 @@ async function getOrCreateContact(
   const contactName = buildTelegramContactName(chatId, info)
   const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
     channelAccountId,
+    workspaceId,
     chatId,
     info,
     isHistory

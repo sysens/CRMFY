@@ -24,11 +24,13 @@ export interface ProfilePhotoResult {
  * Telegram user'ning profile photo'sini oladi
  * 
  * @param channelAccountId - Channel account ID
+ * @param workspaceId - Workspace ID
  * @param userId - Telegram user ID
  * @returns Profile photo URL yoki error
  */
 export async function downloadProfilePhoto(
   channelAccountId: string,
+  workspaceId: string,
   userId: string
 ): Promise<ProfilePhotoResult> {
   const pub = getPublisher()
@@ -37,7 +39,7 @@ export async function downloadProfilePhoto(
   }
 
   // Check cache first
-  const cacheKey = withTelegramPrefix(`telegram:profile-photo:${userId}`)
+  const cacheKey = withTelegramPrefix(`telegram:profile-photo:${workspaceId}:${channelAccountId}:${userId}`)
   try {
     const cached = await redis.get(cacheKey)
     if (cached && typeof cached === 'string') {
@@ -57,6 +59,7 @@ export async function downloadProfilePhoto(
     withTelegramPrefix('telegram:download-profile-photo'),
     JSON.stringify({
       channelAccountId,
+      workspaceId,
       userId,
       requestId,
     })
