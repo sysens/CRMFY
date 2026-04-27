@@ -12,11 +12,9 @@ interface TelegramAlertConfig {
 const DEFAULT_MIN_INTERVAL_MS = 5 * 60 * 1000
 const DEFAULT_MAX_PER_MINUTE = 10
 const TELEGRAM_API_BASE = 'https://api.telegram.org'
-const SENSITIVE_TEXT_PATTERNS = [
-  /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g,
-  /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi,
-  /\b(token|secret|password|api[_-]?key)=([^&\s]+)/gi,
-]
+const BOT_TOKEN_PATTERN = /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g
+const BEARER_TOKEN_PATTERN = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
+const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|password|api[_-]?key)=([^&\s]+)/gi
 
 const lastSentBySignature = new Map<string, number>()
 const sentTimestamps: number[] = []
@@ -128,7 +126,10 @@ async function sendTelegramMessage(botToken: string, chatId: string, text: strin
 }
 
 function sanitizeText(value: string): string {
-  return SENSITIVE_TEXT_PATTERNS.reduce((text, pattern) => text.replace(pattern, '$1[REDACTED]'), value)
+  return value
+    .replace(BOT_TOKEN_PATTERN, '[REDACTED_BOT_TOKEN]')
+    .replace(BEARER_TOKEN_PATTERN, '$1[REDACTED]')
+    .replace(KEY_VALUE_SECRET_PATTERN, '$1=[REDACTED]')
 }
 
 function truncate(value: string, maxLength: number): string {

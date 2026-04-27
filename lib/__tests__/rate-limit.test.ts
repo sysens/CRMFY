@@ -11,7 +11,7 @@ vi.mock('../server/redis', () => ({
   }
 }))
 
-import { checkRateLimit, apiRateLimiter, authRateLimiter, getIP, mediaRateLimiter } from '../server/rate-limit'
+import { checkApiRateLimit, checkRateLimit, apiRateLimiter, authRateLimiter, getIP, mediaRateLimiter } from '../server/rate-limit'
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -85,6 +85,18 @@ describe('Rate Limit Utilities', () => {
       expect(result.allowed).toBe(false)
       expect(result.remaining).toBe(0)
       expect(result.retryAfter).toBeGreaterThan(0)
+    })
+
+    it('should use bounded memory fallback for non-default API limits in production', async () => {
+      const { redis } = await import('../server/redis')
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.mocked(redis.get).mockRejectedValue(new Error('redis unavailable'))
+
+      const result = await checkApiRateLimit('api:default:sid:test-session', 120, 60)
+
+      expect(result.allowed).toBe(true)
+      expect(result.remaining).toBe(119)
+      expect(result.retryAfter).toBeUndefined()
     })
   })
 

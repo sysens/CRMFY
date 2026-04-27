@@ -197,7 +197,7 @@ export async function createResponseWait(
       if (settled) return
       settled = true
       await cleanup()
-      logger.error({ channel, timeoutMs }, "[Telegram Redis] Response wait timed out")
+      logger.warn({ channel, timeoutMs }, "[Telegram Redis] Response wait timed out")
       reject(new TelegramTimeoutError(channel, timeoutMs))
     }, timeoutMs)
 

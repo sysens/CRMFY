@@ -1,4 +1,5 @@
 import { Api } from 'telegram'
+import type { TelegramClient } from 'telegram'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
@@ -7,13 +8,34 @@ import { handleSessionTerminated } from '../utils/session-handler'
 import { prisma } from '../config'
 import type { Redis } from 'ioredis'
 
+const CLIENT_LOOKUP_RETRY_DELAYS_MS = [100, 150, 250, 500, 1000]
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+async function waitForActiveClient(channelAccountId: string): Promise<TelegramClient | null> {
+  const existingClient = activeClients.get(channelAccountId)
+  if (existingClient) return existingClient
+
+  for (const delayMs of CLIENT_LOOKUP_RETRY_DELAYS_MS) {
+    await sleep(delayMs)
+    const retriedClient = activeClients.get(channelAccountId)
+    if (retriedClient) return retriedClient
+  }
+
+  return null
+}
+
 export async function handleGetMe(publisher: Redis | null, data: GetMeData) {
   const { channelAccountId, requestId } = data
 
   logger.info(`[getMe] So'rov qabul qilindi – channelAccountId=${channelAccountId} requestId=${requestId} userInfoChannel=${telegramChannels.userInfo}`)
 
   try {
-    const client = activeClients.get(channelAccountId)
+    const client = await waitForActiveClient(channelAccountId)
     if (!client) {
       logger.warn(`[getMe] Client topilmadi – channelAccountId=${channelAccountId} requestId=${requestId} (activeClients da yo'q, telegram-service qayta ishga tushirilgan bo'lishi mumkin)`)
       throw new Error(`Client not found: ${channelAccountId}`)
@@ -40,7 +62,12 @@ export async function handleGetMe(publisher: Redis | null, data: GetMeData) {
     logger.info(`[getMe] Javob Redis ga yuborildi – channel=${telegramChannels.userInfo}`)
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : 'Unknown error'
-    logger.error(`[getMe] Xato – javob success=false bilan yuboriladi channelAccountId=${channelAccountId} error=${errMsg}`)
+    const logMessage = `[getMe] Xato – javob success=false bilan yuboriladi channelAccountId=${channelAccountId} error=${errMsg}`
+    if (errMsg.includes('Client not found')) {
+      logger.warn(logMessage)
+    } else {
+      logger.error(logMessage)
+    }
     
     // Handle AUTH_KEY_DUPLICATED error - session is being used elsewhere
     if (errMsg.includes('AUTH_KEY_DUPLICATED') || errMsg.includes('AUTH_KEY_UNREGISTERED') || errMsg.includes('SESSION_REVOKED')) {

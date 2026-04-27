@@ -637,7 +637,7 @@ export async function checkApiRateLimit(
   identifier: string,
   limit: number = 100,
   windowSeconds: number = 60,
-  onError: "allow" | "deny" | "memory-fallback" = getDefaultRateLimitOnError()
+  onError: "allow" | "deny" | "memory-fallback" = "memory-fallback"
 ): Promise<RateLimitResult> {
   if (limit === 100 && windowSeconds === 60) {
     return apiRateLimiter(identifier)
@@ -648,6 +648,7 @@ export async function checkApiRateLimit(
     maxRequests: limit,
     keyPrefix: "ratelimit:api",
     onError,
+    allowProductionMemoryFallback: true,
   })
 
   return limiter(identifier)

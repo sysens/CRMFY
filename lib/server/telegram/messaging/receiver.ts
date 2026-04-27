@@ -146,7 +146,9 @@ export async function handleIncomingTelegramMessage(
   )
 
   // Acquire distributed lock to prevent duplicate processing
-  const lockKey = withTelegramPrefix(`lock:telegram:message:${workspaceId}:${messageId}`)
+  const lockKey = withTelegramPrefix(
+    `lock:telegram:message:${workspaceId}:${channelAccountId}:${chatId}:${messageId}`
+  )
   const pub = getPublisher()
   let lockAcquired = false
 
@@ -298,8 +300,23 @@ export async function handleIncomingTelegramMessage(
             )
           }
         } else {
-          existing = await prisma.conversation.create({
-            data: {
+          existing = await prisma.conversation.upsert({
+            where: {
+              workspaceId_channelAccountId_externalChatId: {
+                workspaceId,
+                channelAccountId,
+                externalChatId: chatId,
+              },
+            },
+            update: {
+              contactId,
+              channelAccountId,
+              lastMessageAt: messageAt,
+              archivedAt: null,
+              blockedAt: null,
+              deletedAt: null,
+            },
+            create: {
               workspaceId,
               channelAccountId,
               assignedUserId: accountUserId,
@@ -308,6 +325,7 @@ export async function handleIncomingTelegramMessage(
               lastMessageAt: messageAt,
               unreadCount: 0,
             },
+            select: { id: true, contactId: true },
           })
         }
       }
@@ -516,8 +534,24 @@ export async function handleIncomingTelegramMessage(
           )
         }
       } else {
-        conversation = await prisma.conversation.create({
-          data: {
+        conversation = await prisma.conversation.upsert({
+          where: {
+            workspaceId_channelAccountId_externalChatId: {
+              workspaceId,
+              channelAccountId,
+              externalChatId: chatId,
+            },
+          },
+          update: {
+            contactId,
+            channelAccountId,
+            lastMessageAt: messageAt,
+            archivedAt: null,
+            deletedAt: null,
+            slaBreachAt: isHistory ? undefined : slaBreachAt,
+            slaStatus: isHistory ? undefined : 'ok',
+          },
+          create: {
             workspaceId,
             channelAccountId,
             assignedUserId: accountUserId,
