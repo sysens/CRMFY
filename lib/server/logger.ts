@@ -1,11 +1,27 @@
 import pino from "pino";
 import {
-  createTelegramErrorAlertStream,
+  type ErrorAlertLogArg,
   notifyProcessErrorAlert,
+  notifyTelegramErrorAlertFromLoggerArgs,
 } from "./error-alerts";
 
+type LogContextValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | null
+  | undefined
+  | { [key: string]: LogContextValue | readonly LogContextValue[] | undefined }
+  | readonly LogContextValue[];
+
+interface NodeProcessLike {
+  on(eventName: string, listener: (...args: readonly LogContextValue[]) => void): void;
+}
+
 const isDev = process.env.NODE_ENV === "development";
-const shouldPrettyPrint = isDev;
+const isEdgeRuntime = detectEdgeRuntime();
+const shouldPrettyPrint = isDev && !isEdgeRuntime;
 
 const loggerOptions: pino.LoggerOptions = {
   level: process.env.LOG_LEVEL || (isDev ? "debug" : "info"),
@@ -58,74 +74,92 @@ const loggerOptions: pino.LoggerOptions = {
     ],
     censor: "[REDACTED]",
   },
+  hooks: {
+    logMethod(this: pino.Logger, args: Parameters<pino.LogFn>, method: pino.LogFn, level: number) {
+      const levelLabel = this.levels.labels[level];
+      if (levelLabel === "error" || levelLabel === "fatal") {
+        notifyTelegramErrorAlertFromLoggerArgs(levelLabel, args as readonly ErrorAlertLogArg[]);
+      }
+
+      method.apply(this, args);
+    },
+  },
 };
 
-let logger: pino.Logger;
-const errorAlertStream = createTelegramErrorAlertStream();
-
-if (shouldPrettyPrint) {
-  const transport = pino.transport({
-    targets: [
-      {
-        target: "pino-pretty",
-        options: {
-          colorize: true,
-          translateTime: "SYS:standard",
-          ignore: "pid,hostname",
-        },
-        level: "debug",
-      },
-    ],
-  });
-
-  logger = errorAlertStream
-    ? pino(
-        loggerOptions,
-        pino.multistream([
-          { level: "debug", stream: transport },
-          { level: "error", stream: errorAlertStream },
-        ])
-      )
-    : pino(loggerOptions, transport);
-} else {
-  logger = errorAlertStream
-    ? pino(
-        loggerOptions,
-        pino.multistream([
-          { level: loggerOptions.level || "info", stream: process.stdout },
-          { level: "error", stream: errorAlertStream },
-        ])
-      )
-    : pino(loggerOptions);
-}
+const logger: pino.Logger = shouldPrettyPrint
+  ? pino(
+      loggerOptions,
+      pino.transport({
+        targets: [
+          {
+            target: "pino-pretty",
+            options: {
+              colorize: true,
+              translateTime: "SYS:standard",
+              ignore: "pid,hostname",
+            },
+            level: "debug",
+          },
+        ],
+      })
+    )
+  : pino(loggerOptions);
 
 registerProcessErrorAlertHandlers();
 
 export { logger };
 
-export function createChildLogger(context: Record<string, unknown>) {
+export function createChildLogger(context: Record<string, LogContextValue>) {
   return logger.child(context);
 }
 
 function registerProcessErrorAlertHandlers(): void {
+  if (isEdgeRuntime) return;
+
   const globalState = globalThis as typeof globalThis & {
-    __crmfyTelegramErrorAlertHandlersRegistered?: boolean
+    __crmfyTelegramErrorAlertHandlersRegistered?: boolean;
   };
   if (globalState.__crmfyTelegramErrorAlertHandlersRegistered) return;
+
+  const nodeProcess = getNodeProcess();
+  if (!nodeProcess) return;
+
   globalState.__crmfyTelegramErrorAlertHandlersRegistered = true;
 
-  process.on("uncaughtException", (error) => {
-    notifyProcessErrorAlert("Uncaught exception", error);
-  });
-
-  process.on("unhandledRejection", (reason) => {
-    if (reason instanceof Error) {
-      notifyProcessErrorAlert("Unhandled promise rejection", reason);
+  nodeProcess.on("uncaughtException", (...args) => {
+    const firstArg = args[0];
+    if (firstArg instanceof Error) {
+      notifyProcessErrorAlert("Uncaught exception", firstArg);
       return;
     }
 
-    notifyProcessErrorAlert("Unhandled promise rejection", new Error(String(reason)));
+    notifyProcessErrorAlert("Uncaught exception", new Error(String(firstArg)));
   });
+
+  nodeProcess.on("unhandledRejection", (...args) => {
+    const firstArg = args[0];
+    if (firstArg instanceof Error) {
+      notifyProcessErrorAlert("Unhandled promise rejection", firstArg);
+      return;
+    }
+
+    notifyProcessErrorAlert("Unhandled promise rejection", new Error(String(firstArg)));
+  });
+}
+
+function detectEdgeRuntime(): boolean {
+  const edgeRuntime = Reflect.get(globalThis as object, "EdgeRuntime");
+  return typeof edgeRuntime === "string";
+}
+
+function getNodeProcess(): NodeProcessLike | null {
+  const candidate = Reflect.get(globalThis as object, "process");
+  if (typeof candidate !== "object" || candidate === null) return null;
+
+  const on = Reflect.get(candidate, "on");
+  if (typeof on !== "function") return null;
+
+  return candidate as NodeProcessLike;
 }
 
 export function logRequest(
@@ -151,8 +185,8 @@ export function logDatabaseQuery(
   durationMs: number,
   success: boolean
 ) {
-  const level = durationMs > 100 ? "warn" : "debug";
-  logger[level]({
+  const logMethod = durationMs > 100 ? logger.warn : logger.debug;
+  logMethod({
     type: "db_query",
     operation,
     model,
@@ -183,7 +217,7 @@ export function logSecurityEvent(
   event: string,
   userId: string | undefined,
   ip: string | undefined,
-  details?: Record<string, unknown>
+  details?: Record<string, LogContextValue>
 ) {
   logger.warn({
     type: "security_event",
@@ -200,7 +234,7 @@ export function logBusinessEvent(
   userId: string,
   entityType: string,
   entityId: string,
-  details?: Record<string, unknown>
+  details?: Record<string, LogContextValue>
 ) {
   logger.info({
     type: "business_event",

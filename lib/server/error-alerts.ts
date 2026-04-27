@@ -1,8 +1,18 @@
-import { Writable } from "node:stream"
-
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[]
 type JsonObject = { [key: string]: JsonValue | undefined }
+
+type AlertPrimitiveInput = string | number | boolean | bigint | null
+type AlertInputValue =
+  | AlertPrimitiveInput
+  | Error
+  | Date
+  | AlertInputObject
+  | readonly AlertInputValue[]
+  | undefined
+type AlertInputObject = { [key: string]: AlertInputValue }
+
+export type ErrorAlertLogArg = AlertInputValue
 
 interface TelegramAlertConfig {
   botToken: string
@@ -15,10 +25,14 @@ interface TelegramAlertConfig {
 interface ErrorAlertInput {
   service: string
   env: string
-  level: string
+  level: "error" | "fatal"
   message: string
   time: string
   context: JsonObject
+}
+
+interface TelegramAlertWritable {
+  write(chunk: string | Uint8Array): boolean
 }
 
 const DEFAULT_MIN_INTERVAL_MS = 5 * 60 * 1000
@@ -72,14 +86,30 @@ function readAlertConfig(): TelegramAlertConfig | null {
   }
 }
 
-export function createTelegramErrorAlertStream(): Writable | null {
+export function createTelegramErrorAlertStream(): TelegramAlertWritable | null {
   if (!readAlertConfig()) return null
 
-  return new Writable({
-    write(chunk, _encoding, callback) {
-      notifyTelegramErrorAlertFromLogLine(chunk.toString("utf8"))
-      callback()
+  return {
+    write(chunk) {
+      const line = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)
+      notifyTelegramErrorAlertFromLogLine(line)
+      return true
     },
+  }
+}
+
+export function notifyTelegramErrorAlertFromLoggerArgs(
+  level: "error" | "fatal",
+  args: readonly ErrorAlertLogArg[]
+): void {
+  const { message, context } = extractAlertFromLoggerArgs(args)
+  queueTelegramErrorAlert({
+    service: process.env.SERVICE_NAME || "crm-api",
+    env: process.env.NODE_ENV || "unknown",
+    level,
+    message,
+    time: new Date().toISOString(),
+    context,
   })
 }
 
@@ -123,13 +153,74 @@ export function notifyProcessErrorAlert(message: string, error: Error): void {
     message,
     time: new Date().toISOString(),
     context: {
-      err: {
-        name: error.name,
-        message: sanitizeText(error.message),
-        stack: sanitizeText(error.stack ?? ""),
-      },
+      err: serializeError(error),
     },
   })
+}
+
+function extractAlertFromLoggerArgs(args: readonly ErrorAlertLogArg[]): {
+  message: string
+  context: JsonObject
+} {
+  if (args.length === 0) {
+    return { message: "Server error", context: {} }
+  }
+
+  const context: JsonObject = {}
+  const extra: JsonValue[] = []
+  let message = "Server error"
+  let messageIndex = -1
+
+  const firstArg = args[0]
+  const secondArg = args[1]
+
+  if (typeof firstArg === "string" && firstArg.trim().length > 0) {
+    message = sanitizeText(firstArg)
+    messageIndex = 0
+  } else if (firstArg instanceof Error) {
+    message = sanitizeText(firstArg.message || message)
+    context.err = serializeError(firstArg)
+    if (typeof secondArg === "string" && secondArg.trim().length > 0) {
+      message = sanitizeText(secondArg)
+      messageIndex = 1
+    }
+  } else if (isAlertInputObject(firstArg)) {
+    mergeContext(context, sanitizeAlertObject(firstArg))
+    if (typeof secondArg === "string" && secondArg.trim().length > 0) {
+      message = sanitizeText(secondArg)
+      messageIndex = 1
+    }
+  }
+
+  args.forEach((arg, index) => {
+    if (index === messageIndex) return
+    if (index === 0 && (arg instanceof Error || isAlertInputObject(arg))) return
+
+    if (arg instanceof Error) {
+      if (!context.err) {
+        context.err = serializeError(arg)
+      } else {
+        extra.push(serializeError(arg))
+      }
+      return
+    }
+
+    if (isAlertInputObject(arg)) {
+      extra.push(sanitizeAlertObject(arg))
+      return
+    }
+
+    const sanitized = sanitizeAlertValue(arg)
+    if (sanitized !== undefined) {
+      extra.push(sanitized)
+    }
+  })
+
+  if (extra.length > 0) {
+    context.extra = extra
+  }
+
+  return { message, context }
 }
 
 function queueTelegramErrorAlert(input: ErrorAlertInput): void {
@@ -209,22 +300,71 @@ function stripPinoBaseFields(record: JsonObject): JsonObject {
     if (key === "level" || key === "time" || key === "env" || key === "service" || key === "msg") {
       continue
     }
-    context[key] = sanitizeJsonValue(value)
+    context[key] = sanitizeAlertValue(value)
   }
   return context
 }
 
-function sanitizeJsonValue(value: JsonValue | undefined): JsonValue | undefined {
+function sanitizeAlertObject(value: AlertInputObject): JsonObject {
+  return sanitizeAlertValue(value) as JsonObject
+}
+
+function sanitizeAlertValue(
+  value: AlertInputValue,
+  seen: WeakSet<object> = new WeakSet<object>()
+): JsonValue | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
   if (typeof value === "string") return sanitizeText(value)
-  if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item) ?? null)
-  if (isJsonObject(value)) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value)
+  if (typeof value === "boolean") return value
+  if (typeof value === "bigint") return value.toString()
+  if (value instanceof Date) return value.toISOString()
+  if (value instanceof Error) return serializeError(value, seen)
+
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => sanitizeAlertValue(item, seen))
+      .filter((item): item is JsonValue => item !== undefined)
+  }
+
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return "[Circular]"
+    }
+
+    seen.add(value)
     const output: JsonObject = {}
     for (const [key, childValue] of Object.entries(value)) {
-      output[key] = sanitizeJsonValue(childValue)
+      output[key] = sanitizeAlertValue(childValue, seen)
     }
+    seen.delete(value)
     return output
   }
-  return value
+
+  return sanitizeText(String(value))
+}
+
+function serializeError(error: Error, seen: WeakSet<object> = new WeakSet<object>()): JsonObject {
+  const base: JsonObject = {
+    name: sanitizeText(error.name),
+    message: sanitizeText(error.message),
+    stack: sanitizeText(error.stack ?? ""),
+  }
+
+  const enriched = error as Error & AlertInputObject
+  for (const [key, value] of Object.entries(enriched)) {
+    if (key === "name" || key === "message" || key === "stack") continue
+    base[key] = sanitizeAlertValue(value, seen)
+  }
+
+  return base
+}
+
+function mergeContext(target: JsonObject, source: JsonObject): void {
+  for (const [key, value] of Object.entries(source)) {
+    target[key] = value
+  }
 }
 
 function sanitizeText(value: string): string {
@@ -238,6 +378,10 @@ function truncate(value: string, maxLength: number): string {
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isAlertInputObject(value: AlertInputValue): value is AlertInputObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Error) && !(value instanceof Date)
 }
 
 function readString(value: JsonValue | undefined, fallback: string): string {
