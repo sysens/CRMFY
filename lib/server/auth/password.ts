@@ -27,7 +27,7 @@ export function createResetToken(ttlMinutes = 60) {
   return { token, tokenHash: hashToken(token), expiresAt }
 }
 
-export function sessionExpiry(days = 1): Date {
+export function sessionExpiry(days = 30): Date {
   const expiresAt = new Date()
   expiresAt.setDate(expiresAt.getDate() + days)
   return expiresAt

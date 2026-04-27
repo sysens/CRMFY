@@ -47,6 +47,15 @@ const ALLOWED_CONTENT_TYPES = [
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024
 
+function toLogSafeUrl(input: string): string {
+  try {
+    const parsed = new URL(input)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return "[invalid-url]"
+  }
+}
+
 function isPrivateIP(ip: string): boolean {
   return PRIVATE_IP_RANGES.some(pattern => pattern.test(ip))
 }
@@ -120,7 +129,7 @@ export async function GET(req: NextRequest) {
 
   const urlCheck = await isAllowedUrl(url)
   if (!urlCheck.allowed) {
-    logger.warn({ userId: auth.user.id, url, reason: urlCheck.reason }, "[Media Proxy] Blocked request")
+    logger.warn({ userId: auth.user.id, url: toLogSafeUrl(url), reason: urlCheck.reason }, "[Media Proxy] Blocked request")
     return NextResponse.json({ error: "Invalid or blocked media URL" }, { status: 400 })
   }
 
@@ -139,7 +148,12 @@ export async function GET(req: NextRequest) {
     clearTimeout(timeoutId)
     
     if (!response.ok) {
-      logger.error({ url, status: response.status, statusText: response.statusText }, "Media fetch failed")
+      const logData = { url: toLogSafeUrl(url), status: response.status, statusText: response.statusText }
+      if (response.status >= 400 && response.status < 500) {
+        logger.warn(logData, "Media fetch failed")
+      } else {
+        logger.error(logData, "Media fetch failed")
+      }
       return NextResponse.json({ error: "Failed to fetch media" }, { status: 502 })
     }
 
@@ -151,7 +165,7 @@ export async function GET(req: NextRequest) {
     let contentType = response.headers.get("content-type") || ""
     
     if (contentType && contentType !== "application/octet-stream" && !isAllowedContentType(contentType)) {
-      logger.warn({ url, contentType }, "[Media Proxy] Blocked content-type")
+      logger.warn({ url: toLogSafeUrl(url), contentType }, "[Media Proxy] Blocked content-type")
       return NextResponse.json({ error: "Invalid content type" }, { status: 415 })
     }
     
@@ -219,7 +233,7 @@ export async function GET(req: NextRequest) {
       totalSize += value.length
       if (totalSize > MAX_FILE_SIZE) {
         reader.cancel()
-        logger.warn({ url, totalSize }, "[Media Proxy] File size exceeded limit during streaming")
+        logger.warn({ url: toLogSafeUrl(url), totalSize }, "[Media Proxy] File size exceeded limit during streaming")
         return NextResponse.json({ error: "File too large" }, { status: 413 })
       }
       
@@ -244,7 +258,7 @@ export async function GET(req: NextRequest) {
     })
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      logger.error({ url }, "[Media Proxy] Request timeout")
+      logger.error({ url: toLogSafeUrl(url) }, "[Media Proxy] Request timeout")
       return NextResponse.json({ error: "Request timeout" }, { status: 504 })
     }
     logger.error({ err: error }, "[Media Proxy] Error")

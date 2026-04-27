@@ -5,7 +5,25 @@ import { logger } from "../logger"
 import { prisma } from "../db"
 import { isRequestContextCompatible, type RequestContext } from "./request-context"
 
-export const SESSION_TTL_SECONDS = 24 * 60 * 60
+const DEFAULT_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
+
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const rawValue = process.env[name]?.trim()
+  if (!rawValue) return fallback
+
+  const parsedValue = Number.parseInt(rawValue, 10)
+  if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
+    logger.warn({ name, rawValue, fallback }, "[Session] Invalid duration env value, using fallback")
+    return fallback
+  }
+
+  return parsedValue
+}
+
+export const SESSION_TTL_SECONDS = readPositiveIntegerEnv(
+  "SESSION_TTL_SECONDS",
+  DEFAULT_SESSION_TTL_SECONDS
+)
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60
 const SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000
 
@@ -82,6 +100,7 @@ export async function createRedisSession(
   const sessionId = options.sessionId ?? crypto.randomBytes(32).toString("hex")
   const now = options.createdAt ?? new Date()
   const expiresAt = options.expiresAt ?? new Date(now.getTime() + SESSION_TTL_SECONDS * 1000)
+  const ttlSeconds = Math.max(1, Math.ceil((expiresAt.getTime() - now.getTime()) / 1000))
 
   const sessionData: SessionData = {
     id: sessionId,
@@ -104,7 +123,7 @@ export async function createRedisSession(
   await redis.set(
     `${SESSION_PREFIX}${sessionId}`,
     JSON.stringify(cachedSession),
-    { ex: SESSION_TTL_SECONDS }
+    { ex: ttlSeconds }
   )
 
   await redis.sadd(`user_sessions:${userId}`, sessionId)

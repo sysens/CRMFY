@@ -48,6 +48,7 @@ interface RateLimitConfig {
   skipSuccessfulRequests?: boolean // Don't count successful requests
   skipFailedRequests?: boolean // Don't count failed requests
   onError?: "allow" | "deny" | "memory-fallback"
+  allowProductionMemoryFallback?: boolean
 }
 
 interface RateLimitResult {
@@ -81,7 +82,10 @@ function buildRateLimitStorageKey(keyPrefix: string, identifier: string): string
   return `${keyPrefix}:e2e:${e2eNamespace}:${identifier}`
 }
 
-export function resolveRateLimitOnError(strategy: RateLimitErrorStrategy): RateLimitErrorStrategy {
+export function resolveRateLimitOnError(
+  strategy: RateLimitErrorStrategy,
+  options?: { allowProductionMemoryFallback?: boolean }
+): RateLimitErrorStrategy {
   if (process.env.E2E_TEST_MODE === "1" && strategy === "deny") {
     return "memory-fallback"
   }
@@ -89,6 +93,7 @@ export function resolveRateLimitOnError(strategy: RateLimitErrorStrategy): RateL
   if (
     process.env.NODE_ENV === "production" &&
     strategy === "memory-fallback" &&
+    options?.allowProductionMemoryFallback !== true &&
     process.env.ALLOW_RATE_LIMIT_MEMORY_FALLBACK_IN_PRODUCTION !== "true"
   ) {
     return "deny"
@@ -155,8 +160,9 @@ export async function checkRateLimit(
     maxRequests,
     keyPrefix = "ratelimit",
     onError = getDefaultRateLimitOnError(),
+    allowProductionMemoryFallback = false,
   } = config
-  const effectiveOnError = resolveRateLimitOnError(onError)
+  const effectiveOnError = resolveRateLimitOnError(onError, { allowProductionMemoryFallback })
 
   const key = buildRateLimitStorageKey(keyPrefix, identifier)
   const now = Date.now()
@@ -237,8 +243,9 @@ export async function checkRateLimitSliding(
     maxRequests,
     keyPrefix = "ratelimit:sliding",
     onError = getDefaultRateLimitOnError(),
+    allowProductionMemoryFallback = false,
   } = config
-  const effectiveOnError = resolveRateLimitOnError(onError)
+  const effectiveOnError = resolveRateLimitOnError(onError, { allowProductionMemoryFallback })
 
   const key = buildRateLimitStorageKey(keyPrefix, identifier)
   const now = Date.now()
@@ -354,14 +361,16 @@ export const mediaRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 30, // 30 requests per minute
   keyPrefix: "ratelimit:media",
-  onError: getDefaultRateLimitOnError(),
+  onError: "memory-fallback",
+  allowProductionMemoryFallback: true,
 })
 
 export const apiRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 100, // 100 requests per minute
   keyPrefix: "ratelimit:api",
-  onError: getDefaultRateLimitOnError(),
+  onError: "memory-fallback",
+  allowProductionMemoryFallback: true,
 })
 
 export const authRateLimiter = createRateLimiter({

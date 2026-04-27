@@ -129,6 +129,15 @@ interface FetchRemoteMediaResult {
   mediaType: string
 }
 
+function toLogSafeUrl(input: string): string {
+  try {
+    const parsed = new URL(input)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return "invalid-url"
+  }
+}
+
 async function fetchRemoteMediaToBuffer(
   url: string,
   requestInit?: RequestInit,
@@ -191,7 +200,7 @@ export async function uploadRemoteMediaToR2(params: UploadRemoteMediaParams): Pr
         err: error,
         provider: params.provider,
         workspaceId: params.workspaceId,
-        remoteUrl: params.remoteUrl,
+        remoteUrl: toLogSafeUrl(params.remoteUrl),
       },
       "[media-storage] remote media upload failed"
     )

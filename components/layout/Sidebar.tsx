@@ -105,6 +105,7 @@ interface SidebarPermissionsResponse {
   permissions?: PermissionMatrix
 }
 
+const EMPTY_PERMISSION_MATRIX: PermissionMatrix = {}
 const UNREAD_KEY = '/api/inbox/unread-count'
 const ME_KEY = '/api/me'
 const PERMISSIONS_KEY = '/api/me/permissions'
@@ -222,7 +223,7 @@ export function Sidebar({
   const isWorkspaceAdmin = isAdmin || meData?.membership?.role === 'admin'
   const workspaceId = meData?.workspace?.id ?? null
   const inboxUnread = unreadData?.totalUnread ?? 0
-  const permissions = permissionsData?.permissions ?? {}
+  const permissions = permissionsData?.permissions ?? EMPTY_PERMISSION_MATRIX
 
   const can = useCallback(
     (resource: string, action = 'view') =>

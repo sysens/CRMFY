@@ -7,6 +7,9 @@ import { jsonSuccess } from "@/lib/server/responses"
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
 
+const DEFAULT_ROLES_ENSURE_TTL_MS = 5 * 60 * 1000
+const defaultRolesEnsuredAtByWorkspace = new Map<string, number>()
+
 function buildEmptyPermissions(): PermissionMatrix {
   const matrix: PermissionMatrix = {}
   for (const resource of ROLE_RESOURCES) {
@@ -18,8 +21,19 @@ function buildEmptyPermissions(): PermissionMatrix {
   return matrix
 }
 
+async function ensureDefaultRolesOnce(workspaceId: string): Promise<void> {
+  const now = Date.now()
+  const lastEnsuredAt = defaultRolesEnsuredAtByWorkspace.get(workspaceId) ?? 0
+  if (now - lastEnsuredAt < DEFAULT_ROLES_ENSURE_TTL_MS) {
+    return
+  }
+
+  await ensureWorkspaceDefaultRoles(workspaceId, prisma)
+  defaultRolesEnsuredAtByWorkspace.set(workspaceId, now)
+}
+
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  await ensureWorkspaceDefaultRoles(auth.workspace.id, prisma)
+  await ensureDefaultRolesOnce(auth.workspace.id)
 
   const permissions = buildEmptyPermissions()
 

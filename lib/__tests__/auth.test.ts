@@ -126,21 +126,19 @@ describe('Auth Module', () => {
   })
 
   describe('sessionExpiry', () => {
-    it('should return date 1 day ahead by default', () => {
+    it('should return date 30 days ahead by default', () => {
       const expiry = sessionExpiry()
-      const expected = new Date()
-      expected.setDate(expected.getDate() + 1)
+      const expectedExpiry = Date.now() + 30 * 24 * 60 * 60 * 1000
       
-      expect(expiry.getDate()).toBe(expected.getDate())
+      expect(expiry.getTime()).toBeCloseTo(expectedExpiry, -3)
     })
 
     it('should return date N days ahead', () => {
       const days = 7
       const expiry = sessionExpiry(days)
-      const expected = new Date()
-      expected.setDate(expected.getDate() + days)
+      const expectedExpiry = Date.now() + days * 24 * 60 * 60 * 1000
       
-      expect(expiry.getDate()).toBe(expected.getDate())
+      expect(expiry.getTime()).toBeCloseTo(expectedExpiry, -3)
     })
   })
 

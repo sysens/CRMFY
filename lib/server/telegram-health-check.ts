@@ -69,7 +69,11 @@ export async function stopTelegramHealthCheck() {
 async function checkTelegramSessions() {
   const sessions = await prisma.telegramSession.findMany({
     where: {
-      status: { in: ["connected", "active"] }
+      status: { in: ["connected", "active"] },
+      channelAccount: {
+        provider: "telegram",
+        status: { in: ["connected", "active"] },
+      },
     },
     include: {
       channelAccount: true
@@ -77,6 +81,18 @@ async function checkTelegramSessions() {
   })
   
   for (const session of sessions) {
+    if (!["connected", "active"].includes(session.channelAccount.status)) {
+      logger.debug?.(
+        {
+          channelAccountId: session.channelAccountId,
+          channelAccountStatus: session.channelAccount.status,
+          sessionStatus: session.status,
+        },
+        "Skipping Telegram health check for incomplete account"
+      )
+      continue
+    }
+
     // Check if session is still valid by requesting user info
     const requestId = `health-check-${Date.now()}-${session.channelAccountId}`
     

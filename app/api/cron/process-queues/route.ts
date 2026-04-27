@@ -8,6 +8,7 @@ import { uploadFile } from "@/lib/server/storage"
 import { redis } from "@/lib/server/redis"
 import { processOutboundMessage } from "@/lib/server/outbound"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob } from "@/lib/server/pdf-processing"
+import { deliverWebhook, type WebhookDeliveryPayload } from "@/lib/server/webhooks"
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
@@ -33,20 +34,31 @@ async function processEmail(data: {
 
 async function processWebhook(data: {
   url: string
-  payload: unknown
+  payload?: WebhookDeliveryPayload["event"]["payload"]
   headers?: Record<string, string>
+  secret?: string
+  workspaceId?: string
+  entityId?: string
+  eventName?: string
 }) {
-  const response = await fetch(data.url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...data.headers,
+  const result = await deliverWebhook({
+    subscriptionId: "legacy-webhook-queue",
+    url: data.url,
+    secret: data.secret,
+    headers: data.headers,
+    event: {
+      name: data.eventName ?? "legacy.webhook",
+      workspaceId: data.workspaceId ?? "legacy",
+      entityId: data.entityId,
+      payload: data.payload,
+      timestamp: new Date().toISOString(),
     },
-    body: JSON.stringify(data.payload),
+    attempt: 1,
+    maxAttempts: 1,
   })
 
-  if (!response.ok) {
-    throw new Error(`Webhook failed: ${response.status} ${response.statusText}`)
+  if (!result.success) {
+    throw new Error(result.error ?? `Webhook failed: ${result.status ?? "unknown"}`)
   }
 }
 

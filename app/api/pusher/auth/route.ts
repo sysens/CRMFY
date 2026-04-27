@@ -14,6 +14,10 @@ async function canSubscribeToWorkspaceScope(
   auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
   scope: WorkspaceRealtimeScope
 ): Promise<boolean> {
+  if (auth.user.isAdmin || auth.membership?.role === "admin") {
+    return true
+  }
+
   switch (scope) {
     case "inbox":
       return hasPermissionForAuth(auth, "inbox:view_all")

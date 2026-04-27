@@ -32,7 +32,7 @@ export function MemberPicker({
   roleNames = [],
   orgUnitId = null,
 }: MemberPickerProps) {
-  const roleNamesKey = roleNames.join('|')
+  const roleNamesParam = roleNames.join(',')
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [members, setMembers] = useState<Member[]>([])
@@ -43,8 +43,8 @@ export function MemberPicker({
     setLoading(true)
     try {
       const params = new URLSearchParams()
-      if (roleNames.length > 0) {
-        params.set('roleNames', roleNames.join(','))
+      if (roleNamesParam.length > 0) {
+        params.set('roleNames', roleNamesParam)
       }
       if (orgUnitId) {
         params.set('orgUnitId', orgUnitId)
@@ -61,12 +61,12 @@ export function MemberPicker({
     } finally {
       setLoading(false)
     }
-  }, [orgUnitId, roleNamesKey]) 
+  }, [orgUnitId, roleNamesParam])
 
   useEffect(() => {
     setMembers([])
     setSearchText('')
-  }, [orgUnitId, roleNamesKey])
+  }, [orgUnitId, roleNamesParam])
 
   useEffect(() => {
     if (isOpen && members.length === 0) {

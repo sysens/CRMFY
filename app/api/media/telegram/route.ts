@@ -72,6 +72,15 @@ function getPublisher() {
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
 const FETCH_TIMEOUT = 30000 // 30 seconds
 
+function toLogSafeUrl(input: string): string {
+  try {
+    const parsed = new URL(input)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return "invalid-url"
+  }
+}
+
 async function canAccessTelegramMedia(
   workspaceId: string,
   channelAccountId: string
@@ -143,6 +152,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const logSafeUrl = toLogSafeUrl(url)
     // ✅ Fetch with timeout
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT)
@@ -155,7 +165,7 @@ export async function GET(req: NextRequest) {
     }).finally(() => clearTimeout(timeoutId))
     
     if (!response.ok) {
-      logger.error({ url, status: response.status }, "Failed to fetch media from Telegram")
+      logger.error({ url: logSafeUrl, status: response.status }, "Failed to fetch media from Telegram")
       return NextResponse.json(
         { error: "Failed to fetch media from Telegram" },
         { status: 502, headers: rateLimitHeaders }
@@ -165,7 +175,7 @@ export async function GET(req: NextRequest) {
     // ✅ Check content length before downloading
     const contentLength = response.headers.get("content-length")
     if (contentLength && parseInt(contentLength) > MAX_FILE_SIZE) {
-      logger.warn({ url, size: contentLength }, "Media file too large")
+      logger.warn({ url: logSafeUrl, size: contentLength }, "Media file too large")
       return NextResponse.json(
         { error: "File too large (max 100MB)" },
         { status: 413, headers: rateLimitHeaders }
@@ -229,14 +239,14 @@ export async function GET(req: NextRequest) {
     
     // ✅ Validate actual size after download
     if (buffer.byteLength > MAX_FILE_SIZE) {
-      logger.warn({ url, size: buffer.byteLength }, "Downloaded media file too large")
+      logger.warn({ url: logSafeUrl, size: buffer.byteLength }, "Downloaded media file too large")
       return NextResponse.json(
         { error: "File too large (max 100MB)" },
         { status: 413, headers: rateLimitHeaders }
       )
     }
 
-    logger.debug({ url, size: buffer.byteLength, contentType }, "Media fetched successfully")
+    logger.debug({ url: logSafeUrl, size: buffer.byteLength, contentType }, "Media fetched successfully")
 
     return new NextResponse(buffer, {
       headers: {
@@ -247,15 +257,16 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (error) {
+    const logSafeUrl = toLogSafeUrl(url)
     if (error instanceof Error && error.name === 'AbortError') {
-      logger.error({ url }, "Media fetch timeout")
+      logger.error({ url: logSafeUrl }, "Media fetch timeout")
       return NextResponse.json(
         { error: "Request timeout" },
         { status: 504, headers: rateLimitHeaders }
       )
     }
     
-    logger.error({ err: error, url }, "Internal server error while proxying media")
+    logger.error({ err: error, url: logSafeUrl }, "Internal server error while proxying media")
     return NextResponse.json(
       { error: "Internal server error while proxying media" },
       { status: 500, headers: rateLimitHeaders }

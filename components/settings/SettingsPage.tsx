@@ -224,8 +224,11 @@ const SettingsPage = () => {
   const selectedTab = requestedTab ?? activeTab
 
   const isAdmin = systemRole === 'admin'
-  const can = (resource: string, action: string = 'view') =>
-    isAdmin || !!permissions?.[resource]?.[action]
+  const can = useCallback(
+    (resource: string, action: string = 'view') =>
+      isAdmin || !!permissions?.[resource]?.[action],
+    [isAdmin, permissions]
+  )
   const normalizedRole = userRole?.trim() || ''
   const isOperator = isOperatorRoleName(normalizedRole)
   const isSeller = isSellerRoleName(normalizedRole)

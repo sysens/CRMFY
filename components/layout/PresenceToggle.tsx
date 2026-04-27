@@ -48,12 +48,21 @@ function formatMinutes(minutes: number): string {
 export function PresenceToggle() {
   const [presence, setPresence] = useState<PresenceData | null>(null)
   const [loading, setLoading] = useState(false)
+  const [pollingEnabled, setPollingEnabled] = useState(true)
   const [lastFetchedAt, setLastFetchedAt] = useState<number>(Date.now())
   const [now, setNow] = useState<number>(Date.now())
 
   const fetchPresence = useCallback(async () => {
+    if (!pollingEnabled) return
+
     try {
-      const res = await fetch('/api/presence')
+      const res = await fetch('/api/presence', { credentials: 'include' })
+      if (res.status === 401) {
+        setPresence(null)
+        setPollingEnabled(false)
+        return
+      }
+
       if (res.ok) {
         const data = await res.json()
         setPresence(data)
@@ -62,14 +71,16 @@ export function PresenceToggle() {
     } catch {
       // Ignore
     }
-  }, [])
+  }, [pollingEnabled])
 
   useEffect(() => {
+    if (!pollingEnabled) return
+
     fetchPresence()
     // Poll every 60 seconds
     const interval = setInterval(fetchPresence, 60000)
     return () => clearInterval(interval)
-  }, [fetchPresence])
+  }, [fetchPresence, pollingEnabled])
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 30000)
@@ -84,10 +95,17 @@ export function PresenceToggle() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       })
+      if (res.status === 401) {
+        setPresence(null)
+        setPollingEnabled(false)
+        return
+      }
+
       if (res.ok) {
         const data = await res.json()
         setPresence(data)
         setLastFetchedAt(Date.now())
+        setPollingEnabled(true)
       }
     } catch {
       // Ignore

@@ -13,6 +13,7 @@ export interface WebhookDeliveryPayload {
   subscriptionId: string
   url: string
   secret?: string
+  headers?: Record<string, string>
   event: {
     name: string
     workspaceId: string
@@ -26,6 +27,15 @@ export interface WebhookDeliveryPayload {
 }
 
 const webhookQueue = createQueue(WEBHOOK_DELIVERY_QUEUE)
+const RESERVED_WEBHOOK_HEADERS = new Set([
+  "content-type",
+  "x-webhook-signature",
+  "x-webhook-event",
+  "x-webhook-timestamp",
+  "x-webhook-id",
+  "x-webhook-delivery",
+])
+const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
 export function signPayload(payload: string, secret: string): string {
   return crypto.createHmac("sha256", secret).update(payload).digest("hex")
@@ -96,9 +106,11 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
       return { success: false, error: "Blocked webhook host" }
     }
 
+    const extraHeaders = toSafeWebhookHeaders(delivery.headers)
     const response = await fetch(delivery.url, {
       method: "POST",
       headers: {
+        ...extraHeaders,
         "Content-Type": "application/json",
         "X-Webhook-Signature": signature,
         "X-Webhook-Event": delivery.event.name,
@@ -122,6 +134,27 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
     logger.warn({ err }, "[webhooks] delivery error")
     return { success: false, error: message }
   }
+}
+
+function toSafeWebhookHeaders(headers?: Record<string, string>): Record<string, string> {
+  if (!headers) return {}
+
+  const safeHeaders: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    const normalizedName = name.trim().toLowerCase()
+    if (!normalizedName || RESERVED_WEBHOOK_HEADERS.has(normalizedName)) {
+      continue
+    }
+
+    if (!HTTP_HEADER_NAME_PATTERN.test(name)) {
+      logger.warn({ headerName: name }, "[webhooks] skipped invalid custom header name")
+      continue
+    }
+
+    safeHeaders[name] = value
+  }
+
+  return safeHeaders
 }
 
 async function isBlockedWebhookHost(hostname: string): Promise<boolean> {

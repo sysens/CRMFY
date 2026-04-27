@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Building2, Layers, Plus } from "lucide-react"
 import { toast } from "sonner"
 
@@ -70,7 +70,7 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
   })
   const [saving, setSaving] = useState(false)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
     try {
       const response = await fetch("/api/org-structure", { credentials: "include", cache: "no-store" })
@@ -81,11 +81,11 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
     } finally {
       setLoading(false)
     }
-  }
+  }, [viewCopy.title])
 
   useEffect(() => {
     void load()
-  }, [])
+  }, [load])
 
   const openCreate = () => {
     setEditing(null)

@@ -1,0 +1,137 @@
+import { inspect } from 'node:util'
+
+export type AlertArg = string | number | boolean | null | Error | object
+
+interface TelegramAlertConfig {
+  botToken: string
+  chatIds: string[]
+  minIntervalMs: number
+  maxPerMinute: number
+}
+
+const DEFAULT_MIN_INTERVAL_MS = 5 * 60 * 1000
+const DEFAULT_MAX_PER_MINUTE = 10
+const TELEGRAM_API_BASE = 'https://api.telegram.org'
+const SENSITIVE_TEXT_PATTERNS = [
+  /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g,
+  /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi,
+  /\b(token|secret|password|api[_-]?key)=([^&\s]+)/gi,
+]
+
+const lastSentBySignature = new Map<string, number>()
+const sentTimestamps: number[] = []
+
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function readAlertConfig(): TelegramAlertConfig | null {
+  if (process.env.NODE_ENV === 'test') return null
+
+  const enabled = process.env.TELEGRAM_ERROR_ALERT_ENABLED?.trim().toLowerCase()
+  if (enabled === 'false' || enabled === '0' || enabled === 'off') return null
+
+  const botToken =
+    process.env.TELEGRAM_ERROR_ALERT_BOT_TOKEN?.trim() ||
+    process.env.ERROR_ALERT_TELEGRAM_BOT_TOKEN?.trim() ||
+    ''
+  const rawChatIds =
+    process.env.TELEGRAM_ERROR_ALERT_CHAT_IDS?.trim() ||
+    process.env.ERROR_ALERT_TELEGRAM_CHAT_IDS?.trim() ||
+    ''
+  const chatIds = rawChatIds
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+
+  if (!botToken || chatIds.length === 0) return null
+
+  return {
+    botToken,
+    chatIds,
+    minIntervalMs: readPositiveIntegerEnv('TELEGRAM_ERROR_ALERT_MIN_INTERVAL_MS', DEFAULT_MIN_INTERVAL_MS),
+    maxPerMinute: readPositiveIntegerEnv('TELEGRAM_ERROR_ALERT_MAX_PER_MINUTE', DEFAULT_MAX_PER_MINUTE),
+  }
+}
+
+export function notifyTelegramServiceErrorAlert(message: string, args: readonly AlertArg[]): void {
+  const config = readAlertConfig()
+  if (!config) return
+  if (!shouldSend(message, config)) return
+
+  const text = formatTelegramMessage(message, args)
+  for (const chatId of config.chatIds) {
+    void sendTelegramMessage(config.botToken, chatId, text)
+  }
+}
+
+function shouldSend(message: string, config: TelegramAlertConfig): boolean {
+  const now = Date.now()
+  const signature = message
+  const lastSentAt = lastSentBySignature.get(signature) ?? 0
+  if (now - lastSentAt < config.minIntervalMs) return false
+
+  while (sentTimestamps.length > 0 && now - (sentTimestamps[0] ?? 0) > 60_000) {
+    sentTimestamps.shift()
+  }
+  if (sentTimestamps.length >= config.maxPerMinute) return false
+
+  lastSentBySignature.set(signature, now)
+  sentTimestamps.push(now)
+  return true
+}
+
+function formatTelegramMessage(message: string, args: readonly AlertArg[]): string {
+  const context = args
+    .map((value) => sanitizeText(inspect(value, { depth: 5, colors: false, breakLength: Infinity })))
+    .join(' ')
+  return truncate(
+    [
+      '[CRMFY ERROR]',
+      `Vaqt: ${new Date().toISOString()}`,
+      `Env: ${process.env.NODE_ENV || 'unknown'}`,
+      `Service: ${process.env.SERVICE_NAME || 'crm-telegram'}`,
+      'Level: error',
+      `Sabab: ${sanitizeText(message)}`,
+      '',
+      'Log:',
+      context || '-',
+    ].join('\n'),
+    3900
+  )
+}
+
+async function sendTelegramMessage(botToken: string, chatId: string, text: string): Promise<void> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 6_000)
+
+  try {
+    await fetch(`${TELEGRAM_API_BASE}/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+      }),
+      signal: controller.signal,
+    })
+  } catch {
+    // Error alerting must not crash telegram-service or recurse into logging.
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function sanitizeText(value: string): string {
+  return SENSITIVE_TEXT_PATTERNS.reduce((text, pattern) => text.replace(pattern, '$1[REDACTED]'), value)
+}
+
+function truncate(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value
+  return `${value.slice(0, maxLength)}\n...truncated`
+}
