@@ -54,7 +54,9 @@ async function callTelegramApi<T>(
   body: Record<string, string | number | boolean | string[] | TelegramInlineKeyboardMarkup | undefined>
 ): Promise<T> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 60_000)
+  const pollTimeoutSeconds = typeof body.timeout === "number" ? body.timeout : 0
+  const requestTimeoutMs = Math.max(60_000, (pollTimeoutSeconds + 15) * 1000)
+  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs)
 
   try {
     const response = await fetch(`${TELEGRAM_API_BASE}/bot${config.botToken}/${method}`, {

@@ -13,7 +13,7 @@ import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import { getTelegramClientOptions } from '../utils/client-options'
-import { logTelegramUpdateLoopTimeout } from '../utils/log-throttle'
+import { logTelegramClientUpdateError } from '../utils/log-throttle'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -166,11 +166,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
     client._errorHandler = async (err: Error) => {
-      if (err?.message === 'TIMEOUT') {
-        logTelegramUpdateLoopTimeout(channelAccountId)
-      } else {
-        logger.error(`Telegram client update error for ${channelAccountId}:`, err)
-      }
+      logTelegramClientUpdateError(channelAccountId, err)
     }
 
     await client.connect()

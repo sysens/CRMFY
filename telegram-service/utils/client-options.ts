@@ -17,7 +17,15 @@ function parseConnectionRetries(rawValue: string | undefined): number {
 }
 
 export function isTelegramWssEnabled(): boolean {
-  return process.env.TELEGRAM_USE_WSS === 'true'
+  const rawValue = process.env.TELEGRAM_USE_WSS?.trim().toLowerCase()
+
+  if (rawValue) {
+    return rawValue === 'true' || rawValue === '1' || rawValue === 'yes' || rawValue === 'on'
+  }
+
+  // Production providers are much more likely to allow stable HTTPS/WSS traffic
+  // than raw Telegram TCP on port 80.
+  return process.env.NODE_ENV === 'production'
 }
 
 function parseGramJsLogLevel(rawValue: string | undefined): LogLevel {

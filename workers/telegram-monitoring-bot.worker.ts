@@ -253,6 +253,15 @@ async function pollingLoop(config: TelegramMonitoringBotConfig): Promise<void> {
         await processUpdate(config, update)
       }
     } catch (error) {
+      if (
+        (error instanceof DOMException && error.name === "AbortError") ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
+        logger.debug("[monitoring-bot] polling request aborted; retrying")
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        continue
+      }
+
       logger.warn({ err: error }, "[monitoring-bot] polling failed")
       await new Promise((resolve) => setTimeout(resolve, 5000))
     }
