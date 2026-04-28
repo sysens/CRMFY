@@ -3,12 +3,13 @@ import { randomUUID } from "crypto"
 import type { AuthenticatedContext } from "@/lib/server/api-handler"
 import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
+import { emitEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { enqueueOutboundMessage, processOutboundMessage } from "@/lib/server/outbound"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import * as repository from "@/lib/server/services/conversation.repository"
-import { Provider } from "@/lib/shared/prisma-enums"
+import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.telegram,
@@ -141,7 +142,8 @@ export class ConversationMessageService {
       slaStatus: "ok",
       slaBreachAt: null,
     }
-    if (!conversation.firstResponseAt) {
+    const isFirstResponse = !conversation.firstResponseAt
+    if (isFirstResponse) {
       updateData.firstResponseAt = latestCreatedMessage.createdAt
     }
 
@@ -172,6 +174,22 @@ export class ConversationMessageService {
         unreadCount: 0,
       },
     })
+
+    if (isFirstResponse) {
+      await emitEvent({
+        name: "chat.accepted",
+        workspaceId: auth.workspace.id,
+        entityType: TimelineEntityType.conversation,
+        entityId: id,
+        payload: {
+          conversationId: id,
+          messageId: latestCreatedMessage.id,
+          assignedUserId: conversation.assignedUserId ?? auth.user.id,
+          dealId: conversation.dealId,
+          leadId: conversation.leadId,
+        },
+      })
+    }
 
     for (const createdMessage of createdMessages) {
       await enqueueOutboundMessage({

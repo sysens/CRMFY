@@ -131,7 +131,7 @@ function SidebarNav({
   compact: boolean
 }) {
   return (
-    <ScrollArea className="h-full">
+    <ScrollArea className="h-full [&_[data-slot=scroll-area-scrollbar]]:hidden">
       <nav className={cn('flex flex-col gap-1', compact ? 'items-center' : 'pr-1')}>
         {items.map((item) => {
           const isActive = item.id === currentView

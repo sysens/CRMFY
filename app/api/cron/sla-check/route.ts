@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/server/logger"
 import { prisma } from "@/lib/server/db"
+import { emitEvent } from "@/lib/server/events"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 interface BreachedConversationRow {
   id: string
   workspaceId: string
   externalChatId: string
   assignedUserId: string | null
+  dealId: string | null
+  leadId: string | null
+  slaBreachAt: Date | null
 }
 
 export async function GET(req: NextRequest) {
@@ -29,6 +34,9 @@ export async function GET(req: NextRequest) {
         workspaceId: true,
         externalChatId: true,
         assignedUserId: true,
+        dealId: true,
+        leadId: true,
+        slaBreachAt: true,
       }
     })) as BreachedConversationRow[]
 
@@ -68,6 +76,21 @@ export async function GET(req: NextRequest) {
           conversationId: conversation.id,
           externalChatId: conversation.externalChatId
         }
+      })
+
+      await emitEvent({
+        name: "chat.accept_timeout",
+        workspaceId: conversation.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          externalChatId: conversation.externalChatId,
+          assignedUserId: conversation.assignedUserId,
+          dealId: conversation.dealId,
+          leadId: conversation.leadId,
+          slaBreachAt: conversation.slaBreachAt?.toISOString() ?? null,
+        },
       })
     }
 

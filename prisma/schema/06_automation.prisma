@@ -91,6 +91,120 @@ model AutomationRunStep {
   @@index([workspaceId, status])
 }
 
+model InternalFeedPost {
+  id            String                      @id @default(cuid())
+  workspaceId   String
+  dealId        String?
+  contactId     String?
+  leadId        String?
+  entityType    String?
+  entityId      String?
+  authorUserId  String?
+  title         String
+  body          String
+  importance    String                      @default("notification")
+  source        String                      @default("automation")
+  metadataJson  Json?
+  createdAt     DateTime                    @default(now())
+
+  workspace     Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  author        User?                       @relation("InternalFeedPostAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+  deal          Deal?                       @relation("DealInternalFeedPosts", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: SetNull)
+  contact       Contact?                    @relation("ContactInternalFeedPosts", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: SetNull)
+  lead          Lead?                       @relation("LeadInternalFeedPosts", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: SetNull)
+  recipients    InternalFeedPostRecipient[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([authorUserId])
+}
+
+model InternalFeedPostRecipient {
+  id          String           @id @default(cuid())
+  workspaceId String
+  postId      String
+  userId      String
+  isRead      Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  post        InternalFeedPost @relation(fields: [workspaceId, postId], references: [workspaceId, id], onDelete: Cascade)
+  user        User             @relation("InternalFeedPostRecipientUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, postId, userId])
+  @@index([workspaceId, userId])
+  @@index([workspaceId, postId])
+}
+
+model InternalChat {
+  id              String                @id @default(cuid())
+  workspaceId     String
+  dealId          String?
+  contactId       String?
+  leadId          String?
+  entityType      String?
+  entityId        String?
+  title           String
+  kind            String                @default("group")
+  createdByUserId String?
+  source          String                @default("automation")
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  workspace       Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator         User?                 @relation("InternalChatCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  deal            Deal?                 @relation("DealInternalChats", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: SetNull)
+  contact         Contact?              @relation("ContactInternalChats", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: SetNull)
+  lead            Lead?                 @relation("LeadInternalChats", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: SetNull)
+  members         InternalChatMember[]
+  messages        InternalChatMessage[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([createdByUserId])
+}
+
+model InternalChatMember {
+  id          String       @id @default(cuid())
+  workspaceId String
+  chatId      String
+  userId      String
+  role        String       @default("member")
+  createdAt   DateTime     @default(now())
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chat        InternalChat @relation(fields: [workspaceId, chatId], references: [workspaceId, id], onDelete: Cascade)
+  user        User         @relation("InternalChatMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, chatId, userId])
+  @@index([workspaceId, userId])
+  @@index([workspaceId, chatId])
+}
+
+model InternalChatMessage {
+  id            String       @id @default(cuid())
+  workspaceId   String
+  chatId        String
+  senderUserId  String?
+  body          String
+  source        String       @default("automation")
+  metadataJson  Json?
+  createdAt     DateTime     @default(now())
+
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chat          InternalChat @relation(fields: [workspaceId, chatId], references: [workspaceId, id], onDelete: Cascade)
+  sender        User?        @relation("InternalChatMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, chatId, createdAt])
+  @@index([workspaceId, senderUserId])
+}
+
 model Webform {
   id          String              @id @default(cuid())
   workspaceId String

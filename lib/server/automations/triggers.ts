@@ -9,13 +9,19 @@ import {
   leadCreatedTriggerSchema,
   messageReceivedTriggerSchema,
   firstMessageReceivedTriggerSchema,
+  customerMessageKeywordTriggerSchema,
   callTriggerSchema,
+  feedbackFormSubmittedTriggerSchema,
+  chatAcceptedTriggerSchema,
+  chatAcceptTimeoutTriggerSchema,
+  emailActivityTriggerSchema,
   timeBasedTriggerSchema,
   triggerConfigSchemas,
 } from "./schemas"
 import type {
   StageEntryContext,
   LeadCreatedContext,
+  DealEventContext,
   MessageReceivedContext,
   TimeBasedContext,
   TimeBasedAutomationJob,
@@ -27,6 +33,13 @@ import type { AutomationRuleRecord } from "./types"
 import { emitEvent, recordTimelineEvent } from "../events"
 
 const TIMELINE_ENTITY_DEAL = "deal"
+const CONVERSATION_EMAIL_TRIGGERS = {
+  "email.opened": "email_opened",
+  "email.link_clicked": "email_link_clicked",
+  "email.inbound": "incoming_email",
+  "email.outbound_sent": "outgoing_email_sent",
+} as const
+
 const toSharedJsonValue = (value: unknown): JsonValue => value as JsonValue
 const toAutomationRuleRecord = (rule: {
   id: string
@@ -67,6 +80,32 @@ function extractStageIdFromPayload(payload?: Record<string, unknown>): string | 
   return null
 }
 
+function extractConversationIdFromEvent(event: AppEvent): string | null {
+  const payloadConversationId =
+    event.payload && "conversationId" in event.payload ? event.payload.conversationId : null
+  if (typeof payloadConversationId === "string" && payloadConversationId.length > 0) {
+    return payloadConversationId
+  }
+
+  return event.entityType === "conversation" && event.entityId ? event.entityId : null
+}
+
+function extractDealIdFromEvent(event: AppEvent): string | null {
+  const payloadDealId = event.payload && "dealId" in event.payload ? event.payload.dealId : null
+  if (typeof payloadDealId === "string" && payloadDealId.length > 0) return payloadDealId
+  return event.entityType === TIMELINE_ENTITY_DEAL && event.entityId ? event.entityId : null
+}
+
+function extractMessageTextFromPayload(payload?: Record<string, unknown>): string {
+  if (!payload) return ""
+  const candidateKeys = ["text", "messageText", "preview", "body", "content"]
+  for (const key of candidateKeys) {
+    const value = payload[key]
+    if (typeof value === "string" && value.length > 0) return value
+  }
+  return ""
+}
+
 export async function handleAutomationsForEvent(event: AppEvent) {
   if (event.name === "deal.stage_changed") {
     const toStageId = extractStageIdFromPayload(event.payload)
@@ -85,15 +124,65 @@ export async function handleAutomationsForEvent(event: AppEvent) {
   }
 
   if (event.name === "message.received") {
-    const conversationId = typeof event.payload?.conversationId === "string" ? event.payload.conversationId : null
+    const conversationId = extractConversationIdFromEvent(event)
     if (!conversationId) return
     await runMessageReceivedAutomations({ workspaceId: event.workspaceId, conversationId, event })
+    if (typeof event.payload?.channel === "string" && event.payload.channel.toLowerCase() === "email") {
+      await runEmailConversationAutomations({
+        workspaceId: event.workspaceId,
+        conversationId,
+        event,
+        triggerType: "incoming_email",
+      })
+    }
   }
 
   if (event.name === "call.inbound" || event.name === "call.outbound" || event.name === "call.missed") {
-    const conversationId = typeof event.payload?.conversationId === "string" ? event.payload.conversationId : null
+    const conversationId = extractConversationIdFromEvent(event)
     if (!conversationId) return
     await runCallAutomations({ workspaceId: event.workspaceId, conversationId, event })
+  }
+
+  if (event.name === "feedback_form.submitted") {
+    const dealId = extractDealIdFromEvent(event)
+    if (!dealId) return
+    await runDealEventAutomations({
+      workspaceId: event.workspaceId,
+      dealId,
+      event,
+      triggerType: "feedback_form_submitted",
+      schema: feedbackFormSubmittedTriggerSchema,
+    })
+  }
+
+  if (event.name === "chat.accepted" || event.name === "chat.accept_timeout") {
+    const conversationId = extractConversationIdFromEvent(event)
+    if (!conversationId) return
+    await runChatAutomations({
+      workspaceId: event.workspaceId,
+      conversationId,
+      event,
+      triggerType: event.name === "chat.accepted" ? "chat_accepted" : "chat_accept_timeout",
+    })
+  }
+
+  if (event.name in CONVERSATION_EMAIL_TRIGGERS) {
+    const triggerType = CONVERSATION_EMAIL_TRIGGERS[event.name as keyof typeof CONVERSATION_EMAIL_TRIGGERS]
+    const conversationId = extractConversationIdFromEvent(event)
+    if (conversationId) {
+      await runEmailConversationAutomations({ workspaceId: event.workspaceId, conversationId, event, triggerType })
+      return
+    }
+
+    const dealId = extractDealIdFromEvent(event)
+    if (!dealId) return
+    await runDealEventAutomations({
+      workspaceId: event.workspaceId,
+      dealId,
+      event,
+      triggerType,
+      schema: emailActivityTriggerSchema,
+    })
   }
 }
 
@@ -241,6 +330,84 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
   }
 }
 
+async function runDealEventAutomations(input: {
+  workspaceId: string
+  dealId: string
+  event: AppEvent
+  triggerType: TriggerType
+  schema: typeof feedbackFormSubmittedTriggerSchema | typeof emailActivityTriggerSchema
+}) {
+  const deal = await prisma.deal.findFirst({ where: { id: input.dealId, workspaceId: input.workspaceId } })
+  if (!deal) return
+
+  const rules = await prisma.automationRule.findMany({
+    where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
+    include: { actions: { orderBy: { order: "asc" } } },
+  })
+
+  const ctx: DealEventContext = {
+    workspaceId: input.workspaceId,
+    dealId: input.dealId,
+    event: input.event,
+  }
+
+  for (const rule of rules) {
+    const parsedTrigger = input.schema.safeParse(rule.triggerConfigJson)
+    if (!parsedTrigger.success) continue
+    if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
+    if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
+    if (parsedTrigger.data.assignedUserId && parsedTrigger.data.assignedUserId !== deal.ownerId) continue
+
+    const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
+
+    await executeRuleOrTrigger(typedRule, actions, {
+      ctx,
+      rule: typedRule,
+      deal: buildDealContext(deal),
+    })
+  }
+}
+
+function keywordMatches(input: {
+  keywords: string[]
+  matchMode: "any" | "all"
+  caseSensitive: boolean
+  text: string
+}): boolean {
+  if (input.keywords.length === 0) return false
+  const haystack = input.caseSensitive ? input.text : input.text.toLowerCase()
+  const needles = input.caseSensitive ? input.keywords : input.keywords.map((keyword) => keyword.toLowerCase())
+  return input.matchMode === "all"
+    ? needles.every((keyword) => haystack.includes(keyword))
+    : needles.some((keyword) => haystack.includes(keyword))
+}
+
+async function resolveMessageText(ctx: MessageReceivedContext): Promise<string> {
+  const payloadText = extractMessageTextFromPayload(ctx.event.payload)
+  if (payloadText.length > 0) return payloadText
+
+  const messageId = typeof ctx.event.payload?.messageId === "string" ? ctx.event.payload.messageId : null
+  if (messageId) {
+    const message = await prisma.message.findFirst({
+      where: { id: messageId, workspaceId: ctx.workspaceId, conversationId: ctx.conversationId },
+      select: { text: true },
+    })
+    if (message?.text) return message.text
+  }
+
+  const latestInbound = await prisma.message.findFirst({
+    where: { workspaceId: ctx.workspaceId, conversationId: ctx.conversationId, direction: "in" },
+    orderBy: { createdAt: "desc" },
+    select: { text: true },
+  })
+
+  return latestInbound?.text ?? ""
+}
+
 async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: ctx.conversationId, workspaceId: ctx.workspaceId },
@@ -252,15 +419,20 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     where: {
       workspaceId: ctx.workspaceId,
       enabled: true,
-      triggerType: { in: ["message_received", "first_message_received"] },
+      triggerType: { in: ["message_received", "first_message_received", "customer_message_keyword"] },
     },
     include: { actions: { orderBy: { order: "asc" } } },
   })
 
+  const messageText = await resolveMessageText(ctx)
+
   for (const rule of rules) {
-    const parsedTrigger = rule.triggerType === "first_message_received"
-      ? firstMessageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
-      : messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
+    const parsedTrigger =
+      rule.triggerType === "first_message_received"
+        ? firstMessageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
+        : rule.triggerType === "customer_message_keyword"
+          ? customerMessageKeywordTriggerSchema.safeParse(rule.triggerConfigJson)
+          : messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== ctx.conversationId) continue
     if (rule.triggerType === "first_message_received") {
@@ -268,6 +440,10 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
         where: { workspaceId: ctx.workspaceId, conversationId: ctx.conversationId, direction: "in" },
       })
       if (messageCount > 1) continue
+    }
+    if (rule.triggerType === "customer_message_keyword") {
+      const keywordConfig = customerMessageKeywordTriggerSchema.parse(parsedTrigger.data)
+      if (!keywordMatches({ ...keywordConfig, text: messageText })) continue
     }
     const typedRule = toAutomationRuleRecord(rule)
     const actions = rule.actions.map((action) => ({
@@ -278,6 +454,86 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     const deal = conversation.deal
     await executeRuleOrTrigger(typedRule, actions, {
       ctx,
+      rule: typedRule,
+      deal: buildDealContext(deal),
+    })
+  }
+}
+
+async function runChatAutomations(input: {
+  workspaceId: string
+  conversationId: string
+  event: AppEvent
+  triggerType: "chat_accepted" | "chat_accept_timeout"
+}) {
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: input.conversationId, workspaceId: input.workspaceId },
+    include: { deal: true },
+  })
+  if (!conversation || !conversation.dealId || !conversation.deal) return
+
+  const rules = await prisma.automationRule.findMany({
+    where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
+    include: { actions: { orderBy: { order: "asc" } } },
+  })
+
+  for (const rule of rules) {
+    const parsedTrigger =
+      input.triggerType === "chat_accepted"
+        ? chatAcceptedTriggerSchema.safeParse(rule.triggerConfigJson)
+        : chatAcceptTimeoutTriggerSchema.safeParse(rule.triggerConfigJson)
+    if (!parsedTrigger.success) continue
+    if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== input.conversationId) continue
+    if (parsedTrigger.data.assignedUserId && parsedTrigger.data.assignedUserId !== conversation.assignedUserId) continue
+
+    const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
+
+    await executeRuleOrTrigger(typedRule, actions, {
+      ctx: { workspaceId: input.workspaceId, conversationId: input.conversationId, event: input.event },
+      rule: typedRule,
+      deal: buildDealContext(conversation.deal),
+    })
+  }
+}
+
+async function runEmailConversationAutomations(input: {
+  workspaceId: string
+  conversationId: string
+  event: AppEvent
+  triggerType: TriggerType
+}) {
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: input.conversationId, workspaceId: input.workspaceId },
+    include: { deal: true },
+  })
+  if (!conversation || !conversation.dealId || !conversation.deal) return
+
+  const rules = await prisma.automationRule.findMany({
+    where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
+    include: { actions: { orderBy: { order: "asc" } } },
+  })
+
+  const deal = conversation.deal
+  for (const rule of rules) {
+    const parsedTrigger = emailActivityTriggerSchema.safeParse(rule.triggerConfigJson)
+    if (!parsedTrigger.success) continue
+    if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
+    if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
+    if (parsedTrigger.data.assignedUserId && parsedTrigger.data.assignedUserId !== deal.ownerId) continue
+    if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== input.conversationId) continue
+
+    const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
+
+    await executeRuleOrTrigger(typedRule, actions, {
+      ctx: { workspaceId: input.workspaceId, conversationId: input.conversationId, event: input.event },
       rule: typedRule,
       deal: buildDealContext(deal),
     })

@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+import {
+  processSipWebhookEvent,
+  verifySipWebhookSecret,
+} from "@/lib/server/telephony/sip.service"
+
+const webhookSchema = z.object({
+  accountId: z.string().min(1),
+  eventId: z.string().min(1).max(200),
+  type: z.enum(["call.inbound", "call.outbound", "call.missed", "call.answered", "call.completed"]),
+  externalCallId: z.string().min(1).max(200),
+  phoneNumber: z.string().min(1).max(64),
+  dealId: z.string().min(1).optional(),
+  conversationId: z.string().min(1).optional(),
+  durationSeconds: z.number().int().nonnegative().optional(),
+  occurredAt: z.string().datetime().optional(),
+})
+
+function getBearerSecret(req: NextRequest): string | null {
+  const authorization = req.headers.get("authorization")
+  if (authorization?.toLowerCase().startsWith("bearer ")) {
+    return authorization.slice(7).trim()
+  }
+  return req.headers.get("x-crmfy-telephony-secret")
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => ({}))
+  const parsed = webhookSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+  }
+
+  const verification = await verifySipWebhookSecret({
+    accountId: parsed.data.accountId,
+    providedSecret: getBearerSecret(req),
+  })
+  if (!verification.valid) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
+  const result = await processSipWebhookEvent({
+    account: verification.account,
+    payload: parsed.data,
+  })
+
+  return NextResponse.json({ success: true, ...result })
+}

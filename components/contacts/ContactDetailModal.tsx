@@ -41,6 +41,7 @@ import { Notes } from '@/components/Notes';
 import { cn } from '@/lib/utils';
 import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
+import { SipCallButton } from '@/components/telephony/SipCallButton';
 
 interface ContactDetailModalProps {
   contact: Contact;
@@ -230,9 +231,7 @@ export function ContactDetailModal({
                       <Phone size={18} className="text-muted-foreground mt-0.5" />
                       <div>
                         <p className="text-xs text-muted-foreground">Telefon</p>
-                        <a href={`tel:${contact.phone}`} className="text-primary hover:underline">
-                          {contact.phone}
-                        </a>
+                        <p className="text-sm text-foreground">{contact.phone}</p>
                       </div>
                     </div>
                   ) : null}
@@ -342,12 +341,9 @@ export function ContactDetailModal({
                             </Button>
                           ) : null}
                           {contact.phone ? (
-                            <Button variant="outline" size="sm" className="rounded-xl gap-2" asChild>
-                              <a href={`tel:${contact.phone}`}>
-                                <Phone size={14} />
-                                Qo&apos;ng&apos;iroq
-                              </a>
-                            </Button>
+                            <SipCallButton contactId={contact.id} phone={contact.phone} className="rounded-xl">
+                              SIP orqali qo&apos;ng&apos;iroq
+                            </SipCallButton>
                           ) : null}
                         </div>
                       </div>

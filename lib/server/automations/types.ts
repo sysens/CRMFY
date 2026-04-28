@@ -26,6 +26,12 @@ export interface LeadCreatedContext {
   event: AppEvent
 }
 
+export interface DealEventContext {
+  workspaceId: string
+  dealId: string
+  event: AppEvent
+}
+
 export interface MessageReceivedContext {
   workspaceId: string
   conversationId: string
@@ -49,6 +55,7 @@ export interface DelayedResumeContext {
 export type AutomationContext =
   | { ctx: StageEntryContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: LeadCreatedContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: DealEventContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: MessageReceivedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: TimeBasedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: DelayedResumeContext; rule: AutomationRuleRecord; deal: DealContext }

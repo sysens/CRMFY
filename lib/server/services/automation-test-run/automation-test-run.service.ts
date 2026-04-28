@@ -8,7 +8,7 @@ import type { AutomationDryRunInput, AutomationRunListFilters } from "./automati
 
 const TRIGGER_STAGE_MOVE_ACTION = "trigger_stage_move"
 
-function toJsonObject(value: Record<string, string | number | boolean | null>): JsonObject {
+function toJsonObject(value: JsonObject): JsonObject {
   return value
 }
 
@@ -45,12 +45,30 @@ function summarizeAction(actionType: string): string {
       return "Xodimga notification yuborilardi"
     case "send_message":
       return "Chat kanaliga xabar navbatga qo‘yilardi"
+    case "send_whatsapp_message":
+      return "WhatsApp xabari navbatga qo‘yilardi"
+    case "make_call":
+      return "Qo‘ng‘iroq vazifasi yaratilardi"
     case "send_webhook":
       return "Webhook navbatga qo‘yilardi"
     case "wait_delay":
       return "Robot keyingi actionlarni kechiktirib davom ettirardi"
     case "add_timeline_comment":
       return "Timeline izohi qo‘shilardi"
+    case "create_feed_post":
+      return "Ichki feed post va xodim notificationlari yaratilardi"
+    case "create_internal_chat":
+      return "Bitimga bog‘langan ichki guruh chat yaratilardi"
+    case "add_internal_chat_members":
+      return "Ichki guruh chatga xodimlar qo‘shilardi"
+    case "send_internal_chat_message":
+      return "Ichki guruh chatga xabar yuborilardi"
+    case "send_direct_employee_message":
+      return "Xodimga ichki direct xabar yuborilardi"
+    case "send_employee_email":
+      return "Xodimga workspace SMTP orqali email yuborilardi"
+    case "send_employee_sms":
+      return "Xodimga workspace SMS akkaunti orqali SMS yuborilardi"
     default:
       return "Action bajarilardi"
   }
@@ -110,7 +128,15 @@ export class AutomationTestRunService {
         },
         outputJson: {
           dryRun: true,
-          externalDeliverySkipped: ["send_sms", "send_email", "send_webhook", "send_message"].includes(action.type),
+          externalDeliverySkipped: [
+            "send_sms",
+            "send_email",
+            "send_webhook",
+            "send_message",
+            "send_whatsapp_message",
+            "send_employee_email",
+            "send_employee_sms",
+          ].includes(action.type),
           summary: summarizeAction(action.type),
         },
         error: parsed.success ? null : parsed.error.message,

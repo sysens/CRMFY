@@ -9,6 +9,7 @@ export const Provider = {
   sleekflow: "sleekflow",
   email: "email",
   webhook: "webhook",
+  sip: "sip",
 } as const
 
 export type Provider = (typeof Provider)[keyof typeof Provider]

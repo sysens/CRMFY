@@ -53,6 +53,7 @@ enum Provider {
   sleekflow
   email
   webhook
+  sip
 }
 
 enum CustomFieldEntityType {

@@ -1,8 +1,10 @@
 import type { ActionType, AutomationCatalogGroupKey, AutomationRuleKind, TriggerType } from "@/lib/types/automation"
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
 
 export type { AutomationCatalogGroupKey }
 
-export type AutomationConfigRecord = Record<string, string | number | boolean | null>
+export type AutomationConfigRecord = JsonObject
+export type AutomationConfigValue = JsonValue
 
 export interface AutomationStage {
   id: string

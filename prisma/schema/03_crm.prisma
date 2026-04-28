@@ -52,6 +52,8 @@ model Contact {
   notes         Note[]
   tasks         Task[]
   internalMessages InternalMessage[]
+  internalFeedPosts InternalFeedPost[] @relation("ContactInternalFeedPosts")
+  internalChats InternalChat[] @relation("ContactInternalChats")
   applications  Application[]
 
   @@unique([workspaceId, id])
@@ -189,6 +191,8 @@ model Deal {
   tasks         Task[]
   internalMessages InternalMessage[]
   observers        User[]            @relation("DealObservers")
+  internalFeedPosts InternalFeedPost[] @relation("DealInternalFeedPosts")
+  internalChats     InternalChat[] @relation("DealInternalChats")
   applications     Application[]
 
   @@index([workspaceId, deletedAt])
@@ -257,6 +261,8 @@ model Lead {
   conversations Conversation[]
   deals         Deal[]
   internalMessages InternalMessage[]
+  internalFeedPosts InternalFeedPost[] @relation("LeadInternalFeedPosts")
+  internalChats     InternalChat[] @relation("LeadInternalChats")
 
   @@index([workspaceId, deletedAt])
   @@index([ownerId])

@@ -1,13 +1,15 @@
 import { prisma } from "../db"
+import { buildTrackedEmailHtml } from "../email-tracking"
 import { emitEvent, recordTimelineEvent, type AppEvent } from "../events"
 import { enqueueWebhookDelivery } from "../webhooks"
-import { hasResendConfig, sendEmail } from "../email"
+import { sendWorkspaceEmail } from "../workspace-email"
 import { enqueueOutboundMessage } from "../outbound"
 import { broadcastToWorkspace } from "../realtime"
 import { logger } from "../logger"
 import { createQueue } from "../queue"
 import { redis } from "../redis"
 import { recordAuditLog } from "../audit-logger"
+import { originateSipCall } from "../telephony/sip.service"
 import type {
   AutomationContext,
   AutomationRuleRecord,
@@ -27,13 +29,32 @@ import {
   sendEmailActionSchema,
   sendWebhookActionSchema,
   sendMessageActionSchema,
+  sendWhatsappMessageActionSchema,
+  makeCallActionSchema,
   sendAdEventActionSchema,
   sendSmsActionSchema,
   sendNotificationActionSchema,
   addTimelineCommentActionSchema,
+  createFeedPostActionSchema,
+  createInternalChatActionSchema,
+  addInternalChatMembersActionSchema,
+  sendInternalChatMessageActionSchema,
+  sendDirectEmployeeMessageActionSchema,
+  sendEmployeeEmailActionSchema,
+  sendEmployeeSmsActionSchema,
   waitDelayActionSchema,
   actionConfigSchemas,
 } from "./schemas"
+import {
+  addAutomationInternalChatMembers,
+  createAutomationFeedPost,
+  createAutomationInternalChat,
+  resolveAutomationRecipients,
+  sendAutomationInternalChatMessage,
+  sendDirectEmployeeMessage,
+  sendEmployeeEmail,
+  sendEmployeeSms,
+} from "./employee-alerts"
 import type { ActionType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
 import type { z } from "zod"
@@ -176,6 +197,12 @@ export async function runAction(action: AutomationActionRecord, context: Automat
       case "send_message":
         await handleSendMessageAction(parsedAction.data, context)
         break
+      case "send_whatsapp_message":
+        await handleSendWhatsappMessageAction(parsedAction.data, context)
+        break
+      case "make_call":
+        await handleMakeCallAction(parsedAction.data, context)
+        break
       case "send_ad_event":
         await handleSendAdEventAction(parsedAction.data, context)
         break
@@ -187,6 +214,27 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         break
       case "add_timeline_comment":
         await handleAddTimelineCommentAction(parsedAction.data, context)
+        break
+      case "create_feed_post":
+        await handleCreateFeedPostAction(parsedAction.data, context)
+        break
+      case "create_internal_chat":
+        await handleCreateInternalChatAction(parsedAction.data, context)
+        break
+      case "add_internal_chat_members":
+        await handleAddInternalChatMembersAction(parsedAction.data, context)
+        break
+      case "send_internal_chat_message":
+        await handleSendInternalChatMessageAction(parsedAction.data, context)
+        break
+      case "send_direct_employee_message":
+        await handleSendDirectEmployeeMessageAction(parsedAction.data, context)
+        break
+      case "send_employee_email":
+        await handleSendEmployeeEmailAction(parsedAction.data, context)
+        break
+      case "send_employee_sms":
+        await handleSendEmployeeSmsAction(parsedAction.data, context)
         break
       case "wait_delay":
         await handleWaitDelayAction(parsedAction.data, context)
@@ -722,29 +770,20 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
     return
   }
 
-  if (!hasResendConfig()) {
-    await recordTimelineEvent({
-      workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      type: "automation.email_failed",
-      payload: {
-        to: recipient,
-        subject: config.subject,
-        preview: body.slice(0, 120),
-        delivered: false,
-        reason: "Resend not configured",
-        via: "automation",
-      },
-    })
-    return
-  }
+  const trackedHtml = buildTrackedEmailHtml({
+    html: body,
+    workspaceId: ctx.workspaceId,
+    dealId: deal.id,
+    contactId: deal.contactId,
+    recipient,
+  })
 
-  const result = await sendEmail({
+  const result = await sendWorkspaceEmail({
+    workspaceId: ctx.workspaceId,
     to: recipient,
     subject: config.subject || "",
     text: body,
-    html: body,
+    html: trackedHtml,
   })
 
   await recordTimelineEvent({
@@ -757,10 +796,25 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
       subject: config.subject,
       preview: body.slice(0, 120),
       delivered: result.success,
+      accountId: result.success ? result.accountId : result.accountId ?? null,
       reason: result.success ? undefined : result.error,
       via: "automation",
     },
   })
+
+  if (result.success) {
+    await emitEvent({
+      name: "email.outbound_sent",
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      payload: {
+        to: recipient,
+        subject: config.subject ?? null,
+        via: "automation",
+      },
+    })
+  }
 }
 
 async function handleSendWebhookAction(config: z.infer<typeof sendWebhookActionSchema>, { ctx, deal, rule }: AutomationContext) {
@@ -782,40 +836,177 @@ async function handleSendWebhookAction(config: z.infer<typeof sendWebhookActionS
   await enqueueWebhookDelivery(delivery)
 }
 
-async function handleSendMessageAction(config: z.infer<typeof sendMessageActionSchema>, { ctx, deal }: AutomationContext) {
+async function enqueueDealConversationMessage(input: {
+  workspaceId: string
+  deal: DealContext
+  body: string
+  provider?: "telegram" | "whatsapp" | "instagram" | "facebook" | "tiktok"
+  missingTimelineType: string
+  enqueuedTimelineType: string
+}) {
   const conversation = await prisma.conversation.findFirst({
-    where: { dealId: deal.id, workspaceId: ctx.workspaceId },
+    where: {
+      dealId: input.deal.id,
+      workspaceId: input.workspaceId,
+      ...(input.provider
+        ? {
+            channelAccount: {
+              provider: input.provider,
+            },
+          }
+        : {}),
+    },
     orderBy: { lastMessageAt: "desc" },
   })
 
   if (!conversation) {
-    logger.warn({ dealId: deal.id }, "[automation] no conversation found for deal")
+    logger.warn(
+      { dealId: input.deal.id, provider: input.provider },
+      "[automation] no conversation found for deal"
+    )
+    await recordTimelineEvent({
+      workspaceId: input.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: input.deal.id,
+      type: input.missingTimelineType,
+      payload: {
+        provider: input.provider ?? null,
+        reason: "conversation_not_found",
+        via: "automation",
+      },
+    })
     return
   }
 
   const message = await prisma.message.create({
     data: {
-      workspaceId: ctx.workspaceId,
+      workspaceId: input.workspaceId,
       conversationId: conversation.id,
       direction: DIRECTION_OUT,
-      text: renderAutomationTemplate(config.body, deal),
+      text: renderAutomationTemplate(input.body, input.deal),
       status: "pending",
     },
   })
 
   await enqueueOutboundMessage({
-    workspaceId: ctx.workspaceId,
+    workspaceId: input.workspaceId,
     conversationId: conversation.id,
     messageId: message.id,
   })
 
   await recordTimelineEvent({
-    workspaceId: ctx.workspaceId,
+    workspaceId: input.workspaceId,
     entityType: TIMELINE_ENTITY_TYPES.conversation,
     entityId: conversation.id,
-    type: "automation.message_enqueued",
-    payload: { messageId: message.id, via: "automation" },
+    type: input.enqueuedTimelineType,
+    payload: { messageId: message.id, provider: input.provider ?? null, via: "automation" },
   })
+}
+
+async function handleSendMessageAction(
+  config: z.infer<typeof sendMessageActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  await enqueueDealConversationMessage({
+    workspaceId: ctx.workspaceId,
+    deal,
+    body: config.body,
+    provider: config.provider,
+    missingTimelineType: "automation.message_skipped",
+    enqueuedTimelineType: "automation.message_enqueued",
+  })
+}
+
+async function handleSendWhatsappMessageAction(
+  config: z.infer<typeof sendWhatsappMessageActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  await enqueueDealConversationMessage({
+    workspaceId: ctx.workspaceId,
+    deal,
+    body: config.body,
+    provider: "whatsapp",
+    missingTimelineType: "automation.whatsapp_message_skipped",
+    enqueuedTimelineType: "automation.whatsapp_message_enqueued",
+  })
+}
+
+async function handleMakeCallAction(
+  config: z.infer<typeof makeCallActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const originateResult = await originateSipCall({
+    workspaceId: ctx.workspaceId,
+    dealId: deal.id,
+    phone: config.phone,
+  })
+
+  if (originateResult.success) {
+    await recordTimelineEvent({
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      type: "automation.call_started",
+      payload: {
+        accountId: originateResult.accountId,
+        externalCallId: originateResult.externalCallId,
+        provider: originateResult.provider,
+        phone: config.phone ?? null,
+        script: config.script ? renderAutomationTemplate(config.script, deal) : null,
+        via: "automation",
+      },
+    })
+    return
+  }
+
+  const ownerId = config.ownerId ?? deal.ownerId
+  if (!ownerId) {
+    await recordTimelineEvent({
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      type: "automation.call_skipped",
+      payload: {
+        reason: "owner_not_found",
+        phone: config.phone ?? null,
+        via: "automation",
+      },
+    })
+    return
+  }
+
+  const dueInMinutes =
+    typeof config.dueInMinutes === "number" && Number.isFinite(config.dueInMinutes)
+      ? config.dueInMinutes
+      : 0
+  const dueAt = new Date(Date.now() + dueInMinutes * 60_000)
+  const task = await prisma.task.create({
+    data: {
+      workspaceId: ctx.workspaceId,
+      type: TASK_TYPE_CALL,
+      dueAt,
+      contactId: deal.contactId ?? undefined,
+      dealId: deal.id,
+      ownerId,
+      title: "Mijozga qo‘ng‘iroq qilish",
+      description: config.script ? renderAutomationTemplate(config.script, deal) : undefined,
+    },
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.call_task_created",
+      payload: {
+        taskId: task.id,
+        phone: config.phone ?? null,
+        dueAt,
+        providerStatus: originateResult.reason,
+        providerDetail: originateResult.detail ?? null,
+        via: "automation",
+      },
+    })
 }
 
 async function handleSendAdEventAction(config: z.infer<typeof sendAdEventActionSchema>, { ctx, deal }: AutomationContext) {
@@ -873,31 +1064,43 @@ async function handleSendNotificationAction(
   config: z.infer<typeof sendNotificationActionSchema>,
   { ctx, deal }: AutomationContext
 ) {
-  const recipientId = config.recipientId || deal.ownerId
-  if (!recipientId) {
+  const legacyRecipient = config.recipientId
+    ? await prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId: ctx.workspaceId, userId: config.recipientId } },
+        select: { userId: true },
+      })
+    : null
+  const recipientIds = config.recipientId
+    ? legacyRecipient
+      ? [legacyRecipient.userId]
+      : []
+    : (await resolveAutomationRecipients(ctx.workspaceId, deal, config)).map((recipient) => recipient.userId)
+  if (recipientIds.length === 0) {
     logger.warn({ dealId: deal.id }, "[automation] no recipient for notification")
     return
   }
 
-  logger.info({ recipientId, dealId: deal.id }, "[automation] Sending notification")
+  logger.info({ recipientIds, dealId: deal.id }, "[automation] Sending notification")
 
-  await prisma.notification.create({
-    data: {
+  const message = renderAutomationTemplate(config.message, deal)
+  await prisma.notification.createMany({
+    data: recipientIds.map((recipientId) => ({
       workspaceId: ctx.workspaceId,
       userId: recipientId,
       title: config.title,
-      body: renderAutomationTemplate(config.message, deal),
+      body: message,
       type: "AUTOMATION",
       link: `/deals?id=${deal.id}`,
       dedupeKey: `${deal.id}:${config.title}:${recipientId}`,
-    },
+    })),
+    skipDuplicates: true,
   })
 
   broadcastToWorkspace(ctx.workspaceId, {
     type: "notification",
     payload: {
       title: config.title,
-      message: renderAutomationTemplate(config.message, deal),
+      message,
       type: "info",
       link: `/deals?id=${deal.id}`,
     },
@@ -915,6 +1118,184 @@ async function handleAddTimelineCommentAction(
     type: "automation.comment_added",
     payload: {
       comment: renderAutomationTemplate(config.comment, deal),
+      via: "automation",
+    },
+  })
+}
+
+async function handleCreateFeedPostAction(
+  config: z.infer<typeof createFeedPostActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const title = renderAutomationTemplate(config.title, deal)
+  const body = renderAutomationTemplate(config.body, deal)
+  const result = await createAutomationFeedPost({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    title,
+    body,
+    authorUserId: deal.ownerId,
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.feed_post_created",
+    payload: {
+      postId: result.postId,
+      recipientUserIds: result.recipientUserIds,
+      importance: config.importance,
+      via: "automation",
+    },
+  })
+}
+
+async function handleCreateInternalChatAction(
+  config: z.infer<typeof createInternalChatActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await createAutomationInternalChat({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    title: renderAutomationTemplate(config.title, deal),
+    initialMessage: config.initialMessage ? renderAutomationTemplate(config.initialMessage, deal) : null,
+    createdByUserId: deal.ownerId,
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.internal_chat_created",
+    payload: {
+      chatId: result.chatId,
+      messageId: result.messageId ?? null,
+      recipientUserIds: result.recipientUserIds,
+      importance: config.importance,
+      via: "automation",
+    },
+  })
+}
+
+async function handleAddInternalChatMembersAction(
+  config: z.infer<typeof addInternalChatMembersActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await addAutomationInternalChatMembers({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.internal_chat_members_added",
+    payload: {
+      chatId: result.chatId,
+      recipientUserIds: result.recipientUserIds,
+      via: "automation",
+    },
+  })
+}
+
+async function handleSendInternalChatMessageAction(
+  config: z.infer<typeof sendInternalChatMessageActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await sendAutomationInternalChatMessage({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    body: renderAutomationTemplate(config.body, deal),
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.internal_chat_message_sent",
+    payload: {
+      chatId: result.chatId,
+      messageId: result.messageId ?? null,
+      recipientUserIds: result.recipientUserIds,
+      via: "automation",
+    },
+  })
+}
+
+async function handleSendDirectEmployeeMessageAction(
+  config: z.infer<typeof sendDirectEmployeeMessageActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await sendDirectEmployeeMessage({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    body: renderAutomationTemplate(config.body, deal),
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.direct_employee_message_sent",
+    payload: {
+      chatId: result.chatId,
+      messageId: result.messageId ?? null,
+      recipientUserIds: result.recipientUserIds,
+      via: "automation",
+    },
+  })
+}
+
+async function handleSendEmployeeEmailAction(
+  config: z.infer<typeof sendEmployeeEmailActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await sendEmployeeEmail({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    subject: renderAutomationTemplate(config.subject, deal),
+    body: renderAutomationTemplate(config.body, deal),
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.employee_email_sent",
+    payload: {
+      recipientUserIds: result.recipientUserIds,
+      subject: config.subject,
+      via: "automation",
+    },
+  })
+}
+
+async function handleSendEmployeeSmsAction(
+  config: z.infer<typeof sendEmployeeSmsActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const result = await sendEmployeeSms({
+    workspaceId: ctx.workspaceId,
+    deal,
+    config,
+    body: renderAutomationTemplate(config.body, deal),
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.employee_sms_sent",
+    payload: {
+      recipientUserIds: result.recipientUserIds,
       via: "automation",
     },
   })

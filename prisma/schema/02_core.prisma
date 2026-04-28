@@ -80,6 +80,11 @@ model Workspace {
   presenceLogs           PresenceLog[]
   salesScripts           SalesScript[]
   orgUnits               OrgUnit[]
+  internalFeedPosts      InternalFeedPost[]
+  internalFeedPostRecipients InternalFeedPostRecipient[]
+  internalChats          InternalChat[]
+  internalChatMembers    InternalChatMember[]
+  internalChatMessages   InternalChatMessage[]
 
   @@index([id])
 }
@@ -89,6 +94,7 @@ model User {
   email               String               @unique
   passwordHash        String
   name                String?
+  phone               String?
   avatarUrl           String?
   createdAt           DateTime             @default(now())
   isAdmin             Boolean              @default(false)
@@ -124,6 +130,11 @@ model User {
   managedOrgUnits          OrgUnit[]           @relation("OrgUnitManager")
   workflowApprovals        WorkflowApproval[]  @relation("WorkflowApprovalTargetUser")
   workflowFormRequests     WorkflowFormRequest[] @relation("WorkflowFormTargetUser")
+  internalFeedPostsAuthored InternalFeedPost[] @relation("InternalFeedPostAuthor")
+  internalFeedPostRecipients InternalFeedPostRecipient[] @relation("InternalFeedPostRecipientUser")
+  internalChatsCreated       InternalChat[] @relation("InternalChatCreator")
+  internalChatMembers        InternalChatMember[] @relation("InternalChatMemberUser")
+  internalChatMessages       InternalChatMessage[] @relation("InternalChatMessageSender")
 }
 
 model OnboardingToken {

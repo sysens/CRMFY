@@ -14,10 +14,18 @@ export type TriggerType =
   | "lead_created"
   | "message_received"
   | "first_message_received"
+  | "customer_message_keyword"
   | "time_based"
   | "call_inbound"
   | "call_outbound"
   | "call_missed"
+  | "feedback_form_submitted"
+  | "chat_accepted"
+  | "chat_accept_timeout"
+  | "email_opened"
+  | "email_link_clicked"
+  | "incoming_email"
+  | "outgoing_email_sent"
   | "lead_status_changed"
   | "deal_value_changed"
 
@@ -32,19 +40,50 @@ export type ActionType =
   | "send_email"
   | "send_webhook"
   | "send_message"
+  | "send_whatsapp_message"
+  | "make_call"
   | "send_ad_event"
   | "send_sms"
   | "send_notification"
   | "add_timeline_comment"
+  | "create_feed_post"
+  | "create_internal_chat"
+  | "add_internal_chat_members"
+  | "send_internal_chat_message"
+  | "send_direct_employee_message"
+  | "send_employee_email"
+  | "send_employee_sms"
   | "wait_delay"
+
+export type AutomationRecipientType =
+  | "responsible"
+  | "specific_users"
+  | "role"
+  | "org_unit"
+  | "org_manager"
+
+export type AutomationRecipientConfig = {
+  recipientType: AutomationRecipientType
+  recipientUserIds?: string[]
+  roleName?: string
+  orgUnitId?: string
+}
 
 export type TriggerConfig =
   | { stageId: string }
   | { pipelineId?: string | null; stageId?: string | null }
   | { channel?: string | null; conversationId?: string | null }
+  | {
+      keywords: string[]
+      matchMode?: "any" | "all"
+      caseSensitive?: boolean
+      channel?: string | null
+      conversationId?: string | null
+    }
   | { stageId: string; afterMinutes: number }
   | { channel?: string | null; conversationId?: string | null; onlyFirst?: boolean }
   | { pipelineId?: string | null; stageId?: string | null; assignedUserId?: string | null }
+  | { conversationId?: string | null; assignedUserId?: string | null; afterMinutes?: number }
 
 export type ActionConfig =
   | { type?: string; dueInMinutes?: number; ownerId?: string }
@@ -55,9 +94,19 @@ export type ActionConfig =
   | { taskId: string }
   | { to?: string; subject?: string; body: string }
   | { url: string; secret?: string }
+  | { body: string; provider?: "telegram" | "whatsapp" | "instagram" | "facebook" | "tiktok" }
+  | { body: string; templateName?: string; phone?: string }
+  | { phone?: string; script?: string; dueInMinutes?: number; ownerId?: string }
   | { phone: string; body: string }
   | { title: string; message: string; recipientId?: string }
   | { comment: string }
+  | (AutomationRecipientConfig & { title: string; body: string; importance?: "announcement" | "notification" | "message" })
+  | (AutomationRecipientConfig & { title: string; initialMessage?: string; importance?: "announcement" | "notification" | "message" })
+  | (AutomationRecipientConfig & { chatId?: string; chatReference?: "latest_for_deal" | "by_id" })
+  | { chatId?: string; chatReference?: "latest_for_deal" | "by_id"; body: string; senderUserId?: string }
+  | (AutomationRecipientConfig & { body: string; senderUserId?: string })
+  | (AutomationRecipientConfig & { subject: string; body: string })
+  | (AutomationRecipientConfig & { body: string })
   | { delayMinutes: number }
 
 export interface AutomationAction {

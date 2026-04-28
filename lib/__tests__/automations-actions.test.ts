@@ -15,11 +15,11 @@ vi.mock('../server/db', () => ({
     task: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     deal: { update: vi.fn(), findFirst: vi.fn() },
     contact: { findFirst: vi.fn() },
-    workspaceMember: { findUnique: vi.fn() },
+    workspaceMember: { findUnique: vi.fn(), findMany: vi.fn() },
     stage: { findFirst: vi.fn() },
     conversation: { findFirst: vi.fn() },
     message: { create: vi.fn() },
-    notification: { create: vi.fn() },
+    notification: { create: vi.fn(), createMany: vi.fn() },
     automationRule: { findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
   },
@@ -37,6 +37,10 @@ vi.mock('../server/webhooks', () => ({
 vi.mock('../server/email', () => ({
   hasResendConfig: vi.fn(() => false),
   sendEmail: vi.fn(),
+}))
+
+vi.mock('../server/workspace-email', () => ({
+  sendWorkspaceEmail: vi.fn().mockResolvedValue({ success: false, error: 'Workspace email not configured' }),
 }))
 
 vi.mock('../server/outbound', () => ({
@@ -87,6 +91,13 @@ vi.mock('../server/automations/schemas', () => {
     sendAdEventActionSchema: createSchema(),
     sendSmsActionSchema: createSchema(),
     sendNotificationActionSchema: createSchema(),
+    createFeedPostActionSchema: createSchema(),
+    createInternalChatActionSchema: createSchema(),
+    addInternalChatMembersActionSchema: createSchema(),
+    sendInternalChatMessageActionSchema: createSchema(),
+    sendDirectEmployeeMessageActionSchema: createSchema(),
+    sendEmployeeEmailActionSchema: createSchema(),
+    sendEmployeeSmsActionSchema: createSchema(),
     waitDelayActionSchema: createSchema(),
     actionConfigSchemas: {
       create_task: createSchema(),
@@ -101,6 +112,13 @@ vi.mock('../server/automations/schemas', () => {
       send_ad_event: createSchema(),
       send_sms: createSchema(),
       send_notification: createSchema(),
+      create_feed_post: createSchema(),
+      create_internal_chat: createSchema(),
+      add_internal_chat_members: createSchema(),
+      send_internal_chat_message: createSchema(),
+      send_direct_employee_message: createSchema(),
+      send_employee_email: createSchema(),
+      send_employee_sms: createSchema(),
       wait_delay: createSchema(),
     },
   }
@@ -229,6 +247,13 @@ describe('Automations Actions', () => {
       'send_ad_event',
       'send_sms',
       'send_notification',
+      'create_feed_post',
+      'create_internal_chat',
+      'add_internal_chat_members',
+      'send_internal_chat_message',
+      'send_direct_employee_message',
+      'send_employee_email',
+      'send_employee_sms',
       'wait_delay',
     ]
 
@@ -310,6 +335,20 @@ describe('Automations Actions', () => {
       ownerId: 'user-123',
       tags: [],
     })
+    vi.mocked(dbModule.prisma.workspaceMember.findUnique).mockResolvedValue({
+      userId: 'user-123',
+    })
+    vi.mocked(dbModule.prisma.workspaceMember.findMany).mockResolvedValue([
+      {
+        userId: 'user-123',
+        user: {
+          id: 'user-123',
+          name: 'Operator',
+          email: 'operator@example.com',
+          phone: null,
+        },
+      },
+    ])
 
     await processDelayedAutomationJob({
       workspaceId: 'ws-123',
@@ -322,14 +361,16 @@ describe('Automations Actions', () => {
       idempotencyKey: 'rule-123:deal-123:action-delay:stage-123:0',
     })
 
-    expect(vi.mocked(dbModule.prisma.notification.create)).toHaveBeenCalledWith(
+    expect(vi.mocked(dbModule.prisma.notification.createMany)).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({
           workspaceId: 'ws-123',
           userId: 'user-123',
           title: 'Reminder',
           body: 'Operatorga eslatma',
-        }),
+          }),
+        ]),
       })
     )
   })

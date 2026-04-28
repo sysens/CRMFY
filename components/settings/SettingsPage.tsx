@@ -32,6 +32,8 @@ import TelegramSettings from './TelegramSettings'
 import { WhatsAppWebSettings } from './WhatsAppWebSettings'
 import { TikTokSettings } from './TikTokSettings'
 import { HttpsmsSettings } from './HttpsmsSettings'
+import { EmailSmtpSettings } from './EmailSmtpSettings'
+import { SipTelephonySettings } from './SipTelephonySettings'
 import WebformsSettings from './WebformsSettings'
 import WebhookSubscriptionsSettings from './WebhookSubscriptionsSettings'
 import BranchesSettings from './BranchesSettings'
@@ -95,6 +97,8 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
           <FacebookSettings />
           <TikTokSettings />
           <HttpsmsSettings />
+          <EmailSmtpSettings />
+          <SipTelephonySettings />
         </div>
       </section>
     </div>

@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import type { AutomationConfigRecord, AutomationDraft, AutomationStage } from "./types"
+import { EmployeeAlertActionFields, isEmployeeAlertAction } from "./EmployeeAlertActionFields"
+import type { AutomationConfigRecord, AutomationConfigValue, AutomationDraft, AutomationStage } from "./types"
 
 interface AutomationRuleFormProps {
   draft: AutomationDraft
@@ -27,8 +28,21 @@ function readBoolean(config: AutomationConfigRecord, key: string, fallback = fal
   return typeof value === "boolean" ? value : fallback
 }
 
-function updateConfig(config: AutomationConfigRecord, key: string, value: string | number | boolean | null): AutomationConfigRecord {
+function readStringArray(config: AutomationConfigRecord, key: string): string[] {
+  const value = config[key]
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === "string")
+}
+
+function updateConfig(config: AutomationConfigRecord, key: string, value: AutomationConfigValue): AutomationConfigRecord {
   return { ...config, [key]: value }
+}
+
+function parseCommaSeparatedList(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
 }
 
 export function AutomationRuleForm({
@@ -40,8 +54,12 @@ export function AutomationRuleForm({
   stage,
 }: AutomationRuleFormProps) {
   const config = draft.actionConfigJson
-  const setActionConfig = (key: string, value: string | number | boolean | null) => {
+  const triggerConfig = draft.triggerConfigJson
+  const setActionConfig = (key: string, value: AutomationConfigValue) => {
     onDraftChange({ ...draft, actionConfigJson: updateConfig(config, key, value) })
+  }
+  const setTriggerConfig = (key: string, value: AutomationConfigValue) => {
+    onDraftChange({ ...draft, triggerConfigJson: updateConfig(triggerConfig, key, value) })
   }
 
   return (
@@ -77,17 +95,8 @@ export function AutomationRuleForm({
           </Select>
         </div>
 
-        {draft.actionType === "send_notification" ? (
-          <>
-            <div className="space-y-2">
-              <Label>Sarlavha</Label>
-              <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Xabar</Label>
-              <Input value={readString(config, "message")} onChange={(event) => setActionConfig("message", event.target.value)} />
-            </div>
-          </>
+        {isEmployeeAlertAction(draft.actionType) ? (
+          <EmployeeAlertActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
         ) : null}
 
         {draft.actionType === "send_sms" ? (
@@ -135,6 +144,49 @@ export function AutomationRuleForm({
               onChange={(event) => setActionConfig(draft.actionType === "send_message" ? "body" : "comment", event.target.value)}
             />
           </div>
+        ) : null}
+
+        {draft.actionType === "send_whatsapp_message" ? (
+          <>
+            <div className="space-y-2 md:col-span-2">
+              <Label>WhatsApp xabar matni</Label>
+              <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Shablon nomi</Label>
+              <Input
+                value={readString(config, "templateName")}
+                onChange={(event) => setActionConfig("templateName", event.target.value)}
+                placeholder="Ixtiyoriy"
+              />
+            </div>
+          </>
+        ) : null}
+
+        {draft.actionType === "make_call" ? (
+          <>
+            <div className="space-y-2">
+              <Label>Telefon</Label>
+              <Input
+                value={readString(config, "phone")}
+                onChange={(event) => setActionConfig("phone", event.target.value)}
+                placeholder="Ixtiyoriy"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Necha daqiqadan keyin</Label>
+              <Input
+                type="number"
+                min={0}
+                value={readString(config, "dueInMinutes")}
+                onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Qo‘ng‘iroq skripti</Label>
+              <Textarea value={readString(config, "script")} onChange={(event) => setActionConfig("script", event.target.value)} />
+            </div>
+          </>
         ) : null}
 
         {draft.actionType === "create_task" ? (
@@ -188,6 +240,53 @@ export function AutomationRuleForm({
               <span className="text-sm text-muted-foreground">Faqat liniyadagi xodimlar</span>
             </div>
           </>
+        ) : null}
+
+        {draft.triggerType === "customer_message_keyword" ? (
+          <>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Kalit so‘zlar</Label>
+              <Input
+                value={readStringArray(triggerConfig, "keywords").join(", ")}
+                onChange={(event) => setTriggerConfig("keywords", parseCommaSeparatedList(event.target.value))}
+                placeholder="narx, kontrakt, to‘lov"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Moslash tartibi</Label>
+              <Select
+                value={readString(triggerConfig, "matchMode") || "any"}
+                onValueChange={(value) => setTriggerConfig("matchMode", value)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Kamida bittasi</SelectItem>
+                  <SelectItem value="all">Hammasi</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2 pt-7">
+              <Switch
+                checked={readBoolean(triggerConfig, "caseSensitive", false)}
+                onCheckedChange={(checked) => setTriggerConfig("caseSensitive", checked)}
+              />
+              <span className="text-sm text-muted-foreground">Katta-kichik harfni ajratish</span>
+            </div>
+          </>
+        ) : null}
+
+        {draft.triggerType === "chat_accept_timeout" ? (
+          <div className="space-y-2">
+            <Label>Javob kutish vaqti, daqiqa</Label>
+            <Input
+              type="number"
+              min={1}
+              value={readString(triggerConfig, "afterMinutes")}
+              onChange={(event) => setTriggerConfig("afterMinutes", Number.parseInt(event.target.value || "15", 10))}
+            />
+          </div>
         ) : null}
       </div>
 
