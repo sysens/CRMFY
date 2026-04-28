@@ -993,17 +993,68 @@ async function getOrCreateContact(
     : null
   const safePhone = info.phone && !phoneOwner ? info.phone : undefined
   
-  const contact = await prisma.contact.create({
-    data: {
-      workspaceId,
-      ownerId,
-      name: contactName,
-      avatarUrl: resolvedAvatarUrl,
-      phone: safePhone,
-      leadSourceId: leadSource.id,
-      utmSource: 'telegram',
-    },
-  })
+  const identityPhone = info.phone
+    ? await prisma.contactIdentity.findFirst({
+        where: { workspaceId, provider: Provider.telegram, phone: info.phone },
+        select: { id: true },
+      })
+    : null
+
+  let contact: { id: string; name: string | null; avatarUrl: string | null }
+  try {
+    contact = await prisma.$transaction(async (tx) => {
+      const createdContact = await tx.contact.create({
+        data: {
+          workspaceId,
+          ownerId,
+          name: contactName,
+          avatarUrl: resolvedAvatarUrl,
+          phone: safePhone,
+          leadSourceId: leadSource.id,
+          utmSource: 'telegram',
+        },
+        select: { id: true, name: true, avatarUrl: true },
+      })
+
+      await tx.contactIdentity.create({
+        data: {
+          workspaceId,
+          contactId: createdContact.id,
+          provider: Provider.telegram,
+          externalId: chatId,
+          username: info.username,
+          phone: identityPhone ? undefined : info.phone,
+          firstName: info.firstName,
+          lastName: info.lastName,
+        } as TelegramContactIdentityCreateData,
+      })
+
+      return createdContact
+    })
+  } catch (error) {
+    if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
+      const concurrentIdentity = await prisma.contactIdentity.findUnique({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId,
+            provider: Provider.telegram,
+            externalId: chatId,
+          },
+        },
+        select: { contactId: true },
+      })
+
+      if (concurrentIdentity?.contactId) {
+        logger.warn(
+          { workspaceId, chatId, contactId: concurrentIdentity.contactId },
+          'Telegram contact identity already existed after concurrent create; reusing contact'
+        )
+        return concurrentIdentity.contactId
+      }
+    }
+
+    throw error
+  }
   
   logger.debug(
     {
@@ -1013,27 +1064,6 @@ async function getOrCreateContact(
     },
     'Telegram contact yaratildi'
   )
-
-  // Create contact identity
-  const identityPhone = info.phone
-    ? await prisma.contactIdentity.findFirst({
-        where: { workspaceId, provider: Provider.telegram, phone: info.phone },
-        select: { id: true },
-      })
-    : null
-
-  await prisma.contactIdentity.create({
-    data: {
-      workspaceId,
-      contactId: contact.id,
-      provider: Provider.telegram,
-      externalId: chatId,
-      username: info.username,
-      phone: identityPhone ? undefined : info.phone,
-      firstName: info.firstName,
-      lastName: info.lastName,
-    } as TelegramContactIdentityCreateData,
-  })
 
   // Create lead for new contacts (only for non-history messages)
   if (!isHistory) {
