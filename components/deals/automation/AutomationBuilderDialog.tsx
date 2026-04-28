@@ -173,7 +173,7 @@ export function AutomationBuilderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[88vh] flex-col gap-0 overflow-hidden p-0">
+      <DialogContent className="flex h-[calc(100vh-64px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-200px)] sm:max-w-[calc(100vw-200px)]">
         <DialogHeader className="border-b border-border bg-card px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

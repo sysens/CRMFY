@@ -161,8 +161,8 @@
   }
 }
 
-[data-sileo-viewport][data-theme="dark"] [data-sileo-description] {
-  color: var(--card-foreground);
+[data-sileo-viewport][data-theme="dark"] :is([data-sileo-content], [data-sileo-description]) {
+  color: oklch(0.963 0.003 264.53) !important;
 }
 
 [data-sileo-viewport][data-theme="light"] [data-sileo-description] {

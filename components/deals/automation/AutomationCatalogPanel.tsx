@@ -37,7 +37,7 @@ export function AutomationCatalogPanel({
   })
 
   return (
-    <div className="grid min-h-0 grid-cols-[280px_1fr] border-t border-border bg-muted/20">
+    <div className="grid min-h-0 grid-cols-[minmax(280px,340px)_1fr] border-t border-border bg-muted/20">
       <ScrollArea className="border-r border-border bg-background/90">
         <div className="space-y-2 p-3">
           {groups.map((group) => (
@@ -46,13 +46,13 @@ export function AutomationCatalogPanel({
               type="button"
               variant="ghost"
               className={cn(
-                "h-auto w-full justify-start rounded-xl px-3 py-3 text-left",
+                "h-auto w-full items-start justify-start whitespace-normal rounded-xl px-3 py-3 text-left",
                 activeGroup === group.key && "bg-primary/10 text-primary hover:bg-primary/15"
               )}
               onClick={() => onGroupChange(group.key)}
             >
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold">{group.title}</span>
+              <span className="block min-w-0 overflow-hidden">
+                <span className="block whitespace-normal text-sm font-semibold leading-5">{group.title}</span>
                 <span className="line-clamp-2 block text-xs text-muted-foreground">{group.description}</span>
               </span>
             </Button>
