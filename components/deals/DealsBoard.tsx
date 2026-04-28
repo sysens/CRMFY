@@ -41,7 +41,8 @@ function DealsBoardInner() {
   } = useDealsContext()
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
-  const [automationStage, setAutomationStage] = useState<{ id: string; name: string } | null>(null)
+  const [automationStageId, setAutomationStageId] = useState<string | null>(null)
+  const [isAutomationOpen, setIsAutomationOpen] = useState(false)
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -85,6 +86,12 @@ function DealsBoardInner() {
     setIsCreateModalOpen(true)
   }
 
+  const activePipelineName = kanban.pipelines.find((pipeline) => pipeline.id === kanban.activePipelineId)?.name
+  const automationStages = kanban.columns.map((column) => ({
+    id: column.id,
+    name: column.title,
+  }))
+
   if (kanban.isLoading && kanban.columns.length === 0) {
     return <BoardLoadingSkeleton title="Bitimlar" />
   }
@@ -103,6 +110,10 @@ function DealsBoardInner() {
         overdueCount={kanban.overdueCount}
         totalValue={kanban.totalValue}
         onCreateDeal={handleCreateDeal}
+        onOpenAutomation={() => {
+          setAutomationStageId(kanban.columns[0]?.id ?? null)
+          setIsAutomationOpen(true)
+        }}
       />
 
         <DndContext
@@ -139,7 +150,10 @@ function DealsBoardInner() {
                   onSaveStage={stageManagement.handleRenameStage}
                   onCancelEdit={() => stageManagement.setEditingStageId(null)}
                   onDeleteStage={stageManagement.handleDeleteStage}
-                  onAutomation={(id, name) => setAutomationStage({ id, name })}
+                  onAutomation={(id) => {
+                    setAutomationStageId(id)
+                    setIsAutomationOpen(true)
+                  }}
                 />
               ))}
 
@@ -199,12 +213,14 @@ function DealsBoardInner() {
         isLoading={stageManagement.isAddingStage}
       />
 
-      {automationStage && (
+      {kanban.activePipelineId && isAutomationOpen && (
         <StageAutomationModal 
-          stageId={automationStage.id} 
-          stageName={automationStage.name} 
-          isOpen={!!automationStage} 
-          onClose={() => setAutomationStage(null)} 
+          stageId={automationStageId}
+          pipelineId={kanban.activePipelineId}
+          pipelineName={activePipelineName}
+          stages={automationStages}
+          isOpen={isAutomationOpen}
+          onClose={() => setIsAutomationOpen(false)}
         />
       )}
     </div>

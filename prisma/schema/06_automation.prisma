@@ -8,10 +8,17 @@ model AutomationRule {
   workspaceId       String
   pipelineId        String?
   stageId           String?
+  name              String?
+  kind              String             @default("rule")
+  groupKey          String?
+  sortOrder         Int                @default(0)
   triggerType       String
   triggerConfigJson Json
+  conditionJson     Json?
+  runTimingJson     Json?
   enabled           Boolean            @default(true)
   createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
   actions           AutomationAction[]
   pipeline          Pipeline?          @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id])
   stage             Stage?             @relation(fields: [workspaceId, stageId], references: [workspaceId, id])
@@ -20,6 +27,8 @@ model AutomationRule {
   @@index([workspaceId])
   @@index([workspaceId, pipelineId])
   @@index([workspaceId, stageId])
+  @@index([workspaceId, kind])
+  @@index([workspaceId, groupKey])
   @@unique([workspaceId, id])
 }
 
@@ -37,6 +46,49 @@ model AutomationAction {
   @@index([workspaceId])
   @@index([ruleId])
   @@index([workspaceId, ruleId])
+}
+
+model AutomationRun {
+  id          String              @id @default(cuid())
+  workspaceId String
+  ruleId      String?
+  mode        String              @default("dry_run")
+  status      String              @default("completed")
+  entityType  String?
+  entityId    String?
+  inputJson   Json?
+  resultJson  Json?
+  startedAt   DateTime            @default(now())
+  completedAt DateTime?
+  error       String?
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps       AutomationRunStep[]
+
+  @@index([workspaceId, startedAt])
+  @@index([workspaceId, ruleId])
+  @@index([workspaceId, status])
+}
+
+model AutomationRunStep {
+  id          String        @id @default(cuid())
+  workspaceId String
+  runId       String
+  ruleId      String?
+  actionId    String?
+  actionType  String
+  status      String        @default("completed")
+  order       Int           @default(0)
+  inputJson   Json?
+  outputJson  Json?
+  error       String?
+  startedAt   DateTime      @default(now())
+  completedAt DateTime?
+  run         AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, runId])
+  @@index([workspaceId, ruleId])
+  @@index([workspaceId, status])
 }
 
 model Webform {

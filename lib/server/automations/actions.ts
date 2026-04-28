@@ -15,6 +15,7 @@ import type {
   DelayedAutomationJob,
 } from "./types"
 import { DELAYED_AUTOMATION_QUEUE } from "./types"
+import { renderAutomationTemplate } from "./templates"
 import {
   createTaskActionSchema,
   addTagActionSchema,
@@ -29,6 +30,7 @@ import {
   sendAdEventActionSchema,
   sendSmsActionSchema,
   sendNotificationActionSchema,
+  addTimelineCommentActionSchema,
   waitDelayActionSchema,
   actionConfigSchemas,
 } from "./schemas"
@@ -62,6 +64,9 @@ type PersistedRuleRecord = {
   stageId: string | null
   triggerType: string
   triggerConfigJson: unknown
+  kind?: string
+  conditionJson?: unknown
+  runTimingJson?: unknown
   enabled: boolean
 }
 
@@ -75,6 +80,9 @@ function toAutomationRuleRecord(rule: PersistedRuleRecord): AutomationRuleRecord
     stageId: rule.stageId,
     triggerType: rule.triggerType,
     triggerConfigJson: toSharedJsonValue(rule.triggerConfigJson),
+    kind: rule.kind ?? "rule",
+    conditionJson: rule.conditionJson === undefined || rule.conditionJson === null ? null : toSharedJsonValue(rule.conditionJson),
+    runTimingJson: rule.runTimingJson === undefined || rule.runTimingJson === null ? null : toSharedJsonValue(rule.runTimingJson),
     enabled: rule.enabled,
   }
 }
@@ -176,6 +184,9 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         break
       case "send_notification":
         await handleSendNotificationAction(parsedAction.data, context)
+        break
+      case "add_timeline_comment":
+        await handleAddTimelineCommentAction(parsedAction.data, context)
         break
       case "wait_delay":
         await handleWaitDelayAction(parsedAction.data, context)
@@ -682,6 +693,7 @@ async function handleCompleteTaskAction(config: z.infer<typeof completeTaskActio
 }
 
 async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchema>, { ctx, deal }: AutomationContext) {
+  const body = renderAutomationTemplate(config.body, deal)
   const fallbackContactEmail = deal.contactId
     ? (
         await prisma.contact.findFirst({
@@ -701,7 +713,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
       type: "automation.email_failed",
       payload: {
         subject: config.subject,
-        preview: config.body.slice(0, 120),
+        preview: body.slice(0, 120),
         delivered: false,
         reason: "No recipient email provided",
         via: "automation",
@@ -719,7 +731,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
       payload: {
         to: recipient,
         subject: config.subject,
-        preview: config.body.slice(0, 120),
+        preview: body.slice(0, 120),
         delivered: false,
         reason: "Resend not configured",
         via: "automation",
@@ -731,8 +743,8 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   const result = await sendEmail({
     to: recipient,
     subject: config.subject || "",
-    text: config.body,
-    html: config.body,
+    text: body,
+    html: body,
   })
 
   await recordTimelineEvent({
@@ -743,7 +755,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
     payload: {
       to: recipient,
       subject: config.subject,
-      preview: config.body.slice(0, 120),
+      preview: body.slice(0, 120),
       delivered: result.success,
       reason: result.success ? undefined : result.error,
       via: "automation",
@@ -786,7 +798,7 @@ async function handleSendMessageAction(config: z.infer<typeof sendMessageActionS
       workspaceId: ctx.workspaceId,
       conversationId: conversation.id,
       direction: DIRECTION_OUT,
-      text: config.body,
+      text: renderAutomationTemplate(config.body, deal),
       status: "pending",
     },
   })
@@ -836,7 +848,7 @@ async function handleSendSmsAction(config: z.infer<typeof sendSmsActionSchema>, 
         body: JSON.stringify({
           from: process.env.HTTPSMS_FROM_NUMBER || "",
           to: config.phone,
-          content: config.body,
+          content: renderAutomationTemplate(config.body, deal),
         }),
       }
     )
@@ -874,7 +886,7 @@ async function handleSendNotificationAction(
       workspaceId: ctx.workspaceId,
       userId: recipientId,
       title: config.title,
-      body: config.message,
+      body: renderAutomationTemplate(config.message, deal),
       type: "AUTOMATION",
       link: `/deals?id=${deal.id}`,
       dedupeKey: `${deal.id}:${config.title}:${recipientId}`,
@@ -885,9 +897,25 @@ async function handleSendNotificationAction(
     type: "notification",
     payload: {
       title: config.title,
-      message: config.message,
+      message: renderAutomationTemplate(config.message, deal),
       type: "info",
       link: `/deals?id=${deal.id}`,
+    },
+  })
+}
+
+async function handleAddTimelineCommentAction(
+  config: z.infer<typeof addTimelineCommentActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.comment_added",
+    payload: {
+      comment: renderAutomationTemplate(config.comment, deal),
+      via: "automation",
     },
   })
 }

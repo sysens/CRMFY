@@ -1,4 +1,25 @@
-export type TriggerType = "stage_entry" | "lead_created" | "message_received" | "time_based" | "lead_status_changed" | "deal_value_changed"
+export type AutomationRuleKind = "rule" | "trigger"
+
+export type AutomationCatalogGroupKey =
+  | "new"
+  | "recent"
+  | "customer_communication"
+  | "employee_alerts"
+  | "routing_control"
+  | "tasks"
+  | "webhook"
+
+export type TriggerType =
+  | "stage_entry"
+  | "lead_created"
+  | "message_received"
+  | "first_message_received"
+  | "time_based"
+  | "call_inbound"
+  | "call_outbound"
+  | "call_missed"
+  | "lead_status_changed"
+  | "deal_value_changed"
 
 export type ActionType =
   | "create_task"
@@ -14,6 +35,7 @@ export type ActionType =
   | "send_ad_event"
   | "send_sms"
   | "send_notification"
+  | "add_timeline_comment"
   | "wait_delay"
 
 export type TriggerConfig =
@@ -21,6 +43,8 @@ export type TriggerConfig =
   | { pipelineId?: string | null; stageId?: string | null }
   | { channel?: string | null; conversationId?: string | null }
   | { stageId: string; afterMinutes: number }
+  | { channel?: string | null; conversationId?: string | null; onlyFirst?: boolean }
+  | { pipelineId?: string | null; stageId?: string | null; assignedUserId?: string | null }
 
 export type ActionConfig =
   | { type?: string; dueInMinutes?: number; ownerId?: string }
@@ -33,6 +57,7 @@ export type ActionConfig =
   | { url: string; secret?: string }
   | { phone: string; body: string }
   | { title: string; message: string; recipientId?: string }
+  | { comment: string }
   | { delayMinutes: number }
 
 export interface AutomationAction {
@@ -51,7 +76,14 @@ export interface AutomationRule {
   stageId: string | null
   triggerType: TriggerType
   triggerConfigJson: TriggerConfig
+  name: string | null
+  kind: AutomationRuleKind
+  groupKey: AutomationCatalogGroupKey | null
+  sortOrder: number
+  conditionJson: Record<string, string | number | boolean | null> | null
+  runTimingJson: Record<string, string | number | boolean | null> | null
   enabled: boolean
+  updatedAt: Date
   createdAt: Date
   actions?: AutomationAction[]
   pipeline?: { id: string; name: string } | null

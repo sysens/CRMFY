@@ -146,7 +146,10 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
       const errorMessage = lastError.message
 
       if (errorMessage.includes('FILE_REFERENCE') || errorMessage.includes('FILE_REFERENCE_EXPIRED')) {
-        logger.warn(`File reference expired for ${fileId}, cannot retry`)
+        logger.warn('Telegram media file reference expired; download will not be retried', {
+          channelAccountId,
+          requestId,
+        })
         break
       }
 
@@ -166,7 +169,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
   }
 
   // ✅ Safe error message
-  const safeError = toSafeError(lastError)
+  const safeError = toSafeError(lastError, { log: false })
   
   // ✅ Track failure metrics
   trackMediaDownload(false)

@@ -19,107 +19,144 @@ export interface SafeError {
   retryable: boolean
 }
 
+interface ToSafeErrorOptions {
+  log?: boolean
+}
+
 /**
  * Convert internal errors to safe, user-friendly errors
  */
-export function toSafeError(error: unknown): SafeError {
+export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): SafeError {
   const errorMessage = error instanceof Error ? error.message : String(error)
-  
-  // Log full error internally
-  logger.error('Telegram error:', error)
+  const shouldLog = options.log ?? true
+  let safeError: SafeError
   
   // Auth errors
   if (errorMessage.includes('AUTH_KEY_UNREGISTERED')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.AUTH_KEY_UNREGISTERED,
       message: 'Telegram sessiyasi yaroqsiz. Qaytadan ulanish kerak.',
       retryable: false,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   if (errorMessage.includes('SESSION_PASSWORD_NEEDED')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.SESSION_EXPIRED,
       message: 'Ikki bosqichli autentifikatsiya talab qilinadi.',
       retryable: false,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   if (errorMessage.includes('PHONE_CODE_INVALID')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.PHONE_CODE_INVALID,
       message: 'Tasdiqlash kodi noto\'g\'ri.',
       retryable: true,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   if (errorMessage.includes('PHONE_CODE_EXPIRED')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.PHONE_CODE_EXPIRED,
       message: 'Tasdiqlash kodi muddati tugagan. Yangi kod so\'rang.',
       retryable: true,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   if (errorMessage.includes('PASSWORD_HASH_INVALID')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.PASSWORD_HASH_INVALID,
       message: 'Parol noto\'g\'ri.',
       retryable: true,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   // File errors
   if (errorMessage.includes('FILE_REFERENCE') || errorMessage.includes('FILE_REFERENCE_EXPIRED')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.FILE_REFERENCE_EXPIRED,
       message: 'Fayl havolasi eskirgan. Qayta yuklash mumkin emas.',
       retryable: false,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   // Rate limiting
   if (errorMessage.includes('FLOOD_WAIT')) {
     const match = errorMessage.match(/FLOOD_WAIT_(\d+)/)
     const seconds = match ? parseInt(match[1]) : 60
-    return {
+    safeError = {
       code: TelegramErrorCode.FLOOD_WAIT,
       message: `Juda ko'p so'rov. ${seconds} soniyadan keyin qayta urinib ko'ring.`,
       retryable: true,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   // Network errors
   if (errorMessage.includes('ETIMEDOUT') || errorMessage.includes('ECONNREFUSED') || errorMessage.includes('ENOTFOUND')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.NETWORK_ERROR,
       message: 'Tarmoq xatosi. Qayta urinib ko\'ring.',
       retryable: true,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   // Client not found
   if (errorMessage.includes('Client not found')) {
-    return {
+    safeError = {
       code: TelegramErrorCode.CLIENT_NOT_FOUND,
       message: 'Telegram mijoz topilmadi. Qaytadan ulanish kerak.',
       retryable: false,
     }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
   }
   
   // Generic error
-  return {
+  safeError = {
     code: TelegramErrorCode.UNKNOWN_ERROR,
     message: 'Telegram bilan bog\'lanishda xatolik yuz berdi.',
     retryable: true,
   }
+  logSafeError(error, safeError, shouldLog)
+  return safeError
+}
+
+function logSafeError(error: unknown, safeError: SafeError, shouldLog: boolean): void {
+  if (!shouldLog) return
+
+  if (safeError.code === TelegramErrorCode.FILE_REFERENCE_EXPIRED) {
+    logger.warn('Telegram media file reference expired', {
+      code: safeError.code,
+      retryable: safeError.retryable,
+    })
+    return
+  }
+
+  logger.error('Telegram error:', error)
 }
 
 /**
  * Check if error is retryable
  */
 export function isRetryableError(error: unknown): boolean {
-  const safeError = toSafeError(error)
+  const safeError = toSafeError(error, { log: false })
   return safeError.retryable
 }
 

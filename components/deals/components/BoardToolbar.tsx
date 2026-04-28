@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Search, Download, Plus } from 'lucide-react'
+import { Bot, Search, Download, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Input } from '@/components/ui/input'
@@ -37,6 +37,7 @@ interface BoardToolbarProps {
   totalValue: number
   currency?: string
   onCreateDeal: () => void
+  onOpenAutomation?: () => void
 }
 
 export function BoardToolbar({
@@ -52,6 +53,7 @@ export function BoardToolbar({
   totalValue,
   currency = 'USD',
   onCreateDeal,
+  onOpenAutomation,
 }: BoardToolbarProps) {
   const compactInProgressLabel = 'Jarayonda'
   const compactOverdueLabel = 'Kechikkan'
@@ -140,6 +142,16 @@ export function BoardToolbar({
             onClick={() => setShowClosedDeals(!showClosedDeals)}
           >
             {showClosedDeals ? TEXT_HIDE_CLOSED : TEXT_SHOW_CLOSED}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-md border-border px-3 text-sm font-medium text-muted-foreground shadow-none hover:bg-muted/60"
+            disabled={!activePipelineId}
+            onClick={onOpenAutomation}
+          >
+            <Bot size={16} className="mr-2" /> Robotlar
           </Button>
 
           <Button

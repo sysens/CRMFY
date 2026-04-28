@@ -3,10 +3,13 @@ import type { AppEvent } from "../events"
 import { createQueue } from "../queue"
 import { QueueConfigValues } from "@/lib/constants"
 import { runActionsSequentially } from "./actions"
+import { shouldRunAutomationForDeal } from "./conditions"
 import {
   stageEntryTriggerSchema,
   leadCreatedTriggerSchema,
   messageReceivedTriggerSchema,
+  firstMessageReceivedTriggerSchema,
+  callTriggerSchema,
   timeBasedTriggerSchema,
   triggerConfigSchemas,
 } from "./schemas"
@@ -16,10 +19,12 @@ import type {
   MessageReceivedContext,
   TimeBasedContext,
   TimeBasedAutomationJob,
+  DealContext,
 } from "./types"
 import type { TriggerType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
 import type { AutomationRuleRecord } from "./types"
+import { emitEvent, recordTimelineEvent } from "../events"
 
 const TIMELINE_ENTITY_DEAL = "deal"
 const toSharedJsonValue = (value: unknown): JsonValue => value as JsonValue
@@ -30,6 +35,9 @@ const toAutomationRuleRecord = (rule: {
   stageId: string | null
   triggerType: string
   triggerConfigJson: unknown
+  kind?: string
+  conditionJson?: unknown
+  runTimingJson?: unknown
   enabled: boolean
 }): AutomationRuleRecord => ({
   id: rule.id,
@@ -38,6 +46,9 @@ const toAutomationRuleRecord = (rule: {
   stageId: rule.stageId,
   triggerType: rule.triggerType,
   triggerConfigJson: toSharedJsonValue(rule.triggerConfigJson),
+  kind: rule.kind ?? "rule",
+  conditionJson: rule.conditionJson === undefined || rule.conditionJson === null ? null : toSharedJsonValue(rule.conditionJson),
+  runTimingJson: rule.runTimingJson === undefined || rule.runTimingJson === null ? null : toSharedJsonValue(rule.runTimingJson),
   enabled: rule.enabled,
 })
 
@@ -78,6 +89,102 @@ export async function handleAutomationsForEvent(event: AppEvent) {
     if (!conversationId) return
     await runMessageReceivedAutomations({ workspaceId: event.workspaceId, conversationId, event })
   }
+
+  if (event.name === "call.inbound" || event.name === "call.outbound" || event.name === "call.missed") {
+    const conversationId = typeof event.payload?.conversationId === "string" ? event.payload.conversationId : null
+    if (!conversationId) return
+    await runCallAutomations({ workspaceId: event.workspaceId, conversationId, event })
+  }
+}
+
+function buildDealContext(deal: {
+  id: string
+  workspaceId: string
+  stageId: string
+  pipelineId: string
+  contactId: string | null
+  ownerId: string | null
+  tags: string[] | null
+}): DealContext {
+  return {
+    id: deal.id,
+    workspaceId: deal.workspaceId,
+    stageId: deal.stageId,
+    pipelineId: deal.pipelineId,
+    contactId: deal.contactId,
+    ownerId: deal.ownerId,
+    tags: deal.tags ?? [],
+  }
+}
+
+async function executeRuleOrTrigger(
+  rule: AutomationRuleRecord,
+  actions: Array<{
+    id: string
+    workspaceId: string
+    ruleId: string
+    type: string
+    configJson: JsonValue
+    order: number
+  }>,
+  context: Parameters<typeof runActionsSequentially>[1]
+) {
+  if (!shouldRunAutomationForDeal(rule.conditionJson, context.deal)) return
+
+  if (rule.kind === "trigger") {
+    if (!rule.stageId || context.deal.stageId === rule.stageId) return
+
+    const stage = await prisma.stage.findFirst({
+      where: {
+        id: rule.stageId,
+        workspaceId: rule.workspaceId,
+        deletedAt: null,
+      },
+      select: { id: true, pipelineId: true },
+    })
+    if (!stage) return
+
+    const previousStage = context.deal.stageId
+    const previousPipeline = context.deal.pipelineId
+
+    await prisma.deal.update({
+      where: { id: context.deal.id, workspaceId: context.deal.workspaceId },
+      data: { stageId: stage.id, pipelineId: stage.pipelineId },
+    })
+
+    await recordTimelineEvent({
+      workspaceId: context.deal.workspaceId,
+      entityType: TIMELINE_ENTITY_DEAL,
+      entityId: context.deal.id,
+      type: "automation.trigger_stage_moved",
+      payload: {
+        ruleId: rule.id,
+        triggerType: rule.triggerType,
+        fromStageId: previousStage,
+        toStageId: stage.id,
+        fromPipelineId: previousPipeline,
+        toPipelineId: stage.pipelineId,
+        via: "automation_trigger",
+      },
+    })
+
+    await emitEvent({
+      name: "deal.stage_changed",
+      workspaceId: context.deal.workspaceId,
+      entityType: TIMELINE_ENTITY_DEAL,
+      entityId: context.deal.id,
+      payload: {
+        fromStageId: previousStage,
+        toStageId: stage.id,
+        fromPipelineId: previousPipeline,
+        toPipelineId: stage.pipelineId,
+        via: "automation_trigger",
+      },
+    })
+    return
+  }
+
+  await runActionsSequentially(actions, context)
 }
 
 async function runStageEntryAutomations(ctx: StageEntryContext) {
@@ -92,16 +199,16 @@ async function runStageEntryAutomations(ctx: StageEntryContext) {
   for (const rule of rules) {
     const parsedTrigger = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success || parsedTrigger.data.stageId !== ctx.stageId) continue
-    const typedRule = toAutomationRuleRecord(rule)
     const actions = rule.actions.map((action) => ({
       ...action,
       configJson: toSharedJsonValue(action.configJson),
     }))
 
-    await runActionsSequentially(actions, {
+    const typedRule = toAutomationRuleRecord(rule)
+    await executeRuleOrTrigger(typedRule, actions, {
       ctx,
       rule: typedRule,
-      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+      deal: buildDealContext(deal),
     })
   }
 }
@@ -120,16 +227,16 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
     if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
-    const typedRule = toAutomationRuleRecord(rule)
     const actions = rule.actions.map((action) => ({
       ...action,
       configJson: toSharedJsonValue(action.configJson),
     }))
 
-    await runActionsSequentially(actions, {
+    const typedRule = toAutomationRuleRecord(rule)
+    await executeRuleOrTrigger(typedRule, actions, {
       ctx,
       rule: typedRule,
-      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+      deal: buildDealContext(deal),
     })
   }
 }
@@ -142,14 +249,26 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
   if (!conversation || !conversation.dealId || !conversation.deal) return
 
   const rules = await prisma.automationRule.findMany({
-    where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "message_received" },
+    where: {
+      workspaceId: ctx.workspaceId,
+      enabled: true,
+      triggerType: { in: ["message_received", "first_message_received"] },
+    },
     include: { actions: { orderBy: { order: "asc" } } },
   })
 
   for (const rule of rules) {
-    const parsedTrigger = messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
+    const parsedTrigger = rule.triggerType === "first_message_received"
+      ? firstMessageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
+      : messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== ctx.conversationId) continue
+    if (rule.triggerType === "first_message_received") {
+      const messageCount = await prisma.message.count({
+        where: { workspaceId: ctx.workspaceId, conversationId: ctx.conversationId, direction: "in" },
+      })
+      if (messageCount > 1) continue
+    }
     const typedRule = toAutomationRuleRecord(rule)
     const actions = rule.actions.map((action) => ({
       ...action,
@@ -157,10 +276,51 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     }))
 
     const deal = conversation.deal
-    await runActionsSequentially(actions, {
+    await executeRuleOrTrigger(typedRule, actions, {
       ctx,
       rule: typedRule,
-      deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+      deal: buildDealContext(deal),
+    })
+  }
+}
+
+async function runCallAutomations(ctx: MessageReceivedContext) {
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: ctx.conversationId, workspaceId: ctx.workspaceId },
+    include: { deal: true },
+  })
+  if (!conversation || !conversation.dealId || !conversation.deal) return
+
+  const triggerType =
+    ctx.event.name === "call.inbound"
+      ? "call_inbound"
+      : ctx.event.name === "call.outbound"
+        ? "call_outbound"
+        : "call_missed"
+
+  const rules = await prisma.automationRule.findMany({
+    where: { workspaceId: ctx.workspaceId, enabled: true, triggerType },
+    include: { actions: { orderBy: { order: "asc" } } },
+  })
+
+  const deal = conversation.deal
+  for (const rule of rules) {
+    const parsedTrigger = callTriggerSchema.safeParse(rule.triggerConfigJson)
+    if (!parsedTrigger.success) continue
+    if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
+    if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
+    if (parsedTrigger.data.assignedUserId && parsedTrigger.data.assignedUserId !== deal.ownerId) continue
+
+    const typedRule = toAutomationRuleRecord(rule)
+    const actions = rule.actions.map((action) => ({
+      ...action,
+      configJson: toSharedJsonValue(action.configJson),
+    }))
+
+    await executeRuleOrTrigger(typedRule, actions, {
+      ctx,
+      rule: typedRule,
+      deal: buildDealContext(deal),
     })
   }
 }
@@ -220,9 +380,9 @@ export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
     configJson: toSharedJsonValue(action.configJson),
   }))
 
-  await runActionsSequentially(actions, {
+  await executeRuleOrTrigger(typedRule, actions, {
     ctx,
     rule: typedRule,
-    deal: { id: deal.id, workspaceId: deal.workspaceId, stageId: deal.stageId, pipelineId: deal.pipelineId, contactId: deal.contactId, ownerId: deal.ownerId, tags: deal.tags ?? [] },
+    deal: buildDealContext(deal),
   })
 }

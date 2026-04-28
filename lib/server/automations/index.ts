@@ -1,4 +1,7 @@
 export * from "./schemas"
 export * from "./types"
 export * from "./actions"
+export * from "./catalog"
+export * from "./conditions"
+export * from "./templates"
 export { handleAutomationsForEvent, validateTriggerConfig, processTimeBasedAutomation } from "./triggers"

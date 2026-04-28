@@ -60,6 +60,9 @@ export interface AutomationRuleRecord {
   stageId: string | null
   triggerType: string
   triggerConfigJson: JsonValue
+  kind: string
+  conditionJson: JsonValue | null
+  runTimingJson: JsonValue | null
   enabled: boolean
 }
 

@@ -21,6 +21,8 @@ model Workspace {
   trialEndsAt            DateTime?
   autoAssignLeads        Boolean                 @default(false)
   automationActions      AutomationAction[]
+  automationRuns         AutomationRun[]
+  automationRunSteps     AutomationRunStep[]
   automationRules        AutomationRule[]
   channelAccounts        ChannelAccount[]
   channelAccountMembers  ChannelAccountMember[]
