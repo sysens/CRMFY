@@ -20,6 +20,7 @@ const {
   conversationFindFirst,
   conversationUpdate,
   messageFindMany,
+  emitEvent,
 } = vi.hoisted(() => ({
   getAuth: vi.fn(),
   validateCsrfToken: vi.fn(),
@@ -36,6 +37,11 @@ const {
   conversationFindFirst: vi.fn(),
   conversationUpdate: vi.fn(),
   messageFindMany: vi.fn(),
+  emitEvent: vi.fn(),
+}))
+
+vi.mock("@/lib/server/events", () => ({
+  emitEvent,
 }))
 
 vi.mock("@/lib/server/auth", () => ({
