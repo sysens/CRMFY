@@ -32,6 +32,8 @@ type ContactPayload = {
   avatarUrl?: string
 }
 
+const TELEGRAM_PROFILE_PHOTO_HOT_PATH_TIMEOUT_MS = 3000
+
 function normalizePhone(value?: string): string | undefined {
   if (!value) return undefined
   const digits = value.replace(/\D/g, '')
@@ -816,7 +818,10 @@ async function resolveTelegramAvatarUrl(
   if (isHistory) return undefined
 
   try {
-    const profilePhoto = await downloadProfilePhoto(channelAccountId, workspaceId, chatId)
+    const profilePhoto = await downloadProfilePhoto(channelAccountId, workspaceId, chatId, {
+      timeoutMs: TELEGRAM_PROFILE_PHOTO_HOT_PATH_TIMEOUT_MS,
+      logTimeoutAsWarn: false,
+    })
     return sanitizeAvatarUrl(profilePhoto.url)
   } catch (error) {
     logger.debug(

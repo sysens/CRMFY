@@ -27,6 +27,14 @@ import {
 import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+const DASHBOARD_STATS_NOTICE_MS = 1000
+
+function readPositiveMsEnv(name: string, fallbackMs: number): number {
+  const parsed = Number(process.env[name])
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs
+}
+
+const DASHBOARD_STATS_WARN_MS = readPositiveMsEnv("DASHBOARD_STATS_WARN_MS", 1500)
 
 interface DateFilters {
   createdAtFilter: DealWhereClause
@@ -957,20 +965,23 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
   }
 
   const totalMs = Date.now() - startedAt
-  if (totalMs > 1200) {
+  const statsLatencyLogData = {
+    workspaceId: filters.workspaceId,
+    period: filters.period,
+    pipelineIdFilter: filters.pipelineIdFilter,
+    branchIdFilter: filters.branchIdFilter,
+    totalMs,
+    primaryQueriesMs: afterPrimaryQueriesAt - startedAt,
+    secondaryQueriesMs: afterSecondaryQueriesAt - afterPrimaryQueriesAt,
+    forecastAndTargetMs: afterForecastAndTargetAt - afterSecondaryQueriesAt,
+  }
+  if (totalMs > DASHBOARD_STATS_WARN_MS) {
     logger.warn(
-      {
-        workspaceId: filters.workspaceId,
-        period: filters.period,
-        pipelineIdFilter: filters.pipelineIdFilter,
-        branchIdFilter: filters.branchIdFilter,
-        totalMs,
-        primaryQueriesMs: afterPrimaryQueriesAt - startedAt,
-        secondaryQueriesMs: afterSecondaryQueriesAt - afterPrimaryQueriesAt,
-        forecastAndTargetMs: afterForecastAndTargetAt - afterSecondaryQueriesAt,
-      },
+      statsLatencyLogData,
       "[dashboard] slow stats request"
     )
+  } else if (totalMs > DASHBOARD_STATS_NOTICE_MS) {
+    logger.info(statsLatencyLogData, "[dashboard] stats latency notice")
   }
 
   return response

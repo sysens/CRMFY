@@ -24,6 +24,12 @@ import {
   resetConversationUnreadCount,
   resetConversationUnreadCountByConversationId,
 } from "./inbox/read-state"
+import {
+  describeWhatsAppDisconnectReason,
+  isTerminalWhatsAppDisconnect,
+  isTransientWhatsAppMediaAckStreamError,
+  parseWhatsAppDisconnectErrorData,
+} from "./whatsapp/disconnect-policy"
 
 interface WhatsAppSendResult {
   key: {
@@ -37,33 +43,6 @@ const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 
 let cachedWaVersion: [number, number, number] | null = null
 let cachedWaVersionAt = 0
-
-function isTerminalWhatsAppDisconnect(statusCode: number | undefined): boolean {
-  return (
-    statusCode === DisconnectReason.loggedOut ||
-    statusCode === DisconnectReason.connectionReplaced ||
-    statusCode === DisconnectReason.multideviceMismatch ||
-    statusCode === DisconnectReason.badSession ||
-    statusCode === DisconnectReason.forbidden
-  )
-}
-
-function describeWhatsAppDisconnectReason(statusCode: number | undefined): string {
-  switch (statusCode) {
-    case DisconnectReason.loggedOut:
-      return "whatsapp_logged_out"
-    case DisconnectReason.connectionReplaced:
-      return "whatsapp_connection_replaced"
-    case DisconnectReason.multideviceMismatch:
-      return "whatsapp_multidevice_mismatch"
-    case DisconnectReason.badSession:
-      return "whatsapp_bad_session"
-    case DisconnectReason.forbidden:
-      return "whatsapp_forbidden"
-    default:
-      return "whatsapp_connection_closed"
-  }
-}
 
 async function getWhatsAppWebVersion(): Promise<[number, number, number] | undefined> {
   if (cachedWaVersion && Date.now() - cachedWaVersionAt < WA_VERSION_CACHE_TTL_MS) {
@@ -148,11 +127,19 @@ export async function createWhatsAppClient(
     }
 
     if (connection === "close") {
-      const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode
+      const disconnectError = lastDisconnect?.error as Boom | undefined
+      const statusCode = disconnectError?.output?.statusCode
+      const errorData = parseWhatsAppDisconnectErrorData(disconnectError?.data)
+      const isTransientStreamError = isTransientWhatsAppMediaAckStreamError(errorData)
       const isReplaced = statusCode === DisconnectReason.connectionReplaced
-      const shouldReconnect = !isTerminalWhatsAppDisconnect(statusCode)
+      const shouldReconnect = !isTerminalWhatsAppDisconnect(statusCode, errorData)
 
-      if (isReplaced) {
+      if (isTransientStreamError) {
+        logger.warn(
+          { channelAccountId, statusCode, errorData },
+          "[whatsapp] transient media ack stream error detected; reconnecting instead of disconnecting session"
+        )
+      } else if (isReplaced) {
         logger.warn(
           { channelAccountId },
           "[whatsapp] sessiya boshqa qurilma/sessiya bilan almashtirildi (replaced). Telefonda Ulangan qurilmalarni tekshiring va kerak bo'lsa CRM ni qayta ulang."
@@ -168,7 +155,8 @@ export async function createWhatsAppClient(
           channelAccountId,
           shouldReconnect,
           statusCode,
-          errorData: (lastDisconnect?.error as Boom | undefined)?.data,
+          transientStreamError: isTransientStreamError,
+          errorData,
         }, "[whatsapp] connection closed")
 
       pendingClients.delete(channelAccountId)

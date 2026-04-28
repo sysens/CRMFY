@@ -10,6 +10,15 @@ import {
   type WorkspaceRealtimeScope,
 } from "@/lib/shared/realtime-channels"
 
+const PUSHER_AUTH_NOTICE_MS = 500
+
+function readPositiveMsEnv(name: string, fallbackMs: number): number {
+  const parsed = Number(process.env[name])
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs
+}
+
+const PUSHER_AUTH_WARN_MS = readPositiveMsEnv("PUSHER_AUTH_WARN_MS", 1000)
+
 async function canSubscribeToWorkspaceScope(
   auth: NonNullable<Awaited<ReturnType<typeof getAuth>>>,
   scope: WorkspaceRealtimeScope
@@ -84,8 +93,10 @@ export async function POST(req: NextRequest) {
     channelName,
     latencyMs,
   }
-  if (latencyMs >= 500) {
+  if (latencyMs >= PUSHER_AUTH_WARN_MS) {
     logger.warn(logData, "Pusher auth slow")
+  } else if (latencyMs >= PUSHER_AUTH_NOTICE_MS) {
+    logger.info(logData, "Pusher auth latency notice")
   } else {
     logger.debug(logData, "Pusher auth ok")
   }

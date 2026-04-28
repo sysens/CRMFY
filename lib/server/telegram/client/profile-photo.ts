@@ -18,6 +18,13 @@ export interface ProfilePhotoResult {
   error?: string
 }
 
+export interface DownloadProfilePhotoOptions {
+  timeoutMs?: number
+  logTimeoutAsWarn?: boolean
+}
+
+const PROFILE_PHOTO_POLL_INTERVAL_MS = 500
+
 /**
  * Download Profile Photo
  * 
@@ -31,8 +38,10 @@ export interface ProfilePhotoResult {
 export async function downloadProfilePhoto(
   channelAccountId: string,
   workspaceId: string,
-  userId: string
+  userId: string,
+  options: DownloadProfilePhotoOptions = {}
 ): Promise<ProfilePhotoResult> {
+  const timeoutMs = options.timeoutMs ?? TIMEOUT.DEFAULT
   const pub = getPublisher()
   if (!pub) {
     throw new TelegramConnectionError('Redis publisher not available')
@@ -71,7 +80,7 @@ export async function downloadProfilePhoto(
   try {
     // Poll for response (Redis string, not pub/sub)
     const startTime = Date.now()
-    while (Date.now() - startTime < TIMEOUT.DEFAULT) {
+    while (Date.now() - startTime < timeoutMs) {
       const response = await redis.get(responseKey)
       if (response && typeof response === 'string') {
         const data = JSON.parse(response) as ProfilePhotoResult & { success?: boolean }
@@ -94,17 +103,23 @@ export async function downloadProfilePhoto(
       }
 
       // Wait 500ms before next poll
-      await new Promise(resolve => setTimeout(resolve, 500))
+      await new Promise(resolve => setTimeout(resolve, PROFILE_PHOTO_POLL_INTERVAL_MS))
     }
 
-    throw new TelegramTimeoutError('profile-photo', TIMEOUT.DEFAULT)
+    throw new TelegramTimeoutError('profile-photo', timeoutMs)
   } catch (error) {
-    logger.warn({ err: error, userId }, 'Failed to download profile photo')
+    const isTimeout = error instanceof TelegramTimeoutError
+    const logPayload = { err: error, userId, timeoutMs }
+    if (isTimeout && options.logTimeoutAsWarn === false) {
+      logger.debug(logPayload, 'Telegram profile photo skipped after hot-path timeout')
+    } else {
+      logger.warn(logPayload, 'Failed to download profile photo')
+    }
     
     // Cleanup response key
     await redis.del(responseKey).catch(() => {})
 
-    if (error instanceof TelegramTimeoutError) {
+    if (isTimeout) {
       return { error: 'Timeout waiting for profile photo' }
     }
 
