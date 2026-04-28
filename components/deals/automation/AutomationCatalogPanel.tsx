@@ -37,8 +37,8 @@ export function AutomationCatalogPanel({
   })
 
   return (
-    <div className="grid min-h-0 grid-cols-[minmax(280px,340px)_1fr] border-t border-border bg-muted/20">
-      <ScrollArea className="border-r border-border bg-background/90">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,340px)_1fr] overflow-hidden border-t border-border bg-muted/20">
+      <ScrollArea className="h-full min-h-0 border-r border-border bg-background/90">
         <div className="space-y-2 p-3">
           {groups.map((group) => (
             <Button
@@ -72,7 +72,7 @@ export function AutomationCatalogPanel({
             />
           </div>
         </div>
-        <ScrollArea className="min-h-0 flex-1">
+        <ScrollArea className="h-full min-h-0 flex-1">
           <div className="grid gap-3 p-4 md:grid-cols-2">
             {filteredItems.map((item) => (
               <button

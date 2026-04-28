@@ -19,17 +19,23 @@ import {
   buildFeeBounds,
   buildInitialUniversityFilters,
   buildUniversityFilterOptions,
-  filterUniversities,
   mergeEditingUniversity,
 } from '@/components/universities/university-filter-utils'
-import type { University, UniversityFilters, UniversityTableRow } from '@/components/universities'
+import {
+  buildUniversityDirectoryRows,
+  getDirectoryResultLabel,
+  UNIVERSITY_DIRECTORY_MODE_OPTIONS,
+  type UniversityDirectoryMode,
+} from '@/components/universities/university-directory-utils'
+import type { University, UniversityFilters, UniversityPdfPreviewTarget, UniversityTableRow } from '@/components/universities'
 
 export default function UniversitiesPage() {
   const router = useRouter()
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingUniversityId, setEditingUniversityId] = useState<string | null>(null)
   const [editingUniversity, setEditingUniversity] = useState<University | null>(null)
-  const [previewUniversity, setPreviewUniversity] = useState<UniversityTableRow | null>(null)
+  const [previewUniversity, setPreviewUniversity] = useState<UniversityPdfPreviewTarget | null>(null)
+  const [directoryMode, setDirectoryMode] = useState<UniversityDirectoryMode>('universities')
   const [loadingEditUniversity, setLoadingEditUniversity] = useState(false)
   const [filters, setFilters] = useState<UniversityFilters>(() =>
     buildInitialUniversityFilters([0, 100000])
@@ -74,9 +80,9 @@ export default function UniversitiesPage() {
     }))
   }, [feeBounds])
 
-  const filteredUniversities: UniversityTableRow[] = useMemo(
-    () => filterUniversities(universities, filters, feeBounds),
-    [feeBounds, filters, universities]
+  const directoryRows = useMemo(
+    () => buildUniversityDirectoryRows(universities, filters, feeBounds, directoryMode),
+    [directoryMode, feeBounds, filters, universities]
   )
 
   const filterOptions = useMemo(
@@ -212,17 +218,21 @@ export default function UniversitiesPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)] pr-5">
         <UniversitiesFilterPanel
           filters={filters}
           options={filterOptions}
+          resultLabel={getDirectoryResultLabel(directoryMode, directoryRows.length)}
           onChange={setFilters}
           onReset={resetFilters}
         />
 
         <div className="min-w-0 space-y-4">
           <UniversitiesTable
-            rows={filteredUniversities}
+            rows={directoryRows}
+            mode={directoryMode}
+            modeOptions={UNIVERSITY_DIRECTORY_MODE_OPTIONS}
+            onModeChange={setDirectoryMode}
             onUniversityClick={handleUniversityClick}
             onPreviewPdf={setPreviewUniversity}
             actions={
@@ -235,11 +245,11 @@ export default function UniversitiesPage() {
             }
           />
 
-          {filteredUniversities.length === 0 ? (
+          {directoryRows.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-muted-foreground">
               {filters.search.trim()
-                ? "Qidiruv bo'yicha universitet yoki dastur topilmadi"
-                : "Tanlangan filterlar bo'yicha universitet topilmadi"}
+                ? "Qidiruv bo'yicha ma'lumot topilmadi"
+                : "Tanlangan filterlar bo'yicha ma'lumot topilmadi"}
             </div>
           ) : null}
         </div>

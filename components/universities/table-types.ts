@@ -5,6 +5,14 @@ export interface UniversityTableRow extends University {
   _count?: { applications: number; faculties?: number; programs?: number }
 }
 
+export interface UniversityPdfPreviewTarget {
+  universityId: string
+  universityName: string
+  brochurePdfUrl: string | null
+  brochurePdfFileName: string | null
+  brochurePdfSizeBytes: number | null
+}
+
 export interface DealStageInfo {
   id: string
   name: string

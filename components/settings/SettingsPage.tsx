@@ -239,7 +239,7 @@ const SettingsPage = () => {
   const shouldShowDepartmentTab = true
   const canOpenWorkspaceTab = true
   const canOpenSettingsAdminTabs = isAdmin || can('settings', 'view')
-  const canOpenIntegrationsTab = isAdmin || ((isOperator || isManager) && can('inbox', 'view'))
+  const canOpenIntegrationsTab = isAdmin || can('settings', 'view') || can('inbox', 'view')
 
   const tabs = useMemo(() => [
     { id: 'workspace', label: 'Ish maydoni', icon: Building2, visible: canOpenWorkspaceTab },

@@ -1,31 +1,52 @@
 'use client'
 
-import { Building2, CalendarDays, FileText, GraduationCap, Phone, User2 } from 'lucide-react'
+import { useDraggable } from '@dnd-kit/core'
+import { CSS } from '@dnd-kit/utilities'
+import { Building2, CalendarDays, FileText, GraduationCap, GripVertical, Phone, User2 } from 'lucide-react'
 
 import { Card, CardContent } from '@/components/ui/card'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { ApplicationBoardColumn, ApplicationBoardItem } from './application-board-types'
+import { cn } from '@/lib/utils'
+import type { ApplicationBoardItem } from './application-board-types'
 
 interface ApplicationBoardCardProps {
   application: ApplicationBoardItem
-  columns: ApplicationBoardColumn[]
   saving: boolean
-  onMove: (applicationId: string, status: ApplicationBoardColumn['status']) => void
 }
 
 export function ApplicationBoardCard({
   application,
-  columns,
   saving,
-  onMove,
 }: ApplicationBoardCardProps) {
+  const { attributes, isDragging, listeners, setNodeRef, transform } = useDraggable({
+    id: application.id,
+    disabled: saving,
+  })
+  const dragStyle = transform
+    ? {
+        transform: CSS.Translate.toString(transform),
+      }
+    : undefined
+
   return (
-    <Card className="border-border/70 bg-card/95 shadow-none">
+    <Card
+      ref={setNodeRef}
+      style={dragStyle}
+      className={cn(
+        'touch-none border-border/70 bg-card/95 shadow-none transition-shadow',
+        saving ? 'cursor-wait opacity-70' : 'cursor-grab active:cursor-grabbing',
+        isDragging && 'z-20 opacity-70 shadow-lg ring-2 ring-primary/40'
+      )}
+      {...listeners}
+      {...attributes}
+    >
       <CardContent className="space-y-3 p-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <User2 className="h-4 w-4 text-muted-foreground" />
-            <span className="truncate">{application.contact.name || "Nomsiz mijoz"}</span>
+          <div className="flex items-center gap-2">
+            <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+              <User2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{application.contact.name || "Nomsiz mijoz"}</span>
+            </div>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Building2 className="h-3.5 w-3.5" />
@@ -54,28 +75,6 @@ export function ApplicationBoardCard({
               <span className="line-clamp-2">{application.notes}</span>
             </div>
           ) : null}
-        </div>
-
-        <div className="space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Bosqichni o'zgartirish
-          </div>
-          <Select
-            value={application.status}
-            onValueChange={(value) => onMove(application.id, value as ApplicationBoardColumn['status'])}
-            disabled={saving}
-          >
-            <SelectTrigger className="h-9">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {columns.map((column) => (
-                <SelectItem key={column.status} value={column.status}>
-                  {column.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </div>
       </CardContent>
     </Card>

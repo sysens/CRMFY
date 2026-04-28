@@ -200,7 +200,7 @@ export function AutomationBuilderDialog({
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <Tabs defaultValue="rules" className="min-h-0 flex-1 gap-0">
+          <Tabs defaultValue="rules" className="flex min-h-0 flex-1 flex-col gap-0">
             <div className="border-b border-border px-4 py-2">
               <TabsList>
                 <TabsTrigger value="rules">Otomasyon qoidalari</TabsTrigger>
@@ -210,7 +210,7 @@ export function AutomationBuilderDialog({
               </TabsList>
             </div>
 
-            <TabsContent value="rules" className="flex min-h-0 flex-col">
+            <TabsContent value="rules" className="flex min-h-0 flex-1 flex-col">
               {catalogOpen ? (
                 <AutomationCatalogPanel
                   activeGroup={activeGroup}

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Slider } from "@/components/ui/slider"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import type {
   TuitionRange,
@@ -26,6 +27,7 @@ import { ALL_UNIVERSITY_FILTER_VALUE } from "./university-filter-utils"
 interface UniversitiesFilterPanelProps {
   filters: UniversityFilters
   options: UniversityFilterOptions
+  resultLabel?: string
   onChange: (filters: UniversityFilters) => void
   onReset: () => void
 }
@@ -73,6 +75,7 @@ export function UniversitiesFilterPanel({
   onChange,
   onReset,
   options,
+  resultLabel,
 }: UniversitiesFilterPanelProps) {
   const sliderStep = getSliderStep(options.feeBounds)
 
@@ -81,7 +84,7 @@ export function UniversitiesFilterPanel({
   }
 
   return (
-    <aside className="rounded-2xl border border-border bg-card/95 p-5 shadow-sm lg:sticky lg:top-20">
+    <aside className="flex max-h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-5 shadow-sm lg:sticky lg:top-0">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -90,7 +93,7 @@ export function UniversitiesFilterPanel({
           <div>
             <h2 className="text-lg font-semibold">Filtrlar</h2>
             <p className="text-xs font-medium text-muted-foreground">
-              {options.matchedProgramCount} ta dastur topildi
+              {resultLabel ?? `${options.matchedProgramCount} ta dastur topildi`}
             </p>
           </div>
         </div>
@@ -108,100 +111,102 @@ export function UniversitiesFilterPanel({
 
       <Separator className="my-5" />
 
-      <div className="space-y-5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={filters.search}
-            onChange={(event) => updateFilters({ search: event.target.value })}
-            placeholder="Universitet yoki dastur qidirish"
-            className="h-10 rounded-xl bg-background/80 pl-9"
+      <ScrollArea className="min-h-0 flex-1 pr-3">
+        <div className="space-y-5 pr-1">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={filters.search}
+              onChange={(event) => updateFilters({ search: event.target.value })}
+              placeholder="Universitet yoki dastur qidirish"
+              className="h-10 rounded-xl bg-background/80 pl-9"
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-4">
+            <div>
+              <Label className="text-sm font-semibold text-foreground">To‘lov oralig‘i</Label>
+              <Slider
+                aria-label="To‘lov oralig‘i"
+                className="mt-4"
+                max={options.feeBounds[1]}
+                min={options.feeBounds[0]}
+                onValueChange={(value) => updateFilters({ tuitionRange: [value[0] ?? 0, value[1] ?? 0] })}
+                step={sliderStep}
+                value={filters.tuitionRange}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground">Min</Label>
+                <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
+                  {formatCurrency(filters.tuitionRange[0])}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground">Maks</Label>
+                <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
+                  {formatCurrency(filters.tuitionRange[1])}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={filters.onlyActivePrograms}
+                onCheckedChange={(checked) => updateFilters({ onlyActivePrograms: checked })}
+                aria-label="Faqat faol dasturlar"
+              />
+              <Label className="text-sm font-medium text-muted-foreground">Faqat faol dasturlar</Label>
+            </div>
+          </div>
+
+          <Separator />
+
+          <SelectFilter
+            label="Universitet"
+            value={filters.universityId}
+            allLabel="Barcha universitetlar"
+            options={options.universities}
+            onChange={(value) => updateFilters({ universityId: value })}
+          />
+
+          <SelectFilter
+            label="Fakultetlar"
+            value={filters.faculty}
+            allLabel="Barcha fakultetlar"
+            options={options.faculties}
+            onChange={(value) => updateFilters({ faculty: value })}
+          />
+
+          <SelectFilter
+            label="Daraja turi"
+            value={filters.degree}
+            allLabel="Barcha darajalar"
+            options={options.degrees}
+            onChange={(value) => updateFilters({ degree: value })}
+          />
+
+          <SelectFilter
+            label="Tillar"
+            value={filters.language}
+            allLabel="Barcha tillar"
+            options={options.languages}
+            onChange={(value) => updateFilters({ language: value })}
+          />
+
+          <SelectFilter
+            label="Muddat"
+            value={filters.durationYears}
+            allLabel="Istalgan muddat"
+            options={options.durations}
+            onChange={(value) => updateFilters({ durationYears: value })}
           />
         </div>
-
-        <Separator />
-
-        <div className="space-y-4">
-          <div>
-            <Label className="text-sm font-semibold text-foreground">To‘lov oralig‘i</Label>
-            <Slider
-              aria-label="To‘lov oralig‘i"
-              className="mt-4"
-              max={options.feeBounds[1]}
-              min={options.feeBounds[0]}
-              onValueChange={(value) => updateFilters({ tuitionRange: [value[0] ?? 0, value[1] ?? 0] })}
-              step={sliderStep}
-              value={filters.tuitionRange}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-muted-foreground">Min</Label>
-              <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
-                {formatCurrency(filters.tuitionRange[0])}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold text-muted-foreground">Maks</Label>
-              <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
-                {formatCurrency(filters.tuitionRange[1])}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Switch
-              checked={filters.onlyActivePrograms}
-              onCheckedChange={(checked) => updateFilters({ onlyActivePrograms: checked })}
-              aria-label="Faqat faol dasturlar"
-            />
-            <Label className="text-sm font-medium text-muted-foreground">Faqat faol dasturlar</Label>
-          </div>
-        </div>
-
-        <Separator />
-
-        <SelectFilter
-          label="Universitet"
-          value={filters.universityId}
-          allLabel="Barcha universitetlar"
-          options={options.universities}
-          onChange={(value) => updateFilters({ universityId: value })}
-        />
-
-        <SelectFilter
-          label="Fakultetlar"
-          value={filters.faculty}
-          allLabel="Barcha fakultetlar"
-          options={options.faculties}
-          onChange={(value) => updateFilters({ faculty: value })}
-        />
-
-        <SelectFilter
-          label="Daraja turi"
-          value={filters.degree}
-          allLabel="Barcha darajalar"
-          options={options.degrees}
-          onChange={(value) => updateFilters({ degree: value })}
-        />
-
-        <SelectFilter
-          label="Tillar"
-          value={filters.language}
-          allLabel="Barcha tillar"
-          options={options.languages}
-          onChange={(value) => updateFilters({ language: value })}
-        />
-
-        <SelectFilter
-          label="Muddat"
-          value={filters.durationYears}
-          allLabel="Istalgan muddat"
-          options={options.durations}
-          onChange={(value) => updateFilters({ durationYears: value })}
-        />
-      </div>
+      </ScrollArea>
     </aside>
   )
 }

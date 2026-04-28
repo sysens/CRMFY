@@ -1,6 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  closestCorners,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core'
 import { GitFork, Loader2, RefreshCcw, Settings2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -19,6 +28,10 @@ export function ApplicationBoard() {
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [savingApplicationId, setSavingApplicationId] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor)
+  )
 
   const loadBoard = useCallback(async () => {
     setLoading(true)
@@ -135,6 +148,35 @@ export function ApplicationBoard() {
     [loadBoard]
   )
 
+  const columnStatuses = useMemo(
+    () => new Set<ApplicationBoardColumn['status']>(columns.map((column) => column.status)),
+    [columns]
+  )
+
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      const overId = event.over?.id
+      if (typeof event.active.id !== 'string' || typeof overId !== 'string') {
+        return
+      }
+
+      const nextStatus = overId as ApplicationBoardColumn['status']
+      if (!columnStatuses.has(nextStatus)) {
+        return
+      }
+
+      const currentApplication = columns
+        .flatMap((column) => column.applications)
+        .find((application) => application.id === event.active.id)
+      if (!currentApplication || currentApplication.status === nextStatus) {
+        return
+      }
+
+      await handleMove(event.active.id, nextStatus)
+    },
+    [columnStatuses, columns, handleMove]
+  )
+
   if (loading) {
     return (
       <div className="flex min-h-[420px] items-center justify-center">
@@ -186,19 +228,23 @@ export function ApplicationBoard() {
         </CardHeader>
       </Card>
 
-      <div className="overflow-x-auto">
-        <div className="flex min-h-[calc(100vh-16rem)] min-w-max gap-4 pb-2">
-          {filteredColumns.map((column) => (
-            <BoardColumn
-              key={column.status}
-              column={column}
-              columns={columns}
-              savingApplicationId={savingApplicationId}
-              onMove={handleMove}
-            />
-          ))}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragEnd={(event) => void handleDragEnd(event)}
+      >
+        <div className="overflow-x-auto">
+          <div className="flex min-h-[calc(100vh-16rem)] min-w-max gap-4 pb-2">
+            {filteredColumns.map((column) => (
+              <BoardColumn
+                key={column.status}
+                column={column}
+                savingApplicationId={savingApplicationId}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      </DndContext>
 
       {columns.length === 0 ? (
         <Card className="border-border/70 bg-card/95 shadow-none">

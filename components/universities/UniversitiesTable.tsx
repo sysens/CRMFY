@@ -1,7 +1,18 @@
 'use client'
 
 import { useMemo } from 'react'
+import { Download, Eye, Pencil, Trash2 } from 'lucide-react'
+
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -10,10 +21,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Button } from '@/components/ui/button'
-import { Download, Eye, Pencil, Trash2 } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import type { UniversityTableRow } from './table-types'
+import type {
+  UniversityDirectoryMode,
+  UniversityDirectoryModeOption,
+  UniversityDirectoryRow,
+} from './university-directory-utils'
+import type { UniversityPdfPreviewTarget, UniversityTableRow } from './table-types'
 
 export interface UniversitiesTableActions {
   onEdit?: (row: UniversityTableRow) => void
@@ -21,9 +34,12 @@ export interface UniversitiesTableActions {
 }
 
 export interface UniversitiesTableProps {
-  rows: UniversityTableRow[]
+  rows: UniversityDirectoryRow[]
+  mode: UniversityDirectoryMode
+  modeOptions: UniversityDirectoryModeOption[]
+  onModeChange: (mode: UniversityDirectoryMode) => void
   onUniversityClick: (universityId: string) => void
-  onPreviewPdf: (row: UniversityTableRow) => void
+  onPreviewPdf: (target: UniversityPdfPreviewTarget) => void
   actions?: UniversitiesTableActions
 }
 
@@ -31,13 +47,40 @@ function getBrochureDownloadUrl(universityId: string): string {
   return `/api/universities/${universityId}/brochure?disposition=attachment`
 }
 
+function buildPdfTarget(row: UniversityDirectoryRow): UniversityPdfPreviewTarget {
+  return {
+    universityId: row.universityId,
+    universityName: row.universityName,
+    brochurePdfUrl: row.brochurePdfUrl,
+    brochurePdfFileName: row.brochurePdfFileName,
+    brochurePdfSizeBytes: row.brochurePdfSizeBytes,
+  }
+}
+
+function formatTuition(row: UniversityDirectoryRow): string {
+  if (typeof row.tuitionFee !== 'number') return '—'
+  const currency = row.currency || 'USD'
+  return `${currency} ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(row.tuitionFee)}`
+}
+
+function StatusBadge({ active }: { active: boolean }) {
+  return (
+    <Badge variant={active ? 'default' : 'secondary'}>
+      {active ? 'Faol' : 'Nofaol'}
+    </Badge>
+  )
+}
+
 export function UniversitiesTable({
   actions,
+  mode,
+  modeOptions,
+  onModeChange,
   onPreviewPdf,
   onUniversityClick,
   rows,
 }: UniversitiesTableProps) {
-  const hasActions = Boolean(actions?.onEdit ?? actions?.onDelete)
+  const hasActions = mode === 'universities' && Boolean(actions?.onEdit ?? actions?.onDelete)
 
   const getInitials = useMemo(
     () => (name: string) =>
@@ -56,12 +99,30 @@ export function UniversitiesTable({
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>Universitet nomi</TableHead>
-              <TableHead>Talabalar soni</TableHead>
-              <TableHead>Arizalar</TableHead>
-              <TableHead>Holat</TableHead>
-              <TableHead>Fakultetlar</TableHead>
-              <TableHead>Dasturlar</TableHead>
+              <TableHead>
+                <Select value={mode} onValueChange={(value) => onModeChange(value as UniversityDirectoryMode)}>
+                  <SelectTrigger
+                    aria-label="Ro'yxat turi"
+                    className="h-8 w-[160px] border-0 bg-transparent px-2.5 font-semibold shadow-none"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modeOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </TableHead>
+              <TableHead>{mode === 'universities' ? 'Talabalar soni' : 'Universitet nomi'}</TableHead>
+              <TableHead>{mode === 'programs' ? 'Fakultet nomi' : mode === 'faculties' ? 'Dasturlar' : 'Arizalar'}</TableHead>
+              {mode === 'programs' ? <TableHead>Daraja</TableHead> : <TableHead>Holat</TableHead>}
+              {mode === 'universities' ? <TableHead>Fakultetlar</TableHead> : null}
+              {mode === 'universities' ? <TableHead>Dasturlar</TableHead> : null}
+              {mode === 'programs' ? <TableHead>Til</TableHead> : null}
+              {mode === 'programs' ? <TableHead>To'lov</TableHead> : null}
               <TableHead>PDF</TableHead>
               {hasActions ? <TableHead className="text-right">Amallar</TableHead> : null}
             </TableRow>
@@ -69,6 +130,7 @@ export function UniversitiesTable({
           <TableBody>
             {rows.map((row) => {
               const hasBrochure = Boolean(row.brochurePdfUrl)
+              const previewTarget = buildPdfTarget(row)
 
               return (
                 <TableRow key={row.id}>
@@ -80,26 +142,42 @@ export function UniversitiesTable({
                       </Avatar>
                       <Button
                         variant="ghost"
-                        className="h-auto p-0 font-medium text-left hover:bg-transparent hover:underline"
-                        onClick={() => onUniversityClick(row.id)}
+                        className="h-auto p-0 text-left font-medium hover:bg-transparent hover:underline"
+                        onClick={() => onUniversityClick(row.universityId)}
                       >
                         {row.name}
                       </Button>
                     </div>
                   </TableCell>
-                  <TableCell className="tabular-nums">{row.uniqueStudentCount ?? 0}</TableCell>
-                  <TableCell className="tabular-nums">{row._count?.applications ?? 0}</TableCell>
-                  <TableCell>
-                    <Badge variant={row.isActive ? 'default' : 'secondary'}>
-                      {row.isActive ? 'Faol' : 'Nofaol'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {row._count?.faculties ?? row.faculties?.length ?? 0}
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {row._count?.programs ?? row.programs?.length ?? 0}
-                  </TableCell>
+
+                  {mode === 'universities' ? (
+                    <>
+                      <TableCell className="tabular-nums">{row.uniqueStudentCount}</TableCell>
+                      <TableCell className="tabular-nums">{row.applicationCount}</TableCell>
+                      <TableCell><StatusBadge active={row.isActive} /></TableCell>
+                      <TableCell className="tabular-nums">{row.facultyCount}</TableCell>
+                      <TableCell className="tabular-nums">{row.programCount}</TableCell>
+                    </>
+                  ) : null}
+
+                  {mode === 'programs' ? (
+                    <>
+                      <TableCell>{row.universityName}</TableCell>
+                      <TableCell>{row.facultyName ?? '—'}</TableCell>
+                      <TableCell>{row.degree ?? '—'}</TableCell>
+                      <TableCell>{row.language ?? '—'}</TableCell>
+                      <TableCell>{formatTuition(row)}</TableCell>
+                    </>
+                  ) : null}
+
+                  {mode === 'faculties' ? (
+                    <>
+                      <TableCell>{row.universityName}</TableCell>
+                      <TableCell className="tabular-nums">{row.programCount}</TableCell>
+                      <TableCell><StatusBadge active={row.isActive} /></TableCell>
+                    </>
+                  ) : null}
+
                   <TableCell>
                     <div className="flex items-center gap-1">
                       <Button
@@ -107,7 +185,7 @@ export function UniversitiesTable({
                         size="icon"
                         className="h-8 w-8"
                         disabled={!hasBrochure}
-                        onClick={() => onPreviewPdf(row)}
+                        onClick={() => onPreviewPdf(previewTarget)}
                         aria-label="PDF preview"
                       >
                         <Eye className="h-4 w-4" />
@@ -115,7 +193,7 @@ export function UniversitiesTable({
                       {hasBrochure ? (
                         <Button asChild variant="ghost" size="icon" className="h-8 w-8">
                           <a
-                            href={getBrochureDownloadUrl(row.id)}
+                            href={getBrochureDownloadUrl(row.universityId)}
                             download
                             aria-label="PDF yuklab olish"
                           >
@@ -135,6 +213,7 @@ export function UniversitiesTable({
                       )}
                     </div>
                   </TableCell>
+
                   {hasActions ? (
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
@@ -143,7 +222,7 @@ export function UniversitiesTable({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
-                            onClick={() => actions.onEdit?.(row)}
+                            onClick={() => actions.onEdit?.(row.sourceUniversity)}
                             aria-label="Tahrirlash"
                           >
                             <Pencil className="h-4 w-4" />
@@ -154,7 +233,7 @@ export function UniversitiesTable({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
-                            onClick={() => actions.onDelete?.(row.id)}
+                            onClick={() => actions.onDelete?.(row.universityId)}
                             aria-label="O'chirish"
                           >
                             <Trash2 className="h-4 w-4" />

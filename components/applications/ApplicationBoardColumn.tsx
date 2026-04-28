@@ -1,24 +1,30 @@
 'use client'
 
+import { useDroppable } from '@dnd-kit/core'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import type { ApplicationBoardColumn as ApplicationBoardColumnType } from './application-board-types'
 import { ApplicationBoardCard } from './ApplicationBoardCard'
 
 interface ApplicationBoardColumnProps {
   column: ApplicationBoardColumnType
-  columns: ApplicationBoardColumnType[]
   savingApplicationId: string | null
-  onMove: (applicationId: string, status: ApplicationBoardColumnType['status']) => void
 }
 
 export function ApplicationBoardColumn({
   column,
-  columns,
   savingApplicationId,
-  onMove,
 }: ApplicationBoardColumnProps) {
+  const { isOver, setNodeRef } = useDroppable({ id: column.status })
+
   return (
-    <div className="flex h-full w-[340px] min-w-[340px] flex-col overflow-hidden rounded-xl border border-border/70 bg-card/80">
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'flex h-full w-[340px] min-w-[340px] flex-col overflow-hidden rounded-xl border border-border/70 bg-card/80 transition-colors',
+        isOver && 'border-primary/60 bg-primary/5'
+      )}
+    >
       <div className="border-b border-border/70 px-4 py-3" style={{ backgroundColor: `${column.color}18` }}>
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -45,9 +51,7 @@ export function ApplicationBoardColumn({
             <ApplicationBoardCard
               key={application.id}
               application={application}
-              columns={columns}
               saving={savingApplicationId === application.id}
-              onMove={onMove}
             />
           ))
         )}

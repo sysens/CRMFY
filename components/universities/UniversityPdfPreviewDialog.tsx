@@ -10,10 +10,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { UniversityTableRow } from "./table-types"
+import type { UniversityPdfPreviewTarget } from "./table-types"
 
 interface UniversityPdfPreviewDialogProps {
-  university: UniversityTableRow | null
+  university: UniversityPdfPreviewTarget | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -26,8 +26,8 @@ export function UniversityPdfPreviewDialog({
   university,
 }: UniversityPdfPreviewDialogProps) {
   const isOpen = Boolean(university)
-  const previewUrl = university ? getBrochureRoute(university.id, "inline") : ""
-  const downloadUrl = university ? getBrochureRoute(university.id, "attachment") : ""
+  const previewUrl = university ? getBrochureRoute(university.universityId, "inline") : ""
+  const downloadUrl = university ? getBrochureRoute(university.universityId, "attachment") : ""
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -40,7 +40,7 @@ export function UniversityPdfPreviewDialog({
                 Universitet PDF preview
               </DialogTitle>
               <DialogDescription className="truncate">
-                {university?.name ?? "Universitet"} · {university?.brochurePdfFileName ?? "PDF fayl"}
+                {university?.universityName ?? "Universitet"} · {university?.brochurePdfFileName ?? "PDF fayl"}
               </DialogDescription>
             </div>
             {university?.brochurePdfUrl ? (
@@ -57,7 +57,7 @@ export function UniversityPdfPreviewDialog({
         {university?.brochurePdfUrl ? (
           <iframe
             src={previewUrl}
-            title={`${university.name} PDF preview`}
+            title={`${university.universityName} PDF preview`}
             className="min-h-0 flex-1 bg-muted"
           />
         ) : (

@@ -23,6 +23,7 @@ export type {
   UpdateUniversityPayload,
   FacultyPayload,
 } from './types'
-export type { UniversityTableRow, ApplicationTableRow } from './table-types'
+export type { UniversityTableRow, ApplicationTableRow, UniversityPdfPreviewTarget } from './table-types'
 export type { UniversityFilters, TuitionRange } from './university-filter-utils'
+export type { UniversityDirectoryMode, UniversityDirectoryRow } from './university-directory-utils'
 export { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
