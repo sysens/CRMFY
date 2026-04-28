@@ -143,7 +143,7 @@ export function useUniversities() {
 
   const loadUniversities = useCallback(async () => {
     const data = await api.request<{ universities?: University[] }>(
-      '/api/universities?includeInactive=true&summary=true'
+      '/api/universities?includeInactive=true'
     )
     return Array.isArray(data.universities)
       ? data.universities.map(normalizeUniversity)

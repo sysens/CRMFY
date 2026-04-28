@@ -2,57 +2,38 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { RefreshCw, Search } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
+  UniversitiesFilterPanel,
+  UniversityPdfPreviewDialog,
   UniversitiesTable,
   useUniversities,
 } from '@/components/universities'
-import type { University, UniversityTableRow } from '@/components/universities'
-
-function getUniversityCollections(university: University | null | undefined) {
-  return {
-    faculties: Array.isArray(university?.faculties) ? university.faculties : [],
-    programs: Array.isArray(university?.programs) ? university.programs : [],
-    customFields: Array.isArray(university?.customFields) ? university.customFields : [],
-  }
-}
-
-function mergeEditingUniversity(current: University | null, next: University): University {
-  const currentCollections = getUniversityCollections(current)
-  const nextCollections = getUniversityCollections(next)
-
-  return {
-    ...current,
-    ...next,
-    faculties:
-      nextCollections.faculties.length > 0 || currentCollections.faculties.length === 0
-        ? nextCollections.faculties
-        : currentCollections.faculties,
-    programs:
-      nextCollections.programs.length > 0 || currentCollections.programs.length === 0
-        ? nextCollections.programs
-        : currentCollections.programs,
-    customFields:
-      nextCollections.customFields.length > 0 || currentCollections.customFields.length === 0
-        ? nextCollections.customFields
-        : currentCollections.customFields,
-  }
-}
+import {
+  buildFeeBounds,
+  buildInitialUniversityFilters,
+  buildUniversityFilterOptions,
+  filterUniversities,
+  mergeEditingUniversity,
+} from '@/components/universities/university-filter-utils'
+import type { University, UniversityFilters, UniversityTableRow } from '@/components/universities'
 
 export default function UniversitiesPage() {
   const router = useRouter()
-  const [search, setSearch] = useState('')
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [editingUniversityId, setEditingUniversityId] = useState<string | null>(null)
   const [editingUniversity, setEditingUniversity] = useState<University | null>(null)
+  const [previewUniversity, setPreviewUniversity] = useState<UniversityTableRow | null>(null)
   const [loadingEditUniversity, setLoadingEditUniversity] = useState(false)
+  const [filters, setFilters] = useState<UniversityFilters>(() =>
+    buildInitialUniversityFilters([0, 100000])
+  )
 
   const {
     universities,
@@ -78,13 +59,34 @@ export default function UniversitiesPage() {
     handleDeleteProgramGroup,
   } = useUniversities()
 
+  const feeBounds = useMemo(() => buildFeeBounds(universities), [universities])
+
+  useEffect(() => {
+    setFilters((current) => ({
+      ...current,
+      tuitionRange:
+        current.tuitionRange[0] === 0 && current.tuitionRange[1] === 100000
+          ? feeBounds
+          : [
+              Math.max(feeBounds[0], current.tuitionRange[0]),
+              Math.min(feeBounds[1], current.tuitionRange[1] || feeBounds[1]),
+            ],
+    }))
+  }, [feeBounds])
+
   const filteredUniversities: UniversityTableRow[] = useMemo(
-    () =>
-      universities.filter((university) =>
-        university.name.toLowerCase().includes(search.toLowerCase())
-      ),
-    [search, universities]
+    () => filterUniversities(universities, filters, feeBounds),
+    [feeBounds, filters, universities]
   )
+
+  const filterOptions = useMemo(
+    () => buildUniversityFilterOptions(universities, filters, feeBounds),
+    [feeBounds, filters, universities]
+  )
+
+  const resetFilters = useCallback(() => {
+    setFilters(buildInitialUniversityFilters(feeBounds))
+  }, [feeBounds])
 
   useEffect(() => {
     if (!editingUniversityId) {
@@ -210,36 +212,38 @@ export default function UniversitiesPage() {
         </div>
       ) : null}
 
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          placeholder="Universitet nomi bo'yicha qidirish..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="pl-10"
+      <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <UniversitiesFilterPanel
+          filters={filters}
+          options={filterOptions}
+          onChange={setFilters}
+          onReset={resetFilters}
         />
-      </div>
 
-      <UniversitiesTable
-        rows={filteredUniversities}
-        onUniversityClick={handleUniversityClick}
-        actions={
-          permissions.canEdit || permissions.canDelete
-            ? {
-                onEdit: permissions.canEdit ? (university) => void handleEditUniversity(university) : undefined,
-                onDelete: permissions.canDelete ? (id) => void handleDelete(id) : undefined,
-              }
-            : undefined
-        }
-      />
+        <div className="min-w-0 space-y-4">
+          <UniversitiesTable
+            rows={filteredUniversities}
+            onUniversityClick={handleUniversityClick}
+            onPreviewPdf={setPreviewUniversity}
+            actions={
+              permissions.canEdit || permissions.canDelete
+                ? {
+                    onEdit: permissions.canEdit ? (university) => void handleEditUniversity(university) : undefined,
+                    onDelete: permissions.canDelete ? (id) => void handleDelete(id) : undefined,
+                  }
+                : undefined
+            }
+          />
 
-      {filteredUniversities.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-muted-foreground">
-          {search.trim()
-            ? "Qidiruv bo'yicha universitet topilmadi"
-            : "Hozircha universitetlar qo'shilmagan"}
+          {filteredUniversities.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-muted-foreground">
+              {filters.search.trim()
+                ? "Qidiruv bo'yicha universitet yoki dastur topilmadi"
+                : "Tanlangan filterlar bo'yicha universitet topilmadi"}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       <EditUniversityDialog
         university={editingUniversity}
@@ -264,6 +268,14 @@ export default function UniversitiesPage() {
         onCreateProgramGroup={handleCreateProgramGroup}
         onUpdateProgramGroup={handleUpdateProgramGroup}
         onDeleteProgramGroup={handleDeleteProgramGroup}
+      />
+      <UniversityPdfPreviewDialog
+        university={previewUniversity}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPreviewUniversity(null)
+          }
+        }}
       />
       {loadingEditUniversity && editingUniversityId ? (
         <div className="hidden" aria-hidden="true">

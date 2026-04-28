@@ -37,6 +37,7 @@ import { DEGREE_OPTIONS } from './constants'
 import { ProgramGroupCard } from './ProgramGroupCard'
 import { ProgramGroupDialog } from './ProgramGroupDialog'
 import { UniversityLogoUploadField } from './UniversityLogoUploadField'
+import { UniversityPdfUploadField } from './UniversityPdfUploadField'
 import { createEmptyProgramGroup, groupUniversityPrograms } from './program-group-utils'
 import type {
   Faculty,
@@ -48,6 +49,7 @@ import type {
   ProgramGroupUpdatePayload,
   University,
   UniversityCustomFieldDefinition,
+  UniversityPdfValue,
   UpdateUniversityPayload,
 } from './types'
 
@@ -88,6 +90,7 @@ type UniversityFormState = {
   city: string
   website: string
   logoUrl: string
+  brochurePdf: UniversityPdfValue | null
   description: string
   isActive: boolean
 }
@@ -99,6 +102,13 @@ function getInitialFormState(university: University | null): UniversityFormState
     city: university?.city ?? 'Istanbul',
     website: university?.website ?? '',
     logoUrl: university?.logoUrl ?? '',
+    brochurePdf: university?.brochurePdfUrl
+      ? {
+          url: university.brochurePdfUrl,
+          fileName: university.brochurePdfFileName ?? 'university-brochure.pdf',
+          sizeBytes: university.brochurePdfSizeBytes ?? 0,
+        }
+      : null,
     description: university?.description ?? '',
     isActive: university?.isActive ?? true,
   }
@@ -253,6 +263,9 @@ function EditUniversityDialogContent({
       city: formState.city.trim() || 'Istanbul',
       website: formState.website.trim() || null,
       logoUrl: formState.logoUrl.trim() || null,
+      brochurePdfUrl: formState.brochurePdf?.url ?? null,
+      brochurePdfFileName: formState.brochurePdf?.fileName ?? null,
+      brochurePdfSizeBytes: formState.brochurePdf?.sizeBytes ?? null,
       description: formState.description.trim() || null,
       isActive: formState.isActive,
       customFields: buildCustomFieldPayload(customFieldValues),
@@ -408,6 +421,14 @@ function EditUniversityDialogContent({
                       disabled={!canEdit}
                       onChange={(value) =>
                         setFormState((current) => ({ ...current, logoUrl: value }))
+                      }
+                    />
+                    <UniversityPdfUploadField
+                      id="edit-university-brochure-pdf"
+                      value={formState.brochurePdf}
+                      disabled={!canEdit}
+                      onChange={(value) =>
+                        setFormState((current) => ({ ...current, brochurePdf: value }))
                       }
                     />
                     <div className="space-y-2 md:col-span-2">

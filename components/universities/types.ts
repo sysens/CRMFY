@@ -49,6 +49,12 @@ export interface ProgramDegreeOption {
   order: number
 }
 
+export interface UniversityPdfValue {
+  url: string
+  fileName: string
+  sizeBytes: number
+}
+
 export interface Program {
   id: string
   facultyId: string | null
@@ -103,6 +109,9 @@ export interface University {
   city: string
   website: string | null
   logoUrl: string | null
+  brochurePdfUrl: string | null
+  brochurePdfFileName: string | null
+  brochurePdfSizeBytes: number | null
   description: string | null
   isActive: boolean
   faculties: Faculty[]
@@ -147,6 +156,9 @@ export interface CreateUniversityPayload {
   city: string
   website: string | null
   logoUrl: string | null
+  brochurePdfUrl: string | null
+  brochurePdfFileName: string | null
+  brochurePdfSizeBytes: number | null
   description: string | null
   isActive: boolean
   faculties: Array<{ name: string }>
@@ -160,6 +172,9 @@ export interface UpdateUniversityPayload {
   city: string
   website: string | null
   logoUrl: string | null
+  brochurePdfUrl: string | null
+  brochurePdfFileName: string | null
+  brochurePdfSizeBytes: number | null
   description: string | null
   isActive: boolean
   customFields: UniversityCustomFieldPayload[]

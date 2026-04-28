@@ -71,6 +71,9 @@ model University {
   city        String
   website     String?
   logoUrl     String?
+  brochurePdfUrl       String?
+  brochurePdfFileName  String?
+  brochurePdfSizeBytes Int?
   description String?
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())

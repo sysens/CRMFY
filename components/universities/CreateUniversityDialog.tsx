@@ -36,6 +36,7 @@ import { DEGREE_OPTIONS } from './constants'
 import { ProgramGroupCard } from './ProgramGroupCard'
 import { ProgramGroupDialog } from './ProgramGroupDialog'
 import { UniversityLogoUploadField } from './UniversityLogoUploadField'
+import { UniversityPdfUploadField } from './UniversityPdfUploadField'
 import {
   createEmptyProgramGroup,
   flattenProgramGroupsForCreate,
@@ -47,6 +48,7 @@ import type {
   ProgramDegreeOption,
   ProgramGroupDraft,
   UniversityCustomFieldDefinition,
+  UniversityPdfValue,
 } from './types'
 
 interface CreateUniversityDialogProps {
@@ -78,6 +80,7 @@ export function CreateUniversityDialog({
   const [city, setCity] = useState('Istanbul')
   const [website, setWebsite] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
+  const [brochurePdf, setBrochurePdf] = useState<UniversityPdfValue | null>(null)
   const [description, setDescription] = useState('')
   const [isActive, setIsActive] = useState(true)
   const [faculties, setFaculties] = useState<string[]>([''])
@@ -122,6 +125,7 @@ export function CreateUniversityDialog({
     setCity('Istanbul')
     setWebsite('')
     setLogoUrl('')
+    setBrochurePdf(null)
     setDescription('')
     setIsActive(true)
     setFaculties([''])
@@ -191,6 +195,9 @@ export function CreateUniversityDialog({
       city: city.trim() || 'Istanbul',
       website: website.trim() || null,
       logoUrl: logoUrl.trim() || null,
+      brochurePdfUrl: brochurePdf?.url ?? null,
+      brochurePdfFileName: brochurePdf?.fileName ?? null,
+      brochurePdfSizeBytes: brochurePdf?.sizeBytes ?? null,
       description: description.trim() || null,
       isActive,
       faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
@@ -308,6 +315,11 @@ export function CreateUniversityDialog({
                       id="university-logo"
                       value={logoUrl}
                       onChange={setLogoUrl}
+                    />
+                    <UniversityPdfUploadField
+                      id="university-brochure-pdf"
+                      value={brochurePdf}
+                      onChange={setBrochurePdf}
                     />
                     <div className="space-y-2 md:col-span-2">
                       <Label htmlFor="university-description">Tavsif</Label>

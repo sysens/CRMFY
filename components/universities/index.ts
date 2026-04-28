@@ -2,6 +2,9 @@ export { CreateUniversityDialog } from './CreateUniversityDialog'
 export { EditUniversityDialog } from './EditUniversityDialog'
 export { useUniversities } from './useUniversities'
 export { UniversitiesTable } from './UniversitiesTable'
+export { UniversitiesFilterPanel } from './UniversitiesFilterPanel'
+export { UniversityPdfPreviewDialog } from './UniversityPdfPreviewDialog'
+export { UniversityPdfUploadField } from './UniversityPdfUploadField'
 export { StudentsTable } from './StudentsTable'
 export { StudentDetailModal } from './StudentDetailModal'
 export { StudentCountBar } from './StudentCountBar'
@@ -15,9 +18,11 @@ export type {
   ProgramGroupUpdatePayload,
   UniversityCustomFieldDefinition,
   UniversityPermissions,
+  UniversityPdfValue,
   CreateUniversityPayload,
   UpdateUniversityPayload,
   FacultyPayload,
 } from './types'
 export type { UniversityTableRow, ApplicationTableRow } from './table-types'
+export type { UniversityFilters, TuitionRange } from './university-filter-utils'
 export { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
