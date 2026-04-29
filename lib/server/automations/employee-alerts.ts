@@ -3,6 +3,7 @@ import { normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
 import { broadcastToWorkspace } from "@/lib/server/realtime"
+import { orgStructureService } from "@/lib/server/services/org-structure"
 import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { Provider } from "@/lib/shared/prisma-enums"
 
@@ -79,6 +80,19 @@ async function resolveResponsibleUserId(workspaceId: string, deal: DealContext):
     select: { userId: true },
   })
   return member ? [member.userId] : []
+}
+
+async function resolveResponsibleManagerUserIds(workspaceId: string, deal: DealContext): Promise<string[]> {
+  if (!deal.ownerId) return []
+  const member = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId: deal.ownerId } },
+    select: { orgUnitId: true },
+  })
+  if (!member?.orgUnitId) return []
+
+  const managerUserId = await orgStructureService.resolveManagerUserId(workspaceId, member.orgUnitId)
+  if (!managerUserId || managerUserId === deal.ownerId) return []
+  return resolveSpecificUserIds(workspaceId, [managerUserId])
 }
 
 async function resolveSpecificUserIds(workspaceId: string, recipientUserIds: string[]): Promise<string[]> {
@@ -181,6 +195,8 @@ export async function resolveAutomationRecipients(
     switch (recipientType) {
       case "responsible":
         return resolveResponsibleUserId(workspaceId, deal)
+      case "responsible_manager":
+        return resolveResponsibleManagerUserIds(workspaceId, deal)
       case "specific_users":
         return resolveSpecificUserIds(workspaceId, config.recipientUserIds ?? [])
       case "role":

@@ -3,6 +3,11 @@ import { isIP } from "net"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const TASK_TYPES = ["call", "meet", "message", "email"] as const
+const TASK_STATUS_VALUES = ["completed", "reopened"] as const
+const PAYMENT_SOURCE_TYPES = ["invoice", "order", "payment_link", "auto_payment", "resource"] as const
+const PAYMENT_LINK_SOURCE_TYPES = ["invoice", "order", "payment_link"] as const
+const PAYMENT_RESOURCE_TYPES = ["invoice", "estimate", "order", "document"] as const
+const DELIVERY_STATUS_VALUES = ["created", "processing", "shipped", "in_transit", "delivered", "cancelled", "failed"] as const
 
 // ============ TRIGGER SCHEMAS ============
 
@@ -69,6 +74,14 @@ export const emailActivityTriggerSchema = z.object({
   conversationId: z.string().min(1).optional(),
 })
 
+export const taskStatusChangedTriggerSchema = z.object({
+  status: z.enum(TASK_STATUS_VALUES),
+  taskType: z.enum(TASK_TYPES).nullable().optional(),
+  ownerId: z.string().min(1).optional(),
+  titleContains: z.string().trim().min(1).optional(),
+  onlyAutomationTasks: z.boolean().default(false),
+})
+
 export const leadStatusChangedTriggerSchema = z.object({
   fromStatus: z.string().optional(),
   toStatus: z.string().min(1),
@@ -77,6 +90,67 @@ export const leadStatusChangedTriggerSchema = z.object({
 export const dealValueChangedTriggerSchema = z.object({
   pipelineId: z.string().min(1).optional(),
   minValueCents: z.number().int().min(0).optional(),
+})
+
+export const itemFieldChangedTriggerSchema = z.object({
+  field: z.string().trim().min(1),
+  from: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+  to: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+})
+
+export const responsiblePersonChangedTriggerSchema = z.object({
+  fromUserId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  toUserId: z.union([z.string().trim().min(1), z.null()]).optional(),
+})
+
+export const qrCodeUsedTriggerSchema = z.object({
+  qrCodeId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  purpose: z.union([z.string().trim().min(1), z.null()]).optional(),
+})
+
+export const resourceReservedTriggerSchema = z.object({
+  reservationId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  resourceKey: z.union([z.string().trim().min(1), z.null()]).optional(),
+})
+
+export const crmFormSubmittedTriggerSchema = z.object({
+  formId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  source: z.union([z.string().trim().min(1), z.null()]).optional(),
+})
+
+export const customerMeetingRecordedTriggerSchema = z.object({
+  meetingId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  userId: z.union([z.string().trim().min(1), z.null()]).optional(),
+})
+
+export const returningCustomerTriggerSchema = z.object({
+  contactId: z.union([z.string().trim().min(1), z.null()]).optional(),
+  minPreviousDeals: z.number().int().min(1).default(1),
+})
+
+export const documentActivityTriggerSchema = z.object({
+  templateId: z.string().trim().min(1).optional(),
+  documentId: z.string().trim().min(1).optional(),
+  createdByUserId: z.string().trim().min(1).optional(),
+})
+
+export const paymentActivityTriggerSchema = z.object({
+  paymentId: z.string().trim().min(1).optional(),
+  paymentLinkId: z.string().trim().min(1).optional(),
+  sourceId: z.string().trim().min(1).optional(),
+  sourceType: z.enum(PAYMENT_SOURCE_TYPES).optional(),
+  minAmountCents: z.number().int().min(0).optional(),
+  currency: z.string().trim().min(1).max(8).optional(),
+  provider: z.string().trim().min(1).optional(),
+})
+
+export const deliveryActivityTriggerSchema = z.object({
+  deliveryId: z.string().trim().min(1).optional(),
+  sourceId: z.string().trim().min(1).optional(),
+  status: z.enum(DELIVERY_STATUS_VALUES).default("delivered"),
+  provider: z.string().trim().min(1).optional(),
+  deliveryService: z.string().trim().min(1).optional(),
+  trackingNumber: z.string().trim().min(1).optional(),
 })
 
 export const triggerConfigSchemas: Record<TriggerType, z.ZodTypeAny> = {
@@ -96,8 +170,25 @@ export const triggerConfigSchemas: Record<TriggerType, z.ZodTypeAny> = {
   email_link_clicked: emailActivityTriggerSchema,
   incoming_email: emailActivityTriggerSchema,
   outgoing_email_sent: emailActivityTriggerSchema,
+  task_status_changed: taskStatusChangedTriggerSchema,
+  document_sender_signed: documentActivityTriggerSchema,
+  document_recipient_signed: documentActivityTriggerSchema,
+  document_all_signed: documentActivityTriggerSchema,
+  document_viewed: documentActivityTriggerSchema,
+  document_created: documentActivityTriggerSchema,
+  invoice_payment_paid: paymentActivityTriggerSchema,
+  order_payment_paid: paymentActivityTriggerSchema,
+  payment_link_paid: paymentActivityTriggerSchema,
+  order_delivery_delivered: deliveryActivityTriggerSchema,
   lead_status_changed: leadStatusChangedTriggerSchema,
   deal_value_changed: dealValueChangedTriggerSchema,
+  item_field_changed: itemFieldChangedTriggerSchema,
+  responsible_person_changed: responsiblePersonChangedTriggerSchema,
+  qr_code_used: qrCodeUsedTriggerSchema,
+  resource_reserved: resourceReservedTriggerSchema,
+  crm_form_submitted: crmFormSubmittedTriggerSchema,
+  customer_meeting_recorded: customerMeetingRecordedTriggerSchema,
+  returning_customer: returningCustomerTriggerSchema,
 }
 
 // ============ ACTION SCHEMAS ============
@@ -106,6 +197,9 @@ export const createTaskActionSchema = z.object({
   type: z.enum(TASK_TYPES).default("call"),
   dueInMinutes: z.number().int().nonnegative().optional(),
   ownerId: z.string().min(1).optional(),
+  title: z.string().trim().min(1).optional(),
+  description: z.string().trim().optional(),
+  reminderInMinutes: z.number().int().nonnegative().optional(),
 })
 
 export const addTagActionSchema = z.object({
@@ -133,6 +227,23 @@ export const changeFieldActionSchema = z.object({
 
 export const completeTaskActionSchema = z.object({
   taskId: z.string().min(1),
+})
+
+export const completeDealTasksActionSchema = z.object({
+  taskType: z.enum(TASK_TYPES).nullable().optional(),
+  ownerId: z.string().min(1).optional(),
+  onlyAutomationTasks: z.boolean().default(true),
+  pipelineId: z.string().min(1).optional(),
+  stageId: z.string().min(1).optional(),
+})
+
+export const scheduleActivityActionSchema = z.object({
+  type: z.enum(TASK_TYPES).default("meet"),
+  title: z.string().trim().min(1),
+  description: z.string().trim().optional(),
+  dueInMinutes: z.number().int().nonnegative().optional(),
+  reminderInMinutes: z.number().int().nonnegative().optional(),
+  ownerId: z.string().min(1).optional(),
 })
 
 export const sendEmailActionSchema = z.object({
@@ -207,6 +318,7 @@ export const sendSmsActionSchema = z.object({
 
 export const recipientTypeSchema = z.enum([
   "responsible",
+  "responsible_manager",
   "specific_users",
   "role",
   "org_unit",
@@ -302,6 +414,293 @@ export const sendEmployeeSmsActionSchema = recipientConfigBaseSchema.extend({
   body: z.string().trim().min(1).max(200),
 }).superRefine(validateRecipientConfig)
 
+const optionalTrimmedStringSchema = z.union([z.string().trim().min(1), z.literal("")]).optional()
+
+export const createDocumentActionSchema = z.object({
+  templateId: optionalTrimmedStringSchema,
+  templateName: optionalTrimmedStringSchema,
+  titleTemplate: z.string().trim().min(1),
+  fileNameTemplate: optionalTrimmedStringSchema,
+  contentTemplate: z.string().trim().optional(),
+  createPublicLink: z.boolean().default(false),
+  waitForPdf: z.boolean().default(false),
+  withSignatureAndStamp: z.boolean().default(false),
+  fieldsText: z.string().trim().optional(),
+})
+
+export const sendDocumentForSignatureActionSchema = z.object({
+  templateId: optionalTrimmedStringSchema,
+  templateName: optionalTrimmedStringSchema,
+  titleTemplate: z.string().trim().min(1),
+  fileNameTemplate: optionalTrimmedStringSchema,
+  contentTemplate: z.string().trim().optional(),
+  senderFullName: optionalTrimmedStringSchema,
+  recipientName: optionalTrimmedStringSchema,
+  recipientPhone: optionalTrimmedStringSchema,
+  recipientEmail: optionalTrimmedStringSchema,
+  deliveryMethod: z.enum(["auto", "sms", "email"]).default("auto"),
+  createPublicLink: z.boolean().default(true),
+  fieldsText: z.string().trim().optional(),
+})
+
+export const updateEntityDetailsActionSchema = z.object({
+  entityType: z.enum(["contact", "deal"]).default("contact"),
+  detailsType: z.string().trim().min(1).default("primary"),
+  valuesText: z.string().trim().min(1),
+})
+
+export const getEntityDetailsValuesActionSchema = z.object({
+  entityType: z.enum(["contact", "deal"]).default("contact"),
+  detailsType: z.string().trim().min(1).default("primary"),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const createPaymentLinkActionSchema = z.object({
+  titleTemplate: z.string().trim().min(1),
+  descriptionTemplate: z.string().trim().optional(),
+  amountCents: z.number().int().min(0),
+  currency: z.string().trim().min(1).max(8).default("USD"),
+  sourceType: z.enum(PAYMENT_LINK_SOURCE_TYPES).default("order"),
+  sourceId: optionalTrimmedStringSchema,
+  productsText: z.string().trim().optional(),
+  autoCreatePaymentLink: z.boolean().default(true),
+  createPublicLink: z.boolean().default(true),
+  expiresInMinutes: z.number().int().positive().optional(),
+})
+
+export const processAutoPaymentActionSchema = z.object({
+  amountCents: z.number().int().min(0),
+  currency: z.string().trim().min(1).max(8).default("USD"),
+  provider: optionalTrimmedStringSchema,
+  paymentMethodToken: optionalTrimmedStringSchema,
+  descriptionTemplate: z.string().trim().optional(),
+})
+
+export const getPaymentInformationActionSchema = z.object({
+  sourceType: z.enum(PAYMENT_SOURCE_TYPES).optional(),
+  paymentId: optionalTrimmedStringSchema,
+  paymentLinkId: optionalTrimmedStringSchema,
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const createPaymentResourceActionSchema = z.object({
+  resourceType: z.enum(PAYMENT_RESOURCE_TYPES).default("invoice"),
+  titleTemplate: z.string().trim().min(1),
+  amountCents: z.number().int().min(0),
+  currency: z.string().trim().min(1).max(8).default("USD"),
+  sourceFieldsText: z.string().trim().optional(),
+})
+
+export const getProductItemInformationActionSchema = z.object({
+  fields: z.array(z.string().trim().min(1)).default([]),
+  includePaymentProducts: z.boolean().default(true),
+  includeEducationContext: z.boolean().default(true),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const createRepeatLeadActionSchema = z.object({
+  titleTemplate: z.string().trim().optional(),
+  status: z.string().trim().min(1).default("NEW"),
+  ownerId: z.string().trim().min(1).optional(),
+  copyContact: z.boolean().default(true),
+  copyEducationFields: z.boolean().default(true),
+  skipIfCustomerException: z.boolean().default(true),
+})
+
+export const copyDealActionSchema = z.object({
+  titleTemplate: z.string().trim().optional(),
+  targetPipelineId: z.string().trim().min(1).optional(),
+  targetStageId: z.string().trim().min(1).optional(),
+  ownerId: z.string().trim().min(1).optional(),
+  copyContact: z.boolean().default(true),
+  copyEducationFields: z.boolean().default(true),
+  copyUtm: z.boolean().default(true),
+  copyTags: z.boolean().default(true),
+  copyPaymentProducts: z.boolean().default(true),
+})
+
+export const updateCrmItemActionSchema = z.object({
+  fieldsText: z.string().trim().min(1),
+})
+
+export const changeObserversActionSchema = z.object({
+  observerUserIds: z.array(z.string().trim().min(1)).default([]),
+  mode: z.enum(["replace", "add", "remove"]).default("replace"),
+})
+
+export const changeResponsiblePersonActionSchema = z.object({
+  userId: z.string().trim().min(1),
+})
+
+export const changeStageActionSchema = z.object({
+  stageId: z.string().trim().min(1),
+})
+
+export const changePipelineActionSchema = z.object({
+  pipelineId: z.string().trim().min(1),
+  stageId: z.string().trim().min(1).optional(),
+})
+
+export const deleteCrmItemActionSchema = z.object({
+  mode: z.literal("soft").default("soft"),
+})
+
+export const updateContactActionSchema = z.object({
+  valuesText: z.string().trim().min(1),
+})
+
+export const updateCompanyActionSchema = z.object({
+  detailsType: z.string().trim().min(1).default("company"),
+  valuesText: z.string().trim().min(1),
+})
+
+export const addCustomerToExceptionsActionSchema = z.object({
+  reason: z.string().trim().optional(),
+})
+
+export const addProductItemActionSchema = z.object({
+  productId: z.string().trim().min(1).optional(),
+  name: z.string().trim().min(1),
+  priceCents: z.number().int().min(0),
+  quantity: z.number().positive().default(1),
+  discountPercent: z.number().min(0).max(100).default(0),
+})
+
+export const copyOrMoveProductItemsActionSchema = z.object({
+  sourceDealId: z.string().trim().min(1).optional(),
+  targetDealId: z.string().trim().min(1).optional(),
+  mode: z.enum(["copy", "move"]).default("copy"),
+  createPaymentLinkIfMissing: z.boolean().default(true),
+})
+
+export const deleteProductItemsActionSchema = z.object({
+  scope: z.enum(["latest", "all"]).default("latest"),
+})
+
+export const getTaskInformationActionSchema = z.object({
+  taskId: z.string().trim().min(1).optional(),
+  taskReference: z.enum(["latest_for_deal", "by_id"]).default("latest_for_deal"),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const createListItemActionSchema = z.object({
+  listKey: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1).optional(),
+  detailsType: z.string().trim().min(1).default("default"),
+  valuesText: z.string().trim().min(1),
+})
+
+export const updateListItemActionSchema = z.object({
+  listKey: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1),
+  detailsType: z.string().trim().min(1).default("default"),
+  valuesText: z.string().trim().min(1),
+})
+
+export const getListItemInformationActionSchema = z.object({
+  listKey: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1).optional(),
+  detailsType: z.string().trim().min(1).default("default"),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const calculateMathOperationActionSchema = z.object({
+  operation: z.enum(["add", "subtract", "multiply", "divide"]).default("add"),
+  left: z.number(),
+  right: z.number(),
+  resultKey: z.string().trim().min(1).default("result"),
+})
+
+export const updateVariableActionSchema = z.object({
+  name: z.string().trim().min(1),
+  value: z.union([z.string(), z.number(), z.boolean()]),
+})
+
+export const createSpaItemActionSchema = z.object({
+  spaType: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1).optional(),
+  titleTemplate: z.string().trim().min(1),
+  fieldsText: z.string().trim().optional(),
+})
+
+export const updateSpaItemActionSchema = z.object({
+  spaType: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1),
+  fieldsText: z.string().trim().min(1),
+})
+
+export const getSpaItemInformationActionSchema = z.object({
+  spaType: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1).optional(),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const deleteSpaItemActionSchema = z.object({
+  spaType: z.string().trim().min(1),
+  itemKey: z.string().trim().min(1),
+  mode: z.literal("soft").default("soft"),
+})
+
+export const createQrCodeActionSchema = z.object({
+  purpose: z.string().trim().min(1).default("crm"),
+  labelTemplate: z.string().trim().min(1).default("CRM QR {{deal.id}}"),
+  codePrefix: z.string().trim().min(1).default("CRM"),
+})
+
+export const createCrmItemActionSchema = z.object({
+  entityType: z.enum(["lead", "deal"]).default("lead"),
+  titleTemplate: z.string().trim().min(1),
+  fieldsText: z.string().trim().optional(),
+  targetPipelineId: z.string().trim().min(1).optional(),
+  targetStageId: z.string().trim().min(1).optional(),
+  ownerId: z.string().trim().min(1).optional(),
+})
+
+export const getCrmItemInformationActionSchema = z.object({
+  entityType: z.enum(["deal", "lead", "contact"]).default("deal"),
+  entityId: z.string().trim().min(1).optional(),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const deleteGenericCrmItemActionSchema = z.object({
+  entityType: z.enum(["deal", "lead", "contact"]).default("deal"),
+  entityId: z.string().trim().min(1).optional(),
+  mode: z.literal("soft").default("soft"),
+})
+
+export const getEmployeeInformationActionSchema = z.object({
+  userId: z.string().trim().min(1).optional(),
+  fields: z.array(z.string().trim().min(1)).default([]),
+  writeToTimeline: z.boolean().default(true),
+})
+
+export const reserveResourceActionSchema = z.object({
+  resourceKey: z.string().trim().min(1),
+  reservationKey: z.string().trim().min(1).optional(),
+  startsInMinutes: z.number().int().min(0).default(0),
+  durationMinutes: z.number().int().positive().default(60),
+  noteTemplate: z.string().trim().optional(),
+})
+
+export const cancelReservationActionSchema = z.object({
+  reservationKey: z.string().trim().min(1).optional(),
+  resourceKey: z.string().trim().min(1).optional(),
+  reason: z.string().trim().optional(),
+})
+
+export const generateCodeActionSchema = z.object({
+  codePrefix: z.string().trim().optional(),
+  length: z.number().int().min(4).max(32).default(8),
+  alphabet: z.enum(["numeric", "alphanumeric"]).default("alphanumeric"),
+  resultKey: z.string().trim().min(1).default("generatedCode"),
+})
+
 export const waitDelayActionSchema = z.object({
   delayMinutes: z.number().int().positive(),
 })
@@ -314,6 +713,8 @@ export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
   assign_round_robin_online: assignRoundRobinOnlineActionSchema,
   change_field: changeFieldActionSchema,
   complete_task: completeTaskActionSchema,
+  complete_deal_tasks: completeDealTasksActionSchema,
+  schedule_activity: scheduleActivityActionSchema,
   send_email: sendEmailActionSchema,
   send_webhook: sendWebhookActionSchema,
   send_message: sendMessageActionSchema,
@@ -330,6 +731,47 @@ export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
   send_direct_employee_message: sendDirectEmployeeMessageActionSchema,
   send_employee_email: sendEmployeeEmailActionSchema,
   send_employee_sms: sendEmployeeSmsActionSchema,
+  send_document_for_signature: sendDocumentForSignatureActionSchema,
+  create_document: createDocumentActionSchema,
+  update_entity_details: updateEntityDetailsActionSchema,
+  get_entity_details_values: getEntityDetailsValuesActionSchema,
+  create_payment_link: createPaymentLinkActionSchema,
+  process_auto_payment: processAutoPaymentActionSchema,
+  get_payment_information: getPaymentInformationActionSchema,
+  create_payment_resource: createPaymentResourceActionSchema,
+  get_product_item_information: getProductItemInformationActionSchema,
+  create_repeat_lead: createRepeatLeadActionSchema,
+  copy_deal: copyDealActionSchema,
+  update_crm_item: updateCrmItemActionSchema,
+  change_observers: changeObserversActionSchema,
+  change_responsible_person: changeResponsiblePersonActionSchema,
+  change_stage: changeStageActionSchema,
+  change_pipeline: changePipelineActionSchema,
+  delete_crm_item: deleteCrmItemActionSchema,
+  update_contact: updateContactActionSchema,
+  update_company: updateCompanyActionSchema,
+  add_customer_to_exceptions: addCustomerToExceptionsActionSchema,
+  add_product_item: addProductItemActionSchema,
+  copy_or_move_product_items: copyOrMoveProductItemsActionSchema,
+  delete_product_items: deleteProductItemsActionSchema,
+  get_task_information: getTaskInformationActionSchema,
+  create_list_item: createListItemActionSchema,
+  update_list_item: updateListItemActionSchema,
+  get_list_item_information: getListItemInformationActionSchema,
+  calculate_math_operation: calculateMathOperationActionSchema,
+  update_variable: updateVariableActionSchema,
+  create_spa_item: createSpaItemActionSchema,
+  update_spa_item: updateSpaItemActionSchema,
+  get_spa_item_information: getSpaItemInformationActionSchema,
+  delete_spa_item: deleteSpaItemActionSchema,
+  create_qr_code: createQrCodeActionSchema,
+  create_crm_item: createCrmItemActionSchema,
+  get_crm_item_information: getCrmItemInformationActionSchema,
+  delete_generic_crm_item: deleteGenericCrmItemActionSchema,
+  get_employee_information: getEmployeeInformationActionSchema,
+  reserve_resource: reserveResourceActionSchema,
+  cancel_reservation: cancelReservationActionSchema,
+  generate_code: generateCodeActionSchema,
   wait_delay: waitDelayActionSchema,
 }
 
@@ -342,6 +784,10 @@ export type FirstMessageReceivedTriggerConfig = z.infer<typeof firstMessageRecei
 export type CustomerMessageKeywordTriggerConfig = z.infer<typeof customerMessageKeywordTriggerSchema>
 export type TimeBasedTriggerConfig = z.infer<typeof timeBasedTriggerSchema>
 export type CallTriggerConfig = z.infer<typeof callTriggerSchema>
+export type TaskStatusChangedTriggerConfig = z.infer<typeof taskStatusChangedTriggerSchema>
+export type DocumentActivityTriggerConfig = z.infer<typeof documentActivityTriggerSchema>
+export type PaymentActivityTriggerConfig = z.infer<typeof paymentActivityTriggerSchema>
+export type DeliveryActivityTriggerConfig = z.infer<typeof deliveryActivityTriggerSchema>
 
 export type CreateTaskActionConfig = z.infer<typeof createTaskActionSchema>
 export type AddTagActionConfig = z.infer<typeof addTagActionSchema>
@@ -350,6 +796,8 @@ export type AssignUserActionConfig = z.infer<typeof assignUserActionSchema>
 export type AssignRoundRobinOnlineActionConfig = z.infer<typeof assignRoundRobinOnlineActionSchema>
 export type ChangeFieldActionConfig = z.infer<typeof changeFieldActionSchema>
 export type CompleteTaskActionConfig = z.infer<typeof completeTaskActionSchema>
+export type CompleteDealTasksActionConfig = z.infer<typeof completeDealTasksActionSchema>
+export type ScheduleActivityActionConfig = z.infer<typeof scheduleActivityActionSchema>
 export type SendEmailActionConfig = z.infer<typeof sendEmailActionSchema>
 export type SendWebhookActionConfig = z.infer<typeof sendWebhookActionSchema>
 export type SendMessageActionConfig = z.infer<typeof sendMessageActionSchema>
@@ -367,6 +815,54 @@ export type SendInternalChatMessageActionConfig = z.infer<typeof sendInternalCha
 export type SendDirectEmployeeMessageActionConfig = z.infer<typeof sendDirectEmployeeMessageActionSchema>
 export type SendEmployeeEmailActionConfig = z.infer<typeof sendEmployeeEmailActionSchema>
 export type SendEmployeeSmsActionConfig = z.infer<typeof sendEmployeeSmsActionSchema>
+export type SendDocumentForSignatureActionConfig = z.infer<typeof sendDocumentForSignatureActionSchema>
+export type CreateDocumentActionConfig = z.infer<typeof createDocumentActionSchema>
+export type UpdateEntityDetailsActionConfig = z.infer<typeof updateEntityDetailsActionSchema>
+export type GetEntityDetailsValuesActionConfig = z.infer<typeof getEntityDetailsValuesActionSchema>
+export type CreatePaymentLinkActionConfig = z.infer<typeof createPaymentLinkActionSchema>
+export type ProcessAutoPaymentActionConfig = z.infer<typeof processAutoPaymentActionSchema>
+export type GetPaymentInformationActionConfig = z.infer<typeof getPaymentInformationActionSchema>
+export type CreatePaymentResourceActionConfig = z.infer<typeof createPaymentResourceActionSchema>
+export type GetProductItemInformationActionConfig = z.infer<typeof getProductItemInformationActionSchema>
+export type CreateRepeatLeadActionConfig = z.infer<typeof createRepeatLeadActionSchema>
+export type CopyDealActionConfig = z.infer<typeof copyDealActionSchema>
+export type UpdateCrmItemActionConfig = z.infer<typeof updateCrmItemActionSchema>
+export type ChangeObserversActionConfig = z.infer<typeof changeObserversActionSchema>
+export type ChangeResponsiblePersonActionConfig = z.infer<typeof changeResponsiblePersonActionSchema>
+export type ChangeStageActionConfig = z.infer<typeof changeStageActionSchema>
+export type ChangePipelineActionConfig = z.infer<typeof changePipelineActionSchema>
+export type DeleteCrmItemActionConfig = z.infer<typeof deleteCrmItemActionSchema>
+export type UpdateContactActionConfig = z.infer<typeof updateContactActionSchema>
+export type UpdateCompanyActionConfig = z.infer<typeof updateCompanyActionSchema>
+export type AddCustomerToExceptionsActionConfig = z.infer<typeof addCustomerToExceptionsActionSchema>
+export type AddProductItemActionConfig = z.infer<typeof addProductItemActionSchema>
+export type CopyOrMoveProductItemsActionConfig = z.infer<typeof copyOrMoveProductItemsActionSchema>
+export type DeleteProductItemsActionConfig = z.infer<typeof deleteProductItemsActionSchema>
 export type WaitDelayActionConfig = z.infer<typeof waitDelayActionSchema>
 export type LeadStatusChangedTriggerConfig = z.infer<typeof leadStatusChangedTriggerSchema>
 export type DealValueChangedTriggerConfig = z.infer<typeof dealValueChangedTriggerSchema>
+export type ItemFieldChangedTriggerConfig = z.infer<typeof itemFieldChangedTriggerSchema>
+export type ResponsiblePersonChangedTriggerConfig = z.infer<typeof responsiblePersonChangedTriggerSchema>
+export type QrCodeUsedTriggerConfig = z.infer<typeof qrCodeUsedTriggerSchema>
+export type ResourceReservedTriggerConfig = z.infer<typeof resourceReservedTriggerSchema>
+export type CrmFormSubmittedTriggerConfig = z.infer<typeof crmFormSubmittedTriggerSchema>
+export type CustomerMeetingRecordedTriggerConfig = z.infer<typeof customerMeetingRecordedTriggerSchema>
+export type ReturningCustomerTriggerConfig = z.infer<typeof returningCustomerTriggerSchema>
+export type GetTaskInformationActionConfig = z.infer<typeof getTaskInformationActionSchema>
+export type CreateListItemActionConfig = z.infer<typeof createListItemActionSchema>
+export type UpdateListItemActionConfig = z.infer<typeof updateListItemActionSchema>
+export type GetListItemInformationActionConfig = z.infer<typeof getListItemInformationActionSchema>
+export type CalculateMathOperationActionConfig = z.infer<typeof calculateMathOperationActionSchema>
+export type UpdateVariableActionConfig = z.infer<typeof updateVariableActionSchema>
+export type CreateSpaItemActionConfig = z.infer<typeof createSpaItemActionSchema>
+export type UpdateSpaItemActionConfig = z.infer<typeof updateSpaItemActionSchema>
+export type GetSpaItemInformationActionConfig = z.infer<typeof getSpaItemInformationActionSchema>
+export type DeleteSpaItemActionConfig = z.infer<typeof deleteSpaItemActionSchema>
+export type CreateQrCodeActionConfig = z.infer<typeof createQrCodeActionSchema>
+export type CreateCrmItemActionConfig = z.infer<typeof createCrmItemActionSchema>
+export type GetCrmItemInformationActionConfig = z.infer<typeof getCrmItemInformationActionSchema>
+export type DeleteGenericCrmItemActionConfig = z.infer<typeof deleteGenericCrmItemActionSchema>
+export type GetEmployeeInformationActionConfig = z.infer<typeof getEmployeeInformationActionSchema>
+export type ReserveResourceActionConfig = z.infer<typeof reserveResourceActionSchema>
+export type CancelReservationActionConfig = z.infer<typeof cancelReservationActionSchema>
+export type GenerateCodeActionConfig = z.infer<typeof generateCodeActionSchema>

@@ -205,6 +205,199 @@ model InternalChatMessage {
   @@index([workspaceId, senderUserId])
 }
 
+model CrmDocumentTemplate {
+  id                      String        @id @default(cuid())
+  workspaceId              String
+  name                    String
+  description             String?
+  entityType              String        @default("deal")
+  contentTemplate         String?
+  defaultFileNameTemplate String?
+  active                  Boolean       @default(true)
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  workspace               Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  documents               CrmDocument[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, active])
+  @@index([workspaceId, entityType])
+}
+
+model CrmDocument {
+  id                  String               @id @default(cuid())
+  workspaceId          String
+  templateId           String?
+  dealId               String?
+  contactId            String?
+  leadId               String?
+  title                String
+  status               String               @default("created")
+  fileUrl              String?
+  fileName             String?
+  publicUrl            String?
+  publicToken          String?
+  senderName           String?
+  senderSignedAt       DateTime?
+  recipientSignedAt    DateTime?
+  viewedAt             DateTime?
+  valuesJson           Json?
+  detailsSnapshotJson  Json?
+  createdByUserId      String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  workspace            Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  template             CrmDocumentTemplate? @relation(fields: [workspaceId, templateId], references: [workspaceId, id], onDelete: Restrict)
+  deal                 Deal?                @relation("DealCrmDocuments", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  contact              Contact?             @relation("ContactCrmDocuments", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  lead                 Lead?                @relation("LeadCrmDocuments", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  createdBy            User?                @relation("CrmDocumentCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, publicToken])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([workspaceId, templateId])
+  @@index([workspaceId, status])
+  @@index([createdByUserId])
+}
+
+model CrmEntityDetails {
+  id              String    @id @default(cuid())
+  workspaceId      String
+  entityType       String
+  entityId         String
+  detailsType      String    @default("primary")
+  valuesJson       Json
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  updatedBy        User?     @relation("CrmEntityDetailsUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, entityType, entityId, detailsType])
+  @@index([workspaceId, entityType, entityId])
+  @@index([updatedByUserId])
+}
+
+model CrmPaymentLink {
+  id              String       @id @default(cuid())
+  workspaceId      String
+  dealId          String?
+  contactId       String?
+  leadId          String?
+  title           String
+  description     String?
+  amountCents     Int          @default(0)
+  currency        String       @default("USD")
+  sourceType      String       @default("order")
+  sourceId        String?
+  status          String       @default("created")
+  publicToken     String?
+  publicUrl       String?
+  productsJson    Json?
+  metadataJson    Json?
+  openedAt        DateTime?
+  paidAt          DateTime?
+  expiresAt       DateTime?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deal            Deal?        @relation("DealCrmPaymentLinks", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  contact         Contact?     @relation("ContactCrmPaymentLinks", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  lead            Lead?        @relation("LeadCrmPaymentLinks", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  createdBy       User?        @relation("CrmPaymentLinkCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  payments        CrmPayment[]
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, publicToken])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([workspaceId, sourceType, sourceId])
+  @@index([workspaceId, status])
+  @@index([createdByUserId])
+}
+
+model CrmPayment {
+  id                String           @id @default(cuid())
+  workspaceId        String
+  dealId            String?
+  contactId         String?
+  leadId            String?
+  paymentLinkId     String?
+  resourceId        String?
+  sourceType        String           @default("payment_link")
+  sourceId          String?
+  status            String           @default("pending")
+  amountCents       Int
+  currency          String           @default("USD")
+  provider          String?
+  externalPaymentId String?
+  failureReason     String?
+  metadataJson      Json?
+  createdByUserId   String?
+  paidAt            DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deal              Deal?            @relation("DealCrmPayments", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  contact           Contact?         @relation("ContactCrmPayments", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  lead              Lead?            @relation("LeadCrmPayments", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  paymentLink       CrmPaymentLink?  @relation(fields: [workspaceId, paymentLinkId], references: [workspaceId, id], onDelete: Restrict)
+  resource          CrmPaymentResource? @relation(fields: [workspaceId, resourceId], references: [workspaceId, id], onDelete: Restrict)
+  createdBy         User?            @relation("CrmPaymentCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([workspaceId, paymentLinkId])
+  @@index([workspaceId, resourceId])
+  @@index([workspaceId, sourceType, sourceId])
+  @@index([workspaceId, status])
+  @@index([createdByUserId])
+}
+
+model CrmPaymentResource {
+  id              String       @id @default(cuid())
+  workspaceId      String
+  dealId          String?
+  contactId       String?
+  leadId          String?
+  resourceType    String       @default("invoice")
+  title           String
+  amountCents     Int          @default(0)
+  currency        String       @default("USD")
+  status          String       @default("created")
+  sourceJson      Json?
+  createdByUserId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deal            Deal?        @relation("DealCrmPaymentResources", fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
+  contact         Contact?     @relation("ContactCrmPaymentResources", fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
+  lead            Lead?        @relation("LeadCrmPaymentResources", fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
+  createdBy       User?        @relation("CrmPaymentResourceCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  payments        CrmPayment[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, dealId])
+  @@index([workspaceId, contactId])
+  @@index([workspaceId, leadId])
+  @@index([workspaceId, resourceType])
+  @@index([workspaceId, status])
+  @@index([createdByUserId])
+}
+
 model Webform {
   id          String              @id @default(cuid())
   workspaceId String

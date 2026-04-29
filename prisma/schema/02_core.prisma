@@ -85,6 +85,12 @@ model Workspace {
   internalChats          InternalChat[]
   internalChatMembers    InternalChatMember[]
   internalChatMessages   InternalChatMessage[]
+  crmDocumentTemplates   CrmDocumentTemplate[]
+  crmDocuments           CrmDocument[]
+  crmEntityDetails       CrmEntityDetails[]
+  crmPaymentLinks        CrmPaymentLink[]
+  crmPayments            CrmPayment[]
+  crmPaymentResources    CrmPaymentResource[]
 
   @@index([id])
 }
@@ -135,6 +141,11 @@ model User {
   internalChatsCreated       InternalChat[] @relation("InternalChatCreator")
   internalChatMembers        InternalChatMember[] @relation("InternalChatMemberUser")
   internalChatMessages       InternalChatMessage[] @relation("InternalChatMessageSender")
+  crmDocumentsCreated        CrmDocument[] @relation("CrmDocumentCreator")
+  crmEntityDetailsUpdated    CrmEntityDetails[] @relation("CrmEntityDetailsUpdater")
+  crmPaymentLinksCreated     CrmPaymentLink[] @relation("CrmPaymentLinkCreator")
+  crmPaymentsCreated         CrmPayment[] @relation("CrmPaymentCreator")
+  crmPaymentResourcesCreated CrmPaymentResource[] @relation("CrmPaymentResourceCreator")
 }
 
 model OnboardingToken {

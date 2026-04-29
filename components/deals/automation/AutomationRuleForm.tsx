@@ -6,7 +6,12 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { DeliveryActionFields, DeliveryTriggerFields, isDeliveryAction } from "./DeliveryAutomationFields"
+import { DocumentActionFields, DocumentTriggerFields, isDocumentAction } from "./DocumentAutomationFields"
 import { EmployeeAlertActionFields, isEmployeeAlertAction } from "./EmployeeAlertActionFields"
+import { PaymentActionFields, PaymentTriggerFields, isPaymentAction } from "./PaymentAutomationFields"
+import { CrmRobotActionFields, CrmRobotTriggerFields, isCrmRobotAction } from "./CrmRobotAutomationFields"
+import { AdvancedRobotActionFields, AdvancedRobotTriggerFields, isAdvancedRobotAction } from "./AdvancedRobotAutomationFields"
 import type { AutomationConfigRecord, AutomationConfigValue, AutomationDraft, AutomationStage } from "./types"
 
 interface AutomationRuleFormProps {
@@ -97,6 +102,26 @@ export function AutomationRuleForm({
 
         {isEmployeeAlertAction(draft.actionType) ? (
           <EmployeeAlertActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {isDocumentAction(draft.actionType) ? (
+          <DocumentActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {isPaymentAction(draft.actionType) ? (
+          <PaymentActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {isDeliveryAction(draft.actionType) ? (
+          <DeliveryActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {isCrmRobotAction(draft.actionType) ? (
+          <CrmRobotActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {isAdvancedRobotAction(draft.actionType) ? (
+          <AdvancedRobotActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
         ) : null}
 
         {draft.actionType === "send_sms" ? (
@@ -192,6 +217,14 @@ export function AutomationRuleForm({
         {draft.actionType === "create_task" ? (
           <>
             <div className="space-y-2">
+              <Label>Vazifa nomi</Label>
+              <Input
+                value={readString(config, "title")}
+                onChange={(event) => setActionConfig("title", event.target.value)}
+                placeholder="Masalan: Mijoz bilan bog‘lanish"
+              />
+            </div>
+            <div className="space-y-2">
               <Label>Vazifa turi</Label>
               <Select value={readString(config, "type") || "call"} onValueChange={(value) => setActionConfig("type", value)}>
                 <SelectTrigger>
@@ -213,6 +246,91 @@ export function AutomationRuleForm({
                 value={readString(config, "dueInMinutes")}
                 onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
               />
+            </div>
+            <div className="space-y-2">
+              <Label>Eslatma, deadline’dan necha daqiqa oldin</Label>
+              <Input
+                type="number"
+                min={0}
+                value={readString(config, "reminderInMinutes")}
+                onChange={(event) => setActionConfig("reminderInMinutes", Number.parseInt(event.target.value || "0", 10))}
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Vazifa tavsifi</Label>
+              <Textarea value={readString(config, "description")} onChange={(event) => setActionConfig("description", event.target.value)} />
+            </div>
+          </>
+        ) : null}
+
+        {draft.actionType === "complete_deal_tasks" ? (
+          <>
+            <div className="space-y-2">
+              <Label>Vazifa turi</Label>
+              <Select value={readString(config, "taskType") || "__all__"} onValueChange={(value) => setActionConfig("taskType", value === "__all__" ? null : value)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Barcha turlar</SelectItem>
+                  <SelectItem value="call">Qo‘ng‘iroq</SelectItem>
+                  <SelectItem value="meet">Uchrashuv</SelectItem>
+                  <SelectItem value="message">Xabar</SelectItem>
+                  <SelectItem value="email">Email</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2 pt-7">
+              <Switch
+                checked={readBoolean(config, "onlyAutomationTasks", true)}
+                onCheckedChange={(checked) => setActionConfig("onlyAutomationTasks", checked)}
+              />
+              <span className="text-sm text-muted-foreground">Faqat robot yaratgan vazifalar</span>
+            </div>
+          </>
+        ) : null}
+
+        {draft.actionType === "schedule_activity" ? (
+          <>
+            <div className="space-y-2">
+              <Label>Faoliyat nomi</Label>
+              <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Faoliyat turi</Label>
+              <Select value={readString(config, "type") || "meet"} onValueChange={(value) => setActionConfig("type", value)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="call">Qo‘ng‘iroq</SelectItem>
+                  <SelectItem value="meet">Uchrashuv</SelectItem>
+                  <SelectItem value="message">Xabar</SelectItem>
+                  <SelectItem value="email">Email</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Necha daqiqadan keyin</Label>
+              <Input
+                type="number"
+                min={0}
+                value={readString(config, "dueInMinutes")}
+                onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Eslatma, deadline’dan necha daqiqa oldin</Label>
+              <Input
+                type="number"
+                min={0}
+                value={readString(config, "reminderInMinutes")}
+                onChange={(event) => setActionConfig("reminderInMinutes", Number.parseInt(event.target.value || "0", 10))}
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Faoliyat tavsifi</Label>
+              <Textarea value={readString(config, "description")} onChange={(event) => setActionConfig("description", event.target.value)} />
             </div>
           </>
         ) : null}
@@ -288,6 +406,67 @@ export function AutomationRuleForm({
             />
           </div>
         ) : null}
+
+        {draft.triggerType === "task_status_changed" ? (
+          <>
+            <div className="space-y-2">
+              <Label>Vazifa holati</Label>
+              <Select
+                value={readString(triggerConfig, "status") || "completed"}
+                onValueChange={(value) => setTriggerConfig("status", value)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="completed">Yakunlandi</SelectItem>
+                  <SelectItem value="reopened">Qayta ochildi</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Vazifa nomida bo‘lishi kerak</Label>
+              <Input
+                value={readString(triggerConfig, "titleContains")}
+                onChange={(event) => setTriggerConfig("titleContains", event.target.value)}
+                placeholder="Ixtiyoriy"
+              />
+            </div>
+            <div className="flex items-center gap-2 pt-7">
+              <Switch
+                checked={readBoolean(triggerConfig, "onlyAutomationTasks", false)}
+                onCheckedChange={(checked) => setTriggerConfig("onlyAutomationTasks", checked)}
+              />
+              <span className="text-sm text-muted-foreground">Faqat robot yaratgan vazifalar</span>
+            </div>
+          </>
+        ) : null}
+
+        <DocumentTriggerFields
+          triggerType={draft.triggerType}
+          triggerConfig={triggerConfig}
+          setTriggerConfig={setTriggerConfig}
+        />
+        <PaymentTriggerFields
+          triggerType={draft.triggerType}
+          triggerConfig={triggerConfig}
+          setTriggerConfig={setTriggerConfig}
+        />
+        <DeliveryTriggerFields
+          triggerType={draft.triggerType}
+          triggerConfig={triggerConfig}
+          setTriggerConfig={setTriggerConfig}
+        />
+        <CrmRobotTriggerFields
+          triggerType={draft.triggerType}
+          triggerConfig={triggerConfig}
+          setTriggerConfig={setTriggerConfig}
+        />
+        <AdvancedRobotTriggerFields
+          triggerType={draft.triggerType}
+          triggerConfig={triggerConfig}
+          setTriggerConfig={setTriggerConfig}
+        />
       </div>
 
       <div className="mt-4 flex justify-end gap-2">

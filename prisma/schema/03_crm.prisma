@@ -54,6 +54,10 @@ model Contact {
   internalMessages InternalMessage[]
   internalFeedPosts InternalFeedPost[] @relation("ContactInternalFeedPosts")
   internalChats InternalChat[] @relation("ContactInternalChats")
+  crmDocuments CrmDocument[] @relation("ContactCrmDocuments")
+  crmPaymentLinks CrmPaymentLink[] @relation("ContactCrmPaymentLinks")
+  crmPayments CrmPayment[] @relation("ContactCrmPayments")
+  crmPaymentResources CrmPaymentResource[] @relation("ContactCrmPaymentResources")
   applications  Application[]
 
   @@unique([workspaceId, id])
@@ -193,6 +197,10 @@ model Deal {
   observers        User[]            @relation("DealObservers")
   internalFeedPosts InternalFeedPost[] @relation("DealInternalFeedPosts")
   internalChats     InternalChat[] @relation("DealInternalChats")
+  crmDocuments      CrmDocument[] @relation("DealCrmDocuments")
+  crmPaymentLinks   CrmPaymentLink[] @relation("DealCrmPaymentLinks")
+  crmPayments       CrmPayment[] @relation("DealCrmPayments")
+  crmPaymentResources CrmPaymentResource[] @relation("DealCrmPaymentResources")
   applications     Application[]
 
   @@index([workspaceId, deletedAt])
@@ -263,6 +271,10 @@ model Lead {
   internalMessages InternalMessage[]
   internalFeedPosts InternalFeedPost[] @relation("LeadInternalFeedPosts")
   internalChats     InternalChat[] @relation("LeadInternalChats")
+  crmDocuments      CrmDocument[] @relation("LeadCrmDocuments")
+  crmPaymentLinks   CrmPaymentLink[] @relation("LeadCrmPaymentLinks")
+  crmPayments       CrmPayment[] @relation("LeadCrmPayments")
+  crmPaymentResources CrmPaymentResource[] @relation("LeadCrmPaymentResources")
 
   @@index([workspaceId, deletedAt])
   @@index([ownerId])

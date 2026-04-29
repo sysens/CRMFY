@@ -5,11 +5,17 @@ import { getAuth } from "@/lib/server/auth"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { emitEvent } from "@/lib/server/events"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 const MAX_BULK_ITEMS = 100
 
 type BulkTaskRow = {
   id: string
-  ownerId: string | null
+  ownerId: string
+  contactId: string | null
+  dealId: string | null
+  title: string | null
+  type: string
 }
 
 const bulkActionSchema = z.object({
@@ -40,7 +46,7 @@ export async function PATCH(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const tasks = (await prisma.task.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, contactId: true, dealId: true, title: true, type: true },
   })) as BulkTaskRow[]
   if (tasks.length !== uniqueIds.length) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
@@ -72,6 +78,27 @@ export async function PATCH(req: NextRequest) {
       workspaceId,
     })
 
+    await Promise.all(
+      tasks.map((task) =>
+        emitEvent({
+          name: "task.status_changed",
+          workspaceId,
+          entityType: TimelineEntityType.task,
+          entityId: task.id,
+          payload: {
+            taskId: task.id,
+            dealId: task.dealId,
+            contactId: task.contactId,
+            status: done ? "completed" : "reopened",
+            isDone: done,
+            title: task.title,
+            taskType: task.type,
+            ownerId: task.ownerId,
+          },
+        })
+      )
+    )
+
     return NextResponse.json({ count: result.count })
   }
 
@@ -100,7 +127,7 @@ export async function DELETE(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const tasks = (await prisma.task.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, contactId: true, dealId: true, title: true, type: true },
   })) as BulkTaskRow[]
   if (tasks.length !== uniqueIds.length) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })

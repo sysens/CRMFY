@@ -38,8 +38,9 @@ import { purgeOldTrash } from "../lib/server/trash"
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
+  const skipTimelineRecord = data.skipTimelineRecord === true
 
-  if (event.entityType && event.entityId) {
+  if (!skipTimelineRecord && event.entityType && event.entityId) {
     await recordTimelineEvent({
       workspaceId: event.workspaceId,
       entityType: event.entityType,

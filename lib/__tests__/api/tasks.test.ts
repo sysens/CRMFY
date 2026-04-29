@@ -21,6 +21,7 @@ const getIsolatedPrismaMock = vi.fn()
 const rateLimitMock = vi.fn()
 const getIPMock = vi.fn()
 const recordTimelineEventMock = vi.fn()
+const emitEventMock = vi.fn()
 const createAuditLogMock = vi.fn()
 
 const findManyMock = vi.fn()
@@ -57,6 +58,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
 }))
 
 vi.mock('@/lib/server/events', () => ({
+  emitEvent: emitEventMock,
   recordTimelineEvent: recordTimelineEventMock,
 }))
 
@@ -123,6 +125,7 @@ describe('Tasks API', () => {
     getIsolatedPrismaMock.mockReturnValue({})
     rateLimitMock.mockResolvedValue({ isAllowed: true, retryAfter: 0 })
     getIPMock.mockReturnValue('127.0.0.1')
+    emitEventMock.mockResolvedValue(undefined)
     recordTimelineEventMock.mockResolvedValue(undefined)
     createAuditLogMock.mockResolvedValue(undefined)
     findManyMock.mockResolvedValue({ data: [createTask(), createTask({ id: 'task-2', isDone: true, doneAt: new Date('2026-03-10T12:00:00.000Z') })] })

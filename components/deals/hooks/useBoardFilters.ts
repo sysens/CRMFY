@@ -5,6 +5,7 @@ import type { Deal, DealColumn } from '../types'
 
 interface UseBoardFiltersOptions {
   columns: DealColumn[]
+  showClosedDeals: boolean
 }
 
 interface UseBoardFiltersReturn {
@@ -20,32 +21,49 @@ interface UseBoardFiltersReturn {
 const calcColumnTotal = (col: DealColumn): number => 
   col.deals.reduce((sum, d) => sum + (d.value || 0), 0)
 
+function isClosedStage(column: DealColumn): boolean {
+  return column.stageType === 'won' || column.stageType === 'lost'
+}
+
 export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFiltersReturn {
-  const { columns } = options
+  const { columns, showClosedDeals } = options
   const [searchQuery, setSearchQuery] = useState('')
+
+  const visibleColumns = useMemo(() => {
+    if (showClosedDeals) return columns
+
+    return columns.map((column) =>
+      isClosedStage(column)
+        ? {
+            ...column,
+            deals: [],
+          }
+        : column
+    )
+  }, [columns, showClosedDeals])
 
   const dealsById = useMemo(() => {
     const map = new Map<string, Deal>()
-    for (const col of columns) {
+    for (const col of visibleColumns) {
       for (const d of col.deals) {
         map.set(d.id, d)
       }
     }
     return map
-  }, [columns])
+  }, [visibleColumns])
 
   const filteredColumns = useMemo(() => {
-    if (!searchQuery) return columns
+    if (!searchQuery) return visibleColumns
     
     const q = searchQuery.toLowerCase()
-    return columns.map(col => ({
+    return visibleColumns.map(col => ({
       ...col,
       deals: col.deals.filter((d: Deal) => 
         d.title.toLowerCase().includes(q) || 
         d.dealId?.toLowerCase().includes(q)
       )
     }))
-  }, [columns, searchQuery])
+  }, [visibleColumns, searchQuery])
 
   const totalDealsCount = useMemo(() => 
     filteredColumns.reduce((sum, col) => sum + col.deals.length, 0), 

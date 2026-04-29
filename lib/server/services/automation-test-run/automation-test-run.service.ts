@@ -31,6 +31,10 @@ function summarizeAction(actionType: string): string {
   switch (actionType) {
     case "create_task":
       return "Vazifa yaratilardi"
+    case "complete_deal_tasks":
+      return "Bitimga bog‘langan ochiq vazifalar yakunlanardi"
+    case "schedule_activity":
+      return "Qo‘ng‘iroq, uchrashuv yoki xabar faoliyati rejalashtirilardi"
     case "assign_user":
       return "Mas’ul xodim o‘zgartirilardi"
     case "assign_round_robin_online":
@@ -69,6 +73,88 @@ function summarizeAction(actionType: string): string {
       return "Xodimga workspace SMTP orqali email yuborilardi"
     case "send_employee_sms":
       return "Xodimga workspace SMS akkaunti orqali SMS yuborilardi"
+    case "send_document_for_signature":
+      return "Hujjat yaratilardi va imzolash havolasi mijozga yuborilardi"
+    case "create_document":
+      return "Shablondan CRM hujjati yaratilardi"
+    case "update_entity_details":
+      return "Kontakt yoki bitim tafsilotlari yangilanardi"
+    case "get_entity_details_values":
+      return "Kontakt yoki bitim tafsilot qiymatlari olinib timeline’ga yozilardi"
+    case "create_payment_link":
+      return "Mijoz uchun to‘lov havolasi yaratilardi"
+    case "process_auto_payment":
+      return "Avtomatik to‘lov urinishi xavfsiz audit bilan bajarilardi"
+    case "get_payment_information":
+      return "To‘lov statusi va tafsilotlari olinib timeline’ga yozilardi"
+    case "create_payment_resource":
+      return "Bitim ma’lumotlaridan invoice/order/estimate source item yaratilardi"
+    case "get_product_item_information":
+      return "Mahsulot/xizmat ma’lumotlari olinib timeline’ga yozilardi"
+    case "create_repeat_lead":
+      return "Qaytgan mijoz uchun takroriy lid yaratilardi"
+    case "copy_deal":
+      return "Bitim konfiguratsiyaga ko‘ra nusxalanardi"
+    case "update_crm_item":
+      return "CRM element maydonlari yangilanardi"
+    case "change_observers":
+      return "Bitim kuzatuvchilari o‘zgartirilardi"
+    case "change_responsible_person":
+      return "Bitim mas’ul xodimi almashtirilardi"
+    case "change_stage":
+      return "Bitim boshqa bosqichga ko‘chirilardi"
+    case "change_pipeline":
+      return "Bitim boshqa voronkaga ko‘chirilardi"
+    case "delete_crm_item":
+      return "Bitim soft-delete qilinardi"
+    case "update_contact":
+      return "Kontakt ma’lumotlari yangilanardi"
+    case "update_company":
+      return "Kompaniya rekvizitlari CRM tafsilotlariga yozilardi"
+    case "add_customer_to_exceptions":
+      return "Mijoz takroriy sotuv istisnolariga qo‘shilardi"
+    case "add_product_item":
+      return "Bitim mahsulot/xizmat qatori qo‘shilardi"
+    case "copy_or_move_product_items":
+      return "Mahsulot qatorlari boshqa bitimga nusxalanardi yoki ko‘chirilardi"
+    case "delete_product_items":
+      return "Bitim mahsulot qatorlari tozalanardi"
+    case "get_task_information":
+      return "Vazifa ma’lumotlari olinib keyingi robotlar uchun saqlanardi"
+    case "create_list_item":
+      return "Ichki ro‘yxatga yangi element qo‘shilardi"
+    case "update_list_item":
+      return "Ichki ro‘yxat elementi yangilanardi"
+    case "get_list_item_information":
+      return "Ro‘yxat elementi ma’lumotlari olinardi"
+    case "calculate_math_operation":
+      return "Matematik amal bajarilib natija o‘zgaruvchiga yozilardi"
+    case "update_variable":
+      return "Automation o‘zgaruvchisi yangilanardi"
+    case "create_spa_item":
+      return "Smart-process elementi yaratilardi"
+    case "update_spa_item":
+      return "Smart-process elementi yangilanardi"
+    case "get_spa_item_information":
+      return "Smart-process elementi ma’lumotlari olinardi"
+    case "delete_spa_item":
+      return "Smart-process elementi soft-delete qilinardi"
+    case "create_qr_code":
+      return "CRM item uchun QR kod metadata’si yaratilardi"
+    case "create_crm_item":
+      return "Yangi lead yoki bitim yaratilardi"
+    case "get_crm_item_information":
+      return "CRM elementi ma’lumotlari olinardi"
+    case "delete_generic_crm_item":
+      return "CRM elementi soft-delete qilinardi"
+    case "get_employee_information":
+      return "Xodim ma’lumotlari olinardi"
+    case "reserve_resource":
+      return "Resurs band qilinardi"
+    case "cancel_reservation":
+      return "Resurs bandligi bekor qilinardi"
+    case "generate_code":
+      return "Random kod yaratilardi"
     default:
       return "Action bajarilardi"
   }
@@ -136,6 +222,8 @@ export class AutomationTestRunService {
             "send_whatsapp_message",
             "send_employee_email",
             "send_employee_sms",
+            "send_document_for_signature",
+            "process_auto_payment",
           ].includes(action.type),
           summary: summarizeAction(action.type),
         },

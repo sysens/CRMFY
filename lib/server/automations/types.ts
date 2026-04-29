@@ -38,6 +38,12 @@ export interface MessageReceivedContext {
   event: AppEvent
 }
 
+export interface TaskStatusChangedContext {
+  workspaceId: string
+  taskId: string
+  event: AppEvent
+}
+
 export interface TimeBasedContext {
   workspaceId: string
   dealId: string
@@ -57,6 +63,7 @@ export type AutomationContext =
   | { ctx: LeadCreatedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: DealEventContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: MessageReceivedContext; rule: AutomationRuleRecord; deal: DealContext }
+  | { ctx: TaskStatusChangedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: TimeBasedContext; rule: AutomationRuleRecord; deal: DealContext }
   | { ctx: DelayedResumeContext; rule: AutomationRuleRecord; deal: DealContext }
 

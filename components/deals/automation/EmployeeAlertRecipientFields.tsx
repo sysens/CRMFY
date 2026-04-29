@@ -93,6 +93,7 @@ export function EmployeeAlertRecipientFields({ config, setActionConfig }: Props)
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="responsible">Mas’ul xodim</SelectItem>
+            <SelectItem value="responsible_manager">Mas’ul xodim rahbari</SelectItem>
             <SelectItem value="specific_users">Tanlangan xodimlar</SelectItem>
             <SelectItem value="role">Rol bo‘yicha</SelectItem>
             <SelectItem value="org_unit">Bo‘lim bo‘yicha</SelectItem>

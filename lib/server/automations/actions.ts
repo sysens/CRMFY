@@ -26,6 +26,8 @@ import {
   assignRoundRobinOnlineActionSchema,
   changeFieldActionSchema,
   completeTaskActionSchema,
+  completeDealTasksActionSchema,
+  scheduleActivityActionSchema,
   sendEmailActionSchema,
   sendWebhookActionSchema,
   sendMessageActionSchema,
@@ -42,9 +44,113 @@ import {
   sendDirectEmployeeMessageActionSchema,
   sendEmployeeEmailActionSchema,
   sendEmployeeSmsActionSchema,
+  sendDocumentForSignatureActionSchema,
+  createDocumentActionSchema,
+  updateEntityDetailsActionSchema,
+  getEntityDetailsValuesActionSchema,
+  createPaymentLinkActionSchema,
+  processAutoPaymentActionSchema,
+  getPaymentInformationActionSchema,
+  createPaymentResourceActionSchema,
+  getProductItemInformationActionSchema,
+  createRepeatLeadActionSchema,
+  copyDealActionSchema,
+  updateCrmItemActionSchema,
+  changeObserversActionSchema,
+  changeResponsiblePersonActionSchema,
+  changeStageActionSchema,
+  changePipelineActionSchema,
+  deleteCrmItemActionSchema,
+  updateContactActionSchema,
+  updateCompanyActionSchema,
+  addCustomerToExceptionsActionSchema,
+  addProductItemActionSchema,
+  copyOrMoveProductItemsActionSchema,
+  deleteProductItemsActionSchema,
+  getTaskInformationActionSchema,
+  createListItemActionSchema,
+  updateListItemActionSchema,
+  getListItemInformationActionSchema,
+  calculateMathOperationActionSchema,
+  updateVariableActionSchema,
+  createSpaItemActionSchema,
+  updateSpaItemActionSchema,
+  getSpaItemInformationActionSchema,
+  deleteSpaItemActionSchema,
+  createQrCodeActionSchema,
+  createCrmItemActionSchema,
+  getCrmItemInformationActionSchema,
+  deleteGenericCrmItemActionSchema,
+  getEmployeeInformationActionSchema,
+  reserveResourceActionSchema,
+  cancelReservationActionSchema,
+  generateCodeActionSchema,
   waitDelayActionSchema,
   actionConfigSchemas,
 } from "./schemas"
+import {
+  handleCreateDocumentAction,
+  handleGetEntityDetailsValuesAction,
+  handleSendDocumentForSignatureAction,
+  handleUpdateEntityDetailsAction,
+} from "./document-actions"
+import {
+  handleCreatePaymentLinkAction,
+  handleCreatePaymentResourceAction,
+  handleGetPaymentInformationAction,
+  handleProcessAutoPaymentAction,
+} from "./payment-actions"
+import { handleGetProductItemInformationAction } from "./delivery-actions"
+import {
+  handleCopyDealAction,
+  handleCreateRepeatLeadAction,
+} from "./recurring-sales-actions"
+import {
+  handleChangeObserversAction,
+  handleChangeResponsiblePersonAction,
+  handleUpdateCrmItemAction,
+} from "./workflow-item-actions"
+import {
+  handleChangePipelineAction,
+  handleChangeStageAction,
+  handleDeleteCrmItemAction,
+} from "./workflow-stage-actions"
+import {
+  handleAddCustomerToExceptionsAction,
+  handleUpdateCompanyAction,
+  handleUpdateContactAction,
+} from "./customer-info-actions"
+import {
+  handleAddProductItemAction,
+  handleCopyOrMoveProductItemsAction,
+  handleDeleteProductItemsAction,
+} from "./product-item-actions"
+import { handleGetTaskInformationAction } from "./task-management-actions"
+import {
+  handleCalculateMathOperationAction,
+  handleCreateListItemAction,
+  handleGetListItemInformationAction,
+  handleUpdateListItemAction,
+  handleUpdateVariableAction,
+} from "./data-storage-actions"
+import {
+  handleCreateSpaItemAction,
+  handleDeleteSpaItemAction,
+  handleGetSpaItemInformationAction,
+  handleUpdateSpaItemAction,
+} from "./workflow-automation-actions"
+import {
+  handleCreateCrmItemAction,
+  handleCreateQrCodeAction,
+  handleDeleteGenericCrmItemAction,
+  handleGenerateCodeAction,
+  handleGetCrmItemInformationAction,
+  handleGetEmployeeInformationAction,
+} from "./other-crm-actions"
+import {
+  handleCancelReservationAction,
+  handleReserveResourceAction,
+} from "./other-resource-actions"
 import {
   addAutomationInternalChatMembers,
   createAutomationFeedPost,
@@ -57,6 +163,7 @@ import {
 } from "./employee-alerts"
 import type { ActionType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
+import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
 import type { z } from "zod"
 
 const DIRECTION_OUT = "out"
@@ -68,6 +175,7 @@ const TIMELINE_ENTITY_TYPES = {
 } as const
 
 const delayedAutomationQueue = createQueue<DelayedAutomationJob>(DELAYED_AUTOMATION_QUEUE)
+type AutomationTaskType = z.infer<typeof createTaskActionSchema>["type"]
 
 type AutomationActionRecord = {
   id: string
@@ -188,6 +296,12 @@ export async function runAction(action: AutomationActionRecord, context: Automat
       case "complete_task":
         await handleCompleteTaskAction(parsedAction.data, context)
         break
+      case "complete_deal_tasks":
+        await handleCompleteDealTasksAction(parsedAction.data, context)
+        break
+      case "schedule_activity":
+        await handleScheduleActivityAction(parsedAction.data, context)
+        break
       case "send_email":
         await handleSendEmailAction(parsedAction.data, context)
         break
@@ -235,6 +349,252 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         break
       case "send_employee_sms":
         await handleSendEmployeeSmsAction(parsedAction.data, context)
+        break
+      case "send_document_for_signature":
+        await handleSendDocumentForSignatureAction(
+          parsedAction.data as z.infer<typeof sendDocumentForSignatureActionSchema>,
+          context
+        )
+        break
+      case "create_document":
+        await handleCreateDocumentAction(
+          parsedAction.data as z.infer<typeof createDocumentActionSchema>,
+          context
+        )
+        break
+      case "update_entity_details":
+        await handleUpdateEntityDetailsAction(
+          parsedAction.data as z.infer<typeof updateEntityDetailsActionSchema>,
+          context
+        )
+        break
+      case "get_entity_details_values":
+        await handleGetEntityDetailsValuesAction(
+          parsedAction.data as z.infer<typeof getEntityDetailsValuesActionSchema>,
+          context
+        )
+        break
+      case "create_payment_link":
+        await handleCreatePaymentLinkAction(
+          parsedAction.data as z.infer<typeof createPaymentLinkActionSchema>,
+          context
+        )
+        break
+      case "process_auto_payment":
+        await handleProcessAutoPaymentAction(
+          parsedAction.data as z.infer<typeof processAutoPaymentActionSchema>,
+          context
+        )
+        break
+      case "get_payment_information":
+        await handleGetPaymentInformationAction(
+          parsedAction.data as z.infer<typeof getPaymentInformationActionSchema>,
+          context
+        )
+        break
+      case "create_payment_resource":
+        await handleCreatePaymentResourceAction(
+          parsedAction.data as z.infer<typeof createPaymentResourceActionSchema>,
+          context
+        )
+        break
+      case "get_product_item_information":
+        await handleGetProductItemInformationAction(
+          parsedAction.data as z.infer<typeof getProductItemInformationActionSchema>,
+          context
+        )
+        break
+      case "create_repeat_lead":
+        await handleCreateRepeatLeadAction(
+          parsedAction.data as z.infer<typeof createRepeatLeadActionSchema>,
+          context
+        )
+        break
+      case "copy_deal":
+        await handleCopyDealAction(
+          parsedAction.data as z.infer<typeof copyDealActionSchema>,
+          context
+        )
+        break
+      case "update_crm_item":
+        await handleUpdateCrmItemAction(
+          parsedAction.data as z.infer<typeof updateCrmItemActionSchema>,
+          context
+        )
+        break
+      case "change_observers":
+        await handleChangeObserversAction(
+          parsedAction.data as z.infer<typeof changeObserversActionSchema>,
+          context
+        )
+        break
+      case "change_responsible_person":
+        await handleChangeResponsiblePersonAction(
+          parsedAction.data as z.infer<typeof changeResponsiblePersonActionSchema>,
+          context
+        )
+        break
+      case "change_stage":
+        await handleChangeStageAction(
+          parsedAction.data as z.infer<typeof changeStageActionSchema>,
+          context
+        )
+        break
+      case "change_pipeline":
+        await handleChangePipelineAction(
+          parsedAction.data as z.infer<typeof changePipelineActionSchema>,
+          context
+        )
+        break
+      case "delete_crm_item":
+        await handleDeleteCrmItemAction(
+          parsedAction.data as z.infer<typeof deleteCrmItemActionSchema>,
+          context
+        )
+        break
+      case "update_contact":
+        await handleUpdateContactAction(
+          parsedAction.data as z.infer<typeof updateContactActionSchema>,
+          context
+        )
+        break
+      case "update_company":
+        await handleUpdateCompanyAction(
+          parsedAction.data as z.infer<typeof updateCompanyActionSchema>,
+          context
+        )
+        break
+      case "add_customer_to_exceptions":
+        await handleAddCustomerToExceptionsAction(
+          parsedAction.data as z.infer<typeof addCustomerToExceptionsActionSchema>,
+          context
+        )
+        break
+      case "add_product_item":
+        await handleAddProductItemAction(
+          parsedAction.data as z.infer<typeof addProductItemActionSchema>,
+          context
+        )
+        break
+      case "copy_or_move_product_items":
+        await handleCopyOrMoveProductItemsAction(
+          parsedAction.data as z.infer<typeof copyOrMoveProductItemsActionSchema>,
+          context
+        )
+        break
+      case "delete_product_items":
+        await handleDeleteProductItemsAction(
+          parsedAction.data as z.infer<typeof deleteProductItemsActionSchema>,
+          context
+        )
+        break
+      case "get_task_information":
+        await handleGetTaskInformationAction(
+          parsedAction.data as z.infer<typeof getTaskInformationActionSchema>,
+          context
+        )
+        break
+      case "create_list_item":
+        await handleCreateListItemAction(
+          parsedAction.data as z.infer<typeof createListItemActionSchema>,
+          context
+        )
+        break
+      case "update_list_item":
+        await handleUpdateListItemAction(
+          parsedAction.data as z.infer<typeof updateListItemActionSchema>,
+          context
+        )
+        break
+      case "get_list_item_information":
+        await handleGetListItemInformationAction(
+          parsedAction.data as z.infer<typeof getListItemInformationActionSchema>,
+          context
+        )
+        break
+      case "calculate_math_operation":
+        await handleCalculateMathOperationAction(
+          parsedAction.data as z.infer<typeof calculateMathOperationActionSchema>,
+          context
+        )
+        break
+      case "update_variable":
+        await handleUpdateVariableAction(
+          parsedAction.data as z.infer<typeof updateVariableActionSchema>,
+          context
+        )
+        break
+      case "create_spa_item":
+        await handleCreateSpaItemAction(
+          parsedAction.data as z.infer<typeof createSpaItemActionSchema>,
+          context
+        )
+        break
+      case "update_spa_item":
+        await handleUpdateSpaItemAction(
+          parsedAction.data as z.infer<typeof updateSpaItemActionSchema>,
+          context
+        )
+        break
+      case "get_spa_item_information":
+        await handleGetSpaItemInformationAction(
+          parsedAction.data as z.infer<typeof getSpaItemInformationActionSchema>,
+          context
+        )
+        break
+      case "delete_spa_item":
+        await handleDeleteSpaItemAction(
+          parsedAction.data as z.infer<typeof deleteSpaItemActionSchema>,
+          context
+        )
+        break
+      case "create_qr_code":
+        await handleCreateQrCodeAction(
+          parsedAction.data as z.infer<typeof createQrCodeActionSchema>,
+          context
+        )
+        break
+      case "create_crm_item":
+        await handleCreateCrmItemAction(
+          parsedAction.data as z.infer<typeof createCrmItemActionSchema>,
+          context
+        )
+        break
+      case "get_crm_item_information":
+        await handleGetCrmItemInformationAction(
+          parsedAction.data as z.infer<typeof getCrmItemInformationActionSchema>,
+          context
+        )
+        break
+      case "delete_generic_crm_item":
+        await handleDeleteGenericCrmItemAction(
+          parsedAction.data as z.infer<typeof deleteGenericCrmItemActionSchema>,
+          context
+        )
+        break
+      case "get_employee_information":
+        await handleGetEmployeeInformationAction(
+          parsedAction.data as z.infer<typeof getEmployeeInformationActionSchema>,
+          context
+        )
+        break
+      case "reserve_resource":
+        await handleReserveResourceAction(
+          parsedAction.data as z.infer<typeof reserveResourceActionSchema>,
+          context
+        )
+        break
+      case "cancel_reservation":
+        await handleCancelReservationAction(
+          parsedAction.data as z.infer<typeof cancelReservationActionSchema>,
+          context
+        )
+        break
+      case "generate_code":
+        await handleGenerateCodeAction(
+          parsedAction.data as z.infer<typeof generateCodeActionSchema>,
+          context
+        )
         break
       case "wait_delay":
         await handleWaitDelayAction(parsedAction.data, context)
@@ -436,25 +796,17 @@ async function handleCreateTaskAction(
   config: z.infer<typeof createTaskActionSchema>,
   { ctx, deal }: AutomationContext
 ) {
-  const ownerId = config.ownerId ?? deal.ownerId
-  if (!ownerId) return
-
-  const dueInMinutes =
-    typeof config.dueInMinutes === "number" && Number.isFinite(config.dueInMinutes)
-      ? config.dueInMinutes
-      : 0
-  const dueAt = new Date(Date.now() + dueInMinutes * 60_000)
-
-  const task = await prisma.task.create({
-    data: {
-      workspaceId: deal.workspaceId,
-      type: config.type ?? TASK_TYPE_CALL,
-      dueAt,
-      contactId: deal.contactId ?? undefined,
-      dealId: deal.id,
-      ownerId,
-    },
+  const task = await createDealTask({
+    workspaceId: ctx.workspaceId,
+    deal,
+    type: config.type ?? TASK_TYPE_CALL,
+    title: config.title ? renderAutomationTemplate(config.title, deal) : undefined,
+    description: config.description ? renderAutomationTemplate(config.description, deal) : undefined,
+    dueInMinutes: config.dueInMinutes,
+    reminderInMinutes: config.reminderInMinutes,
+    ownerId: config.ownerId ?? deal.ownerId,
   })
+  if (!task) return
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -464,9 +816,49 @@ async function handleCreateTaskAction(
     payload: {
       via: "automation",
       dealId: deal.id,
+      stageId: deal.stageId,
+      pipelineId: deal.pipelineId,
       type: task.type,
       dueAt: task.dueAt,
       ownerId: task.ownerId,
+    },
+  })
+}
+
+function minutesFromNow(minutes: number | undefined): Date {
+  const safeMinutes = typeof minutes === "number" && Number.isFinite(minutes) ? minutes : 0
+  return new Date(Date.now() + safeMinutes * 60_000)
+}
+
+function buildReminderAt(dueAt: Date, reminderInMinutes: number | undefined): Date | undefined {
+  if (typeof reminderInMinutes !== "number" || !Number.isFinite(reminderInMinutes)) return undefined
+  const reminderAt = new Date(dueAt.getTime() - reminderInMinutes * 60_000)
+  return reminderAt.getTime() < Date.now() ? new Date() : reminderAt
+}
+
+async function createDealTask(input: {
+  workspaceId: string
+  deal: DealContext
+  type: AutomationTaskType
+  title?: string
+  description?: string
+  dueInMinutes?: number
+  reminderInMinutes?: number
+  ownerId: string | null
+}) {
+  if (!input.ownerId) return null
+  const dueAt = minutesFromNow(input.dueInMinutes)
+  return prisma.task.create({
+    data: {
+      workspaceId: input.workspaceId,
+      type: input.type,
+      title: input.title,
+      description: input.description,
+      dueAt,
+      reminderAt: buildReminderAt(dueAt, input.reminderInMinutes),
+      contactId: input.deal.contactId ?? undefined,
+      dealId: input.deal.id,
+      ownerId: input.ownerId,
     },
   })
 }
@@ -501,6 +893,16 @@ async function handleAssignUserAction(config: z.infer<typeof assignUserActionSch
     where: { id: deal.id, workspaceId: ctx.workspaceId },
     data: { ownerId: config.userId },
   })
+
+  if (deal.ownerId !== config.userId) {
+    await emitEvent({
+      name: "deal.owner_changed",
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      payload: { dealId: deal.id, fromUserId: deal.ownerId, toUserId: config.userId, via: "automation" },
+    })
+  }
 }
 
 async function resolveRoundRobinOrgUnitId(
@@ -691,6 +1093,15 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
       where: { id: deal.id, workspaceId: ctx.workspaceId },
       data: { ownerId: String(config.value) },
     })
+    if (deal.ownerId !== String(config.value)) {
+      await emitEvent({
+        name: "deal.owner_changed",
+        workspaceId: ctx.workspaceId,
+        entityType: TIMELINE_ENTITY_TYPES.deal,
+        entityId: deal.id,
+        payload: { dealId: deal.id, fromUserId: deal.ownerId, toUserId: String(config.value), via: "automation" },
+      })
+    }
     return
   }
 
@@ -737,6 +1148,150 @@ async function handleCompleteTaskAction(config: z.infer<typeof completeTaskActio
     entityId: updated.id,
     type: "task.completed",
     payload: { via: "automation" },
+  })
+}
+
+type DealTaskRow = {
+  id: string
+  title: string | null
+  type: string
+  ownerId: string
+}
+
+type JsonRecord = { [key: string]: PrismaJsonValue }
+
+function isJsonRecord(value: PrismaJsonValue): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function getJsonString(record: JsonRecord, key: string): string | null {
+  const value = record[key]
+  return typeof value === "string" && value.length > 0 ? value : null
+}
+
+async function filterAutomationCreatedTasks(
+  workspaceId: string,
+  tasks: DealTaskRow[],
+  deal: DealContext,
+  config: z.infer<typeof completeDealTasksActionSchema>
+): Promise<DealTaskRow[]> {
+  if (tasks.length === 0) return []
+
+  const events = await prisma.timelineEvent.findMany({
+    where: {
+      workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.task,
+      entityId: { in: tasks.map((task) => task.id) },
+      type: "task.created",
+    },
+    select: {
+      entityId: true,
+      payloadJson: true,
+    },
+  })
+
+  const matchingTaskIds = new Set(
+    events
+      .filter((event) => {
+        if (!isJsonRecord(event.payloadJson)) return false
+        if (getJsonString(event.payloadJson, "via") !== "automation") return false
+        if (getJsonString(event.payloadJson, "dealId") !== deal.id) return false
+        if (config.pipelineId && getJsonString(event.payloadJson, "pipelineId") !== config.pipelineId) return false
+        if (config.stageId && getJsonString(event.payloadJson, "stageId") !== config.stageId) return false
+        return true
+      })
+      .map((event) => event.entityId)
+  )
+
+  return tasks.filter((task) => matchingTaskIds.has(task.id))
+}
+
+async function handleCompleteDealTasksAction(
+  config: z.infer<typeof completeDealTasksActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const tasks = await prisma.task.findMany({
+    where: {
+      workspaceId: ctx.workspaceId,
+      dealId: deal.id,
+      deletedAt: null,
+      isDone: false,
+      ...(config.taskType ? { type: config.taskType } : {}),
+      ...(config.ownerId ? { ownerId: config.ownerId } : {}),
+    },
+    select: {
+      id: true,
+      title: true,
+      type: true,
+      ownerId: true,
+    },
+    take: 100,
+  })
+
+  const shouldUseCreationFilter = config.onlyAutomationTasks || Boolean(config.pipelineId) || Boolean(config.stageId)
+  const targetTasks = shouldUseCreationFilter
+    ? await filterAutomationCreatedTasks(ctx.workspaceId, tasks, deal, config)
+    : tasks
+  if (targetTasks.length === 0) return
+
+  const completedAt = new Date()
+  await prisma.task.updateMany({
+    where: {
+      workspaceId: ctx.workspaceId,
+      id: { in: targetTasks.map((task) => task.id) },
+      isDone: false,
+    },
+    data: {
+      isDone: true,
+      doneAt: completedAt,
+    },
+  })
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.deal_tasks_completed",
+    payload: {
+      taskIds: targetTasks.map((task) => task.id),
+      count: targetTasks.length,
+      onlyAutomationTasks: config.onlyAutomationTasks,
+      via: "automation",
+    },
+  })
+}
+
+async function handleScheduleActivityAction(
+  config: z.infer<typeof scheduleActivityActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const task = await createDealTask({
+    workspaceId: ctx.workspaceId,
+    deal,
+    type: config.type,
+    title: renderAutomationTemplate(config.title, deal),
+    description: config.description ? renderAutomationTemplate(config.description, deal) : undefined,
+    dueInMinutes: config.dueInMinutes,
+    reminderInMinutes: config.reminderInMinutes,
+    ownerId: config.ownerId ?? deal.ownerId,
+  })
+  if (!task) return
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.activity_scheduled",
+    payload: {
+      taskId: task.id,
+      type: task.type,
+      title: task.title,
+      dueAt: task.dueAt,
+      reminderAt: task.reminderAt ?? null,
+      stageId: deal.stageId,
+      pipelineId: deal.pipelineId,
+      via: "automation",
+    },
   })
 }
 

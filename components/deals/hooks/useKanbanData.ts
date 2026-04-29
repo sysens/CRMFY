@@ -42,7 +42,6 @@ interface KanbanDeal {
 
 interface UseKanbanDataOptions {
   pipelineId: string | null
-  showClosedDeals: boolean
   onBoardUpdate?: () => void
 }
 
@@ -85,7 +84,7 @@ function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: st
 }
 
 export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataReturn {
-  const { pipelineId, showClosedDeals, onBoardUpdate } = options
+  const { pipelineId, onBoardUpdate } = options
   const [columnsOverride, setColumnsOverride] = useState<{
     key: string | null
     columns: DealColumn[]
@@ -107,7 +106,9 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     if (!pipelineId) return null
     const params = new URLSearchParams()
     params.append('pipelineId', pipelineId)
-    params.append('showClosed', showClosedDeals.toString())
+    // Board columns must always stay visible. Closed cards are hidden locally,
+    // otherwise won/lost stage columns disappear together with their deals.
+    params.append('showClosed', 'true')
     if (urlBranchId) params.append('branchId', urlBranchId)
     if (urlOwnerId) params.append('ownerId', urlOwnerId)
     if (urlLeadSourceId) params.append('leadSourceId', urlLeadSourceId)
@@ -174,11 +175,11 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
       } catch (err) {
         Sentry.captureException(err, {
           tags: { component: 'useKanbanData', action: 'mutate' },
-          extra: { pipelineId, showClosed: showClosedDeals },
+          extra: { pipelineId },
         })
       }
     }
-  }, [key, mutate, pipelineId, showClosedDeals])
+  }, [key, mutate, pipelineId])
 
   return {
     columns,

@@ -3,6 +3,7 @@ import type { InputJsonValue } from "@prisma/client/runtime/library";
 import { prisma } from './db';
 import { redis } from './redis';
 import { logger } from './logger';
+import { createQueue } from "./queue";
 
 export const EVENTS = {
   NOTIFICATION: 'notification',
@@ -33,8 +34,55 @@ export interface AppEvent {
   timestamp?: number;
 }
 
+type QueuedAppEvent = AppEvent & {
+  skipTimelineRecord?: boolean;
+  [key: string]: unknown;
+};
+
 const EVENT_CHANNEL_PREFIX = 'events:workspace:';
 const EVENT_TTL = 60;
+const appEventsQueue = createQueue<QueuedAppEvent>(APP_EVENTS_QUEUE);
+const QUEUED_APP_EVENT_NAMES = new Set([
+  "deal.created",
+  "deal.stage_changed",
+  "deal.field_changed",
+  "deal.owner_changed",
+  "lead.created",
+  "application.status_changed",
+  "visa.status_changed",
+  "deadline.approaching",
+  "message.received",
+  "call.inbound",
+  "call.outbound",
+  "call.missed",
+  "feedback_form.submitted",
+  "chat.accepted",
+  "chat.accept_timeout",
+  "email.opened",
+  "email.link_clicked",
+  "email.inbound",
+  "email.outbound_sent",
+  "task.status_changed",
+  "document.sender_signed",
+  "document.recipient_signed",
+  "document.all_signed",
+  "document.viewed",
+  "document.created",
+  "payment.invoice_paid",
+  "payment.order_paid",
+  "payment.link_paid",
+  "delivery.status_changed",
+  "delivery.order_delivered",
+  "qr_code.used",
+  "resource.reserved",
+  "crm_form.submitted",
+  "customer_meeting.recorded",
+  "customer.returning",
+]);
+
+function shouldQueueAppEvent(event: AppEvent): boolean {
+  return QUEUED_APP_EVENT_NAMES.has(event.name);
+}
 
 export async function emitEvent(event: AppEvent): Promise<void> {
   const channel = `${EVENT_CHANNEL_PREFIX}${event.workspaceId}`;
@@ -50,6 +98,13 @@ export async function emitEvent(event: AppEvent): Promise<void> {
     await redis.lpush(recentKey, JSON.stringify(eventData));
     await redis.ltrim(recentKey, 0, 99);
     await redis.expire(recentKey, EVENT_TTL);
+
+    if (shouldQueueAppEvent(event)) {
+      await appEventsQueue.add(event.name, {
+        ...eventData,
+        skipTimelineRecord: true,
+      });
+    }
     
     logger.debug({ event: event.name, workspaceId: event.workspaceId }, 'Event emitted via Redis');
   } catch (error) {

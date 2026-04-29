@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { recordTimelineEvent } from "@/lib/server/events"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { taskService } from "@/lib/server/services/task/task.service"
@@ -59,6 +59,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     entityId: id,
     type: done ? "task.completed" : "task.reopened",
     payload: { done, title: existingTask.title },
+  })
+
+  await emitEvent({
+    name: "task.status_changed",
+    workspaceId,
+    entityType: TimelineEntityType.task,
+    entityId: id,
+    payload: {
+      taskId: id,
+      dealId: existingTask.dealId,
+      contactId: existingTask.contactId,
+      status: done ? "completed" : "reopened",
+      isDone: done,
+      title: existingTask.title,
+      taskType: existingTask.type,
+      ownerId: existingTask.ownerId,
+    },
   })
 
   if (existingTask.contactId) {

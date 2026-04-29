@@ -49,7 +49,6 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     fetchBoard,
   } = useKanbanData({
     pipelineId: activePipelineId,
-    showClosedDeals,
     onBoardUpdate: options.onBoardUpdate,
   })
 
@@ -61,7 +60,7 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     totalDealsCount,
     overdueCount,
     totalValue,
-  } = useBoardFilters({ columns })
+  } = useBoardFilters({ columns, showClosedDeals })
 
   return {
     columns,
