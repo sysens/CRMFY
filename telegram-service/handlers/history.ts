@@ -58,9 +58,11 @@ async function publishHistoryMessage(
   let phone: string | undefined
 
   const client = activeClients.get(payload.channelAccountId)
-  if (senderId && client) {
+  const peerId = isOutgoing ? (chatIdStr ?? payload.chatId) : (senderId ?? chatIdStr ?? payload.chatId)
+
+  if (peerId && client) {
     try {
-      const userEntity = await client.getEntity(senderId)
+      const userEntity = await client.getEntity(peerId)
       if (userEntity && "firstName" in userEntity) {
         const user = userEntity as Api.User
         if (user.bot) return
@@ -108,6 +110,7 @@ async function publishHistoryMessage(
       groupedId,
       timestamp: payload.message.date * 1000,
       isHistory: true,
+      isOutgoing,
     })
   )
 }

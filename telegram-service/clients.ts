@@ -359,6 +359,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           const isPrivateByPeer = message.peerId instanceof Api.PeerUser
           const chatIdFromPeer =
             isPrivateByPeer && message.chatId != null ? message.chatId.toString() : undefined
+          const isPrivateUserChat = isPrivateByPeer || chat?.className === 'User'
 
           if (!chat) {
             if (isPrivateByPeer && chatIdFromPeer) {
@@ -381,7 +382,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           const out = Boolean((message as Api.Message).out)
           // Shaxsiy chatda conversation doim "boshqa" user (kontakt) ID bilan: kiruvchida = yuboruvchi, chiquvchida = peer
           const effectiveChatId =
-            isPrivateByPeer && chatIdStr
+            isPrivateUserChat && chatIdStr
               ? (out ? chatIdStr : (senderId ?? chatIdStr))
               : chatIdStr
           // GramJS da groupedId BigInt bo'lishi mumkin
@@ -538,7 +539,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             } catch (error) {
               logger.debug(`Could not get user entity for ${senderId}: ${error instanceof Error ? error.message : 'Unknown error'}`)
               // Shaxsiy chatda getEntity(senderId) muvaffaqiyatsiz bo'lsa, chatId = boshqa user – birinchi fallback
-              if (!firstName && effectiveChatId && client && isPrivateByPeer) {
+              if (!firstName && effectiveChatId && client && isPrivateUserChat) {
                 try {
                   const peerEntity = await client.getEntity(effectiveChatId)
                   if (peerEntity && 'firstName' in peerEntity && !(peerEntity as Api.User).bot) {
@@ -555,7 +556,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               }
             }
             // 3) getDialogs orqali – ro‘yxatda bor bo‘lsa ism olinadi
-            if (!firstName && effectiveChatId && client && isPrivateByPeer) {
+            if (!firstName && effectiveChatId && client && isPrivateUserChat) {
               try {
                 for await (const dialog of client.iterDialogs({ limit: 100 })) {
                   if (!dialog.entity || dialog.id?.toString() !== effectiveChatId) continue
@@ -598,7 +599,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
           // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender.
           // Bot bo'lsa ham peer ma'lumotlarini qo'yamiz, aks holda sender (o'zimiz) ma'lumoti qolib ketadi.
-          if (out && effectiveChatId && client && isPrivateByPeer) {
+          if (out && effectiveChatId && client && isPrivateUserChat) {
             try {
               const peerEntity = await client.getEntity(effectiveChatId)
               if (peerEntity && 'firstName' in peerEntity) {

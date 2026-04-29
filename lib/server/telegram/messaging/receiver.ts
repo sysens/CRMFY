@@ -806,6 +806,28 @@ function sanitizeAvatarUrl(value?: string | null): string | undefined {
   return undefined
 }
 
+function sanitizeTelegramContactInfoForPeer(
+  chatId: string,
+  info: TelegramContactInfo,
+  credentials?: TelegramCredentials | null
+): TelegramContactInfo {
+  const selfUserId = credentials?.id ? String(credentials.id) : undefined
+  if (!selfUserId || chatId === selfUserId) return info
+  if (!doesTelegramPayloadLookLikeSelfProfile(info, credentials)) return info
+
+  logger.warn(
+    { chatId, selfUserId },
+    'Telegram contact payload matched connected account; ignored profile fields for peer contact'
+  )
+  return {
+    firstName: undefined,
+    lastName: undefined,
+    username: undefined,
+    phone: undefined,
+    avatarUrl: undefined,
+  }
+}
+
 async function resolveTelegramAvatarUrl(
   channelAccountId: string,
   workspaceId: string,
@@ -841,6 +863,8 @@ async function getOrCreateContact(
   ownerId?: string,
   credentials?: TelegramCredentials | null
 ): Promise<string> {
+  const safeInfo = sanitizeTelegramContactInfoForPeer(chatId, info, credentials)
+
   // Check if contact identity exists
   const existingIdentity = await prisma.contactIdentity.findUnique({
     where: {
@@ -867,8 +891,8 @@ async function getOrCreateContact(
       'Mavjud Telegram contact topildi'
     )
 
-    const nextName = buildTelegramContactName(chatId, info)
-    const updateData: { name?: string; avatarUrl?: string; phone?: string } = {}
+    const nextName = buildTelegramContactName(chatId, safeInfo)
+    const updateData: { name?: string; avatarUrl?: string | null; phone?: string } = {}
     const currentName = contact?.name?.trim()
     const shouldReplaceSelfProfileName = Boolean(
       currentName &&
@@ -899,22 +923,25 @@ async function getOrCreateContact(
         channelAccountId,
         workspaceId,
         chatId,
-        info,
+        safeInfo,
         isHistory
       )
       if (resolvedAvatarUrl && resolvedAvatarUrl !== contact.avatarUrl) {
         updateData.avatarUrl = resolvedAvatarUrl
         logger.debug({ resolvedAvatarUrl }, 'Telegram avatar yangilanadi')
+      } else if (shouldReplaceSelfProfileName && contact.avatarUrl) {
+        updateData.avatarUrl = null
+        logger.debug({ contactId: existingIdentity.contactId }, 'Telegram self-profile avatar tozalanadi')
       }
     }
 
-    if (info.phone && contact && !contact.phone) {
+    if (safeInfo.phone && contact && !contact.phone) {
       const phoneOwner = await prisma.contact.findFirst({
-        where: { workspaceId, phone: info.phone },
+        where: { workspaceId, phone: safeInfo.phone },
         select: { id: true },
       })
       if (!phoneOwner || phoneOwner.id === existingIdentity.contactId) {
-        updateData.phone = info.phone
+        updateData.phone = safeInfo.phone
       }
     }
 
@@ -929,30 +956,50 @@ async function getOrCreateContact(
       logger.debug({ contactId: existingIdentity.contactId }, 'Telegram contactni yangilash shart emas')
     }
 
-    const identityUpdate: { username?: string; phone?: string; firstName?: string; lastName?: string } = {}
-    if (info.username && (!existingIdentity.username || existingIdentity.username !== info.username)) {
-      identityUpdate.username = info.username
-    }
+    const identityUpdate: { username?: string | null; phone?: string | null; firstName?: string | null; lastName?: string | null } = {}
     const existingFirst = (existingIdentity as { firstName?: string | null }).firstName
     const existingLast = (existingIdentity as { lastName?: string | null }).lastName
-    if (info.firstName && existingFirst !== info.firstName) {
-      identityUpdate.firstName = info.firstName
-    }
-    if (info.lastName && existingLast !== info.lastName) {
-      identityUpdate.lastName = info.lastName
-    }
-    if (info.phone && (!existingIdentity.phone || existingIdentity.phone !== info.phone)) {
-      const phoneIdentity = await prisma.contactIdentity.findFirst({
-        where: {
-          workspaceId,
-          provider: Provider.telegram,
-          phone: info.phone,
-          NOT: { id: existingIdentity.id },
+    const selfPayloadIgnored = safeInfo !== info
+    const existingIdentityLooksSelf =
+      selfPayloadIgnored &&
+      doesTelegramPayloadLookLikeSelfProfile(
+        {
+          firstName: existingFirst ?? undefined,
+          lastName: existingLast ?? undefined,
+          username: existingIdentity.username ?? undefined,
+          phone: existingIdentity.phone ?? undefined,
         },
-        select: { id: true },
-      })
-      if (!phoneIdentity) {
-        identityUpdate.phone = info.phone
+        credentials
+      )
+
+    if (existingIdentityLooksSelf) {
+      if (existingIdentity.username) identityUpdate.username = null
+      if (existingIdentity.phone) identityUpdate.phone = null
+      if (existingFirst) identityUpdate.firstName = null
+      if (existingLast) identityUpdate.lastName = null
+    } else {
+      if (safeInfo.username && (!existingIdentity.username || existingIdentity.username !== safeInfo.username)) {
+        identityUpdate.username = safeInfo.username
+      }
+      if (safeInfo.firstName && existingFirst !== safeInfo.firstName) {
+        identityUpdate.firstName = safeInfo.firstName
+      }
+      if (safeInfo.lastName && existingLast !== safeInfo.lastName) {
+        identityUpdate.lastName = safeInfo.lastName
+      }
+      if (safeInfo.phone && (!existingIdentity.phone || existingIdentity.phone !== safeInfo.phone)) {
+        const phoneIdentity = await prisma.contactIdentity.findFirst({
+          where: {
+            workspaceId,
+            provider: Provider.telegram,
+            phone: safeInfo.phone,
+            NOT: { id: existingIdentity.id },
+          },
+          select: { id: true },
+        })
+        if (!phoneIdentity) {
+          identityUpdate.phone = safeInfo.phone
+        }
       }
     }
     if (Object.keys(identityUpdate).length > 0) {
@@ -968,12 +1015,12 @@ async function getOrCreateContact(
   // Create new contact
   const leadSource = await ensureLeadSource(workspaceId, 'telegram', 'Telegram')
 
-  const contactName = buildTelegramContactName(chatId, info)
+  const contactName = buildTelegramContactName(chatId, safeInfo)
   const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
     channelAccountId,
     workspaceId,
     chatId,
-    info,
+    safeInfo,
     isHistory
   )
   
@@ -981,26 +1028,26 @@ async function getOrCreateContact(
     {
       chatId,
       name: contactName,
-      firstName: info.firstName,
-      lastName: info.lastName,
-      username: info.username,
-      phone: info.phone,
+      firstName: safeInfo.firstName,
+      lastName: safeInfo.lastName,
+      username: safeInfo.username,
+      phone: safeInfo.phone,
       avatarUrl: resolvedAvatarUrl ? 'mavjud' : 'yo\'q',
     },
     'Yangi Telegram contact yaratilmoqda'
   )
 
-  const phoneOwner = info.phone
+  const phoneOwner = safeInfo.phone
     ? await prisma.contact.findFirst({
-        where: { workspaceId, phone: info.phone },
+        where: { workspaceId, phone: safeInfo.phone },
         select: { id: true },
       })
     : null
-  const safePhone = info.phone && !phoneOwner ? info.phone : undefined
+  const safePhone = safeInfo.phone && !phoneOwner ? safeInfo.phone : undefined
   
-  const identityPhone = info.phone
+  const identityPhone = safeInfo.phone
     ? await prisma.contactIdentity.findFirst({
-        where: { workspaceId, provider: Provider.telegram, phone: info.phone },
+        where: { workspaceId, provider: Provider.telegram, phone: safeInfo.phone },
         select: { id: true },
       })
     : null
@@ -1027,10 +1074,10 @@ async function getOrCreateContact(
           contactId: createdContact.id,
           provider: Provider.telegram,
           externalId: chatId,
-          username: info.username,
-          phone: identityPhone ? undefined : info.phone,
-          firstName: info.firstName,
-          lastName: info.lastName,
+          username: safeInfo.username,
+          phone: identityPhone ? undefined : safeInfo.phone,
+          firstName: safeInfo.firstName,
+          lastName: safeInfo.lastName,
         } as TelegramContactIdentityCreateData,
       })
 
