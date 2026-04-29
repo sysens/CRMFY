@@ -37,6 +37,7 @@ const createMockAuth = () => ({
 const taskFindMany = vi.fn()
 const taskUpdateMany = vi.fn()
 const createAuditLog = vi.fn()
+const emitEvent = vi.fn()
 
 vi.mock('@/lib/server/db', () => ({
   prisma: {
@@ -66,6 +67,10 @@ vi.mock('@/lib/server/audit-logger', () => ({
     DELETE: 'DELETE',
   },
   createAuditLog,
+}))
+
+vi.mock('@/lib/server/events', () => ({
+  emitEvent,
 }))
 
 describe('Tasks bulk API', () => {
@@ -111,6 +116,17 @@ describe('Tasks bulk API', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           done: true,
+        }),
+      })
+    )
+    expect(emitEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'task.status_changed',
+        workspaceId: 'ws-1',
+        entityId: 'task-1',
+        payload: expect.objectContaining({
+          isDone: true,
+          status: 'completed',
         }),
       })
     )
