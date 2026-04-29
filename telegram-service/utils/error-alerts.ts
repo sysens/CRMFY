@@ -32,6 +32,7 @@ function readAlertConfig(): TelegramAlertConfig | null {
 
   const enabled = process.env.TELEGRAM_ERROR_ALERT_ENABLED?.trim().toLowerCase()
   if (enabled === 'false' || enabled === '0' || enabled === 'off') return null
+  if (!isExplicitlyEnabled(enabled) && process.env.NODE_ENV !== 'production') return null
 
   const botToken =
     process.env.TELEGRAM_ERROR_ALERT_BOT_TOKEN?.trim() ||
@@ -54,6 +55,10 @@ function readAlertConfig(): TelegramAlertConfig | null {
     minIntervalMs: readPositiveIntegerEnv('TELEGRAM_ERROR_ALERT_MIN_INTERVAL_MS', DEFAULT_MIN_INTERVAL_MS),
     maxPerMinute: readPositiveIntegerEnv('TELEGRAM_ERROR_ALERT_MAX_PER_MINUTE', DEFAULT_MAX_PER_MINUTE),
   }
+}
+
+function isExplicitlyEnabled(value: string | undefined): boolean {
+  return value === 'true' || value === '1' || value === 'on'
 }
 
 export function notifyTelegramServiceErrorAlert(message: string, args: readonly AlertArg[]): void {

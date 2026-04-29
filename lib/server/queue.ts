@@ -4,6 +4,15 @@ import * as Sentry from "@sentry/nextjs"
 
 type JobData = Record<string, unknown>
 type JobProcessor<T> = (data: T) => Promise<void>
+type ProcessNextOptions = {
+  processingTimeoutMs?: number
+}
+type WorkerOptions = {
+  pollInterval?: number
+  batchSize?: number
+  useBlocking?: boolean
+  processingTimeoutMs?: number
+}
 
 interface QueueJob<T> {
   id: string
@@ -209,9 +218,9 @@ export function createQueue<T extends JobData>(name: string) {
       }
     },
 
-    processNext: async (processor: JobProcessor<T>): Promise<boolean> => {
+    processNext: async (processor: JobProcessor<T>, options?: ProcessNextOptions): Promise<boolean> => {
       try {
-        await requeueTimedOutProcessingJobs<T>(name)
+        await requeueTimedOutProcessingJobs<T>(name, options?.processingTimeoutMs)
 
         const delayedJobs = await redis.zrange(
           `${queueKey}:delayed`,
@@ -324,12 +333,15 @@ export function createQueue<T extends JobData>(name: string) {
 export function createWorker<T extends JobData>(
   name: string,
   processor: JobProcessor<T>,
-  options?: { pollInterval?: number; batchSize?: number; useBlocking?: boolean }
+  options?: WorkerOptions
 ) {
   const queue = createQueue<T>(name)
   const pollInterval = options?.pollInterval ?? 1000
   const batchSize = options?.batchSize ?? 5
   const useBlocking = options?.useBlocking ?? true // ✅ Default to blocking
+  const processingTimeoutMs = options?.processingTimeoutMs
+  const processNextOptions: ProcessNextOptions | undefined =
+    processingTimeoutMs === undefined ? undefined : { processingTimeoutMs }
   let isRunning = false
   let pollTimer: NodeJS.Timeout | null = null
 
@@ -343,7 +355,7 @@ export function createWorker<T extends JobData>(
 
     while (isRunning) {
       try {
-        await requeueTimedOutProcessingJobs<T>(name)
+        await requeueTimedOutProcessingJobs<T>(name, processingTimeoutMs)
 
         if (!isRunning) break
 
@@ -441,7 +453,7 @@ export function createWorker<T extends JobData>(
     try {
       let processed = 0
       while (processed < batchSize && isRunning) {
-        const didProcess = await queue.processNext(processor)
+        const didProcess = await queue.processNext(processor, processNextOptions)
         if (!didProcess) break
         processed++
       }
@@ -491,15 +503,18 @@ export function createWorker<T extends JobData>(
 export async function processQueueOnce<T extends JobData>(
   queueName: string,
   processor: JobProcessor<T>,
-  maxJobs: number = 10
+  maxJobs: number = 10,
+  processingTimeoutMs?: number
 ): Promise<number> {
   const queue = createQueue<T>(queueName)
   let processed = 0
+  const processNextOptions: ProcessNextOptions | undefined =
+    processingTimeoutMs === undefined ? undefined : { processingTimeoutMs }
 
-  await requeueTimedOutProcessingJobs<T>(queueName)
+  await requeueTimedOutProcessingJobs<T>(queueName, processingTimeoutMs)
 
   for (let i = 0; i < maxJobs; i++) {
-    const didProcess = await queue.processNext(processor)
+    const didProcess = await queue.processNext(processor, processNextOptions)
     if (didProcess) {
       processed++
     } else {

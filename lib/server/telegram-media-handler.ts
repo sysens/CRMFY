@@ -5,7 +5,7 @@ import { logger } from "./logger"
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ""
 const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 
-interface MediaResponse {
+export interface MediaResponse {
   success: boolean
   url?: string
   fileName?: string
@@ -13,6 +13,100 @@ interface MediaResponse {
   fileSize?: number
   error?: string
   code?: string
+}
+
+export const TELEGRAM_MEDIA_WAIT_TIMEOUT_MS = readPositiveIntegerEnv(
+  "TELEGRAM_MEDIA_WAIT_TIMEOUT_MS",
+  180_000
+)
+export const TELEGRAM_MEDIA_PROCESSING_TIMEOUT_MS = TELEGRAM_MEDIA_WAIT_TIMEOUT_MS + 30_000
+
+const MEDIA_URL_CACHE_PREFIX = withTelegramPrefix("telegram:media-url:")
+const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
+const MEDIA_DOWNLOAD_LOCK_PREFIX = withTelegramPrefix("telegram:media-download-lock:")
+const MEDIA_DOWNLOAD_LOCK_TTL_SEC = Math.ceil(TELEGRAM_MEDIA_PROCESSING_TIMEOUT_MS / 1000)
+const MEDIA_CACHE_POLL_INTERVAL_MS = 1000
+
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = Number(process.env[name] ?? "")
+  return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : fallback
+}
+
+export function buildTelegramMediaCacheKey(channelAccountId: string, fileId: string): string {
+  return `${MEDIA_URL_CACHE_PREFIX}${channelAccountId}:${fileId}`
+}
+
+function buildTelegramMediaLockKey(channelAccountId: string, fileId: string): string {
+  return `${MEDIA_DOWNLOAD_LOCK_PREFIX}${channelAccountId}:${fileId}`
+}
+
+export async function getCachedTelegramMediaResponse(
+  channelAccountId: string,
+  fileId: string
+): Promise<MediaResponse | null> {
+  const cachedUrl = await redis.get<string>(buildTelegramMediaCacheKey(channelAccountId, fileId))
+  if (typeof cachedUrl !== "string" || cachedUrl.length === 0) return null
+
+  return {
+    success: true,
+    url: cachedUrl,
+  }
+}
+
+export async function cacheTelegramMediaResponse(
+  channelAccountId: string,
+  fileId: string,
+  response: MediaResponse
+): Promise<void> {
+  if (!response.success || !response.url) return
+
+  await redis.setex(
+    buildTelegramMediaCacheKey(channelAccountId, fileId),
+    MEDIA_URL_CACHE_TTL_SEC,
+    response.url
+  )
+}
+
+export async function acquireTelegramMediaDownloadLock(
+  channelAccountId: string,
+  fileId: string,
+  requestId: string
+): Promise<boolean> {
+  const result = await redis.set(
+    buildTelegramMediaLockKey(channelAccountId, fileId),
+    requestId,
+    { ex: MEDIA_DOWNLOAD_LOCK_TTL_SEC, nx: true }
+  )
+
+  return result !== null && result !== false
+}
+
+export async function releaseTelegramMediaDownloadLock(
+  channelAccountId: string,
+  fileId: string,
+  requestId: string
+): Promise<void> {
+  await redis.eval(
+    'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end',
+    [buildTelegramMediaLockKey(channelAccountId, fileId)],
+    [requestId]
+  )
+}
+
+export async function waitForCachedTelegramMediaResponse(
+  channelAccountId: string,
+  fileId: string,
+  timeoutMs: number = TELEGRAM_MEDIA_WAIT_TIMEOUT_MS
+): Promise<MediaResponse | null> {
+  const startedAt = Date.now()
+
+  while (Date.now() - startedAt < timeoutMs) {
+    const cached = await getCachedTelegramMediaResponse(channelAccountId, fileId)
+    if (cached) return cached
+    await new Promise((resolve) => setTimeout(resolve, MEDIA_CACHE_POLL_INTERVAL_MS))
+  }
+
+  return null
 }
 
 // ✅ Singleton subscriber to prevent connection leak
@@ -230,4 +324,3 @@ export async function waitForMediaResponse(
     }
   })
 }
-

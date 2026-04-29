@@ -29,6 +29,10 @@ vi.mock("@/lib/server/redis", () => ({
 }))
 
 vi.mock("@/lib/server/telegram-media-handler", () => ({
+  buildTelegramMediaCacheKey: (channelAccountId: string, fileId: string) =>
+    `telegram:media-url:${channelAccountId}:${fileId}`,
+  cacheTelegramMediaResponse: vi.fn(),
+  TELEGRAM_MEDIA_WAIT_TIMEOUT_MS: 180_000,
   waitForMediaResponse: vi.fn(),
 }))
 

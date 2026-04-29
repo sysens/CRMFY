@@ -8,6 +8,12 @@ import { isAuthError, toSafeError } from '../utils/error-handler'
 import { trackMediaDownload } from '../utils/metrics'
 import type { Redis } from 'ioredis'
 
+const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
+
+function buildMediaUrlCacheKey(channelAccountId: string, fileId: string): string {
+  return withTelegramPrefix(`telegram:media-url:${channelAccountId}:${fileId}`)
+}
+
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {
   const { channelAccountId, fileId, requestId, workspaceId } = data
   if (!workspaceId || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspaceId)) {
@@ -23,6 +29,20 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
       await publisher.publish(withTelegramPrefix(`telegram:media-response:${requestId}`), payload)
     }
     return
+  }
+
+  if (publisher) {
+    const cachedUrl = await publisher.get(buildMediaUrlCacheKey(channelAccountId, fileId))
+    if (typeof cachedUrl === 'string' && cachedUrl.length > 0) {
+      const payload = JSON.stringify({
+        success: true,
+        url: cachedUrl,
+      })
+      await publisher.setex(withTelegramPrefix(`telegram:media-response:${requestId}`), 120, payload)
+      await publisher.publish(withTelegramPrefix(`telegram:media-response:${requestId}`), payload)
+      logger.info(`Media cache hit for ${fileId}`)
+      return
+    }
   }
 
   const MAX_RETRIES = 3
@@ -122,6 +142,12 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
       }
 
       if (publisher) {
+        await publisher.setex(
+          buildMediaUrlCacheKey(channelAccountId, fileId),
+          MEDIA_URL_CACHE_TTL_SEC,
+          url
+        )
+
         // ✅ Store in Redis for fallback
         await publisher.setex(
           withTelegramPrefix(`telegram:media-response:${requestId}`),

@@ -145,7 +145,7 @@ if (subscriber) {
       }
     })()
     
-    trackOperation(operation)
+    trackOperation(operation, channel === channels.downloadMedia ? MEDIA_OPERATION_TIMEOUT : OPERATION_TIMEOUT)
   }
 
   subscriber.on('message', messageHandler)
@@ -164,9 +164,10 @@ if (subscriber && publisher) {
 let isShuttingDown = false
 const activeOperations = new Set<Promise<unknown>>()
 const OPERATION_TIMEOUT = 30000 // 30 seconds
+const MEDIA_OPERATION_TIMEOUT = readPositiveIntegerEnv('TELEGRAM_MEDIA_OPERATION_TIMEOUT_MS', 210000)
 
 // ✅ Track active operations with timeout
-export function trackOperation<T>(operation: Promise<T>): Promise<T> {
+export function trackOperation<T>(operation: Promise<T>, timeoutMs: number = OPERATION_TIMEOUT): Promise<T> {
   activeOperations.add(operation)
   
   // ✅ Timeout protection - remove stuck promises
@@ -175,12 +176,17 @@ export function trackOperation<T>(operation: Promise<T>): Promise<T> {
       logger.warn('Operation timed out and was removed from tracking')
       activeOperations.delete(operation)
     }
-  }, OPERATION_TIMEOUT)
+  }, timeoutMs)
   
   return operation.finally(() => {
     clearTimeout(timeoutId)
     activeOperations.delete(operation)
   })
+}
+
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = Number(process.env[name] ?? '')
+  return Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : fallback
 }
 
 async function gracefulShutdown(signal: string) {
@@ -289,4 +295,3 @@ process.on('uncaughtException', (error) => {
   logger.error('Uncaught Exception:', error)
   process.exit(1)
 })
-

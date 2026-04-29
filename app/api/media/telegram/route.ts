@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { redis } from "@/lib/server/redis"
-import { waitForMediaResponse } from "@/lib/server/telegram-media-handler"
+import {
+  buildTelegramMediaCacheKey,
+  cacheTelegramMediaResponse,
+  TELEGRAM_MEDIA_WAIT_TIMEOUT_MS,
+  waitForMediaResponse,
+} from "@/lib/server/telegram-media-handler"
 import { logger } from "@/lib/server/logger"
 import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
@@ -14,9 +19,6 @@ const withTelegramPrefix = (key: string) => `${TELEGRAM_REDIS_PREFIX}${key}`
 const telegramChannels = {
   downloadMedia: withTelegramPrefix("telegram:download-media"),
 }
-/** R2 URL cache: key = tg URL → value = R2 URL, 30 kun */
-const MEDIA_URL_CACHE_PREFIX = withTelegramPrefix("telegram:media-url:")
-const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
 
 // ✅ Singleton Redis publisher with proper cleanup
 let publisher: Redis | null = null
@@ -298,7 +300,7 @@ async function handleMTProtoMedia(
     )
   }
 
-  const cacheKey = `${MEDIA_URL_CACHE_PREFIX}${channelAccountId}:${fileId}`
+  const cacheKey = buildTelegramMediaCacheKey(channelAccountId, fileId)
 
   const cachedUrl = (await redis.get(cacheKey)) as string | null | undefined
   if (typeof cachedUrl === "string" && cachedUrl.length > 0) {
@@ -346,10 +348,9 @@ async function handleMTProtoMedia(
     workspaceId,
   }))
 
-  // ✅ Event-driven waiting (no polling) – video uchun 90s (yuklab olish + R2 upload)
-  const MEDIA_WAIT_TIMEOUT_MS = 90000
+  // ✅ Event-driven waiting (no polling) – media download + R2 upload can be slow on Telegram DCs.
   try {
-    const result = await waitForMediaResponse(requestId, MEDIA_WAIT_TIMEOUT_MS)
+    const result = await waitForMediaResponse(requestId, TELEGRAM_MEDIA_WAIT_TIMEOUT_MS)
     
     if (!result.success) {
       const isExpired = result.code === "FILE_REFERENCE_EXPIRED"
@@ -364,7 +365,7 @@ async function handleMTProtoMedia(
     }
     // ✅ Return R2 URL - redirect to it va cache'ga yozish (keyingi so'rovlar tez)
     if (result.url) {
-      await redis.setex(cacheKey, MEDIA_URL_CACHE_TTL_SEC, result.url).catch((err: unknown) => {
+      await cacheTelegramMediaResponse(channelAccountId, fileId, result).catch((err) => {
         logger.warn({ err, cacheKey }, "Failed to cache media R2 URL")
       })
       // DB dagi eski tg:// mediaUrl ni ham R2 URL ga yangilab qo'yamiz (worker'siz ham ishlashi uchun)

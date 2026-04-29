@@ -56,6 +56,15 @@ function toLogSafeUrl(input: string): string {
   }
 }
 
+function isExpectedRemoteMediaMiss(input: string, status: number): boolean {
+  try {
+    const parsed = new URL(input)
+    return parsed.hostname === "pps.whatsapp.net" && (status === 401 || status === 403 || status === 404)
+  } catch {
+    return false
+  }
+}
+
 function isPrivateIP(ip: string): boolean {
   return PRIVATE_IP_RANGES.some(pattern => pattern.test(ip))
 }
@@ -149,7 +158,9 @@ export async function GET(req: NextRequest) {
     
     if (!response.ok) {
       const logData = { url: toLogSafeUrl(url), status: response.status, statusText: response.statusText }
-      if (response.status >= 400 && response.status < 500) {
+      if (isExpectedRemoteMediaMiss(url, response.status)) {
+        logger.debug(logData, "Remote media URL expired or forbidden")
+      } else if (response.status >= 400 && response.status < 500) {
         logger.warn(logData, "Media fetch failed")
       } else {
         logger.error(logData, "Media fetch failed")
