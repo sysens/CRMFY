@@ -7,13 +7,18 @@ import type { Prisma } from '@prisma/client'
 import { API_HASH, API_ID, prisma } from '../config'
 import { decrypt } from '../utils/crypto'
 import { logger } from '../utils/logger'
-import { safeRedisPublish, telegramChannels, withTelegramPrefix } from '../utils/redis'
+import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
 import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import { getTelegramClientOptions } from '../utils/client-options'
 import { logTelegramClientUpdateError } from '../utils/log-throttle'
+import {
+  buildTelegramAvatarCacheKey,
+  TELEGRAM_AVATAR_CACHE_TTL_SECONDS,
+} from '../utils/avatar-cache'
+import { scheduleProfilePhotoCacheFill } from '../utils/profile-photo-cache'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -377,7 +382,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             statusSnapshot = (fallbackUser as Api.User).status
           }
           // Avatar: cache yoki yuklab payload'ga qo'shish (CRM uchun)
-          const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
+          const avatarCacheKey = buildTelegramAvatarCacheKey(senderId)
           try {
             const cachedAvatar = await publisher?.get(avatarCacheKey)
             if (cachedAvatar) {
@@ -391,7 +396,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
                   const r2Key = `${activeChannel.workspaceId}/telegram/avatars/${fileName}`
                   const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
                   avatarUrl = url
-                  await publisher?.setex(avatarCacheKey, 2592000, url)
+                  await publisher?.setex(avatarCacheKey, TELEGRAM_AVATAR_CACHE_TTL_SECONDS, url)
                   logger.info(`Profile photo uploaded for user ${senderId}: ${url}`)
                 }
               } catch (err) {
@@ -435,11 +440,19 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               username = u.username || undefined
               phone = u.phone || undefined
               statusSnapshot = u.status
-              const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
+              const peerAvatarKey = buildTelegramAvatarCacheKey(effectiveChatId)
               try {
                 avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
               } catch {
                 // ignore
+              }
+              if (!avatarUrl && publisher) {
+                scheduleProfilePhotoCacheFill({
+                  publisher,
+                  client: connectedClient,
+                  workspaceId: activeChannel.workspaceId,
+                  userId: effectiveChatId,
+                })
               }
             }
           } catch (e) {

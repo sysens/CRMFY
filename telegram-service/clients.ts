@@ -5,10 +5,14 @@ import { Raw } from 'telegram/events'
 import { API_HASH, API_ID, prisma } from './config'
 import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
-import { safeRedisPublish, telegramChannels, withTelegramPrefix } from './utils/redis'
+import { safeRedisPublish, telegramChannels } from './utils/redis'
 import { handleSessionTerminated } from './utils/session-handler'
 import { getTelegramClientOptions, isTelegramWssEnabled } from './utils/client-options'
 import { logTelegramClientUpdateError } from './utils/log-throttle'
+import {
+  buildTelegramAvatarCacheKey,
+} from './utils/avatar-cache'
+import { scheduleProfilePhotoCacheFill } from './utils/profile-photo-cache'
 import {
   activeClients,
   healthCheckIntervals,
@@ -447,6 +451,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   timestamp: Date.now(),
                   callType,
                   callDurationSeconds: durationSec > 0 ? durationSec : undefined,
+                  isOutgoing: out,
                 })
               )
               logger.debug(`Call message published: ${callType}, duration=${durationSec}s`)
@@ -504,7 +509,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 logger.debug('User info resolved from getEntity', { firstName, lastName, username, phone })
 
                 // Faqat cache'dan avatar – tez yetkazish uchun xabar avval Redis'ga, avatar keyin
-                const avatarCacheKey = withTelegramPrefix(`telegram:avatar:${senderId}`)
+                const avatarCacheKey = buildTelegramAvatarCacheKey(senderId)
                 try {
                   const cachedAvatar = await publisher?.get(avatarCacheKey)
                   if (cachedAvatar) avatarUrl = cachedAvatar
@@ -514,25 +519,11 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 }
                 // Avatar cache'da yo'q bo'lsa – background'da yuklab, keyingi xabarlar uchun cache'ga yozamiz
                 if (!avatarUrl && client && publisher) {
-                  setImmediate(() => {
-                    publisher.get(avatarCacheKey).then((cached) => {
-                      if (cached) return
-                      return (async () => {
-                        try {
-                          const { uploadToR2 } = await import('./utils/r2-storage')
-                          const buffer = await client.downloadProfilePhoto(senderId) as Buffer
-                          if (buffer && buffer.length > 0) {
-                            const fileName = `profile_${senderId}_${Date.now()}.jpg`
-                            const r2Key = `${channel.workspaceId}/telegram/avatars/${fileName}`
-                            const url = await uploadToR2(r2Key, buffer, 'image/jpeg')
-                            await publisher.setex(avatarCacheKey, 2592000, url)
-                            logger.info(`Profile photo uploaded (background) for user ${senderId}: ${url}`)
-                          }
-                        } catch (err) {
-                          logger.debug(`Could not download profile photo for ${senderId}: ${err instanceof Error ? err.message : err}`)
-                        }
-                      })()
-                    }).catch(() => {})
+                  scheduleProfilePhotoCacheFill({
+                    publisher,
+                    client,
+                    workspaceId: channel.workspaceId,
+                    userId: senderId,
                   })
                 }
               }
@@ -615,11 +606,19 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 username = u.username || undefined
                 phone = u.phone || undefined
                 statusSnapshot = u.status
-                const peerAvatarKey = withTelegramPrefix(`telegram:avatar:${effectiveChatId}`)
+                const peerAvatarKey = buildTelegramAvatarCacheKey(effectiveChatId)
                 try {
                   avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
                 } catch {
                   // ignore
+                }
+                if (!avatarUrl && publisher) {
+                  scheduleProfilePhotoCacheFill({
+                    publisher,
+                    client,
+                    workspaceId: channel.workspaceId,
+                    userId: effectiveChatId,
+                  })
                 }
               }
             } catch (e) {

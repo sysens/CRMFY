@@ -182,6 +182,15 @@ export async function handleIncomingTelegramMessage(
           },
           take: 2,
         },
+        telegramSession: {
+          select: {
+            connectedUserId: true,
+            connectedUsername: true,
+            connectedFirstName: true,
+            phone: true,
+            phoneNormalized: true,
+          },
+        },
       },
     })
 
@@ -192,7 +201,18 @@ export async function handleIncomingTelegramMessage(
     const accountUserId = resolveTelegramAccountDefaultOwnerUserId(account)
 
     // Parse credentials safely
-    const credentials = parseTelegramCredentials(account.credentials)
+    const storedCredentials = parseTelegramCredentials(account.credentials)
+    const credentials: TelegramCredentials = {
+      id: storedCredentials?.id ?? account.telegramSession?.connectedUserId ?? undefined,
+      username: storedCredentials?.username ?? account.telegramSession?.connectedUsername ?? undefined,
+      firstName: storedCredentials?.firstName ?? account.telegramSession?.connectedFirstName ?? undefined,
+      lastName: storedCredentials?.lastName,
+      phone:
+        storedCredentials?.phone ??
+        account.telegramSession?.phoneNormalized ??
+        account.telegramSession?.phone ??
+        undefined,
+    }
     const myUserId = credentials?.id ? String(credentials.id) : undefined
     const fromIdStr = fromId != null ? String(fromId) : undefined
     const isOutgoing =
@@ -918,7 +938,11 @@ async function getOrCreateContact(
       logger.debug({ nextName }, 'Telegram contact name o‘rnatiladi')
     }
 
-    if (contact && (!contact.avatarUrl || shouldReplaceSelfProfileName)) {
+    const payloadAvatarUrl = sanitizeAvatarUrl(safeInfo.avatarUrl)
+    if (
+      contact &&
+      (payloadAvatarUrl || !contact.avatarUrl || shouldReplaceSelfProfileName)
+    ) {
       const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
         channelAccountId,
         workspaceId,
