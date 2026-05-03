@@ -79,7 +79,16 @@ export async function activateTelegramClient(
     throw error
   }
   // Wait for response
-  const response = await responseWait.promise
+  const responseResult = await responseWait.result
+  if (!responseResult.ok) {
+    logger.warn(
+      { channelAccountId, requestId, timeoutMs: TIMEOUT.AUTH },
+      'Telegram activate response timed out'
+    )
+    throw responseResult.error
+  }
+
+  const response = responseResult.response
 
   if (!response.success) {
     if (response.error === ACTIVATION_IN_PROGRESS_ERROR) {

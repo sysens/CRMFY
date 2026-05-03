@@ -8,6 +8,7 @@ import type {
   SipChannelAccountCredentials,
   SipChannelAccountSecrets,
   SipOriginateResult,
+  SipTrunkCountry,
   SipWebhookPayload,
 } from "./sip.types"
 
@@ -24,6 +25,7 @@ type SipChannelAccountRecord = {
   status: string
   credentials: {
     pbxType?: string
+    countryCode?: string
     phoneNumber?: string
     ariBaseUrl?: string
     ariApplication?: string
@@ -40,6 +42,21 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, "")
 }
 
+function detectSipTrunkCountry(phoneNumber: string | null | undefined): SipTrunkCountry | null {
+  const compact = (phoneNumber ?? "").replace(/\D/g, "")
+  if (compact.startsWith("998")) return "UZ"
+  if (compact.startsWith("90")) return "TR"
+  return null
+}
+
+function resolveAccountCountry(credentials: SipChannelAccountRecord["credentials"]): SipTrunkCountry | null {
+  if (credentials?.countryCode === "UZ" || credentials?.countryCode === "TR") {
+    return credentials.countryCode
+  }
+
+  return detectSipTrunkCountry(credentials?.phoneNumber)
+}
+
 function parseCredentials(account: SipChannelAccountRecord): SipChannelAccountCredentials | null {
   const credentials = account.credentials
   if (
@@ -53,8 +70,12 @@ function parseCredentials(account: SipChannelAccountRecord): SipChannelAccountCr
     return null
   }
 
+  const countryCode = resolveAccountCountry(credentials)
+  if (!countryCode) return null
+
   return {
     pbxType: "asterisk_ari",
+    countryCode,
     phoneNumber: credentials.phoneNumber,
     ariBaseUrl: normalizeBaseUrl(credentials.ariBaseUrl),
     ariApplication: credentials.ariApplication,
@@ -90,13 +111,35 @@ function buildEndpoint(template: string, phoneNumber: string): string {
 async function findSipAccount(input: {
   workspaceId: string
   accountId?: string
+  countryCode?: SipTrunkCountry | null
 }): Promise<SipChannelAccountRecord | null> {
-  const account = await prisma.channelAccount.findFirst({
+  if (input.accountId) {
+    const account = await prisma.channelAccount.findFirst({
+      where: {
+        id: input.accountId,
+        workspaceId: input.workspaceId,
+        provider: Provider.sip,
+        status: "active",
+      },
+      select: {
+        id: true,
+        workspaceId: true,
+        name: true,
+        externalId: true,
+        accessTokenEncrypted: true,
+        status: true,
+        credentials: true,
+      },
+    })
+
+    return account as SipChannelAccountRecord | null
+  }
+
+  const accounts = await prisma.channelAccount.findMany({
     where: {
       workspaceId: input.workspaceId,
       provider: Provider.sip,
       status: "active",
-      ...(input.accountId ? { id: input.accountId } : {}),
     },
     orderBy: { createdAt: "desc" },
     select: {
@@ -110,7 +153,14 @@ async function findSipAccount(input: {
     },
   })
 
-  return account as SipChannelAccountRecord | null
+  const records = accounts as SipChannelAccountRecord[]
+  if (!input.countryCode) return records[0] ?? null
+
+  return (
+    records.find((account) => resolveAccountCountry(account.credentials) === input.countryCode) ??
+    records.find((account) => resolveAccountCountry(account.credentials) === null) ??
+    null
+  )
 }
 
 async function resolveCallTargetPhone(input: {
@@ -158,7 +208,22 @@ export async function originateSipCall(input: {
   phone?: string | null
   accountId?: string
 }): Promise<SipOriginateResult> {
-  const account = await findSipAccount({ workspaceId: input.workspaceId, accountId: input.accountId })
+  const phoneNumber = await resolveCallTargetPhone({
+    workspaceId: input.workspaceId,
+    dealId: input.dealId,
+    contactId: input.contactId,
+    explicitPhone: input.phone,
+  })
+  if (!phoneNumber) {
+    return { success: false, accountId: null, reason: "phone_not_found" }
+  }
+
+  const targetCountry = detectSipTrunkCountry(phoneNumber)
+  const account = await findSipAccount({
+    workspaceId: input.workspaceId,
+    accountId: input.accountId,
+    countryCode: targetCountry,
+  })
   if (!account) {
     return { success: false, accountId: null, reason: "sip_account_not_configured" }
   }
@@ -167,16 +232,6 @@ export async function originateSipCall(input: {
   const secrets = parseSecrets(account)
   if (!credentials || !secrets) {
     return { success: false, accountId: account.id, reason: "sip_account_invalid" }
-  }
-
-  const phoneNumber = await resolveCallTargetPhone({
-    workspaceId: input.workspaceId,
-    dealId: input.dealId,
-    contactId: input.contactId,
-    explicitPhone: input.phone,
-  })
-  if (!phoneNumber) {
-    return { success: false, accountId: account.id, reason: "phone_not_found" }
   }
 
   const endpoint = buildEndpoint(credentials.endpointTemplate, phoneNumber)

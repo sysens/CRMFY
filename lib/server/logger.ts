@@ -139,12 +139,24 @@ function registerProcessErrorAlertHandlers(): void {
   nodeProcess.on("unhandledRejection", (...args) => {
     const firstArg = args[0];
     if (firstArg instanceof Error) {
+      if (isExpectedBackgroundTimeout(firstArg)) {
+        logger.warn({ err: firstArg }, "Handled expected background timeout rejection")
+        return;
+      }
       notifyProcessErrorAlert("Unhandled promise rejection", firstArg);
       return;
     }
 
     notifyProcessErrorAlert("Unhandled promise rejection", new Error(String(firstArg)));
   });
+}
+
+function isExpectedBackgroundTimeout(error: Error): boolean {
+  const enriched = error as Error & { code?: string };
+  return (
+    enriched.code === "TELEGRAM_TIMEOUT" ||
+    /Telegram .* timed out after \d+ms/i.test(error.message)
+  );
 }
 
 function detectEdgeRuntime(): boolean {

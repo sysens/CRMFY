@@ -29,11 +29,13 @@ describe("telegram activator", () => {
     const { activateTelegramClient } = await import("@/lib/server/telegram/client/activator")
 
     publishMock.mockResolvedValue(1)
+    const response = {
+      success: false,
+      error: "Activation already in progress",
+    }
     createResponseWaitMock.mockResolvedValue({
-      promise: Promise.resolve({
-        success: false,
-        error: "Activation already in progress",
-      }),
+      promise: Promise.resolve(response),
+      result: Promise.resolve({ ok: true, response }),
       cancel: vi.fn(),
     })
     getMeMock

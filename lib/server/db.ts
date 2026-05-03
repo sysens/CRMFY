@@ -33,3 +33,8 @@ export {
   countWithEstimate,
   ensureDb,
 } from "./core/db"
+
+export {
+  isDatabasePoolPressureError,
+  recoverPrismaAfterPoolPressure,
+} from "./db/client"

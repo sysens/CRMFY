@@ -39,7 +39,11 @@ interface WhatsAppSendResult {
 
 const activeClients = new Map<string, WASocket>()
 const pendingClients = new Map<string, WASocket>()
+const reconnectTimers = new Map<string, NodeJS.Timeout>()
+const reconnectAttempts = new Map<string, number>()
 const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000
+const WHATSAPP_RECONNECT_BASE_DELAY_MS = 5_000
+const WHATSAPP_RECONNECT_MAX_DELAY_MS = 2 * 60 * 1000
 
 let cachedWaVersion: [number, number, number] | null = null
 let cachedWaVersionAt = 0
@@ -163,9 +167,8 @@ export async function createWhatsAppClient(
       activeClients.delete(channelAccountId)
 
       if (shouldReconnect) {
-        setTimeout(() => {
-          reconnectWhatsApp(channelAccountId, workspaceId)
-        }, 5000)
+        await markWhatsAppReconnecting(channelAccountId)
+        scheduleWhatsAppReconnect(channelAccountId, workspaceId)
       } else {
         const previousSession = await prisma.whatsAppSession.findUnique({
           where: { channelAccountId },
@@ -210,6 +213,7 @@ export async function createWhatsAppClient(
 
       pendingClients.delete(channelAccountId)
       activeClients.set(channelAccountId, sock)
+      clearWhatsAppReconnect(channelAccountId)
 
       const me = sock.user
       const jid = me?.id || ""
@@ -265,7 +269,48 @@ async function reconnectWhatsApp(channelAccountId: string, workspaceId: string):
     await createWhatsAppClient(channelAccountId, workspaceId)
   } catch (error) {
     logger.error({ err: error }, "[whatsapp] reconnect failed")
+    scheduleWhatsAppReconnect(channelAccountId, workspaceId)
   }
+}
+
+async function markWhatsAppReconnecting(channelAccountId: string): Promise<void> {
+  await Promise.allSettled([
+    prisma.whatsAppSession.update({
+      where: { channelAccountId },
+      data: { status: "reconnecting", qrCode: null },
+    }),
+    prisma.channelAccount.update({
+      where: { id: channelAccountId },
+      data: { status: "reconnecting" },
+    }),
+  ])
+}
+
+function scheduleWhatsAppReconnect(channelAccountId: string, workspaceId: string): void {
+  if (reconnectTimers.has(channelAccountId)) return
+
+  const nextAttempt = (reconnectAttempts.get(channelAccountId) ?? 0) + 1
+  reconnectAttempts.set(channelAccountId, nextAttempt)
+  const delayMs = Math.min(
+    WHATSAPP_RECONNECT_BASE_DELAY_MS * 2 ** Math.min(nextAttempt - 1, 6),
+    WHATSAPP_RECONNECT_MAX_DELAY_MS
+  )
+
+  logger.warn({ channelAccountId, attempt: nextAttempt, delayMs }, "[whatsapp] reconnect scheduled")
+  const timer = setTimeout(() => {
+    reconnectTimers.delete(channelAccountId)
+    void reconnectWhatsApp(channelAccountId, workspaceId)
+  }, delayMs)
+  reconnectTimers.set(channelAccountId, timer)
+}
+
+function clearWhatsAppReconnect(channelAccountId: string): void {
+  const timer = reconnectTimers.get(channelAccountId)
+  if (timer) {
+    clearTimeout(timer)
+    reconnectTimers.delete(channelAccountId)
+  }
+  reconnectAttempts.delete(channelAccountId)
 }
 
 interface ButtonsResponseMessage {

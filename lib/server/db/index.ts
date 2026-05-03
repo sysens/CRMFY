@@ -8,6 +8,8 @@ import {
   getReadClient,
   readQuery,
   getCircuitBreakerStatus,
+  isDatabasePoolPressureError,
+  recoverPrismaAfterPoolPressure,
 } from "./client"
 import { getDbRequestScope } from "./request-scope"
 import { getIsolatedPrisma } from "./scoped"
@@ -26,7 +28,16 @@ function createRequestScopedPrismaProxy(): PrismaClient {
 }
 
 export const prisma: PrismaClient = createRequestScopedPrismaProxy()
-export { readReplica, getPoolConfig, getReadReplica, getReadClient, readQuery, getCircuitBreakerStatus }
+export {
+  readReplica,
+  getPoolConfig,
+  getReadReplica,
+  getReadClient,
+  readQuery,
+  getCircuitBreakerStatus,
+  isDatabasePoolPressureError,
+  recoverPrismaAfterPoolPressure,
+}
 export { 
   cachedQuery, 
   invalidateCacheByTag, 

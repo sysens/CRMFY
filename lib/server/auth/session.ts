@@ -202,7 +202,17 @@ const REDIS_SESSION_FAILURE_BACKOFF_MS = Number(
   process.env.REDIS_SESSION_FAILURE_BACKOFF_MS || (process.env.NODE_ENV === "production" ? "1000" : "5000")
 )
 const REDIS_SESSION_ID_REGEX = /^[a-f0-9]{64}$/i
+const DB_AUTH_FALLBACK_CACHE_TTL_MS = Number(
+  process.env.DB_AUTH_FALLBACK_CACHE_TTL_MS || (process.env.NODE_ENV === "production" ? "1000" : "250")
+)
+const SESSION_MEMBERSHIP_SYNC_TTL_MS = Number(
+  process.env.SESSION_MEMBERSHIP_SYNC_TTL_MS || (process.env.NODE_ENV === "production" ? "60000" : "5000")
+)
 let redisSessionUnavailableUntilMs = 0
+const pendingDbAuthLookups = new Map<string, Promise<AuthContext | null>>()
+const dbAuthFallbackCache = new Map<string, { value: AuthContext | null; expiresAtMs: number }>()
+const membershipSyncCache = new Map<string, number>()
+const pendingMembershipSyncs = new Map<string, Promise<CachedSession | null>>()
 
 function resolveRedisSessionStoreEnabled(): boolean {
   if (process.env.REDIS_SESSIONS_ENABLED === "false") {
@@ -381,7 +391,75 @@ async function getDbAuthBySessionId(
   }
 }
 
+function getDbAuthLookupKey(sessionId: string, requestContext?: RequestContext | null): string {
+  if (!requestContext) return sessionId
+  return `${sessionId}:${requestContext.ipAddress}:${requestContext.userAgent}`
+}
+
+function deleteDbAuthFallbackCache(sessionId: string): void {
+  for (const key of dbAuthFallbackCache.keys()) {
+    if (key === sessionId || key.startsWith(`${sessionId}:`)) {
+      dbAuthFallbackCache.delete(key)
+    }
+  }
+}
+
+async function getDbAuthBySessionIdSingleFlight(
+  sessionId: string,
+  requestContext?: RequestContext | null
+): Promise<AuthContext | null> {
+  const key = getDbAuthLookupKey(sessionId, requestContext)
+  const cached = dbAuthFallbackCache.get(key)
+  if (cached && cached.expiresAtMs > Date.now()) {
+    return cached.value
+  }
+  dbAuthFallbackCache.delete(key)
+
+  const pending = pendingDbAuthLookups.get(key)
+  if (pending) return pending
+
+  const lookup = getDbAuthBySessionId(sessionId, requestContext)
+    .then((value) => {
+      dbAuthFallbackCache.set(key, {
+        value,
+        expiresAtMs: Date.now() + DB_AUTH_FALLBACK_CACHE_TTL_MS,
+      })
+      if (dbAuthFallbackCache.size > 1000) {
+        const now = Date.now()
+        for (const [cacheKey, entry] of dbAuthFallbackCache.entries()) {
+          if (entry.expiresAtMs <= now || dbAuthFallbackCache.size > 900) {
+            dbAuthFallbackCache.delete(cacheKey)
+          }
+        }
+      }
+      return value
+    })
+    .finally(() => {
+      pendingDbAuthLookups.delete(key)
+    })
+
+  pendingDbAuthLookups.set(key, lookup)
+  return lookup
+}
+
 async function syncCachedMembership(
+  sessionId: string,
+  cached: CachedSession
+): Promise<CachedSession | null> {
+  const syncAllowedAt = membershipSyncCache.get(sessionId) ?? 0
+  if (syncAllowedAt > Date.now()) return cached
+
+  const pending = pendingMembershipSyncs.get(sessionId)
+  if (pending) return pending
+
+  const sync = syncCachedMembershipFromDb(sessionId, cached).finally(() => {
+    pendingMembershipSyncs.delete(sessionId)
+  })
+  pendingMembershipSyncs.set(sessionId, sync)
+  return sync
+}
+
+async function syncCachedMembershipFromDb(
   sessionId: string,
   cached: CachedSession
 ): Promise<CachedSession | null> {
@@ -446,11 +524,13 @@ async function syncCachedMembership(
       cachedRoleName !== membershipInfo.customRoleName
 
     if (!shouldRefreshCache) {
+      membershipSyncCache.set(sessionId, Date.now() + SESSION_MEMBERSHIP_SYNC_TTL_MS)
       return cached
     }
 
     await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
 
+    membershipSyncCache.set(sessionId, Date.now() + SESSION_MEMBERSHIP_SYNC_TTL_MS)
     return {
       ...cached,
       session: {
@@ -465,6 +545,7 @@ async function syncCachedMembership(
       { err: error, sessionId, workspaceId, userId: cached.user.id },
       "[Session] Failed to sync cached membership"
     )
+    membershipSyncCache.set(sessionId, Date.now() + Math.min(SESSION_MEMBERSHIP_SYNC_TTL_MS, 10_000))
     return cached
   }
 }
@@ -549,7 +630,7 @@ export async function getSession() {
     }
   }
 
-  const dbAuth = await getDbAuthBySessionId(sessionId)
+  const dbAuth = await getDbAuthBySessionIdSingleFlight(sessionId)
   if (!dbAuth) return null
 
   return {
@@ -611,7 +692,7 @@ export async function getAuthBySessionId(
     }
   }
 
-  const authContext = await getDbAuthBySessionId(sessionId, requestContext)
+  const authContext = await getDbAuthBySessionIdSingleFlight(sessionId, requestContext)
   applyDbScopeForAuth(authContext, options)
   return authContext
 }
@@ -732,6 +813,8 @@ export async function revokeRefreshTokenValue(refreshToken?: string | null): Pro
 }
 
 export async function deleteSession(sessionId: string) {
+  membershipSyncCache.delete(sessionId)
+  deleteDbAuthFallbackCache(sessionId)
   await Promise.allSettled([
     deleteRedisSession(sessionId),
     prisma.session.deleteMany({ where: { id: sessionId } }),
@@ -826,7 +909,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
       }
     }
 
-    const dbAuth = await getDbAuthBySessionId(sessionId, extractRequestContext(req))
+    const dbAuth = await getDbAuthBySessionIdSingleFlight(sessionId, extractRequestContext(req))
     if (dbAuth) {
       applyDbScopeForAuth(dbAuth, options)
       return dbAuth

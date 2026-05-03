@@ -42,8 +42,11 @@ const TELEGRAM_API_BASE = "https://api.telegram.org"
 const BOT_TOKEN_PATTERN = /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g
 const BEARER_TOKEN_PATTERN = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
 const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|password|api[_-]?key)=([^&\s]+)/gi
+const URL_CREDENTIAL_PATTERN = /\b((?:postgresql?|redis|rediss):\/\/[^:\s/@]+:)([^@\s]+)(@)/gi
+const SESSION_VALUE_PATTERN = /\b(session(?:Id)?|sid|cookie)=([A-Za-z0-9._~+/=-]{16,})/gi
 
 const lastSentBySignature = new Map<string, number>()
+const suppressedBySignature = new Map<string, number>()
 const sentTimestamps: number[] = []
 
 function readPositiveIntegerEnv(name: string, fallback: number): number {
@@ -229,24 +232,33 @@ function extractAlertFromLoggerArgs(args: readonly ErrorAlertLogArg[]): {
 function queueTelegramErrorAlert(input: ErrorAlertInput): void {
   const config = readAlertConfig()
   if (!config) return
-  if (!shouldSend(input, config)) return
+  const signature = buildSignature(input)
+  if (!shouldSend(signature, config)) return
 
-  const text = formatTelegramMessage(input, config.contextLimit)
+  const suppressedCount = suppressedBySignature.get(signature) ?? 0
+  suppressedBySignature.delete(signature)
+
+  const text = formatTelegramMessage(input, config.contextLimit, suppressedCount)
   for (const chatId of config.chatIds) {
     void sendTelegramMessage(config.botToken, chatId, text)
   }
 }
 
-function shouldSend(input: ErrorAlertInput, config: TelegramAlertConfig): boolean {
+function shouldSend(signature: string, config: TelegramAlertConfig): boolean {
   const now = Date.now()
-  const signature = buildSignature(input)
   const lastSentAt = lastSentBySignature.get(signature) ?? 0
-  if (now - lastSentAt < config.minIntervalMs) return false
+  if (now - lastSentAt < config.minIntervalMs) {
+    suppressedBySignature.set(signature, (suppressedBySignature.get(signature) ?? 0) + 1)
+    return false
+  }
 
   while (sentTimestamps.length > 0 && now - (sentTimestamps[0] ?? 0) > 60_000) {
     sentTimestamps.shift()
   }
-  if (sentTimestamps.length >= config.maxPerMinute) return false
+  if (sentTimestamps.length >= config.maxPerMinute) {
+    suppressedBySignature.set(signature, (suppressedBySignature.get(signature) ?? 0) + 1)
+    return false
+  }
 
   lastSentBySignature.set(signature, now)
   sentTimestamps.push(now)
@@ -260,19 +272,23 @@ function buildSignature(input: ErrorAlertInput): string {
   return `${input.service}:${input.level}:${input.message}:${errMessage}:${path}`
 }
 
-function formatTelegramMessage(input: ErrorAlertInput, contextLimit: number): string {
+function formatTelegramMessage(input: ErrorAlertInput, contextLimit: number, suppressedCount: number): string {
   const context = truncate(sanitizeText(JSON.stringify(input.context, null, 2)), contextLimit)
-  return [
+  const lines = [
     "[CRMFY ERROR]",
     `Vaqt: ${input.time}`,
     `Env: ${input.env}`,
     `Service: ${input.service}`,
     `Level: ${input.level}`,
     `Sabab: ${sanitizeText(input.message)}`,
-    "",
-    "Log:",
-    context,
-  ].join("\n")
+  ]
+
+  if (suppressedCount > 0) {
+    lines.push(`Takrorlangan xabarlar: ${suppressedCount} ta dedupe qilindi`)
+  }
+
+  lines.push("", "Log:", context)
+  return lines.join("\n")
 }
 
 async function sendTelegramMessage(botToken: string, chatId: string, text: string): Promise<void> {
@@ -375,6 +391,8 @@ function sanitizeText(value: string): string {
     .replace(BOT_TOKEN_PATTERN, "[REDACTED_BOT_TOKEN]")
     .replace(BEARER_TOKEN_PATTERN, "$1[REDACTED]")
     .replace(KEY_VALUE_SECRET_PATTERN, "$1=[REDACTED]")
+    .replace(URL_CREDENTIAL_PATTERN, "$1[REDACTED]$3")
+    .replace(SESSION_VALUE_PATTERN, "$1=[REDACTED_SESSION]")
 }
 
 function truncate(value: string, maxLength: number): string {

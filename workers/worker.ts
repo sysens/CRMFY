@@ -35,6 +35,7 @@ import { startTelegramBridge, stopTelegramBridge } from "../lib/server/telegram-
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
+import { isDatabasePoolPressureError, recoverPrismaAfterPoolPressure } from "../lib/server/db"
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
@@ -135,6 +136,12 @@ logger.info("[telegram] Health check started via worker")
 logger.info("[telegram-media] Worker started via worker runtime")
 logger.info("[monitoring-bot] Worker started via worker runtime")
 
+let taskReminderRunning = false
+let taskReminderBackoffUntilMs = 0
+let taskReminderBackoffMs = 0
+const TASK_REMINDER_MAX_BACKOFF_MS = 10 * 60 * 1000
+let trashPurgeRunning = false
+
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
 //   .then(() => {
@@ -145,24 +152,52 @@ logger.info("[monitoring-bot] Worker started via worker runtime")
 //   .catch((err: Error) => console.error("[telegram] Failed to initialize clients:", err))
 
 setInterval(async () => {
+  const now = Date.now()
+  if (taskReminderRunning || taskReminderBackoffUntilMs > now) {
+    return
+  }
+
+  taskReminderRunning = true
   try {
     const count = await processTaskReminders()
+    taskReminderBackoffMs = 0
     if (count > 0) {
       logger.info({ count }, "[tasks] Processed task reminders")
     }
   } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      taskReminderBackoffMs = Math.min(
+        taskReminderBackoffMs > 0 ? taskReminderBackoffMs * 2 : 60_000,
+        TASK_REMINDER_MAX_BACKOFF_MS
+      )
+      taskReminderBackoffUntilMs = Date.now() + taskReminderBackoffMs
+      await recoverPrismaAfterPoolPressure("task-reminders")
+      logger.warn({ err, backoffMs: taskReminderBackoffMs }, "[tasks] Skipped reminders after database pool pressure")
+      return
+    }
     logger.error({ err }, "[tasks] Failed to process task reminders")
+  } finally {
+    taskReminderRunning = false
   }
 }, 60 * 1000)
 
 setInterval(async () => {
+  if (trashPurgeRunning) return
+  trashPurgeRunning = true
   try {
     const count = await purgeOldTrash()
     if (count > 0) {
       logger.info({ count }, "[cleanup] Purged old trash items")
     }
   } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("trash-purge")
+      logger.warn({ err }, "[cleanup] Skipped trash purge after database pool pressure")
+      return
+    }
     logger.error({ err }, "[cleanup] Failed to purge old trash")
+  } finally {
+    trashPurgeRunning = false
   }
 }, 24 * 60 * 60 * 1000)
 

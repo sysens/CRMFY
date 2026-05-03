@@ -42,6 +42,8 @@ declare global {
   var __prismaWarmupDone: boolean | undefined
   var __readReplica: PrismaClient | undefined
   var __circuitBreaker: CircuitBreaker | undefined
+  var __prismaReconnectPromise: Promise<void> | undefined
+  var __prismaReconnectBlockedUntilMs: number | undefined
   var __prismaCleanupRegistered: boolean | undefined
   var __prismaWarmupIntervalStarted: boolean | undefined
   /** Log "Database connected" faqat bir marta (Next.js dev da route almashtirganda qayta log chiqmasin) */
@@ -56,6 +58,7 @@ interface PoolConfig {
   poolTimeout: number
   connectTimeout: number
   idleTimeout: number
+  serviceName: RuntimeServiceName
 }
 
 interface CircuitBreaker {
@@ -63,6 +66,8 @@ interface CircuitBreaker {
   lastFailure: number
   state: 'closed' | 'open' | 'half-open'
 }
+
+type RuntimeServiceName = "web" | "worker" | "telegram" | "whatsapp" | "migrate" | "unknown"
 
 interface PrismaErrorLogEvent {
   message: string
@@ -83,25 +88,79 @@ const RETRY_CONFIG = {
 
 const ENV = process.env.NODE_ENV || "development"
 const IS_PRODUCTION = ENV === "production"
-const IS_NEON = process.env.DATABASE_URL?.includes("neon.tech") ?? false
 const FORCE_PGBOUNCER =
   process.env.DATABASE_USE_PGBOUNCER === "1" ||
   process.env.DATABASE_USE_PGBOUNCER === "true"
-const IS_SERVERLESS: boolean = IS_NEON
 
-const POOL_CONFIG: PoolConfig = IS_PRODUCTION
-  ? {
-    connectionLimit: IS_SERVERLESS ? 5 : 25, // Reduced for serverless
-    poolTimeout: IS_SERVERLESS ? 10 : 15, // Reduced timeout
-    connectTimeout: IS_SERVERLESS ? 10 : 10,
-    idleTimeout: IS_SERVERLESS ? 30 : 600,
+function databaseUrlLooksNeon(value?: string | null): boolean {
+  return typeof value === "string" && value.toLowerCase().includes("neon.tech")
+}
+
+function databaseUrlLooksPooled(value: string): boolean {
+  try {
+    return new URL(value).hostname.toLowerCase().includes("-pooler.")
+  } catch {
+    return value.toLowerCase().includes("-pooler.")
   }
-  : {
-    connectionLimit: IS_SERVERLESS ? 5 : 10,
-    poolTimeout: 10,
-    connectTimeout: 10,
-    idleTimeout: 60,
+}
+
+const IS_SERVERLESS: boolean =
+  databaseUrlLooksNeon(process.env.DATABASE_URL) ||
+  databaseUrlLooksNeon(process.env.DIRECT_URL)
+
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function resolveRuntimeServiceName(): RuntimeServiceName {
+  const raw = (
+    process.env.CRMFY_SERVICE_NAME ||
+    process.env.SERVICE_NAME ||
+    (process.env.CRMFY_WORKER === "1" ? "worker" : "web")
+  ).toLowerCase()
+
+  if (raw.includes("migrate")) return "migrate"
+  if (raw.includes("telegram")) return "telegram"
+  if (raw.includes("whatsapp")) return "whatsapp"
+  if (raw.includes("worker")) return "worker"
+  if (raw.includes("web")) return "web"
+  return "unknown"
+}
+
+const RUNTIME_SERVICE_NAME = resolveRuntimeServiceName()
+
+function getDefaultConnectionLimit(serviceName: RuntimeServiceName): number {
+  if (!IS_PRODUCTION) {
+    return IS_SERVERLESS ? 5 : 10
   }
+
+  if (serviceName === "web") return 8
+  if (serviceName === "worker") return 4
+  if (serviceName === "telegram") return 3
+  if (serviceName === "whatsapp") return 3
+  if (serviceName === "migrate") return 1
+  return IS_SERVERLESS ? 5 : 10
+}
+
+const POOL_CONFIG: PoolConfig = {
+  serviceName: RUNTIME_SERVICE_NAME,
+  connectionLimit: readPositiveIntegerEnv(
+    "DATABASE_CONNECTION_LIMIT",
+    getDefaultConnectionLimit(RUNTIME_SERVICE_NAME)
+  ),
+  poolTimeout: readPositiveIntegerEnv(
+    "DATABASE_POOL_TIMEOUT_SECONDS",
+    IS_PRODUCTION ? 10 : 10
+  ),
+  connectTimeout: readPositiveIntegerEnv(
+    "DATABASE_CONNECT_TIMEOUT_SECONDS",
+    10
+  ),
+  idleTimeout: IS_PRODUCTION ? (IS_SERVERLESS ? 30 : 600) : 60,
+}
 
 function getCircuitBreaker(): CircuitBreaker {
   if (!global.__circuitBreaker) {
@@ -177,6 +236,46 @@ function isRetryableError(error: unknown): boolean {
   return false
 }
 
+export function isDatabasePoolPressureError(error: Error): boolean {
+  const message = error.message
+  return (
+    message.includes("Unable to check out process from the pool") ||
+    message.includes("Connection pool timeout") ||
+    message.includes("Timed out fetching a new connection") ||
+    message.includes("Too many connections") ||
+    message.includes("remaining connection slots are reserved")
+  )
+}
+
+export async function recoverPrismaAfterPoolPressure(context: string): Promise<void> {
+  const now = Date.now()
+  if ((global.__prismaReconnectBlockedUntilMs ?? 0) > now) return
+  if (global.__prismaReconnectPromise) return global.__prismaReconnectPromise
+
+  global.__prismaReconnectBlockedUntilMs = now + 30_000
+  global.__prismaReconnectPromise = (async () => {
+    const clients = Array.from(new Set([prismaClient, readReplicaClient].filter(Boolean)))
+    if (clients.length === 0) return
+
+    logger.warn(
+      { context, serviceName: POOL_CONFIG.serviceName, clients: clients.length },
+      "Database pool pressure detected; resetting Prisma connections after cooldown"
+    )
+
+    await Promise.allSettled(clients.map((client) => client!.$disconnect()))
+    prismaClient = undefined
+    readReplicaClient = undefined
+    if (!IS_PRODUCTION) {
+      global.__prisma = undefined
+      global.__readReplica = undefined
+    }
+  })().finally(() => {
+    global.__prismaReconnectPromise = undefined
+  })
+
+  return global.__prismaReconnectPromise
+}
+
 async function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
@@ -234,18 +333,20 @@ export async function withRetry<T>(
 function buildConnectionUrl(isReadReplica = false): string {
   const baseUrl = isReadReplica
     ? process.env.DATABASE_READ_REPLICA_URL || process.env.DATABASE_URL
-    : process.env.DATABASE_URL
+    : RUNTIME_SERVICE_NAME === "migrate"
+      ? process.env.DIRECT_URL || process.env.DATABASE_URL
+      : process.env.DATABASE_URL
 
   if (!baseUrl) {
     throw new Error("DATABASE_URL environment variable is required")
   }
 
-  if (!IS_PRODUCTION && !isReadReplica && baseUrl.includes("neon.tech") && !baseUrl.includes("pooler")) {
+  if (!isReadReplica && databaseUrlLooksNeon(baseUrl) && !databaseUrlLooksPooled(baseUrl) && RUNTIME_SERVICE_NAME !== "migrate") {
     if (!global.__neonPoolerWarned) {
       global.__neonPoolerWarned = true
       logger.warn(
-        "Neon ishlatilmoqda, lekin DATABASE_URL da pooled endpoint yo'q (host *-pooler.*.neon.tech bo'lishi kerak). " +
-          "Connection Closed xatolarini kamaytirish uchun Neon dashboarddan pooled URL ni oling."
+        "Neon runtime DATABASE_URL pooled endpoint emas (host *-pooler.*.neon.tech bo'lishi kerak). " +
+          "Connection pool timeoutlarni kamaytirish uchun runtime servislar pooled URL ishlatsin; migration esa DIRECT_URL ishlatadi."
       )
     }
   }
@@ -272,7 +373,11 @@ function buildConnectionUrl(isReadReplica = false): string {
     }
   }
 
-  if (IS_NEON || FORCE_PGBOUNCER) {
+  const shouldUsePgbouncer =
+    RUNTIME_SERVICE_NAME !== "migrate" &&
+    (FORCE_PGBOUNCER || databaseUrlLooksPooled(baseUrl))
+
+  if (shouldUsePgbouncer) {
     url.searchParams.set("pgbouncer", "true")
     url.searchParams.set("statement_cache_size", "0")
   }
@@ -320,7 +425,7 @@ function attachSlowQueryLogger(client: PrismaClient): void {
 }
 
 function ensureProductionWarmupInterval(client: PrismaClient): void {
-  if (!IS_NEON || !IS_PRODUCTION || global.__prismaWarmupIntervalStarted) return
+  if (!IS_SERVERLESS || !IS_PRODUCTION || RUNTIME_SERVICE_NAME === "migrate" || global.__prismaWarmupIntervalStarted) return
 
   const WARMUP_INTERVAL = 4 * 60 * 1000
   setInterval(async () => {
@@ -390,6 +495,9 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
       logger.info({
         isReadReplica,
         poolSize: POOL_CONFIG.connectionLimit,
+        poolTimeoutSeconds: POOL_CONFIG.poolTimeout,
+        connectTimeoutSeconds: POOL_CONFIG.connectTimeout,
+        serviceName: POOL_CONFIG.serviceName,
         isServerless: IS_SERVERLESS,
       }, `Database ${isReadReplica ? "(read replica) " : ""}connected successfully`)
       if (!isReadReplica) warmupConnection(baseClient)

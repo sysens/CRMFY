@@ -1,22 +1,21 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { CheckCircle, Loader2, RefreshCw, Trash2, Phone, Key } from "lucide-react"
+import { Key, Loader2, MessageSquareText } from "lucide-react"
+
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
+import { IntegrationCard } from "@/components/ui/integration-card"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 type HttpsmsAccount = {
@@ -26,6 +25,8 @@ type HttpsmsAccount = {
   status: string
   encrypted: boolean
 }
+
+type HttpsmsStatus = "online" | "offline"
 
 const readJsonSafe = async (res: Response) => {
   const text = await res.text()
@@ -52,6 +53,19 @@ export function HttpsmsSettings() {
   const [phoneNumber, setPhoneNumber] = useState("")
   const [apiKey, setApiKey] = useState("")
   const [encrypted, setEncrypted] = useState(false)
+
+  const resolveCardStatus = (status: string): HttpsmsStatus => {
+    const normalized = status.toLowerCase()
+    return normalized === "active" || normalized === "connected" ? "online" : "offline"
+  }
+
+  const resolveStatusText = (status: string): string => {
+    const normalized = status.toLowerCase()
+    if (normalized === "active") return "Faol"
+    if (normalized === "connected") return "Ulangan"
+    if (normalized === "disconnected") return "Uzilgan"
+    return status || "Noma'lum"
+  }
 
   const loadStatus = useCallback(async () => {
     if (isAdmin === false) {
@@ -166,137 +180,106 @@ export function HttpsmsSettings() {
     return null
   }
 
+  const cards = loading || accounts.length === 0 ? [null] : accounts
+
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            <Phone className="h-5 w-5 text-primary" />
-            httpSMS (SMS)
-          </CardTitle>
-        </div>
-        <div className="flex items-center gap-2">
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm">Ulash</Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>httpSMS ulash</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={handleConnect} className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Akkaunt nomi</Label>
-                  <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                    {adminName || "Admin"}
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="httpsms-phone">Telefon raqamingiz</Label>
-                  <Input
-                    id="httpsms-phone"
-                    placeholder="+998901234567"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="httpsms-api-key">httpSMS API Key</Label>
-                  <div className="relative">
-                    <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      id="httpsms-api-key"
-                      type="password"
-                      className="pl-9"
-                      placeholder="uk_..."
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    httpSMS panelidan Account API Key oling.
-                  </p>
-                </div>
-                <div className="flex items-center justify-between rounded-md border border-border p-3">
-                  <div>
-                    <p className="text-sm font-medium">Encrypted SMS</p>
-                    <p className="text-xs text-muted-foreground">httpSMS encrypted flag ishlatiladi</p>
-                  </div>
-                  <Switch checked={encrypted} onCheckedChange={setEncrypted} />
-                </div>
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setDialogOpen(false)}
-                    disabled={connecting}
-                  >
-                    Bekor qilish
-                  </Button>
-                  <Button type="submit" disabled={connecting}>
-                    {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    Ulash
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+    <>
+      {cards.map((account) => (
+        <IntegrationCard
+          key={account?.id ?? "httpsms-empty"}
+          icon={<MessageSquareText className="h-4 w-4 text-white" />}
+          title="httpSMS"
+          description={account?.name ?? "SMS xabarlari"}
+          status={account ? resolveCardStatus(account.status) : "offline"}
+          statusSubtitle={account?.phoneNumber ?? undefined}
+          gradientClass="from-amber-500 to-orange-500"
+          loading={loading || refreshing}
+          onAction={!account ? () => setDialogOpen(true) : undefined}
+          actionLabel="Ulash"
+          actionDisabled={connecting}
+          onManage={account ? () => void loadStatus() : undefined}
+          manageLabel="Yangilash"
+          onDisconnect={account ? () => void handleDisconnect(account.id) : undefined}
+          disconnectDisabled={Boolean(account && deleting === account.id)}
+          footerNote={account ? resolveStatusText(account.status) : undefined}
+        >
+          {error ? (
+            <div className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
+              {error}
+            </div>
+          ) : null}
+          {!account && !loading ? (
+            <p className="text-xs text-muted-foreground">
+              Workspace SMS yuborishi uchun httpSMS API key va raqamni ulang.
+            </p>
+          ) : null}
+        </IntegrationCard>
+      ))}
 
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-          <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
-            <RefreshCw className="mr-2 h-4 w-4" />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {error && (
-          <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20">
-            {error}
-          </p>
-        )}
-
-        {loading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
-          </div>
-        ) : (
-          <>
-            {accounts.length > 0 && (
-              <div className="space-y-3">
-                {accounts.map((acc) => (
-                  <div key={acc.id} className="flex flex-col gap-3 p-4 rounded-md border border-border">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                          <Phone className="h-5 w-5 text-primary" />
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground">{acc.name}</p>
-                          <p className="text-xs text-muted-foreground">{acc.phoneNumber}</p>
-                          <p className="text-xs text-primary flex items-center gap-1">
-                            <CheckCircle className="h-3 w-3" /> Faol
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive/90 hover:bg-destructive/10"
-                        onClick={() => void handleDisconnect(acc.id)}
-                        disabled={deleting === acc.id}
-                      >
-                        {deleting === acc.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>httpSMS ulash</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleConnect} className="space-y-4">
+            <div className="space-y-2">
+              <Label>Akkaunt nomi</Label>
+              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                {adminName || "Admin"}
               </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="httpsms-phone">Telefon raqamingiz</Label>
+              <Input
+                id="httpsms-phone"
+                placeholder="+998901234567"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="httpsms-api-key">httpSMS API Key</Label>
+              <div className="relative">
+                <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="httpsms-api-key"
+                  type="password"
+                  className="pl-9"
+                  placeholder="uk_..."
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  required
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                httpSMS panelidan Account API Key oling.
+              </p>
+            </div>
+            <div className="flex items-center justify-between rounded-md border border-border p-3">
+              <div>
+                <p className="text-sm font-medium">Encrypted SMS</p>
+                <p className="text-xs text-muted-foreground">httpSMS encrypted flag ishlatiladi</p>
+              </div>
+              <Switch checked={encrypted} onCheckedChange={setEncrypted} />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialogOpen(false)}
+                disabled={connecting}
+              >
+                Bekor qilish
+              </Button>
+              <Button type="submit" disabled={connecting}>
+                {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Ulash
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

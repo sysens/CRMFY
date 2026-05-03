@@ -16,7 +16,7 @@ function ScrollArea({
       className={cn("relative", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport className="size-full rounded-[inherit] overflow-x-scroll">
+      <ScrollAreaPrimitive.Viewport className="size-full rounded-[inherit] overflow-x-scroll!">
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />

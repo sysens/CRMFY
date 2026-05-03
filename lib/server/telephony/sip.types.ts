@@ -1,9 +1,12 @@
 export const SIP_PBX_TYPES = ["asterisk_ari"] as const
+export const SIP_TRUNK_COUNTRIES = ["UZ", "TR"] as const
 
 export type SipPbxType = (typeof SIP_PBX_TYPES)[number]
+export type SipTrunkCountry = (typeof SIP_TRUNK_COUNTRIES)[number]
 
 export type SipChannelAccountCredentials = {
   pbxType: SipPbxType
+  countryCode: SipTrunkCountry
   phoneNumber: string
   ariBaseUrl: string
   ariApplication: string

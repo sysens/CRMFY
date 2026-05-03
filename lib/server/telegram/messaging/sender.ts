@@ -105,7 +105,12 @@ export async function sendTelegramMessage(
 
     // Wait for response from telegram-service
     try {
-      const response = await responseWait.promise
+      const responseResult = await responseWait.result
+      if (!responseResult.ok) {
+        throw responseResult.error
+      }
+
+      const response = responseResult.response
 
       if (!response.success) {
         if (account) trackMessageSent(account.workspaceId, false)

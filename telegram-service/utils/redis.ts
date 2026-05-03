@@ -33,6 +33,13 @@ export interface RedisClients {
   publisher: Redis | null
 }
 
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
 export function createRedisConnection(isSubscriber: boolean): Redis {
   const redisUrl = process.env.REDIS_URL
   if (!redisUrl) {
@@ -40,6 +47,12 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   }
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
+  const commandTimeout = readPositiveIntegerEnv('REDIS_COMMAND_TIMEOUT_MS', 1500)
+  const socketTimeout = readPositiveIntegerEnv('REDIS_SOCKET_TIMEOUT_MS', 5000)
+  const connectTimeout = readPositiveIntegerEnv('REDIS_CONNECT_TIMEOUT_MS', 5000)
+  const maxRetriesPerRequest = isSubscriber
+    ? null
+    : readPositiveIntegerEnv('REDIS_MAX_RETRIES_PER_REQUEST', 1)
   let closeLogged = false
   let reconnectingLogged = false
   let connectedAtLeastOnce = false
@@ -48,8 +61,9 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     tls: redisUrl.startsWith('rediss://')
       ? { rejectUnauthorized: !allowInsecureTls }
       : undefined,
-    // Long-running pub/sub service should not fail requests on transient outages.
-    maxRetriesPerRequest: null,
+    maxRetriesPerRequest,
+    commandTimeout,
+    socketTimeout,
     retryStrategy(times) {
       const delay = Math.min(250 * 2 ** Math.min(times, 7) + Math.floor(Math.random() * 250), 30000)
       return delay
@@ -65,7 +79,7 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     lazyConnect: false,
     keepAlive: 30000,
     noDelay: true,
-    connectTimeout: 10000,
+    connectTimeout,
     autoResubscribe: true,
   })
 

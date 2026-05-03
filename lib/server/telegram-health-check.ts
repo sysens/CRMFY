@@ -1,6 +1,6 @@
 // Telegram session health check
 import { Redis } from "ioredis"
-import { prisma } from "./db"
+import { isDatabasePoolPressureError, prisma, recoverPrismaAfterPoolPressure } from "./db"
 import { logger } from "./logger"
 import { redis } from "./redis"
 
@@ -14,6 +14,18 @@ const telegramChannels = {
 let healthCheckInterval: NodeJS.Timeout | null = null
 let healthCheckSubscriber: Redis | null = null
 const activeHealthChecks = new Map<string, Promise<TelegramHealthResponse | null>>()
+let healthCheckRunning = false
+let healthCheckBackoffUntilMs = 0
+let healthCheckBackoffMs = 0
+
+const HEALTH_CHECK_INTERVAL_MS = 5 * 60 * 1000
+const HEALTH_CHECK_MAX_BACKOFF_MS = 10 * 60 * 1000
+const BACKGROUND_JOB_JITTER_MS = Number(
+  process.env.BACKGROUND_JOB_JITTER_MS || "30000"
+)
+const REDIS_COMMAND_TIMEOUT_MS = Number(process.env.REDIS_COMMAND_TIMEOUT_MS || "1500")
+const REDIS_SOCKET_TIMEOUT_MS = Number(process.env.REDIS_SOCKET_TIMEOUT_MS || "5000")
+const REDIS_CONNECT_TIMEOUT_MS = Number(process.env.REDIS_CONNECT_TIMEOUT_MS || "5000")
 
 async function getHealthCheckSubscriber(): Promise<Redis> {
   if (!healthCheckSubscriber) {
@@ -25,6 +37,9 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
         : undefined,
       // Health-check subscriber is long-lived; do not fail requests after fixed retries.
       maxRetriesPerRequest: null,
+      commandTimeout: REDIS_COMMAND_TIMEOUT_MS,
+      socketTimeout: REDIS_SOCKET_TIMEOUT_MS,
+      connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
       retryStrategy: (times) => Math.min(times * 200, 5000),
     })
     await healthCheckSubscriber.subscribe(telegramChannels.userInfo)
@@ -42,7 +57,7 @@ export async function startTelegramHealthCheck() {
     } catch (error) {
       logger.error({ error }, "Telegram health check failed")
     }
-  }, 5 * 60 * 1000)
+  }, HEALTH_CHECK_INTERVAL_MS + Math.floor(Math.random() * BACKGROUND_JOB_JITTER_MS))
   
   logger.info("Telegram health check started")
 }
@@ -67,6 +82,18 @@ export async function stopTelegramHealthCheck() {
 }
 
 async function checkTelegramSessions() {
+  const now = Date.now()
+  if (healthCheckRunning) {
+    logger.debug("Telegram health check already running, skipping overlapping tick")
+    return
+  }
+  if (healthCheckBackoffUntilMs > now) {
+    logger.debug({ retryAt: new Date(healthCheckBackoffUntilMs).toISOString() }, "Telegram health check in backoff, skipping tick")
+    return
+  }
+
+  healthCheckRunning = true
+  try {
   const sessions = await prisma.telegramSession.findMany({
     where: {
       status: { in: ["connected", "active"] },
@@ -145,6 +172,25 @@ async function checkTelegramSessions() {
         channelAccountId: session.channelAccountId 
       }, "Failed to check Telegram session")
     }
+  }
+  healthCheckBackoffMs = 0
+  } catch (error) {
+    if (error instanceof Error && isDatabasePoolPressureError(error)) {
+      healthCheckBackoffMs = Math.min(
+        healthCheckBackoffMs > 0 ? healthCheckBackoffMs * 2 : 60_000,
+        HEALTH_CHECK_MAX_BACKOFF_MS
+      )
+      healthCheckBackoffUntilMs = Date.now() + healthCheckBackoffMs
+      await recoverPrismaAfterPoolPressure("telegram-health-check")
+      logger.warn(
+        { err: error, backoffMs: healthCheckBackoffMs },
+        "Telegram health check skipped after database pool pressure"
+      )
+      return
+    }
+    throw error
+  } finally {
+    healthCheckRunning = false
   }
 }
 

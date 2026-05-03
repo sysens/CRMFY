@@ -53,6 +53,19 @@ const OPTIONAL_WARNINGS: Record<RuntimeProfile, string[]> = {
   telegram: ["TELEGRAM_REDIS_PREFIX"],
 }
 
+function looksLikeNeonUrl(value: string | undefined): boolean {
+  return typeof value === "string" && value.toLowerCase().includes("neon.tech")
+}
+
+function looksLikePooledNeonUrl(value: string | undefined): boolean {
+  if (!value) return false
+  try {
+    return new URL(value).hostname.toLowerCase().includes("-pooler.")
+  } catch {
+    return value.toLowerCase().includes("-pooler.")
+  }
+}
+
 function isRuntimeProfile(value: string): value is RuntimeProfile {
   return value in REQUIRED_ENV
 }
@@ -93,6 +106,18 @@ if (profile === "telegram") {
     console.error("[runtime-env] TELEGRAM_API_ID must be a numeric string")
     process.exit(1)
   }
+}
+
+if (profile !== "migrate" && looksLikeNeonUrl(process.env.DATABASE_URL) && !looksLikePooledNeonUrl(process.env.DATABASE_URL)) {
+  console.warn(
+    "[runtime-env] DATABASE_URL Neon direct endpointga o'xshaydi. Runtime servislar uchun pooled host (*-pooler.*.neon.tech) ishlatish tavsiya qilinadi."
+  )
+}
+
+if (profile === "migrate" && looksLikePooledNeonUrl(process.env.DIRECT_URL)) {
+  console.warn(
+    "[runtime-env] DIRECT_URL pooled endpointga o'xshaydi. Migration/admin workflow uchun direct Neon endpoint ishlating."
+  )
 }
 
 console.log(`[runtime-env] ${profile} environment validation passed`)

@@ -16,8 +16,17 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+
+type SipCountryCode = "UZ" | "TR"
 
 type SipAccount = {
   id: string
@@ -25,6 +34,7 @@ type SipAccount = {
   phoneNumber: string | null
   status: string
   pbxType: string
+  countryCode: SipCountryCode | null
   ariBaseUrl: string | null
   ariApplication: string | null
   endpointTemplate: string | null
@@ -51,6 +61,31 @@ const readJsonSafe = async (res: Response) => {
   }
 }
 
+const SIP_COUNTRY_OPTIONS: Array<{
+  value: SipCountryCode
+  label: string
+  phonePlaceholder: string
+  endpointTemplate: string
+}> = [
+  {
+    value: "UZ",
+    label: "O'zbekiston (+998)",
+    phonePlaceholder: "+998901234567",
+    endpointTemplate: "PJSIP/{phone}@uztelecom-trunk",
+  },
+  {
+    value: "TR",
+    label: "Turkiya (+90)",
+    phonePlaceholder: "+905301234567",
+    endpointTemplate: "PJSIP/{phone}@turktelekom-trunk",
+  },
+]
+const DEFAULT_SIP_COUNTRY_OPTION = SIP_COUNTRY_OPTIONS[0]
+
+function getSipCountryOption(value: SipCountryCode) {
+  return SIP_COUNTRY_OPTIONS.find((option) => option.value === value) ?? DEFAULT_SIP_COUNTRY_OPTION
+}
+
 function createWebhookSecret(): string {
   const bytes = new Uint8Array(24)
   window.crypto.getRandomValues(bytes)
@@ -69,16 +104,18 @@ export function SipTelephonySettings() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
   const [adminName, setAdminName] = useState("")
 
+  const [countryCode, setCountryCode] = useState<SipCountryCode>("UZ")
   const [phoneNumber, setPhoneNumber] = useState("")
   const [ariBaseUrl, setAriBaseUrl] = useState("")
   const [ariUsername, setAriUsername] = useState("")
   const [ariPassword, setAriPassword] = useState("")
   const [ariApplication, setAriApplication] = useState("crmfy")
-  const [endpointTemplate, setEndpointTemplate] = useState("PJSIP/{phone}@trunk")
+  const [endpointTemplate, setEndpointTemplate] = useState(DEFAULT_SIP_COUNTRY_OPTION.endpointTemplate)
   const [callerId, setCallerId] = useState("")
   const [webhookSecret, setWebhookSecret] = useState("")
 
   const webhookUrl = useMemo(() => "/api/public/telephony/sip/webhook", [])
+  const countryOption = getSipCountryOption(countryCode)
 
   const loadStatus = useCallback(async () => {
     if (isAdmin === false) {
@@ -135,14 +172,20 @@ export function SipTelephonySettings() {
   }, [dialogOpen, webhookSecret])
 
   const resetForm = () => {
+    setCountryCode("UZ")
     setPhoneNumber("")
     setAriBaseUrl("")
     setAriUsername("")
     setAriPassword("")
     setAriApplication("crmfy")
-    setEndpointTemplate("PJSIP/{phone}@trunk")
+    setEndpointTemplate(getSipCountryOption("UZ").endpointTemplate)
     setCallerId("")
     setWebhookSecret(createWebhookSecret())
+  }
+
+  const handleCountryChange = (value: SipCountryCode) => {
+    setCountryCode(value)
+    setEndpointTemplate(getSipCountryOption(value).endpointTemplate)
   }
 
   const handleConnect = async (e: React.FormEvent) => {
@@ -155,6 +198,7 @@ export function SipTelephonySettings() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: adminName ? `SIP ${adminName}` : undefined,
+          countryCode,
           phoneNumber: phoneNumber.trim(),
           ariBaseUrl: ariBaseUrl.trim(),
           ariUsername: ariUsername.trim(),
@@ -229,19 +273,34 @@ export function SipTelephonySettings() {
               <DialogHeader>
                 <DialogTitle>SIP / Asterisk ARI ulash</DialogTitle>
                 <DialogDescription>
-                  SIP trunk Uztelecom/Turk Telekom tomonda PBXga ulanadi. CRMFY PBXni ARI orqali boshqaradi.
+                  SIP trunk Uztelecom yoki Turk Telekom tomonda PBXga ulanadi. CRMFY PBXni ARI orqali boshqaradi.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleConnect} className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="sip-phone">Telefon raqam / Caller ID</Label>
-                    <Input id="sip-phone" placeholder="+998..." value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} required />
+                    <Label htmlFor="sip-country">Davlat / trunk</Label>
+                    <Select value={countryCode} onValueChange={(value) => handleCountryChange(value as SipCountryCode)}>
+                      <SelectTrigger id="sip-country" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SIP_COUNTRY_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="sip-ari-app">ARI application</Label>
-                    <Input id="sip-ari-app" value={ariApplication} onChange={(e) => setAriApplication(e.target.value)} required />
+                    <Label htmlFor="sip-phone">Telefon raqam / Caller ID</Label>
+                    <Input id="sip-phone" placeholder={countryOption.phonePlaceholder} value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} required />
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="sip-ari-app">ARI application</Label>
+                  <Input id="sip-ari-app" value={ariApplication} onChange={(e) => setAriApplication(e.target.value)} required />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="sip-ari-url">ARI base URL</Label>
@@ -264,7 +323,8 @@ export function SipTelephonySettings() {
                   <Label htmlFor="sip-endpoint-template">Asterisk endpoint template</Label>
                   <Input id="sip-endpoint-template" value={endpointTemplate} onChange={(e) => setEndpointTemplate(e.target.value)} required />
                   <p className="text-xs text-muted-foreground">
-                    Masalan: <code>PJSIP/{"{phone}"}@uztelecom-trunk</code>. CRMFY {"{phone}"} o'rniga mijoz raqamini qo'yadi.
+                    {countryCode === "UZ" ? "Uztelecom" : "Turk Telekom"} uchun default:{" "}
+                    <code>{countryOption.endpointTemplate}</code>. CRMFY {"{phone}"} o'rniga mijoz raqamini qo'yadi.
                   </p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -320,7 +380,10 @@ export function SipTelephonySettings() {
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-foreground">{account.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{account.phoneNumber} · {account.ariBaseUrl}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {account.countryCode ? `${account.countryCode} · ` : null}
+                      {account.phoneNumber} · {account.ariBaseUrl}
+                    </p>
                     <p className="flex items-center gap-1 text-xs text-primary">
                       <CheckCircle className="h-3 w-3" /> {account.status}
                     </p>

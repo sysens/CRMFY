@@ -22,6 +22,13 @@ export interface RedisConnectionOptions {
   connectionName?: string
 }
 
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
 /**
  * Create Redis Connection
  * 
@@ -43,6 +50,12 @@ export function createRedisConnection(
   const useTls = url.startsWith('rediss://')
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const tlsConfig = useTls ? { rejectUnauthorized: !allowInsecureTls } : undefined
+  const commandTimeout = readPositiveIntegerEnv('REDIS_COMMAND_TIMEOUT_MS', 1500)
+  const socketTimeout = readPositiveIntegerEnv('REDIS_SOCKET_TIMEOUT_MS', 5000)
+  const connectTimeout = readPositiveIntegerEnv('REDIS_CONNECT_TIMEOUT_MS', 5000)
+  const maxRetriesPerRequest = process.env.REDIS_MAX_RETRIES_PER_REQUEST
+    ? readPositiveIntegerEnv('REDIS_MAX_RETRIES_PER_REQUEST', 1)
+    : REDIS.MAX_RETRIES
 
   // Retry strategy
   const retryStrategyFn = retryStrategy
@@ -66,14 +79,17 @@ export function createRedisConnection(
   // Create Redis instance
   const redis = new Redis(url, {
     tls: tlsConfig,
-    maxRetriesPerRequest: REDIS.MAX_RETRIES,
+    maxRetriesPerRequest,
     lazyConnect,
     retryStrategy: retryStrategyFn,
     connectionName,
+    commandTimeout,
+    socketTimeout,
+    enableOfflineQueue: false,
     enableReadyCheck: true,
     keepAlive: 30000,
     noDelay: true,
-    connectTimeout: 10000,
+    connectTimeout,
     autoResubscribe: true,
   })
 

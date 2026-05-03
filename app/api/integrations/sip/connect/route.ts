@@ -6,6 +6,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { SIP_TRUNK_COUNTRIES, type SipTrunkCountry } from "@/lib/server/telephony/sip.types"
 import { isWorkspaceRootAdmin } from "@/lib/server/workspace-root-admin"
 import { Provider } from "@/lib/shared/prisma-enums"
 
@@ -22,6 +23,7 @@ function isValidPbxUrl(value: string): boolean {
 
 const connectSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
+  countryCode: z.enum(SIP_TRUNK_COUNTRIES).default("UZ"),
   phoneNumber: z.string().trim().min(4).max(32),
   ariBaseUrl: z.string().trim().refine(isValidPbxUrl, "ARI base URL noto'g'ri"),
   ariUsername: z.string().trim().min(1).max(100),
@@ -31,6 +33,13 @@ const connectSchema = z.object({
   callerId: z.string().trim().max(80).optional(),
   webhookSecret: z.string().trim().min(16).max(200),
 })
+
+function isPhoneCompatibleWithCountry(phoneNumber: string, countryCode: SipTrunkCountry): boolean {
+  const compact = phoneNumber.replace(/\D/g, "")
+  if (countryCode === "UZ") return compact.startsWith("998")
+  if (countryCode === "TR") return compact.startsWith("90")
+  return false
+}
 
 const resolveConnectError = (error: Error) => {
   if (error.message.includes("invalid input value for enum") && error.message.includes("Provider")) {
@@ -59,6 +68,18 @@ export async function POST(req: NextRequest) {
 
   try {
     const data = parsed.data
+    if (!isPhoneCompatibleWithCountry(data.phoneNumber, data.countryCode)) {
+      return NextResponse.json(
+        {
+          error:
+            data.countryCode === "UZ"
+              ? "O'zbekiston SIP raqami +998 bilan boshlanishi kerak."
+              : "Turkiya SIP raqami +90 bilan boshlanishi kerak.",
+        },
+        { status: 400 }
+      )
+    }
+
     const workspaceId = auth.workspace.id
     const accessTokenEncrypted = encryptSecret(JSON.stringify({
       ariUsername: data.ariUsername,
@@ -67,6 +88,7 @@ export async function POST(req: NextRequest) {
     }))
     const credentials = {
       pbxType: "asterisk_ari",
+      countryCode: data.countryCode,
       phoneNumber: data.phoneNumber,
       ariBaseUrl: data.ariBaseUrl.replace(/\/+$/, ""),
       ariApplication: data.ariApplication,

@@ -1,5 +1,5 @@
 import { logger } from "./logger"
-import { prisma } from "./db"
+import { isDatabasePoolPressureError, prisma, recoverPrismaAfterPoolPressure } from "./db"
 import { activateTelegramClient } from "./telegram"
 import { userInfoCache } from "./multi-level-cache"
 import {
@@ -21,6 +21,8 @@ const SESSION_CHECK_INTERVAL = 300000 // 5 minutes
 const SESSION_REFRESH_THRESHOLD = 3600000 // 1 hour
 const SESSION_CACHE_TTL_MS = 30 * 60 * 1000
 const SESSION_CACHE_MAX = 1000
+const SESSION_CHECK_MAX_BACKOFF_MS = 10 * 60 * 1000
+const BACKGROUND_JOB_JITTER_MS = Number(process.env.BACKGROUND_JOB_JITTER_MS || "30000")
 
 const SHOULD_DISCONNECT_PATTERNS = [
   /SESSION_REVOKED/i,
@@ -47,14 +49,17 @@ function shouldForceDisconnect(error: unknown): boolean {
  */
 export class SessionManager {
   private checkInterval: NodeJS.Timeout | null = null
+  private isChecking = false
+  private nextAllowedCheckAtMs = 0
+  private checkBackoffMs = 0
   
   start() {
     if (this.checkInterval) return
     
     // Check sessions every 5 minutes
     this.checkInterval = setInterval(() => {
-      this.checkAllSessions()
-    }, SESSION_CHECK_INTERVAL)
+      void this.checkAllSessions()
+    }, SESSION_CHECK_INTERVAL + Math.floor(Math.random() * BACKGROUND_JOB_JITTER_MS))
     
     logger.info('Session manager started')
   }
@@ -70,6 +75,20 @@ export class SessionManager {
   }
   
   private async checkAllSessions() {
+    const now = Date.now()
+    if (this.isChecking) {
+      logger.debug('Telegram session check already running, skipping overlapping tick')
+      return
+    }
+    if (this.nextAllowedCheckAtMs > now) {
+      logger.debug(
+        { retryAt: new Date(this.nextAllowedCheckAtMs).toISOString() },
+        'Telegram session check in backoff, skipping tick'
+      )
+      return
+    }
+
+    this.isChecking = true
     try {
       this.cleanupCache()
       const accounts = await prisma.channelAccount.findMany({
@@ -88,8 +107,24 @@ export class SessionManager {
       for (const account of accounts) {
         await this.checkSession(account.id, account.workspaceId)
       }
+      this.checkBackoffMs = 0
     } catch (error) {
+      if (error instanceof Error && isDatabasePoolPressureError(error)) {
+        this.checkBackoffMs = Math.min(
+          this.checkBackoffMs > 0 ? this.checkBackoffMs * 2 : 60_000,
+          SESSION_CHECK_MAX_BACKOFF_MS
+        )
+        this.nextAllowedCheckAtMs = Date.now() + this.checkBackoffMs
+        await recoverPrismaAfterPoolPressure("telegram-session-manager")
+        logger.warn(
+          { err: error, backoffMs: this.checkBackoffMs },
+          'Telegram session check skipped after database pool pressure'
+        )
+        return
+      }
       logger.error({ err: error }, 'Failed to check sessions')
+    } finally {
+      this.isChecking = false
     }
   }
   

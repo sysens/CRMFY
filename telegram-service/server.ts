@@ -31,6 +31,7 @@ function loadEnvironment(): void {
 }
 
 loadEnvironment()
+process.env.CRMFY_SERVICE_NAME = process.env.CRMFY_SERVICE_NAME || "telegram"
 
 
 // ✅ Validate encryption key on startup

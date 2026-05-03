@@ -104,7 +104,11 @@ export class ChatValidator {
       }
 
       // Wait for response via pub/sub (polling emas!)
-      const response = await responseWait.promise
+      const responseResult = await responseWait.result
+      if (!responseResult.ok) {
+        throw responseResult.error
+      }
+      const response = responseResult.response
 
       // TelegramResponse format: { success?, error?, requestId?, ... }
       if (response.success === false) {

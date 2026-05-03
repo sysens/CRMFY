@@ -17,6 +17,10 @@ type ResponseListener = {
   resolve: (value: TelegramResponse) => void
 }
 
+export type TelegramWaitResult =
+  | { ok: true; response: TelegramResponse }
+  | { ok: false; reason: "timeout"; error: TelegramTimeoutError }
+
 let subscriber: Redis | null = null
 let subscriberInitializing: Promise<Redis | null> | null = null
 const persistentChannels = new Set<string>()
@@ -155,6 +159,7 @@ export async function createResponseWait(
   timeoutMs: number = TIMEOUT.DEFAULT
 ): Promise<{
   promise: Promise<TelegramResponse>
+  result: Promise<TelegramWaitResult>
   cancel: () => Promise<void>
 }> {
   logger.debug({ channel, timeoutMs }, "[Telegram Redis] waitForResponse started")
@@ -192,13 +197,17 @@ export async function createResponseWait(
     await unsubscribeChannelIfUnused(channel)
   }
 
-  const promise = new Promise<TelegramResponse>((resolve, reject) => {
+  const result = new Promise<TelegramWaitResult>((resolve) => {
     timeoutId = setTimeout(async () => {
       if (settled) return
       settled = true
       await cleanup()
       logger.warn({ channel, timeoutMs }, "[Telegram Redis] Response wait timed out")
-      reject(new TelegramTimeoutError(channel, timeoutMs))
+      resolve({
+        ok: false,
+        reason: "timeout",
+        error: new TelegramTimeoutError(channel, timeoutMs),
+      })
     }, timeoutMs)
 
     const listeners = responseListeners.get(channel) ?? new Map<string, ResponseListener>()
@@ -208,14 +217,21 @@ export async function createResponseWait(
         if (settled) return
         settled = true
         cleanup().catch(() => {})
-        resolve(data)
+        resolve({ ok: true, response: data })
       },
     })
     responseListeners.set(channel, listeners)
   })
 
+  const promise = result.then((value) => {
+    if (value.ok) return value.response
+    throw value.error
+  })
+  void promise.catch(() => {})
+
   return {
     promise,
+    result,
     cancel: cleanup,
   }
 }

@@ -1,5 +1,5 @@
 import { logger } from "./logger"
-import { prisma } from "./db"
+import { isDatabasePoolPressureError, prisma, recoverPrismaAfterPoolPressure } from "./db"
 import { getMe } from "./telegram"
 import { chatCache } from "./multi-level-cache"
 
@@ -32,6 +32,8 @@ export class CacheWarmer {
   private warmupInterval: NodeJS.Timeout | null = null
   private isWarming = false
   private warmupPromise: Promise<void> | null = null
+  private backoffUntilMs = 0
+  private backoffMs = 0
   
   /**
    * Start cache warming on application startup
@@ -66,6 +68,10 @@ export class CacheWarmer {
       logger.debug('Cache warmup already in progress, skipping')
       return this.warmupPromise ?? undefined
     }
+    if (this.backoffUntilMs > Date.now()) {
+      logger.debug({ retryAt: new Date(this.backoffUntilMs).toISOString() }, 'Cache warmup in backoff, skipping')
+      return undefined
+    }
     
     this.isWarming = true
     const startTime = Date.now()
@@ -83,8 +89,16 @@ export class CacheWarmer {
       await this.warmMediaCache()
       
       const duration = Date.now() - startTime
+      this.backoffMs = 0
       logger.info({ duration }, 'Cache warmup completed')
-    })().catch((error: unknown) => {
+    })().catch(async (error) => {
+      if (error instanceof Error && isDatabasePoolPressureError(error)) {
+        this.backoffMs = Math.min(this.backoffMs > 0 ? this.backoffMs * 2 : 60_000, 10 * 60 * 1000)
+        this.backoffUntilMs = Date.now() + this.backoffMs
+        await recoverPrismaAfterPoolPressure("telegram-cache-warmer")
+        logger.warn({ err: error, backoffMs: this.backoffMs }, 'Cache warmup skipped after database pool pressure')
+        return
+      }
       logger.error({ err: error }, 'Cache warmup failed')
     }).finally(() => {
       this.isWarming = false

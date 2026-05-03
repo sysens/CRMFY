@@ -69,7 +69,16 @@ export async function getMe(
   }
 
   logger.info({ channelAccountId, requestId, channel: telegramChannels.userInfo }, '[getMe] Javob kutilmoqda (timeout ' + TIMEOUT.USER_INFO + 'ms)')
-  const response = await responseWait.promise
+  const responseResult = await responseWait.result
+  if (!responseResult.ok) {
+    logger.warn(
+      { channelAccountId, requestId, channel: telegramChannels.userInfo, timeoutMs: TIMEOUT.USER_INFO },
+      '[getMe] telegram-service javobi timeout bo‘ldi'
+    )
+    throw responseResult.error
+  }
+
+  const response = responseResult.response
 
   if (!response.success) {
     logger.warn({ channelAccountId, requestId, error: response.error }, '[getMe] telegram-service javobida success=false')

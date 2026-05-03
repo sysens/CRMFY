@@ -9,6 +9,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 
 type SipCredentials = {
   pbxType?: string
+  countryCode?: string
   phoneNumber?: string
   ariBaseUrl?: string
   ariApplication?: string
@@ -56,6 +57,7 @@ export async function GET(req: NextRequest) {
           phoneNumber: account.externalId,
           status: account.status,
           pbxType: credentials.pbxType ?? "asterisk_ari",
+          countryCode: credentials.countryCode ?? null,
           ariBaseUrl: credentials.ariBaseUrl ?? null,
           ariApplication: credentials.ariApplication ?? null,
           endpointTemplate: credentials.endpointTemplate ?? null,

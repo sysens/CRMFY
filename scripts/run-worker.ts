@@ -4,4 +4,5 @@
  */
 import "dotenv/config"
 process.env.CRMFY_WORKER = "1"
+process.env.CRMFY_SERVICE_NAME = process.env.CRMFY_SERVICE_NAME || "worker"
 await import("../workers/worker")
