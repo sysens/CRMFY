@@ -56,6 +56,30 @@ bun run load:webhook -- --provider=whatsapp-web --url="https://crmfy.uz/api/load
 
 `WHATSAPP_CHANNEL_ACCOUNT_ID` ni DB’dagi yoki admin integratsiya ekranidagi QR bilan ulangan WhatsApp `ChannelAccount.id` qiymatidan oling. Bu test contact, conversation va message yozuvlari yaratadi; production bazada ishlatilsa test mijozlar paydo bo‘ladi.
 
+## Telegram account bo'yicha aniq load test
+
+Public Telegram webhook yangi fake chatlarni faqat bitta active Telegram account bo'lsa avtomatik resolve qiladi. Aniq accountga bog'lab test qilish uchun secret-gated endpoint ishlatiladi:
+
+```text
+POST /api/load-tests/telegram/inbound
+```
+
+Bu endpoint ham default o‘chiq. Dokploy env’da faqat test vaqtida quyidagilarni qo‘ying:
+
+```env
+LOAD_TEST_ENABLED=true
+LOAD_TEST_SECRET=uzoq-random-secret
+```
+
+Run:
+
+```powershell
+$env:LOAD_TEST_SECRET="uzoq-random-secret"
+bun run load:webhook -- --provider=telegram-web --url="https://crmfy.uz/api/load-tests/telegram/inbound" --channel-account-id="TELEGRAM_CHANNEL_ACCOUNT_ID" --load-test-secret="$env:LOAD_TEST_SECRET" --total=1000 --unique-users=1000 --concurrency=25 --rate=50 --allow-production
+```
+
+`TELEGRAM_CHANNEL_ACCOUNT_ID` bu `ChannelAccount.id`, masalan `cmmbw9y2100llrp08r4u49dof`. Production bazada ishlatilsa test contact, lead, conversation, message va timeline eventlar paydo bo‘ladi.
+
 ## Qachon test muvaffaqiyatli hisoblanadi
 
 - 5xx = 0 yoki aniq tashqi provider sababli izohlangan bo'lishi kerak.

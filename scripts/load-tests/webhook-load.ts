@@ -1,7 +1,15 @@
 import { createHmac } from "node:crypto"
 import { performance } from "node:perf_hooks"
 
-type Provider = "telegram" | "whatsapp" | "whatsapp-web" | "instagram" | "facebook" | "tiktok" | "generic"
+type Provider =
+  | "telegram"
+  | "telegram-web"
+  | "whatsapp"
+  | "whatsapp-web"
+  | "instagram"
+  | "facebook"
+  | "tiktok"
+  | "generic"
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
 type HttpMethod = "POST"
@@ -45,7 +53,7 @@ Required:
   --url                 Full webhook URL
 
 Options:
-  --provider            telegram | whatsapp | whatsapp-web | instagram | facebook | tiktok | generic (default: telegram)
+  --provider            telegram | telegram-web | whatsapp | whatsapp-web | instagram | facebook | tiktok | generic (default: telegram)
   --total               Total requests (default: 1000)
   --concurrency         Concurrent in-flight requests (default: 25)
   --rate                Max request starts per second, 0 = unlimited (default: 0)
@@ -57,7 +65,7 @@ Options:
   --payload-file        JSON payload template, used as-is except generic index fields
   --meta-app-secret     Adds X-Hub-Signature-256 for Meta/WhatsApp webhooks
   --load-test-secret    Sends X-Load-Test-Secret for CRMFY test-only endpoints
-  --channel-account-id  Required for whatsapp-web test endpoint
+  --channel-account-id  Required for telegram-web and whatsapp-web test endpoints
   --allow-production    Required when URL host is crmfy.uz
 
 Safe ramp example:
@@ -90,6 +98,7 @@ function parseNumber(name: string, value: string, minimum: number): number {
 function parseProvider(value: string): Provider {
   if (
     value === "telegram" ||
+    value === "telegram-web" ||
     value === "whatsapp" ||
     value === "whatsapp-web" ||
     value === "instagram" ||
@@ -158,11 +167,11 @@ async function parseArgs(argv: string[]): Promise<LoadConfig> {
   }
 
   if (!url) throw new Error("--url is required")
-  if (provider === "whatsapp-web" && !channelAccountId) {
-    throw new Error("--channel-account-id is required for --provider=whatsapp-web")
+  if ((provider === "telegram-web" || provider === "whatsapp-web") && !channelAccountId) {
+    throw new Error(`--channel-account-id is required for --provider=${provider}`)
   }
-  if (provider === "whatsapp-web" && !loadTestSecret) {
-    throw new Error("--load-test-secret is required for --provider=whatsapp-web")
+  if ((provider === "telegram-web" || provider === "whatsapp-web") && !loadTestSecret) {
+    throw new Error(`--load-test-secret is required for --provider=${provider}`)
   }
 
   const host = new URL(url).hostname.toLowerCase()
@@ -219,6 +228,19 @@ function telegramPayload(config: LoadConfig, index: number): JsonValue {
       },
       text: `CRMFY load-test message ${index + 1}`,
     },
+  }
+}
+
+function telegramWebPayload(config: LoadConfig, index: number): JsonValue {
+  const chatId = userIdFor(config, index)
+  return {
+    channelAccountId: config.channelAccountId,
+    chatId,
+    firstName: `Load ${chatId}`,
+    username: `load_${chatId}`,
+    text: `CRMFY Telegram load-test message ${index + 1}`,
+    messageId: config.messageStart + index,
+    messageAt: new Date().toISOString(),
   }
 }
 
@@ -325,6 +347,7 @@ function genericPayload(config: LoadConfig, index: number): JsonValue {
 function buildPayload(config: LoadConfig, index: number): JsonValue {
   if (config.payloadTemplate && config.provider !== "generic") return config.payloadTemplate
   if (config.provider === "telegram") return telegramPayload(config, index)
+  if (config.provider === "telegram-web") return telegramWebPayload(config, index)
   if (config.provider === "whatsapp") return whatsappPayload(config, index)
   if (config.provider === "whatsapp-web") return whatsappWebPayload(config, index)
   if (config.provider === "instagram") return metaMessagingPayload(config, index, "instagram")
