@@ -14,6 +14,13 @@ import type {
 
 type IORedisPipeline = ReturnType<IORedis["pipeline"]>
 
+function readPositiveIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
 function applySetOnIORedisPipeline(
   pipelineClient: IORedisPipeline,
   key: string,
@@ -106,7 +113,10 @@ function applySetOnIORedisClient(
 }
 
 class IORedisPipelineAdapter implements RedisPipelineLike {
-  constructor(private readonly pipelineClient: IORedisPipeline) {}
+  constructor(
+    private readonly pipelineClient: IORedisPipeline,
+    private readonly ensureReady: () => Promise<void>
+  ) {}
 
   set(key: string, value: unknown, options?: SetOptions): RedisPipelineLike {
     const payload = serializeRedisValue(value)
@@ -141,71 +151,124 @@ class IORedisPipelineAdapter implements RedisPipelineLike {
   }
 
   async exec(): Promise<unknown> {
+    await this.ensureReady()
     return this.pipelineClient.exec()
   }
 }
 
 export class IORedisAdapter implements RedisClientLike {
+  private readonly readyTimeoutMs = readPositiveIntegerEnv("REDIS_READY_TIMEOUT_MS", 1500)
+  private readyPromise: Promise<void> | null = null
+
   constructor(private readonly client: IORedis) {}
 
+  private async ensureReady(): Promise<void> {
+    if (this.client.status === "ready") return
+    if (this.readyPromise) return this.readyPromise
+
+    this.readyPromise = new Promise<void>((resolve, reject) => {
+      let timeout: NodeJS.Timeout | null = null
+
+      const cleanup = () => {
+        if (timeout) clearTimeout(timeout)
+        this.client.off("ready", onReady)
+        this.client.off("end", onEnd)
+      }
+
+      const onReady = () => {
+        cleanup()
+        resolve()
+      }
+
+      const onEnd = () => {
+        cleanup()
+        reject(new Error("redis_connection_closed_before_ready"))
+      }
+
+      timeout = setTimeout(() => {
+        cleanup()
+        reject(new Error(`redis_ready_timeout:${this.client.status}`))
+      }, this.readyTimeoutMs)
+
+      this.client.once("ready", onReady)
+      this.client.once("end", onEnd)
+
+      if (this.client.status === "wait") {
+        this.client.connect().catch(() => {
+          // Connection errors are surfaced through the timeout above and the shared
+          // Redis error listener. Keeping one bounded wait avoids startup command spam.
+        })
+      }
+    }).finally(() => {
+      this.readyPromise = null
+    })
+
+    return this.readyPromise
+  }
+
+  private async run<T>(operation: () => Promise<T>): Promise<T> {
+    await this.ensureReady()
+    return operation()
+  }
+
   async get<T = unknown>(key: string): Promise<T | null> {
-    const value = await this.client.get(key)
+    const value = await this.run(() => this.client.get(key))
     if (value === null) return null
     return maybeDeserialize<T>(value) as T
   }
 
   async set(key: string, value: unknown, options?: SetOptions): Promise<unknown> {
     const payload = serializeRedisValue(value)
-    return applySetOnIORedisClient(this.client, key, payload, options)
+    return this.run(() => applySetOnIORedisClient(this.client, key, payload, options))
   }
 
   async setex(key: string, seconds: number, value: unknown): Promise<unknown> {
-    return this.client.setex(key, seconds, serializeRedisValue(value))
+    return this.run(() => this.client.setex(key, seconds, serializeRedisValue(value)))
   }
 
   async del(...keys: string[]): Promise<number> {
     if (keys.length === 0) return 0
-    return this.client.del(...keys)
+    return this.run(() => this.client.del(...keys))
   }
 
   async exists(key: string): Promise<number> {
-    return this.client.exists(key)
+    return this.run(() => this.client.exists(key))
   }
 
   async expire(key: string, seconds: number): Promise<number> {
-    return this.client.expire(key, seconds)
+    return this.run(() => this.client.expire(key, seconds))
   }
 
   async pexpire(key: string, ms: number): Promise<number> {
-    return this.client.pexpire(key, ms)
+    return this.run(() => this.client.pexpire(key, ms))
   }
 
   async incr(key: string): Promise<number> {
-    return this.client.incr(key)
+    return this.run(() => this.client.incr(key))
   }
 
   async sadd(key: string, ...members: string[]): Promise<number> {
     if (members.length === 0) return 0
-    return this.client.sadd(key, ...members)
+    return this.run(() => this.client.sadd(key, ...members))
   }
 
   async srem(key: string, ...members: string[]): Promise<number> {
     if (members.length === 0) return 0
-    return this.client.srem(key, ...members)
+    return this.run(() => this.client.srem(key, ...members))
   }
 
   async smembers(key: string): Promise<string[]> {
-    return this.client.smembers(key)
+    return this.run(() => this.client.smembers(key))
   }
 
   pipeline(): RedisPipelineLike {
-    return new IORedisPipelineAdapter(this.client.pipeline())
+    return new IORedisPipelineAdapter(this.client.pipeline(), () => this.ensureReady())
   }
 
   async mget<T = unknown>(...keys: string[]): Promise<Array<T | null>> {
     if (keys.length === 0) return []
 
-    const values = await this.client.mget(...keys)
+    const values = await this.run(() => this.client.mget(...keys))
     return values.map((value) => {
       if (value === null) return null
       return maybeDeserialize<T>(value) as T
@@ -213,24 +276,27 @@ export class IORedisAdapter implements RedisClientLike {
   }
 
   async scan(cursor: string, options?: { match?: string; count?: number }): Promise<[string, string[]]> {
-    if (options?.match && typeof options.count === "number") {
-      return this.client.scan(cursor, "MATCH", options.match, "COUNT", options.count)
+    const match = options?.match
+    const count = options?.count
+
+    if (match && typeof count === "number") {
+      return this.run(() => this.client.scan(cursor, "MATCH", match, "COUNT", count))
     }
-    if (options?.match) {
-      return this.client.scan(cursor, "MATCH", options.match)
+    if (match) {
+      return this.run(() => this.client.scan(cursor, "MATCH", match))
     }
-    if (typeof options?.count === "number") {
-      return this.client.scan(cursor, "COUNT", options.count)
+    if (typeof count === "number") {
+      return this.run(() => this.client.scan(cursor, "COUNT", count))
     }
-    return this.client.scan(cursor)
+    return this.run(() => this.client.scan(cursor))
   }
 
   async zremrangebyscore(key: string, min: number, max: number): Promise<number> {
-    return this.client.zremrangebyscore(key, min, max)
+    return this.run(() => this.client.zremrangebyscore(key, min, max))
   }
 
   async zcard(key: string): Promise<number> {
-    return this.client.zcard(key)
+    return this.run(() => this.client.zcard(key))
   }
 
   async zrange(
@@ -259,8 +325,9 @@ export class IORedisAdapter implements RedisClientLike {
     if (byScore) {
       if (withScores) {
         if (rev) {
-          const raw = hasLimit
-            ? await this.client.zrevrangebyscore(
+          const raw = await this.run(() =>
+            hasLimit
+              ? this.client.zrevrangebyscore(
                 key,
                 stop,
                 start,
@@ -269,12 +336,14 @@ export class IORedisAdapter implements RedisClientLike {
                 options.offset!,
                 options.count!
               )
-            : await this.client.zrevrangebyscore(key, stop, start, "WITHSCORES")
+              : this.client.zrevrangebyscore(key, stop, start, "WITHSCORES")
+          )
           return toScoredEntries(raw)
         }
 
-        const raw = hasLimit
-          ? await this.client.zrangebyscore(
+        const raw = await this.run(() =>
+          hasLimit
+            ? this.client.zrangebyscore(
               key,
               start,
               stop,
@@ -283,37 +352,47 @@ export class IORedisAdapter implements RedisClientLike {
               options.offset!,
               options.count!
             )
-          : await this.client.zrangebyscore(key, start, stop, "WITHSCORES")
+            : this.client.zrangebyscore(key, start, stop, "WITHSCORES")
+        )
         return toScoredEntries(raw)
       }
 
       if (rev) {
-        return hasLimit
-          ? this.client.zrevrangebyscore(key, stop, start, "LIMIT", options.offset!, options.count!)
-          : this.client.zrevrangebyscore(key, stop, start)
+        return this.run(() =>
+          hasLimit
+            ? this.client.zrevrangebyscore(key, stop, start, "LIMIT", options.offset!, options.count!)
+            : this.client.zrevrangebyscore(key, stop, start)
+        )
       }
 
-      return hasLimit
-        ? this.client.zrangebyscore(key, start, stop, "LIMIT", options.offset!, options.count!)
-        : this.client.zrangebyscore(key, start, stop)
+      return this.run(() =>
+        hasLimit
+          ? this.client.zrangebyscore(key, start, stop, "LIMIT", options.offset!, options.count!)
+          : this.client.zrangebyscore(key, start, stop)
+      )
     }
 
     if (withScores) {
-      const raw = rev
-        ? await this.client.zrevrange(key, start, stop, "WITHSCORES")
-        : await this.client.zrange(key, start, stop, "WITHSCORES")
+      const raw = await this.run(() =>
+        rev
+          ? this.client.zrevrange(key, start, stop, "WITHSCORES")
+          : this.client.zrange(key, start, stop, "WITHSCORES")
+      )
       return toScoredEntries(raw)
     }
 
-    return rev
-      ? this.client.zrevrange(key, start, stop)
-      : this.client.zrange(key, start, stop)
+    return this.run(() =>
+      rev
+        ? this.client.zrevrange(key, start, stop)
+        : this.client.zrange(key, start, stop)
+    )
   }
 
   async zadd(key: string, members: ZAddMember | ZAddMember[]): Promise<number> {
     const list = Array.isArray(members) ? members : [members]
     if (list.length === 0) return 0
 
+    await this.ensureReady()
     let total = 0
     for (const entry of list) {
       const added = await this.client.zadd(key, String(entry.score), entry.member)
@@ -324,42 +403,42 @@ export class IORedisAdapter implements RedisClientLike {
 
   async zrem(key: string, ...members: string[]): Promise<number> {
     if (members.length === 0) return 0
-    return this.client.zrem(key, ...members)
+    return this.run(() => this.client.zrem(key, ...members))
   }
 
   async publish(channel: string, message: string): Promise<number> {
-    return this.client.publish(channel, message)
+    return this.run(() => this.client.publish(channel, message))
   }
 
   async lpush(key: string, ...values: string[]): Promise<number> {
     if (values.length === 0) {
-      return this.client.llen(key)
+      return this.run(() => this.client.llen(key))
     }
-    return this.client.lpush(key, ...values)
+    return this.run(() => this.client.lpush(key, ...values))
   }
 
   async ltrim(key: string, start: number, stop: number): Promise<string> {
-    return this.client.ltrim(key, start, stop)
+    return this.run(() => this.client.ltrim(key, start, stop))
   }
 
   async lrange(key: string, start: number, stop: number): Promise<string[]> {
-    return this.client.lrange(key, start, stop)
+    return this.run(() => this.client.lrange(key, start, stop))
   }
 
   async rpop(key: string): Promise<string | null> {
-    return this.client.rpop(key)
+    return this.run(() => this.client.rpop(key))
   }
 
   async lrem(key: string, count: number, value: string): Promise<number> {
-    return this.client.lrem(key, count, value)
+    return this.run(() => this.client.lrem(key, count, value))
   }
 
   async llen(key: string): Promise<number> {
-    return this.client.llen(key)
+    return this.run(() => this.client.llen(key))
   }
 
   async hget<T = unknown>(key: string, field: string): Promise<T | string | null> {
-    const value = await this.client.hget(key, field)
+    const value = await this.run(() => this.client.hget(key, field))
     if (value === null) {
       return null
     }
@@ -367,14 +446,14 @@ export class IORedisAdapter implements RedisClientLike {
   }
 
   async keys(pattern: string): Promise<string[]> {
-    return this.client.keys(pattern)
+    return this.run(() => this.client.keys(pattern))
   }
 
   async eval(script: string, keys: string[], args: string[]): Promise<unknown> {
-    return this.client.eval(script, keys.length, ...keys, ...args)
+    return this.run(() => this.client.eval(script, keys.length, ...keys, ...args))
   }
 
   async ping(): Promise<string> {
-    return this.client.ping()
+    return this.run(() => this.client.ping())
   }
 }
