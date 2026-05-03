@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto"
 import { performance } from "node:perf_hooks"
 
-type Provider = "telegram" | "whatsapp" | "instagram" | "facebook" | "tiktok" | "generic"
+type Provider = "telegram" | "whatsapp" | "whatsapp-web" | "instagram" | "facebook" | "tiktok" | "generic"
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue }
 type HttpMethod = "POST"
@@ -19,6 +19,8 @@ type LoadConfig = {
   messageStart: number
   allowProduction: boolean
   metaAppSecret: string | null
+  loadTestSecret: string | null
+  channelAccountId: string | null
   payloadTemplate: JsonValue | null
   method: HttpMethod
 }
@@ -43,7 +45,7 @@ Required:
   --url                 Full webhook URL
 
 Options:
-  --provider            telegram | whatsapp | instagram | facebook | tiktok | generic (default: telegram)
+  --provider            telegram | whatsapp | whatsapp-web | instagram | facebook | tiktok | generic (default: telegram)
   --total               Total requests (default: 1000)
   --concurrency         Concurrent in-flight requests (default: 25)
   --rate                Max request starts per second, 0 = unlimited (default: 0)
@@ -54,6 +56,8 @@ Options:
   --message-start       First message ID (default: 1)
   --payload-file        JSON payload template, used as-is except generic index fields
   --meta-app-secret     Adds X-Hub-Signature-256 for Meta/WhatsApp webhooks
+  --load-test-secret    Sends X-Load-Test-Secret for CRMFY test-only endpoints
+  --channel-account-id  Required for whatsapp-web test endpoint
   --allow-production    Required when URL host is crmfy.uz
 
 Safe ramp example:
@@ -87,6 +91,7 @@ function parseProvider(value: string): Provider {
   if (
     value === "telegram" ||
     value === "whatsapp" ||
+    value === "whatsapp-web" ||
     value === "instagram" ||
     value === "facebook" ||
     value === "tiktok" ||
@@ -118,6 +123,8 @@ async function parseArgs(argv: string[]): Promise<LoadConfig> {
   let messageStart = 1
   let allowProduction = false
   let metaAppSecret: string | null = null
+  let loadTestSecret: string | null = null
+  let channelAccountId: string | null = null
   let payloadTemplate: JsonValue | null = null
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -144,11 +151,19 @@ async function parseArgs(argv: string[]): Promise<LoadConfig> {
     else if (key === "--update-start") updateStart = parseNumber(key, value, 1)
     else if (key === "--message-start") messageStart = parseNumber(key, value, 1)
     else if (key === "--meta-app-secret") metaAppSecret = value
+    else if (key === "--load-test-secret") loadTestSecret = value
+    else if (key === "--channel-account-id") channelAccountId = value
     else if (key === "--payload-file") payloadTemplate = await readPayloadTemplate(value)
     else throw new Error(`Unknown option: ${key}`)
   }
 
   if (!url) throw new Error("--url is required")
+  if (provider === "whatsapp-web" && !channelAccountId) {
+    throw new Error("--channel-account-id is required for --provider=whatsapp-web")
+  }
+  if (provider === "whatsapp-web" && !loadTestSecret) {
+    throw new Error("--load-test-secret is required for --provider=whatsapp-web")
+  }
 
   const host = new URL(url).hostname.toLowerCase()
   if (!allowProduction && (host === "crmfy.uz" || host.endsWith(".crmfy.uz"))) {
@@ -168,6 +183,8 @@ async function parseArgs(argv: string[]): Promise<LoadConfig> {
     messageStart,
     allowProduction,
     metaAppSecret,
+    loadTestSecret,
+    channelAccountId,
     payloadTemplate,
     method: "POST",
   }
@@ -244,6 +261,18 @@ function whatsappPayload(config: LoadConfig, index: number): JsonValue {
   }
 }
 
+function whatsappWebPayload(config: LoadConfig, index: number): JsonValue {
+  const sender = String(userIdFor(config, index))
+  return {
+    channelAccountId: config.channelAccountId,
+    senderJid: `${sender}@s.whatsapp.net`,
+    senderName: `Load ${sender}`,
+    text: `CRMFY WhatsApp Web load-test ${index + 1}`,
+    externalMessageId: `wa-web-load-${config.messageStart + index}`,
+    messageAt: new Date().toISOString(),
+  }
+}
+
 function metaMessagingPayload(config: LoadConfig, index: number, objectName: "instagram" | "page"): JsonValue {
   const sender = String(userIdFor(config, index))
   return {
@@ -297,6 +326,7 @@ function buildPayload(config: LoadConfig, index: number): JsonValue {
   if (config.payloadTemplate && config.provider !== "generic") return config.payloadTemplate
   if (config.provider === "telegram") return telegramPayload(config, index)
   if (config.provider === "whatsapp") return whatsappPayload(config, index)
+  if (config.provider === "whatsapp-web") return whatsappWebPayload(config, index)
   if (config.provider === "instagram") return metaMessagingPayload(config, index, "instagram")
   if (config.provider === "facebook") return metaMessagingPayload(config, index, "page")
   if (config.provider === "tiktok") return tiktokPayload(config, index)
@@ -313,6 +343,10 @@ function buildHeaders(config: LoadConfig, body: string): Record<string, string> 
   if (config.metaAppSecret) {
     const signature = createHmac("sha256", config.metaAppSecret).update(body).digest("hex")
     headers["x-hub-signature-256"] = `sha256=${signature}`
+  }
+
+  if (config.loadTestSecret) {
+    headers["x-load-test-secret"] = config.loadTestSecret
   }
 
   return headers

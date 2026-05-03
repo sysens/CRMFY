@@ -30,6 +30,32 @@ bun run load:webhook -- --provider=whatsapp --url="https://staging.crmfy.uz/api/
 
 `instagram` va `facebook` providerlari ham shu `--meta-app-secret` bilan ishlaydi.
 
+## QR bilan ulangan WhatsApp Web
+
+QR orqali ulangan WhatsApp Meta Cloud API webhook’dan foydalanmaydi. Shu flow’ni test qilish uchun CRMFY’da alohida test-only endpoint bor:
+
+```text
+POST /api/load-tests/whatsapp-web/inbound
+```
+
+Bu endpoint default o‘chiq. Dokploy env’da faqat test vaqtida quyidagilarni qo‘ying:
+
+```env
+LOAD_TEST_ENABLED=true
+LOAD_TEST_SECRET=uzoq-random-secret
+```
+
+Test tugagach `LOAD_TEST_ENABLED` ni olib tashlang yoki `false` qiling.
+
+Run:
+
+```powershell
+$env:LOAD_TEST_SECRET="uzoq-random-secret"
+bun run load:webhook -- --provider=whatsapp-web --url="https://crmfy.uz/api/load-tests/whatsapp-web/inbound" --channel-account-id="WHATSAPP_CHANNEL_ACCOUNT_ID" --load-test-secret="$env:LOAD_TEST_SECRET" --total=1000 --unique-users=1000 --concurrency=25 --rate=50 --allow-production
+```
+
+`WHATSAPP_CHANNEL_ACCOUNT_ID` ni DB’dagi yoki admin integratsiya ekranidagi QR bilan ulangan WhatsApp `ChannelAccount.id` qiymatidan oling. Bu test contact, conversation va message yozuvlari yaratadi; production bazada ishlatilsa test mijozlar paydo bo‘ladi.
+
 ## Qachon test muvaffaqiyatli hisoblanadi
 
 - 5xx = 0 yoki aniq tashqi provider sababli izohlangan bo'lishi kerak.

@@ -9,6 +9,7 @@ import {
 import type { WAMessage, ChatUpdate, MessageUserReceiptUpdate } from "@whiskeysockets/baileys"
 import makeWASocket from "@whiskeysockets/baileys"
 import { Boom } from "@hapi/boom"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { prisma } from "./db"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "./events"
@@ -35,6 +36,24 @@ interface WhatsAppSendResult {
   key: {
     id: string
   }
+}
+
+export type SimulateIncomingWhatsAppWebMessageInput = {
+  workspaceId: string
+  channelAccountId: string
+  senderJid: string
+  senderName: string | null
+  text: string
+  externalMessageId: string
+  messageAt: Date
+  avatarUrl: string | null
+}
+
+export type SimulateIncomingWhatsAppWebMessageResult = {
+  conversationId: string
+  contactId: string
+  messageId: string
+  deduped: boolean
 }
 
 const activeClients = new Map<string, WASocket>()
@@ -407,6 +426,212 @@ function sanitizeExternalImageUrl(value: string | null | undefined): string | un
     return trimmed
   } catch {
     return undefined
+  }
+}
+
+function isDuplicatePrismaError(error: object): boolean {
+  return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
+}
+
+export async function simulateIncomingWhatsAppWebMessage(
+  input: SimulateIncomingWhatsAppWebMessageInput
+): Promise<SimulateIncomingWhatsAppWebMessageResult> {
+  const chatId = input.senderJid.trim()
+  const senderId = chatId.split("@")[0] || chatId
+  const contactName = input.senderName?.trim() || senderId
+  const contactAvatarUrl = sanitizeExternalImageUrl(input.avatarUrl)
+
+  let contactIdentity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId: input.workspaceId,
+        provider: Provider.whatsapp,
+        externalId: chatId,
+      },
+    },
+    include: {
+      contact: {
+        select: {
+          id: true,
+          avatarUrl: true,
+        },
+      },
+    },
+  })
+
+  let contactId = contactIdentity?.contactId
+  if (!contactId) {
+    const leadSource = await ensureLeadSource(input.workspaceId, "whatsapp", "WhatsApp")
+    const contact = await prisma.contact.create({
+      data: {
+        workspaceId: input.workspaceId,
+        name: contactName,
+        phone: senderId,
+        avatarUrl: contactAvatarUrl,
+        leadSourceId: leadSource.id,
+      },
+    })
+    contactId = contact.id
+
+    try {
+      contactIdentity = await prisma.contactIdentity.create({
+        data: {
+          workspaceId: input.workspaceId,
+          contactId,
+          provider: Provider.whatsapp,
+          externalId: chatId,
+          phone: senderId,
+        },
+        include: {
+          contact: {
+            select: {
+              id: true,
+              avatarUrl: true,
+            },
+          },
+        },
+      })
+    } catch (error) {
+      if (!isDuplicatePrismaError(error as object)) throw error
+      contactIdentity = await prisma.contactIdentity.findUnique({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId: input.workspaceId,
+            provider: Provider.whatsapp,
+            externalId: chatId,
+          },
+        },
+        include: {
+          contact: {
+            select: {
+              id: true,
+              avatarUrl: true,
+            },
+          },
+        },
+      })
+      if (contactIdentity?.contactId) contactId = contactIdentity.contactId
+    }
+  } else if (contactAvatarUrl && !contactIdentity?.contact?.avatarUrl) {
+    await prisma.contact.update({
+      where: { id: contactId },
+      data: { avatarUrl: contactAvatarUrl },
+    }).catch((error) => {
+      logger.debug({ err: error, contactId }, "[whatsapp-load-test] failed to update contact avatar")
+    })
+  }
+
+  const conversation = await prisma.conversation.upsert({
+    where: {
+      workspaceId_channelAccountId_externalChatId: {
+        workspaceId: input.workspaceId,
+        channelAccountId: input.channelAccountId,
+        externalChatId: chatId,
+      },
+    },
+    update: {
+      lastMessageAt: input.messageAt,
+      unreadCount: { increment: 1 },
+      contactId,
+      channelAccountId: input.channelAccountId,
+    },
+    create: {
+      workspaceId: input.workspaceId,
+      channelAccountId: input.channelAccountId,
+      externalChatId: chatId,
+      contactId,
+      lastMessageAt: input.messageAt,
+      unreadCount: 1,
+    },
+  })
+
+  let savedMessage: { id: string } | null = null
+  let deduped = false
+  try {
+    savedMessage = await prisma.message.create({
+      data: {
+        workspaceId: input.workspaceId,
+        conversationId: conversation.id,
+        direction: Direction.in,
+        externalMessageId: input.externalMessageId,
+        text: input.text,
+        status: MessageStatus.sent,
+        createdAt: input.messageAt,
+      },
+      select: { id: true },
+    })
+  } catch (error) {
+    if (!isDuplicatePrismaError(error as object)) throw error
+    deduped = true
+    savedMessage = await prisma.message.findUnique({
+      where: {
+        workspaceId_conversationId_externalMessageId: {
+          workspaceId: input.workspaceId,
+          conversationId: conversation.id,
+          externalMessageId: input.externalMessageId,
+        },
+      },
+      select: { id: true },
+    })
+  }
+
+  if (!savedMessage) {
+    throw new Error("WhatsApp load-test message could not be created or resolved")
+  }
+
+  if (!deduped) {
+    await recordTimelineEvent({
+      workspaceId: input.workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      type: "message.received.whatsapp",
+      payload: {
+        messageId: savedMessage.id,
+        text: input.text,
+        chatId,
+        source: "whatsapp_web_load_test",
+      },
+    })
+
+    await emitEvent({
+      name: "message.received",
+      workspaceId: input.workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      payload: {
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        channel: Provider.whatsapp,
+        source: "whatsapp_web_load_test",
+      },
+    })
+
+    broadcastToWorkspace(input.workspaceId, {
+      type: "message.received",
+      payload: {
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        message: {
+          id: savedMessage.id,
+          text: input.text,
+          mediaType: null,
+          mediaUrl: null,
+          hasMedia: false,
+          direction: Direction.in,
+          createdAt: input.messageAt,
+          callType: null,
+          callDurationSeconds: null,
+        },
+      },
+    })
+    invalidateConversationsCache(input.workspaceId).catch(() => {})
+  }
+
+  return {
+    conversationId: conversation.id,
+    contactId,
+    messageId: savedMessage.id,
+    deduped,
   }
 }
 

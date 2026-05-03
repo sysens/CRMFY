@@ -1,6 +1,7 @@
 import express from "express"
 import { createServer } from "http"
 import cors from "cors"
+import { z } from "zod"
 import { prisma } from "../lib/server/db"
 import {
   createWhatsAppClient,
@@ -8,6 +9,7 @@ import {
   disconnectClient,
   getConnectedClient,
   initializeAllWhatsAppClients,
+  simulateIncomingWhatsAppWebMessage,
 } from "../lib/server/whatsapp-client"
 import { logger } from "../lib/server/logger"
 
@@ -20,6 +22,17 @@ if (!INTERNAL_SECRET) {
 
 app.use(cors())
 app.use(express.json())
+
+const loadTestInboundSchema = z.object({
+  workspaceId: z.string().min(1),
+  channelAccountId: z.string().min(1),
+  senderJid: z.string().min(5),
+  senderName: z.string().trim().min(1).nullable().optional(),
+  text: z.string().trim().min(1),
+  externalMessageId: z.string().trim().min(1),
+  messageAt: z.string().datetime().optional(),
+  avatarUrl: z.string().url().nullable().optional(),
+})
 
 function verifyInternalRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
   const secret = req.headers["x-internal-secret"]
@@ -120,6 +133,35 @@ server.listen(PORT, () => {
   initializeAllWhatsAppClients()
     .then(() => logger.info("[whatsapp] persisted sessions initialized in microservice"))
     .catch((error) => logger.error({ err: error }, "[whatsapp] failed to initialize persisted sessions"))
+})
+
+app.post("/api/whatsapp/load-test/inbound", verifyInternalRequest, async (req, res) => {
+  if (process.env.LOAD_TEST_ENABLED !== "true") {
+    return res.status(404).json({ error: "Not found" })
+  }
+
+  const parsed = loadTestInboundSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid body", issues: parsed.error.flatten() })
+  }
+
+  try {
+    const payload = parsed.data
+    const result = await simulateIncomingWhatsAppWebMessage({
+      workspaceId: payload.workspaceId,
+      channelAccountId: payload.channelAccountId,
+      senderJid: payload.senderJid,
+      senderName: payload.senderName ?? null,
+      text: payload.text,
+      externalMessageId: payload.externalMessageId,
+      messageAt: payload.messageAt ? new Date(payload.messageAt) : new Date(),
+      avatarUrl: payload.avatarUrl ?? null,
+    })
+    res.json({ success: true, ...result })
+  } catch (error) {
+    logger.error({ err: error }, "[whatsapp-load-test] inbound simulation failed")
+    res.status(500).json({ error: "Failed to simulate inbound WhatsApp message" })
+  }
 })
 
 process.on("SIGTERM", async () => {
