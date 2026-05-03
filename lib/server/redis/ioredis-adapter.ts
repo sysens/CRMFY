@@ -163,7 +163,14 @@ export class IORedisAdapter implements RedisClientLike {
   constructor(private readonly client: IORedis) {}
 
   private async ensureReady(): Promise<void> {
-    if (this.client.status === "ready") return
+    if (
+      this.client.status === "ready" ||
+      typeof this.client.once !== "function" ||
+      typeof this.client.off !== "function"
+    ) {
+      return
+    }
+
     if (this.readyPromise) return this.readyPromise
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
