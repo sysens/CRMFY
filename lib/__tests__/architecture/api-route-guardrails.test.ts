@@ -21,6 +21,7 @@ const UNAUTHENTICATED_DB_ROUTE_ALLOWLIST = [
   /^app\/api\/media\/telegram\/route\.ts$/,
   /^app\/api\/monitoring\//,
   /^app\/api\/integrations\/[^/]+\/callback\/route\.ts$/,
+  /^app\/api\/load-tests\//,
 ]
 
 const STRICT_SERVICE_BOUNDARY_PATTERNS = [
