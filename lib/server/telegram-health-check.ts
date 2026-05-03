@@ -24,7 +24,6 @@ const BACKGROUND_JOB_JITTER_MS = Number(
   process.env.BACKGROUND_JOB_JITTER_MS || "30000"
 )
 const REDIS_COMMAND_TIMEOUT_MS = Number(process.env.REDIS_COMMAND_TIMEOUT_MS || "1500")
-const REDIS_SOCKET_TIMEOUT_MS = Number(process.env.REDIS_SOCKET_TIMEOUT_MS || "5000")
 const REDIS_CONNECT_TIMEOUT_MS = Number(process.env.REDIS_CONNECT_TIMEOUT_MS || "5000")
 
 async function getHealthCheckSubscriber(): Promise<Redis> {
@@ -38,7 +37,10 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
       // Health-check subscriber is long-lived; do not fail requests after fixed retries.
       maxRetriesPerRequest: null,
       commandTimeout: REDIS_COMMAND_TIMEOUT_MS,
-      socketTimeout: REDIS_SOCKET_TIMEOUT_MS,
+      // This is a pub/sub subscriber. It can sit idle while no Telegram
+      // response is being published, so socket idle timeout would be a false
+      // positive disconnect.
+      socketTimeout: 0,
       connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
       retryStrategy: (times) => Math.min(times * 200, 5000),
     })

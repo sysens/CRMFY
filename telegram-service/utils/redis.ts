@@ -40,6 +40,10 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function isTransientRedisError(message: string): boolean {
+  return /Command timed out|Socket timeout|ECONNRESET|ETIMEDOUT|EPIPE|Connection is closed/i.test(message)
+}
+
 export function createRedisConnection(isSubscriber: boolean): Redis {
   const redisUrl = process.env.REDIS_URL
   if (!redisUrl) {
@@ -48,7 +52,6 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
 
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const commandTimeout = readPositiveIntegerEnv('REDIS_COMMAND_TIMEOUT_MS', 1500)
-  const socketTimeout = readPositiveIntegerEnv('REDIS_SOCKET_TIMEOUT_MS', 5000)
   const connectTimeout = readPositiveIntegerEnv('REDIS_CONNECT_TIMEOUT_MS', 5000)
   const maxRetriesPerRequest = isSubscriber
     ? null
@@ -63,7 +66,11 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
       : undefined,
     maxRetriesPerRequest,
     commandTimeout,
-    socketTimeout,
+    // Pub/sub and long-lived publisher connections are expected to stay idle
+    // between Telegram events. commandTimeout still bounds individual Redis
+    // commands; socket idle timeout would incorrectly disconnect healthy
+    // connections and make request/response waits time out.
+    socketTimeout: 0,
     retryStrategy(times) {
       const delay = Math.min(250 * 2 ** Math.min(times, 7) + Math.floor(Math.random() * 250), 30000)
       return delay
@@ -84,7 +91,9 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('error', (err) => {
-    logger.error(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, err.message)
+    const message = err.message
+    const log = isTransientRedisError(message) ? logger.warn : logger.error
+    log(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} error:`, message)
   })
 
   redis.on('connect', () => {

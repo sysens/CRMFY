@@ -29,6 +29,10 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function isTransientRedisError(message: string): boolean {
+  return /Command timed out|Socket timeout|ECONNRESET|ETIMEDOUT|EPIPE|Connection is closed/i.test(message)
+}
+
 /**
  * Create Redis Connection
  * 
@@ -51,7 +55,6 @@ export function createRedisConnection(
   const allowInsecureTls = process.env.REDIS_TLS_INSECURE === 'true'
   const tlsConfig = useTls ? { rejectUnauthorized: !allowInsecureTls } : undefined
   const commandTimeout = readPositiveIntegerEnv('REDIS_COMMAND_TIMEOUT_MS', 1500)
-  const socketTimeout = readPositiveIntegerEnv('REDIS_SOCKET_TIMEOUT_MS', 5000)
   const connectTimeout = readPositiveIntegerEnv('REDIS_CONNECT_TIMEOUT_MS', 5000)
   const maxRetriesPerRequest = process.env.REDIS_MAX_RETRIES_PER_REQUEST
     ? readPositiveIntegerEnv('REDIS_MAX_RETRIES_PER_REQUEST', 1)
@@ -84,7 +87,10 @@ export function createRedisConnection(
     retryStrategy: retryStrategyFn,
     connectionName,
     commandTimeout,
-    socketTimeout,
+    // Telegram bridge Redis connections are long-lived pub/sub/request-response
+    // channels. They can be idle for minutes, so socket idle timeout must stay
+    // disabled; commandTimeout is enough to bound individual Redis commands.
+    socketTimeout: 0,
     enableOfflineQueue: false,
     enableReadyCheck: true,
     keepAlive: 30000,
@@ -95,7 +101,8 @@ export function createRedisConnection(
 
   // Event handlers
   redis.on('error', (err) => {
-    logger.error({ err, connectionName }, 'Redis connection error')
+    const log = isTransientRedisError(err.message) ? logger.warn.bind(logger) : logger.error.bind(logger)
+    log({ err, connectionName }, 'Redis connection error')
   })
 
   redis.on('close', () => {

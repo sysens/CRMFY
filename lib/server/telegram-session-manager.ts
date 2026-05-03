@@ -160,9 +160,8 @@ export class SessionManager {
       await this.refreshSession(channelAccountId, workspaceId)
       return false
     } catch (error) {
-      logger.error({ err: error, channelAccountId }, 'Session check failed')
-
       if (error instanceof TelegramTimeoutError || error instanceof TelegramConnectionError) {
+        logger.warn({ err: error, channelAccountId }, 'Session check timed out; keeping session active')
         sessionCache.set(channelAccountId, {
           channelAccountId,
           lastCheck: now,
@@ -173,6 +172,7 @@ export class SessionManager {
       }
 
       if (!shouldForceDisconnect(error)) {
+        logger.warn({ err: error, channelAccountId }, 'Session check failed; keeping session active')
         sessionCache.set(channelAccountId, {
           channelAccountId,
           lastCheck: now,
@@ -181,6 +181,8 @@ export class SessionManager {
         sessionCacheTouchedAt.set(channelAccountId, now)
         return true
       }
+
+      logger.error({ err: error, channelAccountId }, 'Session check failed')
 
       sessionCache.set(channelAccountId, {
         channelAccountId,
@@ -234,24 +236,23 @@ export class SessionManager {
         throw new Error('Failed to refresh session')
       }
     } catch (error) {
-      logger.error({ err: error, channelAccountId }, 'Session refresh failed')
-
       if (error instanceof TelegramTimeoutError || error instanceof TelegramConnectionError) {
-        logger.warn({ channelAccountId }, 'Session refresh timed out; keeping session active')
+        logger.warn({ err: error, channelAccountId }, 'Session refresh timed out; keeping session active')
         return
       }
 
       const message = error instanceof Error ? error.message : ''
       if (/TELEGRAM_TIMEOUT|Timeout|timed out/i.test(message)) {
-        logger.warn({ channelAccountId }, 'Session refresh timeout; keeping session active')
+        logger.warn({ err: error, channelAccountId }, 'Session refresh timeout; keeping session active')
         return
       }
 
       if (!shouldForceDisconnect(error)) {
-        logger.warn({ channelAccountId }, 'Session refresh failed; keeping session active')
+        logger.warn({ err: error, channelAccountId }, 'Session refresh failed; keeping session active')
         return
       }
 
+      logger.error({ err: error, channelAccountId }, 'Session refresh failed')
       await this.markDisconnected(channelAccountId)
     }
   }

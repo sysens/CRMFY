@@ -79,27 +79,59 @@ const server = startHttpServer({ subscriber, publisher })
 
 // Store message handler reference for cleanup
 let messageHandler: ((channel: string, message: string) => Promise<void>) | null = null
+let isShuttingDown = false
+let subscriptionRetryTimer: NodeJS.Timeout | null = null
+let subscriptionRetryAttempt = 0
+let subscriptionInProgress = false
+
+const inboundChannels = [
+  channels.send,
+  channels.auth,
+  channels.syncHistory,
+  channels.getMe,
+  channels.disconnect,
+  channels.downloadMedia,
+  channels.downloadProfilePhoto,
+  channels.activateClient,
+  channels.markRead,
+]
+
+function scheduleInboundSubscribe(reason: string, delayMs: number = 0): void {
+  if (!subscriber || isShuttingDown || subscriptionRetryTimer) return
+
+  subscriptionRetryTimer = setTimeout(() => {
+    subscriptionRetryTimer = null
+    void subscribeInboundChannels(reason)
+  }, delayMs)
+}
+
+async function subscribeInboundChannels(reason: string): Promise<void> {
+  if (!subscriber || isShuttingDown || subscriptionInProgress) return
+
+  if (subscriber.status !== 'ready') {
+    scheduleInboundSubscribe(`redis-${subscriber.status}`, 1000)
+    return
+  }
+
+  subscriptionInProgress = true
+  try {
+    await subscriber.subscribe(...inboundChannels)
+    subscriptionRetryAttempt = 0
+    logger.info(`Subscribed to all channels (${reason})`)
+  } catch (error) {
+    subscriptionRetryAttempt += 1
+    const delay = Math.min(1000 * 2 ** Math.min(subscriptionRetryAttempt, 6), 30000)
+    logger.warn(
+      `Failed to subscribe (${reason}), retrying in ${delay}ms:`,
+      error instanceof Error ? error.message : String(error)
+    )
+    scheduleInboundSubscribe('retry', delay)
+  } finally {
+    subscriptionInProgress = false
+  }
+}
 
 if (subscriber) {
-  subscriber.subscribe(
-    channels.send,
-    channels.auth,
-    channels.syncHistory,
-    channels.getMe,
-    channels.disconnect,
-    channels.downloadMedia,
-    channels.downloadProfilePhoto,
-    channels.activateClient,
-    channels.markRead,
-    (err) => {
-      if (err) {
-        logger.error('Failed to subscribe:', err)
-      } else {
-        logger.info('Subscribed to all channels')
-      }
-    }
-  )
-
   messageHandler = async (channel: string, message: string) => {
     logger.info(`[Telegram Redis] Kelgan xabar – channel=${channel} messageLength=${message.length} (prefix Railway va Render da bir xil bo‘lishi kerak)`)
     const operation = (async () => {
@@ -150,6 +182,11 @@ if (subscriber) {
   }
 
   subscriber.on('message', messageHandler)
+  subscriber.on('ready', () => scheduleInboundSubscribe('redis-ready'))
+  subscriber.on('close', () => {
+    subscriptionRetryAttempt = 0
+  })
+  scheduleInboundSubscribe('startup', subscriber.status === 'ready' ? 0 : 1000)
 } else {
   logger.warn('Subscriber not available, running in health-check-only mode')
 }
@@ -162,7 +199,6 @@ if (subscriber && publisher) {
   logger.warn('Skipping Telegram client initialization (no Redis)')
 }
 
-let isShuttingDown = false
 const activeOperations = new Set<Promise<unknown>>()
 const OPERATION_TIMEOUT = 30000 // 30 seconds
 const MEDIA_OPERATION_TIMEOUT = readPositiveIntegerEnv('TELEGRAM_MEDIA_OPERATION_TIMEOUT_MS', 210000)
@@ -221,6 +257,11 @@ async function gracefulShutdown(signal: string) {
   }
 
   // ✅ Clear intervals
+  if (subscriptionRetryTimer) {
+    clearTimeout(subscriptionRetryTimer)
+    subscriptionRetryTimer = null
+  }
+
   if (tempCleanupInterval) {
     clearInterval(tempCleanupInterval)
   }
