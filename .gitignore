@@ -50,3 +50,10 @@ e2e/.auth
 .env.sentry-build-plugin
 .vercel
 .env*.local
+
+# Local database exports and production backups.
+# Keep Prisma migration SQL files tracked under prisma/schema/migrations.
+/*.sql
+/*.dump
+/backups/
+/dumps/

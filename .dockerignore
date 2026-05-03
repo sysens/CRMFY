@@ -9,10 +9,15 @@ test-results
 .ralph
 logs
 *.log
+/.env.sentry-build-plugin
 .env
 .env.*
 !.env.example
 !telegram-service/.env.example
+/*.sql
+/*.dump
+/backups
+/dumps
 node_modules
 telegram-service/node_modules
 dist

@@ -29,10 +29,12 @@ ARG R2_PUBLIC_DOMAIN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
 
+# Build uses non-secret placeholders only. Runtime secrets are injected by
+# Dokploy/Compose at container start; do not mount production secrets here.
 RUN --mount=type=secret,id=sentry_auth_token,required=false \
     export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" && \
-    DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable \
-    DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable \
+    DATABASE_URL=postgresql://build_user:build_password@127.0.0.1:5432/build?sslmode=require \
+    DIRECT_URL=postgresql://build_user:build_password@127.0.0.1:5432/build?sslmode=require \
     REDIS_URL=redis://127.0.0.1:6379 \
     SESSION_SECRET=0123456789abcdef0123456789abcdef \
     TELEGRAM_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
