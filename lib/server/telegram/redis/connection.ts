@@ -90,7 +90,6 @@ export function createRedisConnection(
     // Telegram bridge Redis connections are long-lived pub/sub/request-response
     // channels. They can be idle for minutes, so socket idle timeout must stay
     // disabled; commandTimeout is enough to bound individual Redis commands.
-    socketTimeout: 0,
     enableOfflineQueue: false,
     enableReadyCheck: true,
     keepAlive: 30000,

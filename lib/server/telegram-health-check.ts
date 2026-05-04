@@ -40,7 +40,6 @@ async function getHealthCheckSubscriber(): Promise<Redis> {
       // This is a pub/sub subscriber. It can sit idle while no Telegram
       // response is being published, so socket idle timeout would be a false
       // positive disconnect.
-      socketTimeout: 0,
       connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
       retryStrategy: (times) => Math.min(times * 200, 5000),
     })

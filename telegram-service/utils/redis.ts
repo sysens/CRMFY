@@ -70,7 +70,6 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
     // between Telegram events. commandTimeout still bounds individual Redis
     // commands; socket idle timeout would incorrectly disconnect healthy
     // connections and make request/response waits time out.
-    socketTimeout: 0,
     retryStrategy(times) {
       const delay = Math.min(250 * 2 ** Math.min(times, 7) + Math.floor(Math.random() * 250), 30000)
       return delay
