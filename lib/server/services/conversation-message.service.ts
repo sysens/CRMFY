@@ -217,9 +217,10 @@ export class ConversationMessageService {
       )
     }
 
-    const baseUrl = getAppUrlBaseForInternalFetch(origin)
+    const shouldSelfTriggerQueue = process.env.ENABLE_OUTBOUND_QUEUE_SELF_TRIGGER === "true"
+    const baseUrl = shouldSelfTriggerQueue ? getAppUrlBaseForInternalFetch(origin) : ""
     const cronSecret = process.env.CRON_SECRET
-    if (baseUrl && cronSecret) {
+    if (shouldSelfTriggerQueue && baseUrl && cronSecret) {
       const url = `${baseUrl}/api/cron/process-queues`
       fetch(url, {
         method: "GET",

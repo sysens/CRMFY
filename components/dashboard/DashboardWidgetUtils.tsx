@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useRef } from 'react';
-import { Briefcase, AlertCircle, RefreshCw, Target } from 'lucide-react';
+import { Briefcase, AlertCircle, RefreshCw } from 'lucide-react';
 import { SimpleStatCard } from '@/components/DashboardWidgets';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -114,7 +114,6 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
   { id: 'recent_activity', label: 'Oxirgi harakatlar', visible: true },
   { id: 'automation_health', label: 'Avtomatizatsiya holati', visible: true },
-  { id: 'bottom_stats', label: 'Pastki tezkor statistika', visible: true },
 ];
 
 export const PERIOD_LABEL_MAP: Record<string, string> = {
@@ -141,7 +140,6 @@ export const WIDGET_SPANS: Record<string, string> = {
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
   deal_duration: 'col-span-1 md:col-span-1 lg:col-span-3',
   automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
-  bottom_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
 };
 
 export function useDashboardStats(filters: {
@@ -178,8 +176,7 @@ export function useDashboardStats(filters: {
 
 export function BottomStatsWidget({ stats }: { stats: DashboardStatsResponse | null }) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-      <SimpleStatCard title="QABUL DARAJASI" value={`${Math.round(stats?.winRate ?? 0)}%`} icon={Target} />
+    <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
       <SimpleStatCard title="MUDDATI O'TGAN" value={(stats?.tasks?.overdueCount ?? 0).toString()} icon={AlertCircle} />
       <SimpleStatCard title="BUGUN" value={(stats?.tasks?.todayCount ?? 0).toString()} icon={RefreshCw} />
       <SimpleStatCard title="KUTILMOQDA" value={(stats?.tasks?.totalPendingCount ?? 0).toString()} icon={Briefcase} />

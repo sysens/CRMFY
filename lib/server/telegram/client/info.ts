@@ -4,11 +4,11 @@
  * Client ma'lumotlarini olish
  */
 
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
-import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
+import { TelegramAuthError } from '../errors/telegram-errors'
 import { logger } from '../../logger'
 import type { TelegramUserInfo, TelegramClientStub } from '../types'
 
@@ -38,11 +38,7 @@ export async function getMe(
 
   const channelAccountId = arg
 
-  const pub = getPublisher()
-  if (!pub) {
-    logger.warn({ channelAccountId }, '[getMe] Redis publisher yo‘q – REDIS_URL/ulanish tekshirilsin')
-    throw new TelegramConnectionError()
-  }
+  const pub = await getReadyPublisher()
 
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
   const responseWait = await createResponseWait(

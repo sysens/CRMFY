@@ -15,7 +15,7 @@ import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
 import { telegramMediaQueue } from '../../queue'
 import { resetConversationUnreadCountByConversationId } from '../../inbox/read-state'
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
 import { downloadProfilePhoto } from '../client/profile-photo'
@@ -151,14 +151,26 @@ export async function handleIncomingTelegramMessage(
   const lockKey = withTelegramPrefix(
     `lock:telegram:message:${workspaceId}:${channelAccountId}:${chatId}:${messageId}`
   )
-  const pub = getPublisher()
+  let pub: Awaited<ReturnType<typeof getReadyPublisher>> | null = null
   let lockAcquired = false
+  let lockChecked = false
+
+  try {
+    pub = await getReadyPublisher()
+  } catch (error) {
+    logger.warn({ err: error, messageId, channelAccountId }, 'Telegram message lock skipped because Redis publisher is not ready')
+  }
 
   if (pub) {
-    const result = await pub.set(lockKey, 'processing', 'EX', LOCK.MESSAGE_PROCESSING_TTL, 'NX')
-    lockAcquired = !!result
+    try {
+      const result = await pub.set(lockKey, 'processing', 'EX', LOCK.MESSAGE_PROCESSING_TTL, 'NX')
+      lockChecked = true
+      lockAcquired = !!result
+    } catch (error) {
+      logger.warn({ err: error, messageId, channelAccountId }, 'Telegram message lock failed; processing without distributed lock')
+    }
 
-    if (!lockAcquired) {
+    if (lockChecked && !lockAcquired) {
       logger.debug({ messageId }, 'Message already being processed, skipping')
       return
     }

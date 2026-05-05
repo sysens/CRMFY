@@ -113,9 +113,10 @@ export async function waitForCachedTelegramMediaResponse(
 let sharedSubscriber: Redis | null = null
 let subscriberRefCount = 0
 let cleanupTimer: NodeJS.Timeout | null = null
+let sharedSubscriberReadyPromise: Promise<void> | null = null
 
 function getSharedSubscriber(): Redis {
-  if (!sharedSubscriber) {
+  if (!sharedSubscriber || sharedSubscriber.status === "end") {
     const redisUrl = process.env.REDIS_URL
     if (!redisUrl) {
       throw new Error("Redis not configured")
@@ -153,6 +154,63 @@ function getSharedSubscriber(): Redis {
   return sharedSubscriber
 }
 
+async function ensureSharedSubscriberReady(subscriber: Redis): Promise<void> {
+  if (subscriber.status === "ready") return
+
+  if (sharedSubscriberReadyPromise) {
+    await sharedSubscriberReadyPromise
+    return
+  }
+
+  sharedSubscriberReadyPromise = new Promise<void>((resolve, reject) => {
+    let settled = false
+    const timeout = setTimeout(() => {
+      cleanup()
+      reject(new Error("Redis connect timeout"))
+    }, 10_000)
+
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (error) reject(error)
+      else resolve()
+    }
+
+    const cleanup = () => {
+      clearTimeout(timeout)
+      subscriber.off("ready", onReady)
+      subscriber.off("error", onError)
+      subscriber.off("end", onEnd)
+    }
+
+    const onReady = () => finish()
+    const onError = (error: Error) => finish(error)
+    const onEnd = () => finish(new Error("Redis connection ended before ready"))
+
+    subscriber.once("ready", onReady)
+    subscriber.once("error", onError)
+    subscriber.once("end", onEnd)
+
+    if (subscriber.status === "ready") {
+      finish()
+      return
+    }
+
+    if (
+      subscriber.status === "wait" ||
+      subscriber.status === "close" ||
+      subscriber.status === "end"
+    ) {
+      subscriber.connect().catch(onError)
+    }
+  }).finally(() => {
+    sharedSubscriberReadyPromise = null
+  })
+
+  await sharedSubscriberReadyPromise
+}
+
 function releaseSharedSubscriber() {
   subscriberRefCount--
   
@@ -188,28 +246,12 @@ export async function waitForMediaResponse(
   timeout: number = 30000
 ): Promise<MediaResponse> {
   const preConnectedSubscriber = getSharedSubscriber()
-  // lazyConnect: true – connect() chaqirmaymiz; "connecting" da qayta connect() "already connecting" xatosini beradi.
-  // subscribe() va boshqa buyruqlar offline queue orqali ulanish tugaguncha navbatda turadi.
-  if (preConnectedSubscriber.status !== 'ready' && preConnectedSubscriber.status !== 'connecting') {
-    try {
-      await preConnectedSubscriber.connect()
-    } catch (error) {
-      logger.error({ error }, "Failed to connect shared media subscriber")
-      throw error
-    }
-  }
-  if (preConnectedSubscriber.status === 'connecting') {
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("Redis connect timeout")), 10000)
-      preConnectedSubscriber.once('ready', () => {
-        clearTimeout(t)
-        resolve()
-      })
-      preConnectedSubscriber.once('error', (err) => {
-        clearTimeout(t)
-        reject(err)
-      })
-    })
+  try {
+    await ensureSharedSubscriberReady(preConnectedSubscriber)
+  } catch (error) {
+    releaseSharedSubscriber()
+    logger.error({ err: error }, "Failed to connect shared media subscriber")
+    throw error
   }
 
   const responseKey = withTelegramPrefix(`telegram:media-response:${requestId}`)

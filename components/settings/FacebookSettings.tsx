@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Facebook } from "lucide-react"
+import { SiFacebook } from "react-icons/si"
 
 import { FacebookCard } from "@/components/ui/integration-card"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
@@ -208,7 +208,7 @@ export function FacebookSettings() {
 
   return (
     <FacebookCard
-      icon={<Facebook className="h-4 w-4 text-white" />}
+      icon={<SiFacebook className="h-4 w-4 text-white" />}
       title="Facebook"
       description={description}
       status={isConnected ? "online" : "offline"}

@@ -40,6 +40,13 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function readNonNegativeIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+}
+
 function isTransientRedisError(message: string): boolean {
   return /Command timed out|Socket timeout|ECONNRESET|ETIMEDOUT|EPIPE|Connection is closed/i.test(message)
 }
@@ -59,6 +66,25 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   let closeLogged = false
   let reconnectingLogged = false
   let connectedAtLeastOnce = false
+  let heartbeatTimer: NodeJS.Timeout | null = null
+  const heartbeatIntervalMs = readNonNegativeIntegerEnv('REDIS_HEARTBEAT_INTERVAL_MS', 30000)
+
+  const stopHeartbeat = () => {
+    if (!heartbeatTimer) return
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+
+  const startHeartbeat = () => {
+    if (heartbeatIntervalMs === 0 || heartbeatTimer) return
+    heartbeatTimer = setInterval(() => {
+      if (redis.status !== 'ready') return
+      void redis.ping().catch((error: Error) => {
+        logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} heartbeat failed:`, error.message)
+      })
+    }, heartbeatIntervalMs)
+    heartbeatTimer.unref()
+  }
 
   const redis = new Redis(redisUrl, {
     tls: redisUrl.startsWith('rediss://')
@@ -105,10 +131,12 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('ready', () => {
+    startHeartbeat()
     logger.info(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} ready`)
   })
 
   redis.on('close', () => {
+    stopHeartbeat()
     if (closeLogged) return
     closeLogged = true
     logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection closed`)
@@ -121,6 +149,7 @@ export function createRedisConnection(isSubscriber: boolean): Redis {
   })
 
   redis.on('end', () => {
+    stopHeartbeat()
     closeLogged = false
     reconnectingLogged = false
     logger.warn(`Redis ${isSubscriber ? 'subscriber' : 'publisher'} connection ended`)

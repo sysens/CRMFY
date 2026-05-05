@@ -4,11 +4,11 @@
  * Mavjud client'ni aktivlashtirish
  */
 
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
-import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
+import { TelegramAuthError } from '../errors/telegram-errors'
 import { getMe } from './info'
 import { logger } from '../../logger'
 import type { TelegramUserInfo } from '../types'
@@ -53,10 +53,7 @@ async function waitForBackgroundActivation(channelAccountId: string): Promise<Te
 export async function activateTelegramClient(
   channelAccountId: string
 ): Promise<TelegramUserInfo | null> {
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
+  const pub = await getReadyPublisher()
 
   // Generate unique request ID
   const requestId = `activate-${Date.now()}-${Math.random().toString(36).slice(2)}`

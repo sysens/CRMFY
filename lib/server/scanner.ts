@@ -13,6 +13,12 @@ interface ScannerResult {
 }
 
 let hasLoggedStrictFallbackWarning = false
+const DEFAULT_CLAMAV_SCAN_TIMEOUT_MS = 60_000
+
+function getClamAvScanTimeoutMs(): number {
+  const raw = Number(process.env.CLAMAV_SCAN_TIMEOUT_MS ?? "")
+  return Number.isFinite(raw) && raw >= 5_000 ? Math.trunc(raw) : DEFAULT_CLAMAV_SCAN_TIMEOUT_MS
+}
 
 async function scanWithClamd(buffer: Buffer, host: string, port: number): Promise<{ safe: boolean; error?: string }> {
   return new Promise((resolve, reject) => {
@@ -29,7 +35,7 @@ async function scanWithClamd(buffer: Buffer, host: string, port: number): Promis
       resolve(result)
     }
 
-    socket.setTimeout(20000, () => {
+    socket.setTimeout(getClamAvScanTimeoutMs(), () => {
       if (settled) return
       settled = true
       socket.destroy()
@@ -101,6 +107,7 @@ export async function scanFile(buffer: Buffer, _filename: string): Promise<{ saf
           method: "POST",
           body: new Uint8Array(buffer),
           headers: { "Content-Type": "application/octet-stream" },
+          signal: AbortSignal.timeout(getClamAvScanTimeoutMs()),
         })
 
         if (!response.ok) {

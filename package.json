@@ -160,6 +160,7 @@
     "react-dom": "^19.2.5",
     "react-hotkeys-hook": "^5.2.4",
     "react-player": "^3.4.0",
+    "react-svg-credit-card-payment-icons": "^5.1.2",
     "react-virtualized-auto-sizer": "^2.0.3",
     "react-window": "^2.2.7",
     "recharts": "^3.8.1",

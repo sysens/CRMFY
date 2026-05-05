@@ -9,6 +9,81 @@ import {
 
 let pusherInstance: Pusher | null = null
 let pusherUnavailableLogged = false
+const PUSHER_TRIGGER_RETRY_DELAY_MS = 350
+
+type SanitizedPusherError = {
+  name?: string
+  message?: string
+  code?: string
+  path?: string
+  cause?: {
+    name?: string
+    message?: string
+    code?: string
+    path?: string
+  }
+}
+
+type PusherNestedErrorLike = Error & {
+  code?: string
+  path?: string
+  url?: string
+}
+
+type PusherErrorLike = Error & {
+  code?: string
+  path?: string
+  url?: string
+  error?: PusherNestedErrorLike
+}
+
+function readString(value: string | undefined): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
+function sanitizeUrl(value: string | undefined): string | undefined {
+  const raw = readString(value)
+  if (!raw) return undefined
+
+  try {
+    const parsed = new URL(raw)
+    parsed.search = ""
+    return parsed.toString()
+  } catch {
+    return raw.split("?")[0] || undefined
+  }
+}
+
+function sanitizePusherError(error: Error): SanitizedPusherError {
+  const pusherError = error as PusherErrorLike
+  const nestedError = pusherError.error ?? null
+  const sanitized: SanitizedPusherError = {
+    name: readString(pusherError.name),
+    message: readString(pusherError.message),
+    code: readString(pusherError.code),
+    path: sanitizeUrl(pusherError.url) ?? sanitizeUrl(pusherError.path),
+  }
+
+  if (nestedError) {
+    sanitized.cause = {
+      name: readString(nestedError.name),
+      message: readString(nestedError.message),
+      code: readString(nestedError.code),
+      path: sanitizeUrl(nestedError.path) ?? sanitizeUrl(nestedError.url),
+    }
+  }
+
+  return sanitized
+}
+
+function normalizePusherError(error: Error | string | null | undefined): Error {
+  if (error instanceof Error) return error
+  return new Error(error || "Unknown Pusher error")
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 function createPusher(): Pusher | null {
   const appId = process.env.PUSHER_APP_ID
@@ -56,7 +131,24 @@ async function triggerChannels(channels: string[], event: string, data: unknown)
   try {
     await pusher.trigger(channels, event, data)
   } catch (error) {
-    logger.error({ err: error, channels, event }, "Failed to broadcast realtime event")
+    const firstError = normalizePusherError(error instanceof Error ? error : undefined)
+    await wait(PUSHER_TRIGGER_RETRY_DELAY_MS)
+    try {
+      await pusher.trigger(channels, event, data)
+      return
+    } catch (retryError) {
+      const finalError = normalizePusherError(retryError instanceof Error ? retryError : undefined)
+      logger.warn(
+        {
+          err: sanitizePusherError(finalError),
+          firstError: sanitizePusherError(firstError),
+          channels,
+          event,
+          retryDelayMs: PUSHER_TRIGGER_RETRY_DELAY_MS,
+        },
+        "Realtime provider unavailable after retry; event will rely on polling/cache fallback"
+      )
+    }
   }
 }
 

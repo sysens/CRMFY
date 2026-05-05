@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto"
+
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
@@ -18,8 +20,11 @@ import {
 } from "./whatsapp-service"
 import { decryptSecret } from "./crypto"
 import { sendHttpsmsMessage } from "./httpsms-client"
+import { redis } from "./redis"
 
 export const OUTBOUND_MESSAGE_QUEUE = "outbound-messages"
+const OUTBOUND_MESSAGE_LOCK_TTL_SECONDS = 300
+const OUTBOUND_MESSAGE_LOCK_PREFIX = "lock:outbound-message:"
 
 export type OutboundMessageJob = {
   workspaceId: string
@@ -50,6 +55,34 @@ function buildMetaAttachmentPayload(media: { url: string; mediaType: string }) {
 
 const outboundQueue = createQueue<OutboundMessageJob>(OUTBOUND_MESSAGE_QUEUE)
 
+type OutboundMessageLock = {
+  key: string
+  token: string
+}
+
+async function acquireOutboundMessageLock(messageId: string): Promise<OutboundMessageLock | null> {
+  const key = `${OUTBOUND_MESSAGE_LOCK_PREFIX}${messageId}`
+  const token = randomUUID()
+  const result = await redis.set(key, token, {
+    ex: OUTBOUND_MESSAGE_LOCK_TTL_SECONDS,
+    nx: true,
+  })
+
+  return result === "OK" ? { key, token } : null
+}
+
+async function releaseOutboundMessageLock(lock: OutboundMessageLock): Promise<void> {
+  try {
+    await redis.eval(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+      [lock.key],
+      [lock.token]
+    )
+  } catch (error) {
+    logger.warn({ err: error, key: lock.key }, "[outbound] failed to release message lock")
+  }
+}
+
 export async function enqueueOutboundMessage(job: OutboundMessageJob) {
   await outboundQueue.add("send", job, {
     maxAttempts: 3,
@@ -79,11 +112,18 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     return
   }
 
-  const conversation = message.conversation
-  const provider = conversation.channelAccount.provider
+  const lock = await acquireOutboundMessageLock(message.id)
+  if (!lock) {
+    logger.warn({ messageId: message.id, queueJob: job }, "[outbound] message is already being processed")
+    throw new Error("outbound_message_already_processing")
+  }
 
-  if (provider === Provider.telegram) {
-    try {
+  try {
+    const conversation = message.conversation
+    const provider = conversation.channelAccount.provider
+
+    if (provider === Provider.telegram) {
+      try {
       const MAX_TELEGRAM_MESSAGE_LENGTH = 4096
       const textToSend = message.text.length > MAX_TELEGRAM_MESSAGE_LENGTH 
         ? message.text.slice(0, MAX_TELEGRAM_MESSAGE_LENGTH - 3) + '...'
@@ -161,7 +201,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
       throw err
     }
-  } else if (provider === Provider.whatsapp) {
+    } else if (provider === Provider.whatsapp) {
     try {
       let externalMessageId: string | undefined
 
@@ -278,7 +318,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
       throw err
     }
-  } else if (provider === Provider.httpsms) {
+    } else if (provider === Provider.httpsms) {
     try {
       if (!conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("httpsms api key missing")
@@ -369,7 +409,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
       throw err
     }
-  } else if (provider === Provider.instagram) {
+    } else if (provider === Provider.instagram) {
     try {
       const creds = conversation.channelAccount.credentials as {
         igUserId?: string
@@ -483,7 +523,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
       throw err
     }
-  } else if (provider === Provider.tiktok) {
+    } else if (provider === Provider.tiktok) {
     try {
       if (message.mediaUrl) {
         throw new Error("TikTok media outbound is not supported yet")
@@ -569,16 +609,19 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       })
       throw err
     }
-  } else {
-    await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
-    broadcastRealtime(job.workspaceId, {
-      type: "message.sent",
-      payload: {
-        conversationId: conversation.id,
-        messageId: message.id,
-        status: "failed",
-      },
-    })
-    throw new Error("unsupported provider")
+    } else {
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw new Error("unsupported provider")
+    }
+  } finally {
+    await releaseOutboundMessageLock(lock)
   }
 }

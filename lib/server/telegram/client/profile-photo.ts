@@ -4,10 +4,10 @@
  * User profile photo'sini olish funksiyalari
  */
 
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { redis } from '../../redis'
 import { TIMEOUT, CACHE_TTL } from '../config/constants'
-import { TelegramConnectionError, TelegramTimeoutError } from '../errors/telegram-errors'
+import { TelegramTimeoutError } from '../errors/telegram-errors'
 import { logger } from '../../logger'
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ''
@@ -42,10 +42,7 @@ export async function downloadProfilePhoto(
   options: DownloadProfilePhotoOptions = {}
 ): Promise<ProfilePhotoResult> {
   const timeoutMs = options.timeoutMs ?? TIMEOUT.DEFAULT
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError('Redis publisher not available')
-  }
+  const pub = await getReadyPublisher()
 
   // Check cache first
   const cacheKey = withTelegramPrefix(`telegram:profile-photo:${workspaceId}:${channelAccountId}:${userId}`)

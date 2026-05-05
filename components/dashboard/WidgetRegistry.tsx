@@ -12,9 +12,7 @@ import {
   BranchPerformanceWidget,
   RecentActivityWidget,
   TargetVsActualWidget,
-  DealDurationWidget,
-  AutomationHealthWidget,
-  BottomStatsWidget
+  AutomationHealthWidget
 } from './widgets'
 import { DashboardStatsResponse, PipelineStats, SourceStats } from './types'
 
@@ -25,6 +23,7 @@ interface WidgetRendererProps {
   stats: DashboardStatsResponse | null
   period: string
   pipelineId: string
+  userDisplayName: string
   navigateToDeals: (filters: Record<string, string>) => void
 }
 
@@ -126,7 +125,7 @@ function prepareFunnelData(pipelines: PipelineStats[], pipelineId: string) {
 
 export function renderWidget(
   id: string,
-  { stats, period, pipelineId, navigateToDeals }: WidgetRendererProps
+  { stats, period, pipelineId, userDisplayName, navigateToDeals }: WidgetRendererProps
 ): React.ReactNode {
   const totalDealsValue = stats?.totalOpenValueCents ?? 0
 
@@ -136,6 +135,7 @@ export function renderWidget(
         <DashboardStatsRow
           stats={stats}
           period={period}
+          userDisplayName={userDisplayName}
           navigateToDeals={navigateToDeals}
         />
       )
@@ -197,20 +197,9 @@ export function renderWidget(
       return (
         <TargetVsActualWidget stats={stats?.targetStats || null} />
       )
-    case 'deal_duration':
-      return (
-        <DealDurationWidget avgDays={stats?.avgDealDurationDays || 0} />
-      )
     case 'automation_health':
       return (
         <AutomationHealthWidget errorStats={stats?.errorStats || null} />
-      )
-    case 'bottom_stats':
-      return (
-        <BottomStatsWidget
-          winRate={stats?.winRate ?? 0}
-          tasks={stats?.tasks ?? null}
-        />
       )
     default:
       return null
@@ -229,7 +218,5 @@ export const WIDGET_SPANS: Record<string, string> = {
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
-  deal_duration: 'col-span-1 md:col-span-1 lg:col-span-3',
   automation_health: 'col-span-2 md:col-span-2 lg:col-span-3',
-  bottom_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
 }

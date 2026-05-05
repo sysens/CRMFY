@@ -120,7 +120,6 @@ export interface DashboardWidgetConfig {
 export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'row1_stats', label: 'Asosiy statistika', visible: true },
   { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
-  { id: 'deal_duration', label: 'O\'rtacha bitim muddati', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
   { id: 'pipeline_distribution', label: 'Voronkalar bo\'yicha taqsimot', visible: true },
   { id: 'lead_sources', label: 'Talaba manbalari', visible: true },
@@ -130,7 +129,6 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
   { id: 'recent_activity', label: 'Oxirgi harakatlar', visible: true },
   { id: 'automation_health', label: 'Avtomatizatsiya holati', visible: true },
-  { id: 'bottom_stats', label: 'Pastki tezkor statistika', visible: true },
 ]
 
 export const PERIOD_LABEL_MAP: Record<string, string> = {
@@ -155,7 +153,5 @@ export const WIDGET_SPANS: Record<string, string> = {
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
-  deal_duration: 'col-span-1 md:col-span-1 lg:col-span-3',
   automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
-  bottom_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
 }

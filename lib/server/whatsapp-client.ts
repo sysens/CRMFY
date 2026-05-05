@@ -155,7 +155,20 @@ export async function createWhatsAppClient(
       const errorData = parseWhatsAppDisconnectErrorData(disconnectError?.data)
       const isTransientStreamError = isTransientWhatsAppMediaAckStreamError(errorData)
       const isReplaced = statusCode === DisconnectReason.connectionReplaced
-      const shouldReconnect = !isTerminalWhatsAppDisconnect(statusCode, errorData)
+      const currentSession = await prisma.whatsAppSession.findUnique({
+        where: { channelAccountId },
+        select: { status: true, qrCode: true },
+      }).catch(() => null)
+      const isQrPairingSession =
+        currentSession?.status === "qr_ready" && typeof currentSession.qrCode === "string"
+      const isQrPairingExhausted =
+        isQrPairingSession &&
+        (
+          statusCode === DisconnectReason.timedOut ||
+          statusCode === DisconnectReason.badSession
+        )
+      const shouldReconnect =
+        !isQrPairingExhausted && !isTerminalWhatsAppDisconnect(statusCode, errorData)
 
       if (isTransientStreamError) {
         logger.warn(
@@ -185,15 +198,30 @@ export async function createWhatsAppClient(
       pendingClients.delete(channelAccountId)
       activeClients.delete(channelAccountId)
 
+      if (isQrPairingExhausted) {
+        clearWhatsAppReconnect(channelAccountId)
+        await Promise.allSettled([
+          prisma.whatsAppSession.update({
+            where: { channelAccountId },
+            data: { status: "disconnected", qrCode: null },
+          }),
+          prisma.channelAccount.update({
+            where: { id: channelAccountId },
+            data: { status: "disconnected" },
+          }),
+        ])
+        logger.info(
+          { channelAccountId, statusCode },
+          "[whatsapp] QR pairing expired; reconnect loop stopped until user requests a new QR"
+        )
+        onDisconnected?.()
+        return
+      }
+
       if (shouldReconnect) {
         await markWhatsAppReconnecting(channelAccountId)
         scheduleWhatsAppReconnect(channelAccountId, workspaceId)
       } else {
-        const previousSession = await prisma.whatsAppSession.findUnique({
-          where: { channelAccountId },
-          select: { status: true },
-        }).catch(() => null)
-
         await prisma.whatsAppSession
           .update({
             where: { channelAccountId },
@@ -208,7 +236,7 @@ export async function createWhatsAppClient(
           })
           .catch(() => {})
 
-        if (previousSession?.status !== "disconnected") {
+        if (currentSession?.status !== "disconnected") {
           void notifyIntegrationActivity({
             event: "session_expired",
             provider: "whatsapp",

@@ -44,7 +44,7 @@ export {
 export { startTelegramBridge, stopTelegramBridge } from './bridge'
 
 // Redis (for advanced usage)
-export { getPublisher, closePublisher, isPublisherConnected } from './redis/publisher'
+export { getPublisher, getReadyPublisher, closePublisher, isPublisherConnected } from './redis/publisher'
 export {
   ensureSubscriber,
   subscribeToChannels,

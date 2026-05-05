@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Instagram } from "lucide-react"
+import { AiFillInstagram } from "react-icons/ai"
 
 import { InstagramCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
@@ -336,7 +336,7 @@ export function InstagramSettings() {
   return (
     <>
       <InstagramCard
-        icon={<Instagram className="h-4 w-4 text-white" />}
+        icon={<AiFillInstagram className="h-4 w-4 text-white" />}
         title="Instagram"
         description={description}
         status={isConnected ? "online" : "offline"}

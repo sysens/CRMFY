@@ -20,6 +20,14 @@ const telegramChannels = {
 
 export { TELEGRAM_MEDIA_PROCESSING_TIMEOUT_MS, TELEGRAM_MEDIA_WAIT_TIMEOUT_MS }
 
+const NON_RETRYABLE_MEDIA_CODES = new Set(["FILE_REFERENCE_EXPIRED"])
+
+function isNonRetryableMediaResponse(result: { success: boolean; code?: string; error?: string }): boolean {
+  if (result.success) return false
+  if (result.code && NON_RETRYABLE_MEDIA_CODES.has(result.code)) return true
+  return Boolean(result.error?.includes("Fayl havolasi eskirgan"))
+}
+
 export type TelegramMediaJobData = {
   channelAccountId: string
   workspaceId: string
@@ -79,6 +87,19 @@ export async function processTelegramMediaJob(data: TelegramMediaJobData): Promi
     await cacheTelegramMediaResponse(data.channelAccountId, data.fileId, result)
 
     if (!result.success) {
+      if (isNonRetryableMediaResponse(result)) {
+        logger.warn(
+          {
+            messageId: data.messageId,
+            fileId: data.fileId,
+            code: result.code,
+            error: result.error,
+          },
+          "Telegram media download skipped because the file reference is no longer reusable"
+        )
+        return
+      }
+
       throw new Error(result.error || "Failed to download media")
     }
 

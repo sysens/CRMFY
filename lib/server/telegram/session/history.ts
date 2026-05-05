@@ -5,9 +5,8 @@
  */
 
 import { logger } from '../../logger'
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { telegramChannels } from '../config/channels'
-import { TelegramConnectionError } from '../errors/telegram-errors'
 
 /**
  * Sync Telegram History
@@ -23,11 +22,7 @@ export async function syncTelegramHistory(
   workspaceId: string,
   chatId?: string
 ): Promise<void> {
-  const pub = getPublisher()
-  if (!pub) {
-    logger.warn('Redis not configured, skipping history sync')
-    throw new TelegramConnectionError('Redis not configured for history sync')
-  }
+  const pub = await getReadyPublisher()
 
   // Publish history sync request
   await pub.publish(

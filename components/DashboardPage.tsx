@@ -162,12 +162,19 @@ export default function DashboardPage() {
     pipelineId, branchId, period, startDate, endDate
   });
   const { config, setConfig, configError, fetchConfig, saveConfig, saveConfigSilently } = useDashboardConfig();
-  const { data: meData } = useSWR<{ workspace?: { id: string } }>(
+  const { data: meData } = useSWR<{
+    user?: { name?: string | null; email?: string | null }
+    workspace?: { id: string }
+  }>(
     '/api/me',
-    (url: string) => api.request<{ workspace?: { id: string } }>(url),
+    (url: string) => api.request<{
+      user?: { name?: string | null; email?: string | null }
+      workspace?: { id: string }
+    }>(url),
     { revalidateOnFocus: false }
   );
   const workspaceId = meData?.workspace?.id;
+  const userDisplayName = meData?.user?.name?.trim() || meData?.user?.email?.trim() || 'CRMFY USER'
 
   // DnD sensors
   const sensors = useSensors(
@@ -396,7 +403,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2">
             {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
-                {renderWidget(c.id, { stats, period, pipelineId, navigateToDeals })}
+                {renderWidget(c.id, { stats, period, pipelineId, userDisplayName, navigateToDeals })}
               </SortableWidget>
             ))}
           </div>

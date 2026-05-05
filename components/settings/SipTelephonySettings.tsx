@@ -86,6 +86,11 @@ function getSipCountryOption(value: SipCountryCode) {
   return SIP_COUNTRY_OPTIONS.find((option) => option.value === value) ?? DEFAULT_SIP_COUNTRY_OPTION
 }
 
+function getSipCountryLabel(value: SipCountryCode | null) {
+  if (!value) return "Davlat aniqlanmagan"
+  return getSipCountryOption(value).label
+}
+
 function createWebhookSecret(): string {
   const bytes = new Uint8Array(24)
   window.crypto.getRandomValues(bytes)
@@ -267,13 +272,13 @@ export function SipTelephonySettings() {
         <div className="flex items-center gap-2">
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
-              <Button size="sm">Ulash</Button>
+              <Button size="sm">{accounts.length > 0 ? "Yana raqam ulash" : "Ulash"}</Button>
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
               <DialogHeader>
                 <DialogTitle>SIP / Asterisk ARI ulash</DialogTitle>
                 <DialogDescription>
-                  SIP trunk Uztelecom yoki Turk Telekom tomonda PBXga ulanadi. CRMFY PBXni ARI orqali boshqaradi.
+                  Har bir davlat raqamini alohida SIP/PBX akkaunt sifatida ulang. UZ va TR trunklari bir vaqtda faol turadi.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleConnect} className="space-y-4">
@@ -366,6 +371,10 @@ export function SipTelephonySettings() {
           </p>
         )}
 
+        <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+          O&apos;zbekiston va Turkiya raqamlarini ketma-ket ulang. Qo&apos;ng&apos;iroq mijoz raqami prefiksiga qarab mos trunk orqali chiqadi.
+        </p>
+
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
@@ -381,7 +390,7 @@ export function SipTelephonySettings() {
                   <div className="min-w-0">
                     <p className="truncate font-medium text-foreground">{account.name}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {account.countryCode ? `${account.countryCode} · ` : null}
+                      {getSipCountryLabel(account.countryCode)} ·
                       {account.phoneNumber} · {account.ariBaseUrl}
                     </p>
                     <p className="flex items-center gap-1 text-xs text-primary">

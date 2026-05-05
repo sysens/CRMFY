@@ -4,12 +4,11 @@
  * Xabar yuborish funksiyalari
  */
 
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
 import { TIMEOUT } from '../config/constants'
 import { 
-  TelegramConnectionError, 
   TelegramMessageError,
   TelegramValidationError 
 } from '../errors/telegram-errors'
@@ -64,10 +63,7 @@ export async function sendTelegramMessage(
       )
     }
 
-    const pub = getPublisher()
-    if (!pub) {
-      throw new TelegramConnectionError()
-    }
+    const pub = await getReadyPublisher()
 
     // Generate unique message ID
     const messageId = `msg-${Date.now()}-${Math.random()}`
@@ -162,10 +158,7 @@ export async function markTelegramChatRead(
     throw new TelegramValidationError('workspaceId', 'Invalid or missing')
   }
 
-  const pub = getPublisher()
-  if (!pub) {
-    throw new TelegramConnectionError()
-  }
+  const pub = await getReadyPublisher()
 
   await pub.publish(
     telegramChannels.markRead,

@@ -8,6 +8,9 @@ vi.mock("@/lib/server/telegram/redis/publisher", () => ({
   getPublisher: vi.fn(() => ({
     publish: publishMock,
   })),
+  getReadyPublisher: vi.fn(async () => ({
+    publish: publishMock,
+  })),
 }))
 
 vi.mock("@/lib/server/telegram/redis/subscriber", () => ({

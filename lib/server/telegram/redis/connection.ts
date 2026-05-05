@@ -29,6 +29,13 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function readNonNegativeIntegerEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+}
+
 function isTransientRedisError(message: string): boolean {
   return /Command timed out|Socket timeout|ECONNRESET|ETIMEDOUT|EPIPE|Connection is closed/i.test(message)
 }
@@ -78,6 +85,25 @@ export function createRedisConnection(
   let closeLogged = false
   let reconnectingLogged = false
   let connectedAtLeastOnce = false
+  let heartbeatTimer: NodeJS.Timeout | null = null
+  const heartbeatIntervalMs = readNonNegativeIntegerEnv('REDIS_HEARTBEAT_INTERVAL_MS', 30000)
+
+  const stopHeartbeat = () => {
+    if (!heartbeatTimer) return
+    clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+
+  const startHeartbeat = () => {
+    if (heartbeatIntervalMs === 0 || heartbeatTimer) return
+    heartbeatTimer = setInterval(() => {
+      if (redis.status !== 'ready') return
+      void redis.ping().catch((err: Error) => {
+        logger.warn({ err, connectionName }, 'Redis heartbeat failed')
+      })
+    }, heartbeatIntervalMs)
+    heartbeatTimer.unref()
+  }
 
   // Create Redis instance
   const redis = new Redis(url, {
@@ -105,6 +131,7 @@ export function createRedisConnection(
   })
 
   redis.on('close', () => {
+    stopHeartbeat()
     if (closeLogged) return
     closeLogged = true
     logger.warn({ connectionName }, 'Redis connection closed')
@@ -125,7 +152,12 @@ export function createRedisConnection(
     reconnectingLogged = false
   })
 
+  redis.on('ready', () => {
+    startHeartbeat()
+  })
+
   redis.on('end', () => {
+    stopHeartbeat()
     closeLogged = false
     reconnectingLogged = false
     logger.warn({ connectionName }, 'Redis connection ended')

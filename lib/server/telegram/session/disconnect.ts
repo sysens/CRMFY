@@ -5,9 +5,8 @@
  */
 
 import { logger } from '../../logger'
-import { getPublisher } from '../redis/publisher'
+import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
-import { TelegramConnectionError } from '../errors/telegram-errors'
 
 /**
  * Disconnect Telegram Client
@@ -22,11 +21,7 @@ export async function disconnectTelegramClient(
   channelAccountId: string,
   logOut: boolean = false
 ): Promise<void> {
-  const pub = getPublisher()
-  if (!pub) {
-    logger.warn('Redis not configured, skipping disconnect')
-    throw new TelegramConnectionError('Redis not configured for disconnect')
-  }
+  const pub = await getReadyPublisher()
 
   const telegramDisconnectChannel = withTelegramPrefix('telegram:disconnect')
 
