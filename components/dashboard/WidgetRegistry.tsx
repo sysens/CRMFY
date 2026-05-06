@@ -9,6 +9,7 @@ import {
   LeadSourcesWidget,
   SalesActivityWidget,
   TopDealsWidget,
+  DashboardTaskCalendar,
   ManagerPerformanceWidget,
   BranchPerformanceWidget,
   TargetVsActualWidget,
@@ -174,6 +175,10 @@ export function renderWidget(
           onClickDeal={(id) => navigateToDeals({ id })}
         />
       )
+    case 'task_calendar':
+      return (
+        <DashboardTaskCalendar calendar={stats?.taskCalendar ?? null} />
+      )
     case 'sales_activity':
       return (
         <SalesActivityWidget
@@ -210,7 +215,8 @@ export const WIDGET_SPANS: Record<string, string> = {
   employee_presence_heatmap: 'col-span-2 md:col-span-1 lg:col-span-6',
   pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-4',
   lead_sources: 'col-span-2 md:col-span-1 lg:col-span-4',
-  top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',
+  task_calendar: 'col-span-2 md:col-span-1 lg:col-span-4',
+  top_deals: 'col-span-2 md:col-span-1 lg:col-span-5',
   sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',

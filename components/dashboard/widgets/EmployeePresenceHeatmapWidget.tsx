@@ -50,7 +50,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   )
 
   return (
-    <Card className="h-full min-h-80 overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl gap-0 dark:bg-[#171717]/85">
+    <Card className="h-full min-h-80 overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-[#171717]/65">
       <CardHeader className="border-b border-border/70 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -114,7 +114,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
               {({ activity, dayIndex, weekIndex }) => (
                 <ContributionGraphBlock
                   activity={activity}
-                  className="stroke-border/30 data-[level='0']:fill-white/10 data-[level='1']:fill-emerald-950 data-[level='2']:fill-emerald-800 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-300"
+                  className="stroke-border/40 data-[level='0']:fill-zinc-200 data-[level='1']:fill-emerald-100 data-[level='2']:fill-emerald-300 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/10 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                   dayIndex={dayIndex}
                   weekIndex={weekIndex}
                 />
@@ -127,7 +127,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                   <svg height={8} width={8}>
                     <title>{`${level} level`}</title>
                     <rect
-                      className="stroke-border/40 data-[level='0']:fill-white/10 data-[level='1']:fill-emerald-950 data-[level='2']:fill-emerald-800 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-300"
+                      className="stroke-border/40 data-[level='0']:fill-zinc-200 data-[level='1']:fill-emerald-100 data-[level='2']:fill-emerald-300 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:data-[level='0']:fill-white/10 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                       data-level={level}
                       height={8}
                       rx={2}
@@ -140,7 +140,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             </ContributionGraphFooter>
           </ContributionGraph>
         ) : (
-          <div className="flex h-55 items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-center text-sm text-muted-foreground dark:bg-black/30">
+          <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-center text-sm text-muted-foreground dark:bg-black/30">
             Hodimlar presence loglari topilmadi.
           </div>
         )}

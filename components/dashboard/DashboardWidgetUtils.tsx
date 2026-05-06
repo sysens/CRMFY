@@ -31,6 +31,20 @@ interface TaskStats {
   totalPendingCount: number;
 }
 
+interface TaskCalendarItem {
+  id: string;
+  title: string;
+  dueAt: string;
+  isDone: boolean;
+  createdAt: string;
+}
+
+interface TaskCalendarStats {
+  year: number;
+  monthIndex: number;
+  tasks: TaskCalendarItem[];
+}
+
 interface ManagerStats {
   id: string;
   name: string;
@@ -87,6 +101,7 @@ export interface DashboardStatsResponse {
   allPipelines: { id: string; name: string }[];
   allBranches: { id: string; name: string }[];
   tasks: TaskStats;
+  taskCalendar: TaskCalendarStats;
   managers: ManagerStats[];
   leadSources: SourceStats[];
   forecast: ForecastPoint[];
@@ -119,6 +134,7 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'deal_duration', label: 'O\'rtacha bitim muddati', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
+  { id: 'task_calendar', label: 'Vazifalar calendari', visible: true },
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
@@ -142,7 +158,8 @@ export const WIDGET_SPANS: Record<string, string> = {
   conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-6',
   pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-6',
   lead_sources: 'col-span-2 md:col-span-1 lg:col-span-3',
-  top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',
+  task_calendar: 'col-span-2 md:col-span-1 lg:col-span-4',
+  top_deals: 'col-span-2 md:col-span-1 lg:col-span-5',
   sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',

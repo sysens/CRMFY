@@ -11,6 +11,8 @@ const SALES_ACTIVITY_ID = 'sales_activity'
 const TARGET_WIDGET_ID = 'target_vs_actual'
 const CONVERSION_WIDGET_ID = 'conversion_funnel'
 const PRESENCE_HEATMAP_WIDGET_ID = 'employee_presence_heatmap'
+const TASK_CALENDAR_WIDGET_ID = 'task_calendar'
+const TOP_DEALS_WIDGET_ID = 'top_deals'
 
 function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetConfig | null {
   const id = "id" in item ? item.id : item.i
@@ -61,25 +63,33 @@ function pinDashboardPairs(config: DashboardWidgetConfig[]): DashboardWidgetConf
   )
 }
 
+function pinDashboardAdjacentWidgets(config: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
+  return pinWidgetAfter(
+    pinDashboardPairs(config),
+    TOP_DEALS_WIDGET_ID,
+    TASK_CALENDAR_WIDGET_ID
+  )
+}
+
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
 function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfig[] {
-  if (!apiLayout || apiLayout.length === 0) return pinDashboardPairs(DEFAULT_CONFIG)
+  if (!apiLayout || apiLayout.length === 0) return pinDashboardAdjacentWidgets(DEFAULT_CONFIG)
 
   const normalizedLayout = apiLayout
     .map(normalizeStoredWidgetConfig)
     .filter((item): item is DashboardWidgetConfig => item !== null)
 
-  if (normalizedLayout.length === 0) return pinDashboardPairs(DEFAULT_CONFIG)
+  if (normalizedLayout.length === 0) return pinDashboardAdjacentWidgets(DEFAULT_CONFIG)
 
   const byId = new Map(normalizedLayout.map((item) => [item.id, item]))
   const merged = normalizedLayout
 
   const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !byId.has(defaultItem.id))
-  return pinDashboardPairs([...merged, ...missingDefaults])
+  return pinDashboardAdjacentWidgets([...merged, ...missingDefaults])
 }
 
 export function useDashboardConfig() {
-  const [config, setConfig] = useState<DashboardWidgetConfig[]>(DEFAULT_CONFIG)
+  const [config, setConfig] = useState<DashboardWidgetConfig[]>(pinDashboardAdjacentWidgets(DEFAULT_CONFIG))
   const [configError, setConfigError] = useState<string | null>(null)
   const inFlightRef = useRef<Promise<void> | null>(null)
   const nextAllowedFetchAtRef = useRef<number>(0)
@@ -102,7 +112,7 @@ export function useDashboardConfig() {
         if (data.layout && Array.isArray(data.layout) && data.layout.length > 0) {
           setConfig(mergeWithDefault(data.layout))
         } else {
-          setConfig(DEFAULT_CONFIG)
+          setConfig(pinDashboardAdjacentWidgets(DEFAULT_CONFIG))
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 429) {

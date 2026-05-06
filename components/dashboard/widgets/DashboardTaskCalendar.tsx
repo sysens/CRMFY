@@ -1,0 +1,163 @@
+'use client'
+
+import * as React from 'react'
+import { SubscriptionCalendar, type SubscriptionDay } from '@/components/ui/subscription-calendar'
+import type { TaskCalendarItem, TaskCalendarStats } from '../types'
+
+interface DashboardTaskCalendarProps {
+  calendar: TaskCalendarStats | null
+}
+
+const MONTHS = [
+  'Yanvar',
+  'Fevral',
+  'Mart',
+  'Aprel',
+  'May',
+  'Iyun',
+  'Iyul',
+  'Avgust',
+  'Sentabr',
+  'Oktabr',
+  'Noyabr',
+  'Dekabr',
+] as const
+
+const WEEK_START_MONDAY = 1
+const DAYS_IN_WEEK = 7
+const MIN_VISIBLE_WEEKS = 5
+
+export function DashboardTaskCalendar({ calendar }: DashboardTaskCalendarProps) {
+  const now = React.useMemo(() => new Date(), [])
+  const [monthIndex, setMonthIndex] = React.useState(calendar?.monthIndex ?? now.getMonth())
+  const year = calendar?.year ?? now.getFullYear()
+
+  React.useEffect(() => {
+    setMonthIndex(calendar?.monthIndex ?? now.getMonth())
+  }, [calendar?.monthIndex, now])
+
+  const visibleTasks = React.useMemo(
+    () => filterTasksByMonth(calendar?.tasks ?? [], year, monthIndex),
+    [calendar?.tasks, monthIndex, year]
+  )
+  const days = React.useMemo(
+    () => buildCalendarDays(year, monthIndex, visibleTasks),
+    [monthIndex, visibleTasks, year]
+  )
+  const newTasksCount = React.useMemo(
+    () => visibleTasks.filter((task) => isSameMonth(task.createdAt, year, monthIndex)).length,
+    [monthIndex, visibleTasks, year]
+  )
+
+  return (
+    <SubscriptionCalendar
+      days={days}
+      month={MONTHS[monthIndex]}
+      monthlyTotal={visibleTasks.length}
+      newCount={newTasksCount}
+      onNextMonth={() => setMonthIndex((previous) => (previous === 11 ? 0 : previous + 1))}
+      onPrevMonth={() => setMonthIndex((previous) => (previous === 0 ? 11 : previous - 1))}
+      showActions={false}
+      subscriptionsCount={visibleTasks.length}
+      year={year}
+    />
+  )
+}
+
+function filterTasksByMonth(tasks: TaskCalendarItem[], year: number, monthIndex: number): TaskCalendarItem[] {
+  return tasks.filter((task) => isSameMonth(task.dueAt, year, monthIndex))
+}
+
+function buildCalendarDays(year: number, monthIndex: number, tasks: TaskCalendarItem[]): SubscriptionDay[] {
+  const tasksByDay = new Map<number, TaskCalendarItem[]>()
+
+  for (const task of tasks) {
+    const dueAt = new Date(task.dueAt)
+    const day = dueAt.getDate()
+    const current = tasksByDay.get(day) ?? []
+    current.push(task)
+    tasksByDay.set(day, current)
+  }
+
+  const firstDay = new Date(year, monthIndex, 1)
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
+  const prevMonthDays = new Date(year, monthIndex, 0).getDate()
+  const firstDayOffset = (firstDay.getDay() - WEEK_START_MONDAY + DAYS_IN_WEEK) % DAYS_IN_WEEK
+  const totalCells = Math.max(
+    MIN_VISIBLE_WEEKS * DAYS_IN_WEEK,
+    Math.ceil((firstDayOffset + daysInMonth) / DAYS_IN_WEEK) * DAYS_IN_WEEK
+  )
+  const result: SubscriptionDay[] = []
+
+  for (let index = 0; index < totalCells; index += 1) {
+    const dayNumber = index - firstDayOffset + 1
+
+    if (dayNumber < 1) {
+      result.push({ date: prevMonthDays + dayNumber, isMuted: true })
+      continue
+    }
+
+    if (dayNumber > daysInMonth) {
+      result.push({ date: dayNumber - daysInMonth, isMuted: true })
+      continue
+    }
+
+    const dayTasks = tasksByDay.get(dayNumber) ?? []
+    result.push({
+      date: dayNumber,
+      indicators: buildIndicators(dayTasks),
+      isLogo: buildTaskBadges(dayTasks),
+    })
+  }
+
+  return result
+}
+
+function buildIndicators(tasks: TaskCalendarItem[]): React.ReactNode[] | undefined {
+  const visibleTasks = tasks.slice(0, 3)
+  if (visibleTasks.length === 0) {
+    return undefined
+  }
+
+  return visibleTasks.map((task) => (
+    <span
+      className={task.isDone ? 'h-1.5 w-1.5 rounded-full bg-emerald-400' : 'h-1.5 w-1.5 rounded-full bg-[#fa6a2e]'}
+      key={task.id}
+      title={task.title}
+    />
+  ))
+}
+
+function buildTaskBadges(tasks: TaskCalendarItem[]): React.ReactNode[] | undefined {
+  const task = tasks[0]
+  if (!task) {
+    return undefined
+  }
+
+  return [
+    <span
+      className="flex h-4 min-w-4 items-center justify-center rounded-md bg-[#fa6a2e]/15 px-1 text-[8px] font-black uppercase text-[#fa6a2e]"
+      key={task.id}
+      title={task.title}
+    >
+      {getTaskInitials(task.title)}
+    </span>,
+  ]
+}
+
+function getTaskInitials(title: string): string {
+  const letters = title
+    .trim()
+    .split(/\s+/)
+    .map((word) => word[0])
+    .join('')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .slice(0, 2)
+
+  return letters || 'V'
+}
+
+function isSameMonth(value: string, year: number, monthIndex: number): boolean {
+  const date = new Date(value)
+  return date.getFullYear() === year && date.getMonth() === monthIndex
+}

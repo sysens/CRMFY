@@ -38,7 +38,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/80 bg-card/85 p-5 text-center font-mono shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
+      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/70 bg-card/70 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
         <div className="space-y-2">
           <Target className="mx-auto h-8 w-8 text-muted-foreground opacity-25" />
           <p className="text-sm font-semibold text-foreground">Savdo rejasi o&apos;rnatilmagan</p>
@@ -53,7 +53,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
   const progressWidth = Math.min(100, fulfillment)
 
   return (
-    <section className="h-full min-h-70 overflow-hidden rounded-[24px] border border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
+    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">Savdo rejasi</p>
@@ -82,7 +82,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           </p>
         </div>
 
-        <ChartContainer config={chartConfig} className="h-19 w-full">
+        <ChartContainer config={chartConfig} className="h-20 w-full">
           <LineChart accessibilityLayer data={chartData} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 8" />
             <XAxis

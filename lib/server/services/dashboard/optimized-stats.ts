@@ -11,6 +11,7 @@ import {
   calcTrend,
   PipelineStats,
   StageStats,
+  TaskCalendarStats,
   TaskStats,
   ForecastPoint,
 } from "./types"
@@ -74,20 +75,7 @@ async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
   const startOfTomorrow = new Date(startOfToday.getTime() + MS_PER_DAY)
   const startOfDayAfterTomorrow = new Date(startOfTomorrow.getTime() + MS_PER_DAY)
 
-  const taskBaseWhere: TaskWhereClause = {
-    workspaceId: filters.workspaceId,
-    deletedAt: null,
-    isDone: false,
-  }
-  if (filters.branchIdFilter) {
-    taskBaseWhere.deal = { branchId: filters.branchIdFilter }
-  }
-  if (!filters.canViewAllDeals) {
-    taskBaseWhere.OR = [
-      { ownerId: filters.userId },
-      { assignees: { some: { id: filters.userId } } },
-    ]
-  }
+  const taskBaseWhere = buildTaskBaseWhere(filters, { onlyOpen: true })
 
   const [overdueCount, todayCount, tomorrowCount, totalPendingCount] = await Promise.all([
     prisma.task.count({
@@ -107,6 +95,86 @@ async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
     todayCount,
     tomorrowCount,
     totalPendingCount,
+  }
+}
+
+function buildTaskBaseWhere(
+  filters: DashboardFilters,
+  options: { onlyOpen: boolean }
+): TaskWhereClause {
+  const taskBaseWhere: TaskWhereClause = {
+    workspaceId: filters.workspaceId,
+    deletedAt: null,
+  }
+  const andFilters: TaskWhereClause[] = []
+
+  if (options.onlyOpen) {
+    taskBaseWhere.isDone = false
+  }
+
+  if (filters.branchIdFilter) {
+    andFilters.push({
+      OR: [
+        { branchId: filters.branchIdFilter },
+        { deal: { branchId: filters.branchIdFilter } },
+      ],
+    })
+  }
+
+  if (!filters.canViewAllDeals) {
+    andFilters.push({
+      OR: [
+        { ownerId: filters.userId },
+        { assignees: { some: { id: filters.userId } } },
+      ],
+    })
+  }
+
+  if (andFilters.length > 0) {
+    taskBaseWhere.AND = andFilters
+  }
+
+  return taskBaseWhere
+}
+
+async function fetchTaskCalendarStats(
+  filters: DashboardFilters,
+  now: Date
+): Promise<TaskCalendarStats> {
+  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
+  const localNow = new Date(now.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
+  const year = localNow.getUTCFullYear()
+  const monthIndex = localNow.getUTCMonth()
+  const yearStart = new Date(Date.UTC(year, 0, 1) + safeTzOffsetMinutes * MS_PER_MINUTE)
+  const nextYearStart = new Date(Date.UTC(year + 1, 0, 1) + safeTzOffsetMinutes * MS_PER_MINUTE)
+  const taskBaseWhere = buildTaskBaseWhere(filters, { onlyOpen: false })
+
+  const tasks = await prisma.task.findMany({
+    orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
+    select: {
+      createdAt: true,
+      dueAt: true,
+      id: true,
+      isDone: true,
+      title: true,
+    },
+    take: 500,
+    where: {
+      ...taskBaseWhere,
+      dueAt: { gte: yearStart, lt: nextYearStart },
+    },
+  })
+
+  return {
+    year,
+    monthIndex,
+    tasks: tasks.map((task) => ({
+      createdAt: task.createdAt.toISOString(),
+      dueAt: task.dueAt.toISOString(),
+      id: task.id,
+      isDone: task.isDone,
+      title: task.title?.trim() || "Nomsiz vazifa",
+    })),
   }
 }
 
@@ -853,6 +921,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     avgDealDurationDays,
     prevPeriodStats,
     tasks,
+    taskCalendar,
     errorStats,
     recentActivities,
     topDeals,
@@ -862,6 +931,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     fetchWonAvgDealDurationDays(filters, start, end),
     fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter),
     fetchTaskStats(filters),
+    fetchTaskCalendarStats(filters, now),
     fetchErrorStats(filters.workspaceId, twentyFourHoursAgo, filters.canViewAllDeals),
     fetchRecentActivities(
       filters.workspaceId,
@@ -941,6 +1011,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     allPipelines,
     allBranches: branchData.allBranches,
     tasks,
+    taskCalendar,
     managers,
     leadSources,
     forecast,

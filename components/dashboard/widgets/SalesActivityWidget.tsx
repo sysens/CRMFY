@@ -61,7 +61,7 @@ export function SalesActivityWidget({
 
   return (
     <section className="grid h-full min-h-[420px] grid-rows-2 gap-2">
-      <Card className="min-h-0 overflow-hidden border-border/80 bg-card/85 pt-0 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
+      <Card className="min-h-0 overflow-hidden border-border/70 bg-card/70 pt-0 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
         <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
           <div className="grid min-w-0 flex-1 gap-0.5">
             <CardTitle className="truncate text-sm font-semibold text-foreground">Bitimlar faolligi</CardTitle>

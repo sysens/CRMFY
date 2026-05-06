@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import useSWR from 'swr';
 import { RefreshCw } from 'lucide-react';
+import { sileo } from 'sileo';
 import { toast } from 'sonner';
 import {
   DndContext,
@@ -190,6 +191,7 @@ export default function DashboardPage() {
   // Polling for real-time updates
   const refreshRef = useRef(refresh);
   const dragSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const staleNotificationRef = useRef<string | null>(null);
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
@@ -220,6 +222,25 @@ export default function DashboardPage() {
   }, []);
 
   useDashboardRealtime(workspaceId, refresh);
+
+  useEffect(() => {
+    if (!hasStaleData || !dashboardError) {
+      staleNotificationRef.current = null;
+      return;
+    }
+
+    const message = `Yangi filtr uchun ma'lumot yuklanmadi. Oldingi qiymatlar ko'rsatilmoqda. ${dashboardError.message}`;
+    if (staleNotificationRef.current === message) {
+      return;
+    }
+
+    staleNotificationRef.current = message;
+    sileo.warning({
+      title: "Ma'lumot yuklanmadi",
+      description: message,
+      position: 'top-center',
+    });
+  }, [dashboardError, hasStaleData]);
 
   // Drag and drop handler
   const handleDragEnd = (event: DragEndEvent) => {
@@ -352,15 +373,6 @@ export default function DashboardPage() {
         <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
           <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
             {validationError}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {hasStaleData && dashboardError ? (
-        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
-          <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
-            Yangi filtr uchun ma&apos;lumot yuklanmadi. Oldingi qiymatlar ko&apos;rsatilmoqda.
-            <span className="ml-1 opacity-80">{dashboardError.message}</span>
           </CardContent>
         </Card>
       ) : null}

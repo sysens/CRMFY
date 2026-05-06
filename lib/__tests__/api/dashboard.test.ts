@@ -95,7 +95,8 @@ vi.mock('@/lib/server/services/dashboard', () => ({
   fetchDashboardStatsOptimized: vi.fn(() => Promise.resolve({
     pipelines: [],
     allPipelines: [],
-    tasks: { overdue: 0, dueToday: 0, upcoming: 0, completed: 0 },
+    tasks: { overdueCount: 0, todayCount: 0, tomorrowCount: 0, totalPendingCount: 0 },
+    taskCalendar: { year: new Date().getFullYear(), monthIndex: new Date().getMonth(), tasks: [] },
     managers: [],
     leadSources: [],
     branches: [],

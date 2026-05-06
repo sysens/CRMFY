@@ -22,6 +22,20 @@ export interface TaskStats {
   totalPendingCount: number
 }
 
+export interface TaskCalendarItem {
+  id: string
+  title: string
+  dueAt: string
+  isDone: boolean
+  createdAt: string
+}
+
+export interface TaskCalendarStats {
+  year: number
+  monthIndex: number
+  tasks: TaskCalendarItem[]
+}
+
 export interface ManagerStats {
   id: string
   name: string
@@ -120,6 +134,7 @@ export interface DashboardStatsResponse {
   allPipelines: { id: string; name: string }[]
   allBranches: { id: string; name: string }[]
   tasks: TaskStats
+  taskCalendar: TaskCalendarStats
   managers: ManagerStats[]
   leadSources: SourceStats[]
   forecast: ForecastPoint[]

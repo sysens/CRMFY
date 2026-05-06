@@ -19,8 +19,8 @@ interface FunnelData {
 }
 
 interface FunnelChartPoint {
+  axisLabel: string
   count: number
-  label: string
   stageId?: string
   stageName: string
 }
@@ -125,37 +125,37 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
   const peak = React.useMemo(() => {
     return chartData.reduce(
       (max, item) => (item.count > max.count ? item : max),
-      chartData[0] ?? { count: 0, label: '-', stageName: '-' }
+      chartData[0] ?? { axisLabel: '-', count: 0, stageName: '-' }
     )
   }, [chartData])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
       <CardContent className="flex h-full flex-col p-4">
         <div className="flex flex-row justify-between gap-4">
           <div className="flex min-w-0 flex-row">
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{'[Σ] Jami'}</span>
+              <span className="text-xs text-muted-foreground">{'[Σ] Jami bitim'}</span>
               <span className="text-3xl font-semibold tracking-tighter text-foreground">
                 {total.toLocaleString('en-US')}
               </span>
             </div>
             <hr className="mx-4 h-full border-l border-dashed border-border/70" />
             <div className="flex min-w-0 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{'[↑] Peak'}</span>
-              <span className="truncate text-3xl font-semibold tracking-tighter text-foreground">
-                {peak.label}
+              <span className="text-xs text-muted-foreground">{'[↑] Eng ko\'p bosqich'}</span>
+              <span className="truncate text-2xl font-semibold tracking-tight text-foreground" title={peak.stageName}>
+                {peak.stageName}
               </span>
             </div>
           </div>
           <div className="hidden flex-col justify-end gap-1 text-right sm:flex">
             <span className="text-[10px] text-muted-foreground">
-              {'// CELL: '}
-              <span className="text-foreground">10x10px</span>
+              {'// BOSQICH: '}
+              <span className="text-foreground">{chartData.length.toLocaleString('en-US')} ta</span>
             </span>
             <span className="text-[10px] text-muted-foreground">
-              {'// TYPE: '}
-              <span className="text-foreground">GRID</span>
+              {'// ENG KO\'P: '}
+              <span className="text-foreground">{peak.count.toLocaleString('en-US')} ta</span>
             </span>
           </div>
         </div>
@@ -171,7 +171,8 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
             >
               <XAxis
                 axisLine={false}
-                dataKey="label"
+                dataKey="axisLabel"
+                interval={0}
                 tickLine={false}
                 tickMargin={10}
               />
@@ -185,7 +186,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
                 {chartData.map((stage) => (
                   <Cell
                     className={stage.stageId ? 'cursor-pointer' : undefined}
-                    key={`${stage.stageId ?? stage.stageName}-${stage.label}`}
+                    key={`${stage.stageId ?? stage.stageName}-${stage.axisLabel}`}
                     onClick={() => {
                       if (stage.stageId) {
                         onClickStage?.(stage.stageId)
@@ -210,23 +211,22 @@ function buildChartData(data: FunnelData[]): FunnelChartPoint[] {
   return data
     .filter((stage) => stage.count > 0 || stage.stageName.trim().length > 0)
     .map((stage, index) => ({
+      axisLabel: shortenStageLabel(stage.stageName, index),
       count: stage.count,
-      label: compactStageName(stage.stageName, index),
       stageId: stage.stageId,
       stageName: stage.stageName,
     }))
 }
 
-function compactStageName(stageName: string, index: number): string {
+function shortenStageLabel(stageName: string, index: number): string {
   const trimmed = stageName.trim()
   if (!trimmed) {
-    return `S${index + 1}`
+    return `Bosqich ${index + 1}`
   }
 
-  const words = trimmed.split(/\s+/)
-  if (words.length === 1) {
-    return words[0].slice(0, 8)
+  if (trimmed.length <= 12) {
+    return trimmed
   }
 
-  return words.map((word) => word[0]).join('').slice(0, 6).toUpperCase()
+  return `${trimmed.slice(0, 11)}...`
 }

@@ -20,39 +20,44 @@ interface DecoratedDeal {
   rank: number
   sharePercent: number
   colorClassName: string
-  barColorClassName: string
+  segmentEdgeClassName: string
+  segmentFillClassName: string
 }
 
 const dealColors = [
-  { dot: 'bg-emerald-400', bar: 'bg-emerald-500' },
-  { dot: 'bg-orange-400', bar: 'bg-orange-500' },
-  { dot: 'bg-sky-400', bar: 'bg-sky-500' },
-  { dot: 'bg-violet-400', bar: 'bg-violet-500' },
-  { dot: 'bg-yellow-400', bar: 'bg-yellow-500' },
-  { dot: 'bg-rose-400', bar: 'bg-rose-500' },
-  { dot: 'bg-teal-400', bar: 'bg-teal-500' },
+  { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/18' },
+  { dot: 'bg-orange-400', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/18' },
+  { dot: 'bg-sky-400', edge: 'bg-sky-500', fill: 'bg-sky-500/20 dark:bg-sky-500/18' },
+  { dot: 'bg-violet-400', edge: 'bg-violet-500', fill: 'bg-violet-500/20 dark:bg-violet-500/18' },
+  { dot: 'bg-yellow-400', edge: 'bg-yellow-500', fill: 'bg-yellow-500/20 dark:bg-yellow-500/18' },
+  { dot: 'bg-rose-400', edge: 'bg-rose-500', fill: 'bg-rose-500/20 dark:bg-rose-500/18' },
+  { dot: 'bg-teal-400', edge: 'bg-teal-500', fill: 'bg-teal-500/20 dark:bg-teal-500/18' },
 ] as const
 
 export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
-      <CardContent className="flex h-full flex-col p-4">
+    <Card className="h-full min-h-[480px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+      <CardContent className="flex h-full min-h-0 flex-col p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="truncate text-sm font-semibold text-foreground">Eng yaxshi ochiq bitimlar</h3>
           <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">View all</span>
         </div>
 
-        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-muted/40 dark:bg-black/35">
+        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-muted/45 dark:bg-black/35">
           {decoratedDeals.length > 0 ? (
             decoratedDeals.map((deal) => (
               <div
-                className={cn('h-full border-r border-card dark:border-[#171717]', deal.barColorClassName)}
+                className="relative h-full overflow-hidden border-r border-card/80 last:border-r-0 dark:border-[#171717]"
                 key={deal.id}
                 style={{ width: `${Math.max(4, deal.sharePercent)}%` }}
                 title={`${deal.name}: ${formatCurrency(deal.valueCents)}`}
-              />
+              >
+                <span className={cn('absolute inset-0', deal.segmentFillClassName)} />
+                <span className={cn('absolute inset-y-0 left-0 w-0.5', deal.segmentEdgeClassName)} />
+                <span className={cn('absolute inset-y-0 right-0 w-0.5', deal.segmentEdgeClassName)} />
+              </div>
             ))
           ) : (
             <div className="h-full w-full bg-muted/20" />
@@ -69,7 +74,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {decoratedDeals.map((deal) => (
             <button
-              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-muted/50 dark:hover:bg-white/[0.03]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-muted/50 dark:hover:bg-white/[0.04]"
               key={deal.id}
               onClick={() => onClickDeal(deal.id)}
               type="button"
@@ -78,13 +83,19 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', deal.colorClassName)} />
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold text-foreground">{deal.name}</div>
-                  <div className="truncate text-[10px] text-muted-foreground">{deal.contactName} / {deal.stageName}</div>
+                  <div className="truncate text-[10px] text-muted-foreground">
+                    {deal.contactName} / {deal.stageName}
+                  </div>
                 </div>
               </div>
               <span className="text-right text-xs font-semibold text-foreground">{Math.round(deal.sharePercent)}%</span>
               <span className="text-right text-xs font-semibold text-foreground">{deal.rank}</span>
-              <span className="flex items-center justify-end gap-1 text-xs font-semibold text-emerald-400">
-                {deal.rank <= 3 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3 text-rose-400" />}
+              <span className="flex items-center justify-end gap-1 text-xs font-semibold text-emerald-500 dark:text-emerald-400">
+                {deal.rank <= 3 ? (
+                  <ArrowUpRight className="h-3 w-3" />
+                ) : (
+                  <ArrowDownRight className="h-3 w-3 text-rose-400" />
+                )}
                 {formatCompactCurrency(deal.valueCents)}
               </span>
             </button>
@@ -119,7 +130,8 @@ function decorateDeals(deals: TopDeal[]): DecoratedDeal[] {
       rank: index + 1,
       sharePercent: totalValue > 0 ? (deal.valueCents / totalValue) * 100 : 0,
       colorClassName: colors.dot,
-      barColorClassName: colors.bar,
+      segmentEdgeClassName: colors.edge,
+      segmentFillClassName: colors.fill,
     }
   })
 }
