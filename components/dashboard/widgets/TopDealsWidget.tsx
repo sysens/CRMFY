@@ -1,19 +1,142 @@
 'use client'
 
-import React from 'react'
-import { TopDealsCard } from '@/components/DashboardWidgets'
-import { TopDeal } from '../types'
+import * as React from 'react'
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
+import type { TopDeal } from '../types'
 
 interface TopDealsWidgetProps {
   deals: TopDeal[]
   onClickDeal: (id: string) => void
 }
 
+interface DecoratedDeal {
+  id: string
+  name: string
+  contactName: string
+  stageName: string
+  valueCents: number
+  rank: number
+  sharePercent: number
+  colorClassName: string
+  barColorClassName: string
+}
+
+const dealColors = [
+  { dot: 'bg-emerald-400', bar: 'bg-emerald-500' },
+  { dot: 'bg-orange-400', bar: 'bg-orange-500' },
+  { dot: 'bg-sky-400', bar: 'bg-sky-500' },
+  { dot: 'bg-violet-400', bar: 'bg-violet-500' },
+  { dot: 'bg-yellow-400', bar: 'bg-yellow-500' },
+  { dot: 'bg-rose-400', bar: 'bg-rose-500' },
+  { dot: 'bg-teal-400', bar: 'bg-teal-500' },
+] as const
+
 export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
+  const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
+
   return (
-    <TopDealsCard
-      deals={deals}
-      onClickDeal={onClickDeal}
-    />
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+      <CardContent className="flex h-full flex-col p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="truncate text-sm font-semibold text-foreground">Eng yaxshi ochiq bitimlar</h3>
+          <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">View all</span>
+        </div>
+
+        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-black/35">
+          {decoratedDeals.length > 0 ? (
+            decoratedDeals.map((deal) => (
+              <div
+                className={cn('h-full border-r border-[#171717]', deal.barColorClassName)}
+                key={deal.id}
+                style={{ width: `${Math.max(4, deal.sharePercent)}%` }}
+                title={`${deal.name}: ${formatCurrency(deal.valueCents)}`}
+              />
+            ))
+          ) : (
+            <div className="h-full w-full bg-muted/20" />
+          )}
+        </div>
+
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_74px_42px_78px] gap-2 border-b border-border/70 pb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+          <span>Name</span>
+          <span className="text-right">Visibility</span>
+          <span className="text-right">Rank</span>
+          <span className="text-right">Amount</span>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {decoratedDeals.map((deal) => (
+            <button
+              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-white/[0.03]"
+              key={deal.id}
+              onClick={() => onClickDeal(deal.id)}
+              type="button"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={cn('h-2 w-2 shrink-0 rounded-full', deal.colorClassName)} />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-foreground">{deal.name}</div>
+                  <div className="truncate text-[10px] text-muted-foreground">{deal.contactName} / {deal.stageName}</div>
+                </div>
+              </div>
+              <span className="text-right text-xs font-semibold text-foreground">{Math.round(deal.sharePercent)}%</span>
+              <span className="text-right text-xs font-semibold text-foreground">{deal.rank}</span>
+              <span className="flex items-center justify-end gap-1 text-xs font-semibold text-emerald-400">
+                {deal.rank <= 3 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3 text-rose-400" />}
+                {formatCompactCurrency(deal.valueCents)}
+              </span>
+            </button>
+          ))}
+
+          {decoratedDeals.length === 0 ? (
+            <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+              Ochiq bitimlar topilmadi.
+            </div>
+          ) : null}
+        </div>
+      </CardContent>
+    </Card>
   )
+}
+
+function decorateDeals(deals: TopDeal[]): DecoratedDeal[] {
+  const sortedDeals = [...deals]
+    .sort((left, right) => right.valueCents - left.valueCents)
+    .slice(0, dealColors.length)
+  const totalValue = sortedDeals.reduce((sum, deal) => sum + deal.valueCents, 0)
+
+  return sortedDeals.map((deal, index) => {
+    const colors = dealColors[index % dealColors.length]
+
+    return {
+      id: deal.id,
+      name: deal.name || 'Nomsiz bitim',
+      contactName: deal.contactName || "Noma'lum",
+      stageName: deal.stageName || '-',
+      valueCents: deal.valueCents,
+      rank: index + 1,
+      sharePercent: totalValue > 0 ? (deal.valueCents / totalValue) * 100 : 0,
+      colorClassName: colors.dot,
+      barColorClassName: colors.bar,
+    }
+  })
+}
+
+function formatCurrency(valueCents: number): string {
+  return new Intl.NumberFormat('en-US', {
+    currency: 'USD',
+    maximumFractionDigits: 0,
+    style: 'currency',
+  }).format(valueCents / 100)
+}
+
+function formatCompactCurrency(valueCents: number): string {
+  return new Intl.NumberFormat('en-US', {
+    currency: 'USD',
+    maximumFractionDigits: 1,
+    notation: 'compact',
+    style: 'currency',
+  }).format(valueCents / 100)
 }

@@ -158,8 +158,6 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
-  { id: 'recent_activity', label: 'Oxirgi harakatlar', visible: true },
-  { id: 'automation_health', label: 'Avtomatizatsiya holati', visible: true },
 ]
 
 export const PERIOD_LABEL_MAP: Record<string, string> = {
@@ -183,7 +181,5 @@ export const WIDGET_SPANS: Record<string, string> = {
   sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
-  recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-4',
-  automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
 }

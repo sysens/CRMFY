@@ -11,9 +11,7 @@ import {
   TopDealsWidget,
   ManagerPerformanceWidget,
   BranchPerformanceWidget,
-  RecentActivityWidget,
   TargetVsActualWidget,
-  AutomationHealthWidget
 } from './widgets'
 import { DashboardStatsResponse, PipelineStats, SourceStats } from './types'
 
@@ -196,17 +194,9 @@ export function renderWidget(
       return (
         <BranchPerformanceWidget branches={stats?.branches ?? []} />
       )
-    case 'recent_activity':
-      return (
-        <RecentActivityWidget activities={stats?.recentActivities || []} />
-      )
     case 'target_vs_actual':
       return (
         <TargetVsActualWidget stats={stats?.targetStats || null} />
-      )
-    case 'automation_health':
-      return (
-        <AutomationHealthWidget errorStats={stats?.errorStats || null} />
       )
     default:
       return null
@@ -224,7 +214,5 @@ export const WIDGET_SPANS: Record<string, string> = {
   sales_activity: 'col-span-2 md:col-span-2 lg:col-span-8',
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
-  recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
   target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-4',
-  automation_health: 'col-span-2 md:col-span-2 lg:col-span-3',
 }
