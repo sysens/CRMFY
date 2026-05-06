@@ -175,6 +175,8 @@ export function renderWidget(
       return (
         <SalesActivityWidget
           forecast={stats?.forecast ?? []}
+          leadSourcesData={prepareLeadSourceChartData(stats?.leadSources ?? [])}
+          pipelineDistributionData={prepareSourceChartData(stats?.pipelines ?? [])}
           totalDealsValue={totalDealsValue}
         />
       )

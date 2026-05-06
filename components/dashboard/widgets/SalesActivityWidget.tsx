@@ -14,99 +14,117 @@ import {
 } from '@/components/ui/chart'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { ForecastPoint } from '../types'
+import { LeadSourcesWidget } from './LeadSourcesWidget'
+import { PipelineDistributionWidget } from './PipelineDistributionWidget'
 
 type TimeRange = '90d' | '30d' | '7d'
 
 interface ActivityChartPoint {
   created: number
   date: string
-  label: string
   won: number
+}
+
+interface SegmentChartData {
+  fill: string
+  name: string
+  value: number
 }
 
 interface SalesActivityWidgetProps {
   forecast: ForecastPoint[]
+  leadSourcesData: SegmentChartData[]
+  pipelineDistributionData: SegmentChartData[]
   totalDealsValue: number
 }
 
 const chartConfig = {
   created: {
     label: 'Yaratilgan',
-    color: '#FF7A3F',
+    color: '#FACC15',
   },
   won: {
     label: 'Yutilgan',
-    color: '#2B7FFF',
+    color: '#22C55E',
   },
 } satisfies ChartConfig
 
-export function SalesActivityWidget({ forecast, totalDealsValue }: SalesActivityWidgetProps) {
+export function SalesActivityWidget({
+  forecast,
+  leadSourcesData,
+  pipelineDistributionData,
+  totalDealsValue,
+}: SalesActivityWidgetProps) {
   const [timeRange, setTimeRange] = React.useState<TimeRange>('90d')
   const chartData = React.useMemo(() => buildActivityChartData(forecast), [forecast])
-  const filteredData = React.useMemo(
-    () => filterByTimeRange(chartData, timeRange),
-    [chartData, timeRange]
-  )
+  const filteredData = React.useMemo(() => filterByTimeRange(chartData, timeRange), [chartData, timeRange])
 
   return (
-    <Card className="h-[140px] overflow-hidden border-border/80 bg-[#171717] pt-0 font-mono text-card-foreground shadow-lg">
-      <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <CardTitle className="truncate text-sm font-semibold text-foreground">Bitimlar faolligi</CardTitle>
-          <CardDescription className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-            Jami voronka: {formatCurrency(totalDealsValue)}
-          </CardDescription>
-        </div>
-        <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
-          <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-black/70 px-2 text-[10px] font-bold uppercase">
-            <SelectValue placeholder="90 kun" />
-          </SelectTrigger>
-          <SelectContent className="rounded-xl">
-            <SelectItem value="90d" className="rounded-lg">90 kun</SelectItem>
-            <SelectItem value="30d" className="rounded-lg">30 kun</SelectItem>
-            <SelectItem value="7d" className="rounded-lg">7 kun</SelectItem>
-          </SelectContent>
-        </Select>
-      </CardHeader>
-      <CardContent className="px-2 pb-1 pt-2 sm:px-3">
-        <ChartContainer config={chartConfig} className="aspect-auto h-[82px] w-full">
-          <AreaChart data={filteredData} margin={{ bottom: 0, left: 0, right: 0, top: 2 }}>
-            <defs>
-              <linearGradient id="fillCreatedDeals" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="var(--color-created)" stopOpacity={0.75} />
-                <stop offset="95%" stopColor="var(--color-created)" stopOpacity={0.08} />
-              </linearGradient>
-              <linearGradient id="fillWonDeals" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="var(--color-won)" stopOpacity={0.72} />
-                <stop offset="95%" stopColor="var(--color-won)" stopOpacity={0.08} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid vertical={false} strokeDasharray="3 8" />
-            <XAxis
-              axisLine={false}
-              dataKey="date"
-              minTickGap={28}
-              tickFormatter={(value: string) => formatChartTick(value)}
-              tickLine={false}
-              tickMargin={4}
-            />
-            <ChartTooltip
-              cursor={false}
-              content={
-                <ChartTooltipContent
-                  indicator="dot"
-                  labelFormatter={(value) => formatChartTick(String(value))}
-                  valueFormatter={(value) => `${Number(value).toLocaleString('en-US')} ta`}
-                />
-              }
-            />
-            <Area dataKey="won" fill="url(#fillWonDeals)" stackId="activity" stroke="var(--color-won)" type="natural" />
-            <Area dataKey="created" fill="url(#fillCreatedDeals)" stackId="activity" stroke="var(--color-created)" type="natural" />
-            <ChartLegend content={<ChartLegendContent className="-mt-1 justify-start px-1" />} />
-          </AreaChart>
-        </ChartContainer>
-      </CardContent>
-    </Card>
+    <section className="grid h-full min-h-[420px] grid-rows-2 gap-2">
+      <Card className="min-h-0 overflow-hidden border-border/80 bg-[#171717] pt-0 font-mono text-card-foreground shadow-lg">
+        <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <CardTitle className="truncate text-sm font-semibold text-foreground">Bitimlar faolligi</CardTitle>
+            <CardDescription className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+              Jami voronka: {formatCurrency(totalDealsValue)}
+            </CardDescription>
+          </div>
+          <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
+            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-black/70 px-2 text-[10px] font-bold uppercase">
+              <SelectValue placeholder="90 kun" />
+            </SelectTrigger>
+            <SelectContent className="rounded-xl">
+              <SelectItem value="90d" className="rounded-lg">90 kun</SelectItem>
+              <SelectItem value="30d" className="rounded-lg">30 kun</SelectItem>
+              <SelectItem value="7d" className="rounded-lg">7 kun</SelectItem>
+            </SelectContent>
+          </Select>
+        </CardHeader>
+        <CardContent className="h-[calc(100%-53px)] px-2 pb-2 pt-2 sm:px-3">
+          <ChartContainer config={chartConfig} className="aspect-auto h-full w-full">
+            <AreaChart data={filteredData} margin={{ bottom: 0, left: 0, right: 0, top: 2 }}>
+              <defs>
+                <linearGradient id="fillCreatedDeals" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--color-created)" stopOpacity={0.72} />
+                  <stop offset="95%" stopColor="var(--color-created)" stopOpacity={0.08} />
+                </linearGradient>
+                <linearGradient id="fillWonDeals" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--color-won)" stopOpacity={0.72} />
+                  <stop offset="95%" stopColor="var(--color-won)" stopOpacity={0.08} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} strokeDasharray="3 8" />
+              <XAxis
+                axisLine={false}
+                dataKey="date"
+                minTickGap={28}
+                tickFormatter={(value: string) => formatChartTick(value)}
+                tickLine={false}
+                tickMargin={4}
+              />
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    indicator="dot"
+                    labelFormatter={(value) => formatChartTick(String(value))}
+                    valueFormatter={(value) => `${Number(value).toLocaleString('en-US')} ta`}
+                  />
+                }
+              />
+              <Area dataKey="won" fill="url(#fillWonDeals)" stackId="activity" stroke="var(--color-won)" type="natural" />
+              <Area dataKey="created" fill="url(#fillCreatedDeals)" stackId="activity" stroke="var(--color-created)" type="natural" />
+              <ChartLegend content={<ChartLegendContent className="-mt-1 justify-start px-1" />} />
+            </AreaChart>
+          </ChartContainer>
+        </CardContent>
+      </Card>
+
+      <div className="grid min-h-0 grid-cols-1 gap-2 md:grid-cols-2">
+        <LeadSourcesWidget compact data={leadSourcesData} />
+        <PipelineDistributionWidget compact data={pipelineDistributionData} />
+      </div>
+    </section>
   )
 }
 
@@ -116,7 +134,6 @@ function buildActivityChartData(forecast: ForecastPoint[]): ActivityChartPoint[]
     .map((point, index) => ({
       created: point.value,
       date: point.date ?? `point-${index}`,
-      label: point.name,
       won: point.won ?? 0,
     }))
 }

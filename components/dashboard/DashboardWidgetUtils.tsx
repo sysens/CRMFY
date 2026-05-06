@@ -119,8 +119,6 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'deal_duration', label: 'O\'rtacha bitim muddati', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
-  { id: 'pipeline_distribution', label: 'Voronkalar bo\'yicha taqsimot', visible: true },
-  { id: 'lead_sources', label: 'Lid manbalari', visible: true },
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },

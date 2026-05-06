@@ -134,8 +134,6 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
   { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
-  { id: 'pipeline_distribution', label: 'Voronkalar bo\'yicha taqsimot', visible: true },
-  { id: 'lead_sources', label: 'Talaba manbalari', visible: true },
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
