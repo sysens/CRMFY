@@ -9,6 +9,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { invalidateByTag } from "@/lib/server/cache"
 import { jsonSuccess, badRequest } from "@/lib/server/responses"
 import { presenceService } from "@/lib/server/services/presence"
 import type { PresenceCurrentState } from "@/lib/server/services/presence/presence.types"
@@ -56,6 +57,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     ipAddress: req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || null,
     userAgent: req.headers.get("user-agent") || null,
   })
+
+  await invalidateByTag(`workspace:${auth.workspace.id}`)
 
   return jsonSuccess(await buildPresencePayload(auth, presence))
 })

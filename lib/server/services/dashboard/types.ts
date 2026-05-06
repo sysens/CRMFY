@@ -96,6 +96,25 @@ export interface TargetStats {
   }[]
 }
 
+export interface EmployeePresenceHeatmapDay {
+  date: string
+  count: number
+  level: number
+}
+
+export interface EmployeePresenceHeatmapEmployee {
+  userId: string
+  name: string
+  status: "ONLINE" | "AWAY" | "OFFLINE"
+  totalMinutes: number
+  activities: EmployeePresenceHeatmapDay[]
+}
+
+export interface EmployeePresenceHeatmapStats {
+  year: number
+  employees: EmployeePresenceHeatmapEmployee[]
+}
+
 export interface DashboardStatsResponse {
   pipelines: PipelineStats[]
   allPipelines: { id: string; name: string }[]
@@ -117,6 +136,7 @@ export interface DashboardStatsResponse {
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
+  employeePresenceHeatmap: EmployeePresenceHeatmapStats
   topDeals: TopDeal[]
   recentActivities: RecentActivity[]
 }

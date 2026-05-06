@@ -94,7 +94,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ? true
     : await hasPermissionForAuth(auth, "deals:view_all")
   const customDateKey = period === "custom" ? `${customStartDate}:${customEndDate}` : ""
-  const cacheKey = `dashboard:stats:v7:${workspaceId}:${pipelineIdFilter || "all"}:${branchIdFilter || "all"}:${period}:${customDateKey}:${tzOffsetMinutes}:${canViewAllDeals ? "all" : auth.user.id}`
+  const cacheKey = `dashboard:stats:v8:${workspaceId}:${pipelineIdFilter || "all"}:${branchIdFilter || "all"}:${period}:${customDateKey}:${tzOffsetMinutes}:${canViewAllDeals ? "all" : auth.user.id}`
 
   const filters: DashboardFilters = {
     workspaceId,

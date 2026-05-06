@@ -25,6 +25,7 @@ import {
 } from "./constants"
 import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
 import { fetchTargetStats } from "./target-stats"
+import { fetchEmployeePresenceHeatmap } from "./presence-heatmap"
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 const DASHBOARD_STATS_NOTICE_MS = 1000
@@ -910,7 +911,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
   const totalOpenCountTrend = calcTrend(dealAggregates.openCount, prevPeriodStats.prevOpenCount)
 
   const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
-  const [forecast, targetStats] = await Promise.all([
+  const [forecast, targetStats, employeePresenceHeatmap] = await Promise.all([
     fillForecastValues(
       generateForecast(filters.period, startOfToday, end),
       filters,
@@ -926,6 +927,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
       wonValueCents,
       baseWhere
     ),
+    fetchEmployeePresenceHeatmap(filters, now),
   ])
   const afterForecastAndTargetAt = Date.now()
 
@@ -955,6 +957,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     winRate,
     avgDealDurationDays,
     targetStats,
+    employeePresenceHeatmap,
     topDeals,
     recentActivities,
   }

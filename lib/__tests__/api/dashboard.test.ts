@@ -111,6 +111,7 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     winRate: 0,
     avgDealDurationDays: 0,
     targetStats: null,
+    employeePresenceHeatmap: { year: new Date().getFullYear(), employees: [] },
     topDeals: [],
     recentActivities: [],
   })),

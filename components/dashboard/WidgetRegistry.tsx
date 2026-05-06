@@ -4,6 +4,7 @@ import React from 'react'
 import { DashboardStatsRow } from './DashboardStatsRow'
 import {
   ConversionFunnelWidget,
+  EmployeePresenceHeatmapWidget,
   PipelineDistributionWidget,
   LeadSourcesWidget,
   SalesActivityWidget,
@@ -152,6 +153,10 @@ export function renderWidget(
         />
       )
     }
+    case 'employee_presence_heatmap':
+      return (
+        <EmployeePresenceHeatmapWidget data={stats?.employeePresenceHeatmap ?? null} />
+      )
     case 'pipeline_distribution':
       return (
         <PipelineDistributionWidget
@@ -211,7 +216,8 @@ export function renderWidget(
 // Widget layout configurations
 export const WIDGET_SPANS: Record<string, string> = {
   row1_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
-  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-4',
+  conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-6',
+  employee_presence_heatmap: 'col-span-2 md:col-span-1 lg:col-span-6',
   pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-4',
   lead_sources: 'col-span-2 md:col-span-1 lg:col-span-4',
   top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',

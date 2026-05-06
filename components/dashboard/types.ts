@@ -80,6 +80,25 @@ export interface TargetStats {
   }[]
 }
 
+export interface EmployeePresenceHeatmapDay {
+  date: string
+  count: number
+  level: number
+}
+
+export interface EmployeePresenceHeatmapEmployee {
+  userId: string
+  name: string
+  status: 'ONLINE' | 'AWAY' | 'OFFLINE'
+  totalMinutes: number
+  activities: EmployeePresenceHeatmapDay[]
+}
+
+export interface EmployeePresenceHeatmapStats {
+  year: number
+  employees: EmployeePresenceHeatmapEmployee[]
+}
+
 export interface TopDeal {
   id: string
   name: string
@@ -119,6 +138,7 @@ export interface DashboardStatsResponse {
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
+  employeePresenceHeatmap: EmployeePresenceHeatmapStats
   topDeals: TopDeal[]
   recentActivities: RecentActivity[]
 }
@@ -134,6 +154,7 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
   { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
+  { id: 'employee_presence_heatmap', label: 'Hodim ish vaqti', visible: true },
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
@@ -155,6 +176,7 @@ export const PERIOD_LABEL_MAP: Record<string, string> = {
 export const WIDGET_SPANS: Record<string, string> = {
   row1_stats: 'col-span-2 md:col-span-2 lg:col-span-12',
   conversion_funnel: 'col-span-2 md:col-span-1 lg:col-span-6',
+  employee_presence_heatmap: 'col-span-2 md:col-span-1 lg:col-span-6',
   pipeline_distribution: 'col-span-2 md:col-span-1 lg:col-span-6',
   lead_sources: 'col-span-2 md:col-span-1 lg:col-span-3',
   top_deals: 'col-span-2 md:col-span-1 lg:col-span-4',

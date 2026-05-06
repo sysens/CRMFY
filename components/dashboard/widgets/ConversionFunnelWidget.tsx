@@ -1,17 +1,13 @@
 'use client'
 
-import React from 'react'
-import dynamic from 'next/dynamic'
-import { Loader2 } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
+import * as React from 'react'
+import { Bar, BarChart, Cell, XAxis } from 'recharts'
+import { type ChartConfig, ChartContainer } from '@/components/evilcharts/ui/chart'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
-const FunnelChart = dynamic(
-  () => import('@/components/DashboardCharts').then(m => m.FunnelChart),
-  {
-    ssr: false,
-    loading: () => <div className="h-[200px] flex items-center justify-center"><Loader2 className="animate-spin text-muted-foreground" /></div>
-  }
-)
+const SQUARE_SIZE = 10
+const GAP = 2
+const CELL_SIZE = SQUARE_SIZE + GAP
 
 interface FunnelData {
   stageId?: string
@@ -22,25 +18,215 @@ interface FunnelData {
   dropOffRate?: number
 }
 
+interface FunnelChartPoint {
+  count: number
+  label: string
+  stageId?: string
+  stageName: string
+}
+
 interface ConversionFunnelWidgetProps {
   data: FunnelData[]
   onClickStage?: (stageId: string) => void
 }
 
-export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelWidgetProps) {
+interface GridBarProps {
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  fill?: string
+}
+
+const chartConfig = {
+  count: {
+    label: 'Bitimlar',
+    colors: {
+      light: ['#18181b'],
+      dark: ['#fafafa'],
+    },
+  },
+} satisfies ChartConfig
+
+function GridBarBackground(props: GridBarProps) {
+  const { fill, x, y, width, height } = props
+  const xPos = Number(x ?? 0)
+  const yPos = Number(y ?? 0)
+  const realWidth = Number(width ?? 0)
+  const realHeight = Number(height ?? 0)
+
+  if (realHeight <= 0) {
+    return null
+  }
+
+  const numSquares = Math.floor(realHeight / CELL_SIZE)
+  const squareSize = Math.min(SQUARE_SIZE, Math.max(2, realWidth - 2))
+  const squareX = xPos + Math.floor((realWidth - squareSize) / 2)
+  const bottomY = yPos + realHeight
+
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200 min-h-[280px] sm:min-h-[320px]">
-      <CardContent className="p-3 sm:p-5 flex flex-col h-full">
-        <h3 className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 sm:mb-4">
-          Konversiya voronkasi
-        </h3>
-        <div className="flex-1 min-h-0">
-          <FunnelChart
-            data={data}
-            onClickStage={onClickStage}
+    <>
+      {Array.from({ length: numSquares }, (_, i) => {
+        const squareY = bottomY - (i + 1) * CELL_SIZE + GAP
+        return (
+          <rect
+            className="opacity-10"
+            fill={fill}
+            height={squareSize}
+            key={i}
+            width={squareSize}
+            x={squareX}
+            y={squareY}
           />
+        )
+      })}
+    </>
+  )
+}
+
+function GridBarShape(props: GridBarProps) {
+  const { fill, x, y, width, height } = props
+  const xPos = Number(x ?? 0)
+  const yPos = Number(y ?? 0)
+  const realWidth = Number(width ?? 0)
+  const realHeight = Number(height ?? 0)
+
+  if (realHeight <= 0) {
+    return null
+  }
+
+  const numSquares = Math.max(1, Math.floor(realHeight / CELL_SIZE))
+  const squareSize = Math.min(SQUARE_SIZE, Math.max(2, realWidth - 2))
+  const squareX = xPos + Math.floor((realWidth - squareSize) / 2)
+  const bottomY = yPos + realHeight
+
+  return (
+    <>
+      {Array.from({ length: numSquares }, (_, i) => {
+        const squareY = bottomY - (i + 1) * CELL_SIZE + GAP
+        return (
+          <rect
+            fill={fill}
+            height={squareSize}
+            key={i}
+            width={squareSize}
+            x={squareX}
+            y={squareY}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelWidgetProps) {
+  const chartData = React.useMemo(() => buildChartData(data), [data])
+  const total = React.useMemo(() => chartData.reduce((sum, item) => sum + item.count, 0), [chartData])
+  const peak = React.useMemo(() => {
+    return chartData.reduce(
+      (max, item) => (item.count > max.count ? item : max),
+      chartData[0] ?? { count: 0, label: '-', stageName: '-' }
+    )
+  }, [chartData])
+
+  return (
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+      <CardContent className="flex h-[calc(100%-49px)] flex-col p-4">
+        <div className="flex flex-row justify-between gap-4">
+          <div className="flex min-w-0 flex-row">
+            <div className="flex flex-col gap-2">
+              <span className="text-xs text-muted-foreground">{'[Σ] Jami'}</span>
+              <span className="text-3xl font-semibold tracking-tighter text-foreground">
+                {total.toLocaleString('en-US')}
+              </span>
+            </div>
+            <hr className="mx-4 h-full border-l border-dashed border-border/70" />
+            <div className="flex min-w-0 flex-col gap-2">
+              <span className="text-xs text-muted-foreground">{'[↑] Peak'}</span>
+              <span className="truncate text-3xl font-semibold tracking-tighter text-foreground">
+                {peak.label}
+              </span>
+            </div>
+          </div>
+          <div className="hidden flex-col justify-end gap-1 text-right sm:flex">
+            <span className="text-[10px] text-muted-foreground">
+              {'// CELL: '}
+              <span className="text-foreground">10x10px</span>
+            </span>
+            <span className="text-[10px] text-muted-foreground">
+              {'// TYPE: '}
+              <span className="text-foreground">GRID</span>
+            </span>
+          </div>
         </div>
+
+        <hr className="my-4 border-t border-dashed border-border/70" />
+
+        {chartData.length > 0 ? (
+          <ChartContainer config={chartConfig} className="aspect-auto min-h-0 flex-1">
+            <BarChart
+              accessibilityLayer
+              data={chartData}
+              margin={{ bottom: 0, left: 0, right: 0, top: 4 }}
+            >
+              <XAxis
+                axisLine={false}
+                dataKey="label"
+                tickLine={false}
+                tickMargin={10}
+              />
+              <Bar
+                activeBar={GridBarShape}
+                background={GridBarBackground}
+                dataKey="count"
+                fill="var(--color-count-0)"
+                shape={GridBarShape}
+              >
+                {chartData.map((stage) => (
+                  <Cell
+                    className={stage.stageId ? 'cursor-pointer' : undefined}
+                    key={`${stage.stageId ?? stage.stageName}-${stage.label}`}
+                    onClick={() => {
+                      if (stage.stageId) {
+                        onClickStage?.(stage.stageId)
+                      }
+                    }}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ChartContainer>
+        ) : (
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-black/30 text-sm text-muted-foreground">
+            Voronka bosqichlari topilmadi.
+          </div>
+        )}
       </CardContent>
     </Card>
   )
+}
+
+function buildChartData(data: FunnelData[]): FunnelChartPoint[] {
+  return data
+    .filter((stage) => stage.count > 0 || stage.stageName.trim().length > 0)
+    .map((stage, index) => ({
+      count: stage.count,
+      label: compactStageName(stage.stageName, index),
+      stageId: stage.stageId,
+      stageName: stage.stageName,
+    }))
+}
+
+function compactStageName(stageName: string, index: number): string {
+  const trimmed = stageName.trim()
+  if (!trimmed) {
+    return `S${index + 1}`
+  }
+
+  const words = trimmed.split(/\s+/)
+  if (words.length === 1) {
+    return words[0].slice(0, 8)
+  }
+
+  return words.map((word) => word[0]).join('').slice(0, 6).toUpperCase()
 }

@@ -9,6 +9,8 @@ type StoredWidgetConfig = DashboardWidgetConfig | { i: string; visible?: boolean
 
 const SALES_ACTIVITY_ID = 'sales_activity'
 const TARGET_WIDGET_ID = 'target_vs_actual'
+const CONVERSION_WIDGET_ID = 'conversion_funnel'
+const PRESENCE_HEATMAP_WIDGET_ID = 'employee_presence_heatmap'
 
 function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetConfig | null {
   const id = "id" in item ? item.id : item.i
@@ -28,37 +30,52 @@ function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetC
   }
 }
 
-function pinSalesActivityAfterTarget(config: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
-  const targetIndex = config.findIndex((item) => item.id === TARGET_WIDGET_ID)
-  const salesActivityIndex = config.findIndex((item) => item.id === SALES_ACTIVITY_ID)
+function pinWidgetAfter(
+  config: DashboardWidgetConfig[],
+  widgetId: string,
+  anchorId: string
+): DashboardWidgetConfig[] {
+  const anchorIndex = config.findIndex((item) => item.id === anchorId)
+  const widgetIndex = config.findIndex((item) => item.id === widgetId)
 
-  if (targetIndex < 0 || salesActivityIndex < 0 || salesActivityIndex === targetIndex + 1) {
+  if (anchorIndex < 0 || widgetIndex < 0 || widgetIndex === anchorIndex + 1) {
     return config
   }
 
   const nextConfig = [...config]
-  const [salesActivity] = nextConfig.splice(salesActivityIndex, 1)
-  const nextTargetIndex = nextConfig.findIndex((item) => item.id === TARGET_WIDGET_ID)
-  nextConfig.splice(nextTargetIndex + 1, 0, salesActivity)
+  const [widget] = nextConfig.splice(widgetIndex, 1)
+  if (!widget) {
+    return config
+  }
+  const nextAnchorIndex = nextConfig.findIndex((item) => item.id === anchorId)
+  nextConfig.splice(nextAnchorIndex + 1, 0, widget)
 
   return nextConfig
 }
 
+function pinDashboardPairs(config: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
+  return pinWidgetAfter(
+    pinWidgetAfter(config, SALES_ACTIVITY_ID, TARGET_WIDGET_ID),
+    PRESENCE_HEATMAP_WIDGET_ID,
+    CONVERSION_WIDGET_ID
+  )
+}
+
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
 function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfig[] {
-  if (!apiLayout || apiLayout.length === 0) return pinSalesActivityAfterTarget(DEFAULT_CONFIG)
+  if (!apiLayout || apiLayout.length === 0) return pinDashboardPairs(DEFAULT_CONFIG)
 
   const normalizedLayout = apiLayout
     .map(normalizeStoredWidgetConfig)
     .filter((item): item is DashboardWidgetConfig => item !== null)
 
-  if (normalizedLayout.length === 0) return pinSalesActivityAfterTarget(DEFAULT_CONFIG)
+  if (normalizedLayout.length === 0) return pinDashboardPairs(DEFAULT_CONFIG)
 
   const byId = new Map(normalizedLayout.map((item) => [item.id, item]))
   const merged = normalizedLayout
 
   const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !byId.has(defaultItem.id))
-  return pinSalesActivityAfterTarget([...merged, ...missingDefaults])
+  return pinDashboardPairs([...merged, ...missingDefaults])
 }
 
 export function useDashboardConfig() {

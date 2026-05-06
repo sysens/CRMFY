@@ -160,6 +160,7 @@ export async function invalidateWorkspaceCache(workspaceId: string): Promise<voi
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v8:${workspaceId}:*`),
     invalidateByPattern(`pipelines:${workspaceId}:*`),
     invalidateCache(`workspace:${workspaceId}`),
   ])
@@ -177,6 +178,7 @@ export async function invalidateDealCache(dealId: string, workspaceId: string): 
     invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
     invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
+    invalidateByPattern(`swr:dashboard:stats:v8:${workspaceId}:*`),
   ])
 }
 
