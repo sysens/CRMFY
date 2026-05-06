@@ -201,7 +201,12 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
   for (let i = 6; i >= 0; i--) {
     const d = new Date(forecastBase)
     d.setDate(d.getDate() - i)
-    forecast.push({ name: d.toLocaleDateString("en-US", { weekday: "short" }), value: 0 })
+    forecast.push({
+      date: d.toISOString().slice(0, 10),
+      name: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      value: 0,
+      won: 0,
+    })
   }
 
   // Fill forecast with "created deals per day" for the last 7 local-days window.
@@ -228,25 +233,46 @@ export async function fetchTrendStats(filters: DashboardFilters): Promise<TrendS
     const windowStart = startOfLocalDay(new Date(forecastBase.getTime() - 6 * 24 * 60 * 60 * 1000))
     const windowEnd = new Date(windowStart.getTime() + 7 * 24 * 60 * 60 * 1000 - 1)
 
-    const deals = await prisma.deal.findMany({
-      where: {
-        ...baseWhere,
-        createdAt: { gte: windowStart, lte: windowEnd },
-      },
-      select: { createdAt: true },
-    })
+    const [createdDeals, wonDeals] = await Promise.all([
+      prisma.deal.findMany({
+        where: {
+          ...baseWhere,
+          createdAt: { gte: windowStart, lte: windowEnd },
+        },
+        select: { createdAt: true },
+      }),
+      prisma.deal.findMany({
+        where: {
+          ...baseWhere,
+          status: "won",
+          closedAt: { gte: windowStart, lte: windowEnd },
+        },
+        select: { closedAt: true },
+      }),
+    ])
 
     const countsByDay = new Map<string, number>()
-    for (const deal of deals) {
+    for (const deal of createdDeals) {
       const key = localDayKey(deal.createdAt)
       countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
+    }
+
+    const wonCountsByDay = new Map<string, number>()
+    for (const deal of wonDeals) {
+      if (!deal.closedAt) continue
+      const key = localDayKey(deal.closedAt)
+      wonCountsByDay.set(key, (wonCountsByDay.get(key) || 0) + 1)
     }
 
     // Map counts into forecast points in the same order we generated them
     for (let i = 0; i < forecast.length; i++) {
       const dayStart = new Date(windowStart.getTime() + i * 24 * 60 * 60 * 1000)
       const key = localDayKey(dayStart)
-      forecast[i] = { ...forecast[i], value: countsByDay.get(key) || 0 }
+      forecast[i] = {
+        ...forecast[i],
+        value: countsByDay.get(key) || 0,
+        won: wonCountsByDay.get(key) || 0,
+      }
     }
   } catch {
     // If anything fails, keep the default zeros (chart will show empty)

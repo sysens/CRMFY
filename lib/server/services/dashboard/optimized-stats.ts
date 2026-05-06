@@ -738,7 +738,13 @@ function generateForecast(period: string, startOfToday: Date, end: Date): Foreca
   for (let i = DEFAULT_FORECAST_DAYS - 1; i >= 0; i--) {
     const d = new Date(forecastBase)
     d.setDate(d.getDate() - i)
-    forecast.push({ name: d.toLocaleDateString("en-US", { weekday: "short" }), value: 0 })
+    const date = d.toISOString().slice(0, 10)
+    forecast.push({
+      date,
+      name: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      value: 0,
+      won: 0,
+    })
   }
   
   return forecast
@@ -771,25 +777,49 @@ async function fillForecastValues(
   const windowStart = startOfLocalDay(new Date(forecastBase.getTime() - (DEFAULT_FORECAST_DAYS - 1) * MS_PER_DAY))
   const windowEnd = new Date(windowStart.getTime() + DEFAULT_FORECAST_DAYS * MS_PER_DAY - 1)
 
-  const deals = await prisma.deal.findMany({
-    where: {
-      ...baseWhere,
-      createdAt: { gte: windowStart, lte: windowEnd },
-    },
-    select: { createdAt: true },
-  })
+  const [createdDeals, wonDeals] = await Promise.all([
+    prisma.deal.findMany({
+      where: {
+        ...baseWhere,
+        createdAt: { gte: windowStart, lte: windowEnd },
+      },
+      select: { createdAt: true },
+    }),
+    prisma.deal.findMany({
+      where: {
+        ...baseWhere,
+        status: "won",
+        closedAt: { gte: windowStart, lte: windowEnd },
+      },
+      select: { closedAt: true },
+    }),
+  ])
 
   const countsByDay = new Map<string, number>()
-  for (const deal of deals) {
+  for (const deal of createdDeals) {
     const key = localDayKey(deal.createdAt)
     countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
+  }
+
+  const wonCountsByDay = new Map<string, number>()
+  for (const deal of wonDeals) {
+    if (!deal.closedAt) {
+      continue
+    }
+
+    const key = localDayKey(deal.closedAt)
+    wonCountsByDay.set(key, (wonCountsByDay.get(key) || 0) + 1)
   }
 
   const result: ForecastPoint[] = [...forecast]
   for (let i = 0; i < result.length; i++) {
     const dayStart = new Date(windowStart.getTime() + i * MS_PER_DAY)
     const key = localDayKey(dayStart)
-    result[i] = { ...result[i], value: countsByDay.get(key) || 0 }
+    result[i] = {
+      ...result[i],
+      value: countsByDay.get(key) || 0,
+      won: wonCountsByDay.get(key) || 0,
+    }
   }
 
   return result

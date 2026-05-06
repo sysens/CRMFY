@@ -7,6 +7,9 @@ import { ApiError, api } from '@/lib/client/api'
 
 type StoredWidgetConfig = DashboardWidgetConfig | { i: string; visible?: boolean }
 
+const SALES_ACTIVITY_ID = 'sales_activity'
+const TARGET_WIDGET_ID = 'target_vs_actual'
+
 function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetConfig | null {
   const id = "id" in item ? item.id : item.i
   if (!id) {
@@ -25,21 +28,37 @@ function normalizeStoredWidgetConfig(item: StoredWidgetConfig): DashboardWidgetC
   }
 }
 
+function pinSalesActivityAfterTarget(config: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
+  const targetIndex = config.findIndex((item) => item.id === TARGET_WIDGET_ID)
+  const salesActivityIndex = config.findIndex((item) => item.id === SALES_ACTIVITY_ID)
+
+  if (targetIndex < 0 || salesActivityIndex < 0 || salesActivityIndex === targetIndex + 1) {
+    return config
+  }
+
+  const nextConfig = [...config]
+  const [salesActivity] = nextConfig.splice(salesActivityIndex, 1)
+  const nextTargetIndex = nextConfig.findIndex((item) => item.id === TARGET_WIDGET_ID)
+  nextConfig.splice(nextTargetIndex + 1, 0, salesActivity)
+
+  return nextConfig
+}
+
 /** API dan kelgan layoutni DEFAULT_CONFIG bilan birlashtiradi — saqlangan ro'yxatda bo'lmagan vidjetlar yo'qolmasligi uchun */
 function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfig[] {
-  if (!apiLayout || apiLayout.length === 0) return DEFAULT_CONFIG
+  if (!apiLayout || apiLayout.length === 0) return pinSalesActivityAfterTarget(DEFAULT_CONFIG)
 
   const normalizedLayout = apiLayout
     .map(normalizeStoredWidgetConfig)
     .filter((item): item is DashboardWidgetConfig => item !== null)
 
-  if (normalizedLayout.length === 0) return DEFAULT_CONFIG
+  if (normalizedLayout.length === 0) return pinSalesActivityAfterTarget(DEFAULT_CONFIG)
 
   const byId = new Map(normalizedLayout.map((item) => [item.id, item]))
   const merged = normalizedLayout
 
   const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !byId.has(defaultItem.id))
-  return [...merged, ...missingDefaults]
+  return pinSalesActivityAfterTarget([...merged, ...missingDefaults])
 }
 
 export function useDashboardConfig() {

@@ -37,8 +37,10 @@ export interface SourceStats {
 }
 
 export interface ForecastPoint {
+  date: string
   name: string
   value: number
+  won: number
 }
 
 export interface BranchStats {

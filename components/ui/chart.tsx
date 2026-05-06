@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
+import { Legend as RechartsLegend, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
 
 import { cn } from '@/lib/utils'
 
@@ -62,6 +62,7 @@ function ChartContainer({ id, className, children, config, style, ...props }: Ch
 }
 
 const ChartTooltip = RechartsTooltip
+const ChartLegend = RechartsLegend
 
 type ChartPayloadItem = {
   dataKey?: string | number
@@ -76,6 +77,7 @@ type ChartTooltipContentProps = {
   active?: boolean
   className?: string
   hideLabel?: boolean
+  indicator?: 'dot' | 'line' | 'dashed'
   label?: string | number
   labelFormatter?: (label: string | number) => React.ReactNode
   nameKey?: string
@@ -96,6 +98,7 @@ function ChartTooltipContent({
   active,
   className,
   hideLabel = false,
+  indicator = 'dot',
   label,
   labelFormatter,
   nameKey,
@@ -130,7 +133,15 @@ function ChartTooltipContent({
 
           return (
             <div key={`${key}-${value}`} className="flex min-w-0 items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+              <span
+                className={cn(
+                  'shrink-0',
+                  indicator === 'dot' && 'h-2.5 w-2.5 rounded-full',
+                  indicator === 'line' && 'h-0.5 w-3 rounded-full',
+                  indicator === 'dashed' && 'h-0.5 w-3 rounded-full border-t border-dashed bg-transparent'
+                )}
+                style={{ backgroundColor: indicator === 'dashed' ? undefined : color, borderColor: color }}
+              />
               <span className="min-w-0 flex-1 truncate text-muted-foreground">{labelText}</span>
               <span className="font-mono font-medium text-foreground">
                 {valueFormatter ? valueFormatter(value, key) : value}
@@ -143,4 +154,41 @@ function ChartTooltipContent({
   )
 }
 
-export { ChartContainer, ChartTooltip, ChartTooltipContent }
+type ChartLegendPayloadItem = {
+  color?: string
+  dataKey?: string | number
+  value?: string | number
+}
+
+type ChartLegendContentProps = {
+  className?: string
+  payload?: ChartLegendPayloadItem[]
+}
+
+function ChartLegendContent({ className, payload }: ChartLegendContentProps) {
+  const { config } = useChart()
+
+  if (!payload?.length) {
+    return null
+  }
+
+  return (
+    <div className={cn('flex items-center justify-center gap-3 text-[10px] font-semibold text-muted-foreground', className)}>
+      {payload.map((item) => {
+        const key = item.dataKey === undefined ? String(item.value ?? '') : String(item.dataKey)
+        const configItem = config[key]
+        const labelText = configItem?.label ?? item.value ?? key
+        const color = configItem?.color ?? item.color ?? 'currentColor'
+
+        return (
+          <div key={key} className="flex min-w-0 items-center gap-1.5">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+            <span className="truncate">{labelText}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+export { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent }
