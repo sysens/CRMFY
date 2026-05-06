@@ -8,6 +8,7 @@ import { IntegrationStatusAlerts } from '@/components/IntegrationStatusAlerts'
 import { RealtimeProvider } from '@/components/realtime-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ConfirmProvider } from '@/components/ui/confirm-dialog'
+import { AuthenticatedShapeGridBackground } from '@/components/layout/AuthenticatedShapeGridBackground'
 
 interface AuthUser {
   id: string
@@ -128,7 +129,8 @@ return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
           <IntegrationStatusAlerts />
-          <div className="h-screen overflow-hidden bg-background text-foreground font-sans">
+          <div className="relative isolate h-screen overflow-hidden bg-background text-foreground font-sans">
+            <AuthenticatedShapeGridBackground />
             <Sidebar 
               isOpen={sidebarOpen} 
               setIsOpen={setSidebarOpen} 
@@ -136,7 +138,7 @@ return (
               onNavigate={handleNavigate}
             />
             
-            <div className="flex h-full flex-col lg:ml-16">
+            <div className="relative z-10 flex h-full flex-col lg:ml-16">
               <Header 
                 onMenuClick={() => setSidebarOpen(true)} 
                 title={getPageTitle(currentView)}

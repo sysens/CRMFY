@@ -114,7 +114,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
           </div>
         </div>
 
-        <div className="flex h-4 items-end gap-[3px]">
+        <div className="flex h-4 items-end gap-0.75 mb-1">
           {Array.from({ length: SEGMENT_COUNT }, (_, index) => {
             const isActive = index < activeSegments
 
