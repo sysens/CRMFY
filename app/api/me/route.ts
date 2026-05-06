@@ -7,9 +7,21 @@ import { updateSessionUser } from "@/lib/server/auth/redis-session"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { readUserDashboardConfig, toUserDashboardConfigJson } from "@/lib/server/user-dashboard-config"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
+
+const dashboardLayoutItemSchema = z.object({
+  id: z.string().min(1).max(100),
+  label: z.string().max(100),
+  visible: z.boolean(),
+})
+
+const userDashboardConfigPatchSchema = z.object({
+  backgroundImageUrl: z.string().url().max(500).nullable().optional(),
+  layout: z.array(dashboardLayoutItemSchema).max(50).optional(),
+})
 
 const updateMeSchema = z.object({
   name: z.string().max(100).optional(),
@@ -17,7 +29,7 @@ const updateMeSchema = z.object({
   password: z.string().min(8).max(128).optional(),
   avatarUrl: z.string().url().max(500).optional().nullable(),
   kanbanSettings: z.record(z.unknown()).optional(),
-  dashboardConfig: z.record(z.unknown()).optional(),
+  dashboardConfig: userDashboardConfigPatchSchema.optional(),
 })
 
 export async function GET(req: NextRequest) {
@@ -28,7 +40,19 @@ export async function GET(req: NextRequest) {
     return res
   }
 
-  return jsonSuccess(sanitizeAuth(auth))
+  const user = await prisma.user.findUnique({
+    where: { id: auth.user.id },
+    select: { dashboardConfig: true },
+  })
+  const sanitized = sanitizeAuth(auth)
+
+  return jsonSuccess({
+    ...sanitized,
+    user: {
+      ...sanitized.user,
+      dashboardConfig: readUserDashboardConfig(user?.dashboardConfig),
+    },
+  })
 }
 
 export async function PATCH(req: NextRequest) {
@@ -55,7 +79,6 @@ export async function PATCH(req: NextRequest) {
     if (name !== undefined) data.name = name
     if (avatarUrl !== undefined) data.avatarUrl = avatarUrl
     if (kanbanSettings !== undefined) data.kanbanSettings = kanbanSettings
-    if (dashboardConfig !== undefined) data.dashboardConfig = dashboardConfig
     if (password) {
       data.passwordHash = await hashPassword(password)
     }
@@ -113,6 +136,18 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updatedUser = await prisma.$transaction(async (tx: TransactionClient) => {
+      if (dashboardConfig !== undefined) {
+        const currentUser = await tx.user.findUnique({
+          where: { id: auth.user.id },
+          select: { dashboardConfig: true },
+        })
+        const currentConfig = readUserDashboardConfig(currentUser?.dashboardConfig)
+        data.dashboardConfig = toUserDashboardConfigJson({
+          ...currentConfig,
+          ...dashboardConfig,
+        })
+      }
+
       const user = await tx.user.update({
         where: { id: auth.user.id },
         data,
@@ -146,6 +181,7 @@ export async function PATCH(req: NextRequest) {
         name: updatedUser.name,
         avatarUrl: updatedUser.avatarUrl,
         isAdmin: updatedUser.isAdmin,
+        dashboardConfig: readUserDashboardConfig(updatedUser.dashboardConfig),
       },
       emailVerificationSent
     })

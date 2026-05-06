@@ -217,6 +217,6 @@ export const WIDGET_SPANS: Record<string, string> = {
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
-  target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
+  target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-4',
   automation_health: 'col-span-2 md:col-span-2 lg:col-span-3',
 }

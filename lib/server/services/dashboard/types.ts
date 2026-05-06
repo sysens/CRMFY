@@ -82,6 +82,16 @@ export interface TargetStats {
   actualCents: number
   fulfillment: number
   period: string
+  chartData?: { date: string; actual: number; target: number }[]
+  performers?: {
+    userId: string
+    name: string
+    roleLabel: string
+    actualCents: number
+    targetCents: number
+    fulfillment: number
+    sharePercent: number
+  }[]
 }
 
 export interface DashboardStatsResponse {

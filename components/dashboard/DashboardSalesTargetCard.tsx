@@ -1,0 +1,264 @@
+'use client'
+
+import { useState } from 'react'
+import { motion } from 'framer-motion'
+import { CartesianGrid, Line, LineChart, XAxis } from 'recharts'
+import { Target } from 'lucide-react'
+
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
+import { cn } from '@/lib/utils'
+import type { TargetStats } from './types'
+
+type RangeId = 'today' | '7d' | '1m' | '3m' | '6m' | '1y' | 'all'
+
+const RANGE_TABS: { id: RangeId; label: string; points: number }[] = [
+  { id: 'today', label: 'Today', points: 2 },
+  { id: '7d', label: '7D', points: 3 },
+  { id: '1m', label: '1M', points: 4 },
+  { id: '3m', label: '3M', points: 5 },
+  { id: '6m', label: '6M', points: 6 },
+  { id: '1y', label: '1Y', points: 7 },
+  { id: 'all', label: 'All', points: 8 },
+]
+
+const ROW_COLORS = ['#FF7A3F', '#2B7FFF', '#FF3F6C', '#9B5CFF', '#10B981', '#00B8DB']
+
+const chartConfig = {
+  actual: { label: 'Haqiqat', color: '#FF7A3F' },
+  target: { label: 'Reja', color: 'rgba(255,255,255,0.34)' },
+} satisfies ChartConfig
+
+export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null }) {
+  const [activeRange, setActiveRange] = useState<RangeId>('1m')
+  const targetCents = stats?.targetCents ?? 0
+  const actualCents = stats?.actualCents ?? 0
+  const chartPoints = RANGE_TABS.find((tab) => tab.id === activeRange)?.points ?? 4
+  const sourceChartData = stats?.chartData?.length ? stats.chartData : buildChartData(actualCents, targetCents, chartPoints)
+  const chartData = sourceChartData.slice(Math.max(0, sourceChartData.length - chartPoints))
+
+  if (!stats) {
+    return (
+      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/80 bg-[#171717] p-5 text-center font-mono shadow-lg">
+        <div className="space-y-2">
+          <Target className="mx-auto h-8 w-8 text-muted-foreground opacity-25" />
+          <p className="text-sm font-semibold text-foreground">Savdo rejasi o&apos;rnatilmagan</p>
+          <p className="text-xs text-muted-foreground">Ushbu davr uchun reja topilmadi.</p>
+        </div>
+      </section>
+    )
+  }
+
+  const fulfillment = Math.max(0, stats.fulfillment || 0)
+  const remainingCents = Math.max(targetCents - actualCents, 0)
+  const progressWidth = Math.min(100, fulfillment)
+
+  return (
+    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+      <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-foreground">Savdo rejasi</p>
+          <p className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+            Reja / {stats.period}
+          </p>
+        </div>
+        <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          {Math.round(fulfillment)}%
+        </span>
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_120px] gap-3 border-b border-border/70 p-3">
+        <div className="min-w-0">
+          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+            Joriy davrdagi yopilgan savdo
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-end gap-1.5">
+            <p className="max-w-full truncate text-2xl font-black leading-none tracking-tight text-foreground sm:text-3xl">
+              {formatCurrency(actualCents)}
+            </p>
+            <p className="max-w-full truncate pb-0.5 text-xs font-bold text-muted-foreground">/ {formatCurrency(targetCents)}</p>
+          </div>
+          <p className={cn('mt-1.5 truncate text-xs font-semibold', fulfillment >= 100 ? 'text-[#39D98A]' : 'text-[#FF7A3F]')}>
+            {fulfillment >= 100 ? 'Reja bajarildi' : `${formatCurrency(remainingCents)} qoldi`}
+          </p>
+        </div>
+
+        <ChartContainer config={chartConfig} className="h-[76px] w-full">
+          <LineChart accessibilityLayer data={chartData} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
+            <CartesianGrid vertical={false} strokeDasharray="3 8" />
+            <XAxis
+              dataKey="date"
+              tickLine={false}
+              axisLine={false}
+              tickMargin={4}
+              minTickGap={10}
+              tickFormatter={(value: string) => formatChartTick(value)}
+            />
+            <ChartTooltip
+              cursor={false}
+              content={
+                <ChartTooltipContent
+                  labelFormatter={(value) => String(value)}
+                  valueFormatter={(value) => formatCurrency(Number(value) * 100)}
+                />
+              }
+            />
+            <Line dataKey="target" type="monotone" stroke="var(--color-target)" strokeWidth={2} dot={false} />
+            <Line dataKey="actual" type="monotone" stroke="var(--color-actual)" strokeWidth={2.5} dot={false} />
+          </LineChart>
+        </ChartContainer>
+      </div>
+
+      <div className="border-b border-border/70 px-3 py-2.5">
+        <AnimatedTabs activeTab={activeRange} onChange={setActiveRange} />
+      </div>
+
+      <div className="space-y-2 border-b border-border/70 px-3 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <p className="truncate text-xs font-semibold text-muted-foreground">
+            Maqsadga {formatCurrency(remainingCents)} qoldi.
+          </p>
+          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            View all
+          </span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-[#2A2A2A]">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${progressWidth}%` }}
+            transition={{ type: 'spring', bounce: 0.15, duration: 0.8 }}
+            className="h-full rounded-full bg-[#FF7A3F] shadow-[0_0_16px_rgba(255,122,63,0.35)]"
+          />
+        </div>
+        <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          <span>{Math.round(fulfillment)}% done</span>
+          <span>Goal: {formatCurrency(targetCents)}</span>
+        </div>
+      </div>
+
+      <div className="px-3 py-3">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-foreground">Xodimlar</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+              Reja bajarilishi bo'yicha
+            </p>
+          </div>
+          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            View all
+          </span>
+        </div>
+        {stats.performers?.length ? (
+          <div className="overflow-hidden rounded-xl border border-border/70">
+            <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+              <span>Name</span>
+              <span>Plan</span>
+              <span className="text-right">Amount</span>
+            </div>
+            {stats.performers.slice(0, 3).map((performer, index) => (
+              <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2 text-xs text-muted-foreground">
+            Xodimlar bo'yicha savdo topilmadi.
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (tab: RangeId) => void }) {
+  return (
+    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-black/80 p-1">
+      {RANGE_TABS.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          onClick={() => onChange(tab.id)}
+          className={cn(
+            'relative min-w-[44px] rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-muted-foreground outline-sky-400 transition focus-visible:outline-2',
+            activeTab !== tab.id && 'bg-[#202020] hover:text-white/70'
+          )}
+          style={{ WebkitTapHighlightColor: 'transparent' }}
+        >
+          {activeTab === tab.id ? (
+            <motion.span
+              layoutId="dashboard-sales-target-tab"
+              className="absolute inset-0 z-0 rounded-full bg-[#3A241D] ring-1 ring-[#FF7A3F]/30"
+              transition={{ type: 'spring', bounce: 0.2, duration: 0.6 }}
+            />
+          ) : null}
+          <span className={cn('relative z-10', activeTab === tab.id && 'text-[#FF7A3F]')}>{tab.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function PerformerRow({
+  color,
+  performer,
+}: {
+  color: string
+  performer: NonNullable<TargetStats['performers']>[number]
+}) {
+  const fulfillment = Math.min(100, Math.max(0, performer.fulfillment))
+  const initials = performer.name.slice(0, 2).toUpperCase()
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] items-center border-b border-border/70 px-2.5 py-2 last:border-b-0">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="h-6 w-1 rounded-full" style={{ backgroundColor: color }} />
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-black text-black" style={{ backgroundColor: color }}>
+          {initials}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-semibold text-foreground">{performer.name}</p>
+          <p className="truncate text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            {performer.roleLabel}
+          </p>
+        </div>
+      </div>
+      <div className="space-y-1">
+        <p className="text-[11px] font-semibold text-foreground">{Math.round(performer.fulfillment)}%</p>
+        <div className="h-1 overflow-hidden rounded-full bg-muted/50">
+          <span className="block h-full rounded-full" style={{ width: `${fulfillment}%`, backgroundColor: color }} />
+        </div>
+      </div>
+      <div className="text-right">
+        <p className="truncate text-xs font-semibold text-[#39D98A]">{formatCurrency(performer.actualCents)}</p>
+        <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          {Math.round(performer.sharePercent)}% share
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function buildChartData(actualCents: number, targetCents: number, points: number) {
+  const labels = ['Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May']
+  return Array.from({ length: points }, (_, index) => {
+    const ratio = points <= 1 ? 1 : index / (points - 1)
+    const curve = ratio * ratio * (3 - 2 * ratio)
+    return {
+      date: labels[index % labels.length],
+      actual: Math.round((actualCents * curve) / 100),
+      target: Math.round((targetCents * ratio) / 100),
+    }
+  })
+}
+
+function formatChartTick(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date)
+}
+
+function formatCurrency(cents: number): string {
+  return new Intl.NumberFormat('en-US', {
+    currency: 'USD',
+    maximumFractionDigits: 0,
+    style: 'currency',
+  }).format(cents / 100)
+}

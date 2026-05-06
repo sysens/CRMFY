@@ -27,6 +27,9 @@ export interface User {
   avatarUrl: string | null
   isAdmin: boolean
   createdAt: string
+  dashboardConfig?: {
+    backgroundImageUrl?: string | null
+  }
 }
 
 export interface Workspace {

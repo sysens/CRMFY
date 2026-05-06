@@ -66,6 +66,16 @@ export interface TargetStats {
   actualCents: number
   fulfillment: number
   period: string
+  chartData?: { date: string; actual: number; target: number }[]
+  performers?: {
+    userId: string
+    name: string
+    roleLabel: string
+    actualCents: number
+    targetCents: number
+    fulfillment: number
+    sharePercent: number
+  }[]
 }
 
 export interface TopDeal {
@@ -152,6 +162,6 @@ export const WIDGET_SPANS: Record<string, string> = {
   manager_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   branch_performance: 'col-span-2 md:col-span-1 lg:col-span-3',
   recent_activity: 'col-span-2 md:col-span-1 lg:col-span-3',
-  target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-6',
+  target_vs_actual: 'col-span-2 md:col-span-2 lg:col-span-4',
   automation_health: 'col-span-2 md:col-span-2 lg:col-span-12',
 }

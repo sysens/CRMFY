@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { TargetVsActualCard } from '@/components/DashboardWidgets'
+import { DashboardSalesTargetCard } from '@/components/dashboard/DashboardSalesTargetCard'
 import { TargetStats } from '../types'
 
 interface TargetVsActualWidgetProps {
@@ -10,6 +10,6 @@ interface TargetVsActualWidgetProps {
 
 export function TargetVsActualWidget({ stats }: TargetVsActualWidgetProps) {
   return (
-    <TargetVsActualCard stats={stats} />
+    <DashboardSalesTargetCard stats={stats} />
   )
 }

@@ -12,7 +12,6 @@ import {
   PipelineStats,
   StageStats,
   TaskStats,
-  TargetStats,
   ForecastPoint,
 } from "./types"
 import {
@@ -25,6 +24,7 @@ import {
   DEFAULT_FORECAST_DAYS,
 } from "./constants"
 import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
+import { fetchTargetStats } from "./target-stats"
 
 const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
 const DASHBOARD_STATS_NOTICE_MS = 1000
@@ -731,42 +731,6 @@ async function fetchTopDeals(
   }))
 }
 
-async function fetchTargetStats(
-  workspaceId: string,
-  period: string,
-  start: Date,
-  end: Date,
-  now: Date,
-  wonValueCents: number
-): Promise<TargetStats | null> {
-  const target = await prisma.salesTarget.findFirst({
-    where: {
-      workspaceId,
-      ...(period !== "all"
-        ? {
-            OR: [
-              { startDate: { lte: end }, endDate: { gte: start } },
-              { startDate: { lte: now }, endDate: { gte: now } },
-            ],
-          }
-        : {
-            startDate: { lte: now },
-            endDate: { gte: now },
-          }),
-    },
-    orderBy: { createdAt: "desc" },
-  })
-
-  if (!target) return null
-
-  return {
-    targetCents: target.targetCents,
-    actualCents: wonValueCents,
-    fulfillment: target.targetCents > 0 ? (wonValueCents / target.targetCents) * 100 : 0,
-    period: target.period,
-  }
-}
-
 function generateForecast(period: string, startOfToday: Date, end: Date): ForecastPoint[] {
   const forecast: ForecastPoint[] = []
   const forecastBase = period === "all" || period === "thisYear" ? new Date(startOfToday) : new Date(end)
@@ -929,7 +893,8 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
       start,
       end,
       now,
-      wonValueCents
+      wonValueCents,
+      baseWhere
     ),
   ])
   const afterForecastAndTargetAt = Date.now()

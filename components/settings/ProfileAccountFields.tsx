@@ -1,0 +1,66 @@
+'use client'
+
+import { Lock, Mail, User as UserIcon } from 'lucide-react'
+
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+interface ProfileAccountFieldsProps {
+  password: string
+  roleLabel: string
+  setPassword: (value: string) => void
+  setUserEmail: (value: string) => void
+  setUserName: (value: string) => void
+  userEmail: string
+  userName: string
+}
+
+export function ProfileAccountFields({
+  password,
+  roleLabel,
+  setPassword,
+  setUserEmail,
+  setUserName,
+  userEmail,
+  userName,
+}: ProfileAccountFieldsProps) {
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="user-name">To'liq ism</Label>
+          <div className="relative">
+            <UserIcon className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input id="user-name" value={userName} onChange={(event) => setUserName(event.target.value)} placeholder="Ism sharif" className="pl-9" />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="user-email">Email manzili</Label>
+          <div className="relative">
+            <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input id="user-email" type="email" value={userEmail} onChange={(event) => setUserEmail(event.target.value)} placeholder="pochta@manzil.uz" className="pl-9" />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="user-role">Sizning rolingiz</Label>
+          <Input id="user-role" value={roleLabel} disabled className="max-w-md bg-muted" />
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="password">Yangi parol</Label>
+        <div className="relative">
+          <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Joriy parolni qoldirish uchun bo'sh qoldiring"
+            className="max-w-md pl-9"
+          />
+        </div>
+      </div>
+    </>
+  )
+}

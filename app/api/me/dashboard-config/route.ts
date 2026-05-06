@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
+import { readUserDashboardConfig, toUserDashboardConfigJson } from "@/lib/server/user-dashboard-config"
 
 // Widget config for visibility and ordering
 const widgetConfigSchema = z.object({
@@ -20,23 +21,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     select: { dashboardConfig: true }
   })
 
-  const rawLayout = (user?.dashboardConfig as { layout?: Array<{ id?: string; i?: string; visible?: boolean }> } | null)?.layout
-  const normalizedLayout = Array.isArray(rawLayout)
-    ? rawLayout
-        .map((item) => {
-          const id = item.id ?? item.i
-          if (!id) {
-            return null
-          }
-
-          return {
-            id,
-            label: id,
-            visible: item.visible !== false,
-          }
-        })
-        .filter((item): item is { id: string; label: string; visible: boolean } => item !== null)
-    : []
+  const normalizedLayout = readUserDashboardConfig(user?.dashboardConfig).layout ?? []
 
   return NextResponse.json({ layout: normalizedLayout })
 }, { requireCsrf: false })
@@ -52,10 +37,19 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     const { layout } = parsed.data
 
+    const user = await prisma.user.findUnique({
+      where: { id: auth.user.id },
+      select: { dashboardConfig: true },
+    })
+    const currentConfig = readUserDashboardConfig(user?.dashboardConfig)
+
     await prisma.user.update({
       where: { id: auth.user.id },
       data: {
-        dashboardConfig: { layout }
+        dashboardConfig: toUserDashboardConfigJson({
+          ...currentConfig,
+          layout,
+        })
       }
     })
 

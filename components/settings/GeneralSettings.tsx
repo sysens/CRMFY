@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, Save, User as UserIcon, Building2, Lock, Mail } from 'lucide-react'
+import { Loader2, Save, User as UserIcon, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@/lib/client/api'
@@ -9,13 +9,17 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ProfileAccountFields } from '@/components/settings/ProfileAccountFields'
+import { ProfileAvatarSettings } from '@/components/settings/ProfileAvatarSettings'
+import { ProfileBackgroundSettings } from '@/components/settings/ProfileBackgroundSettings'
 
 interface GeneralSettingsProps {
   userRole: string | null
   canEditSettings: boolean
 }
+
+const PROFILE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png'])
 
 const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) => {
   const [workspaceName, setWorkspaceName] = useState('')
@@ -23,7 +27,9 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const [userEmail, setUserEmail] = useState('')
   const [password, setPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [backgroundImageUrl, setBackgroundImageUrl] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [backgroundUploading, setBackgroundUploading] = useState(false)
   
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -58,6 +64,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setUserName(meData.user.name || '')
       setUserEmail(meData.user.email || '')
       setAvatarUrl(meData.user.avatarUrl || '')
+      setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
@@ -65,9 +72,39 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
     }
   }
 
+  const handleBackgroundUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!PROFILE_IMAGE_TYPES.has(file.type)) {
+      toast.error('Faqat JPG yoki PNG rasm yuklash mumkin')
+      e.target.value = ''
+      return
+    }
+
+    setBackgroundUploading(true)
+    setError(null)
+
+    try {
+      const { url } = await api.upload.file(file)
+      setBackgroundImageUrl(url)
+      e.target.value = ''
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+      setError(msg)
+      toast.error(msg)
+    } finally {
+      setBackgroundUploading(false)
+    }
+  }
+
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!PROFILE_IMAGE_TYPES.has(file.type)) {
+      toast.error('Faqat JPG yoki PNG rasm yuklash mumkin')
+      e.target.value = ''
+      return
+    }
 
     setUploading(true)
     setError(null)
@@ -93,10 +130,19 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         email: userEmail.trim(),
         password: password || undefined,
         avatarUrl: avatarUrl.trim() || null,
+        dashboardConfig: {
+          backgroundImageUrl: backgroundImageUrl.trim() || null,
+        },
       }
 
       const profileData = await api.request<{
-        user?: { id: string; email: string; name: string | null; avatarUrl: string | null }
+        user?: {
+          id: string
+          email: string
+          name: string | null
+          avatarUrl: string | null
+          dashboardConfig?: { backgroundImageUrl?: string | null }
+        }
         emailVerificationSent?: boolean
       }>('/api/me', {
         method: 'PATCH',
@@ -114,7 +160,6 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         toast.info('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
       } else {
         toast.success('O\'zgarishlar muvaffaqiyatli saqlandi')
-        window.dispatchEvent(new CustomEvent('crm:profile-updated'))
       }
 
       setPassword('')
@@ -122,7 +167,9 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         setUserName(profileData.user.name ?? '')
         setUserEmail(profileData.user.email ?? '')
         setAvatarUrl(profileData.user.avatarUrl ?? '')
+        setBackgroundImageUrl(profileData.user.dashboardConfig?.backgroundImageUrl ?? '')
       }
+      window.dispatchEvent(new CustomEvent('crm:profile-updated'))
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
       setError(msg)
@@ -171,84 +218,29 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
-            <div className="flex items-center gap-4">
-              <Avatar className="h-20 w-20 border">
-                <AvatarImage src={avatarUrl} />
-                <AvatarFallback className="bg-muted text-muted-foreground text-xl font-medium">
-                  {userName?.charAt(0) || userEmail?.charAt(0)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="space-y-2">
-                <Label htmlFor="avatar-upload">Profil rasmi</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="avatar-upload"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => void handleAvatarUpload(e)}
-                    className="max-w-md h-8 text-xs cursor-pointer"
-                    disabled={uploading}
-                  />
-                  {uploading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-                </div>
-                <p className="text-[10px] text-muted-foreground">JPG, PNG yoki GIF. Maksimal 2MB.</p>
-              </div>
-            </div>
+          <ProfileAvatarSettings
+            avatarUrl={avatarUrl}
+            userEmail={userEmail}
+            userName={userName}
+            uploading={uploading}
+            onUpload={(e) => void handleAvatarUpload(e)}
+          />
+          <ProfileBackgroundSettings
+            backgroundImageUrl={backgroundImageUrl}
+            uploading={backgroundUploading}
+            onRemove={() => setBackgroundImageUrl('')}
+            onUpload={(e) => void handleBackgroundUpload(e)}
+          />
 
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="user-name">To'liq ism</Label>
-              <div className="relative">
-                <UserIcon className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="user-name"
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  placeholder="Ism sharif"
-                  className="pl-9"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="user-email">Email manzili</Label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="user-email"
-                  type="email"
-                  value={userEmail}
-                  onChange={(e) => setUserEmail(e.target.value)}
-                  placeholder="pochta@manzil.uz"
-                  className="pl-9"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="user-role">Sizning rolingiz</Label>
-              <Input
-                id="user-role"
-                value={roleLabel}
-                disabled
-                className="max-w-md bg-muted"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="password">Yangi parol</Label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Joriy parolni qoldirish uchun bo'sh qoldiring"
-                className="pl-9 max-w-md"
-              />
-            </div>
-          </div>
+          <ProfileAccountFields
+            password={password}
+            roleLabel={roleLabel}
+            setPassword={setPassword}
+            setUserEmail={setUserEmail}
+            setUserName={setUserName}
+            userEmail={userEmail}
+            userName={userName}
+          />
         </CardContent>
       </Card>
 
