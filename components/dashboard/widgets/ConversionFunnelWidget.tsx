@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Bar, BarChart, Cell, XAxis } from 'recharts'
 import { type ChartConfig, ChartContainer } from '@/components/evilcharts/ui/chart'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 
 const SQUARE_SIZE = 10
 const GAP = 2
@@ -131,7 +131,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
 
   return (
     <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
-      <CardContent className="flex h-[calc(100%-49px)] flex-col p-4">
+      <CardContent className="flex h-full flex-col p-4">
         <div className="flex flex-row justify-between gap-4">
           <div className="flex min-w-0 flex-row">
             <div className="flex flex-col gap-2">

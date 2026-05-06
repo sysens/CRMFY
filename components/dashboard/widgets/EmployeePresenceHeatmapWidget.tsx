@@ -93,7 +93,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
         ) : null}
       </CardHeader>
 
-      <CardContent className="p-4">
+      <CardContent className="px-4">
         {selectedEmployee ? (
           <ContributionGraph
             blockMargin={3}
