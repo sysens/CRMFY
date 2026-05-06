@@ -40,7 +40,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-foreground">Menejerlar bo'yicha bitimlar</h3>
             <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-              Platform distribution
+              Menejerlar taqsimoti
             </p>
           </div>
           <div className="shrink-0 text-right">

@@ -375,7 +375,7 @@ async function fetchManagerStatsFromGrouped(
     return [
       {
         id: member.user.id,
-        name: member.user.name || "Unknown",
+        name: member.user.name || "Noma'lum",
         dealCount: stats?.count || 0,
         totalValueCents: Number(stats?.valueCents || 0),
       },
@@ -743,7 +743,7 @@ async function fetchErrorStats(
     count: errorCount,
     recentErrors: recentErrors.map((error: DashboardWebhookErrorRow) => ({
       id: error.id,
-      message: error.message || "Unknown error",
+    message: error.message || "Noma'lum xatolik",
       provider: error.provider,
       createdAt: error.createdAt,
     })),
@@ -776,7 +776,7 @@ async function fetchRecentActivities(
     entityId: activity.entityId || "unknown",
     details: activity.payload,
     createdAt: activity.createdAt,
-    user: { name: activity.user?.name || "System" },
+    user: { name: activity.user?.name || "Tizim" },
   }))
 }
 
@@ -795,8 +795,8 @@ async function fetchTopDeals(
     id: deal.id,
     name: deal.title,
     valueCents: deal.valueCents,
-    contactName: deal.contact?.name || "No Contact",
-    stageName: deal.stage?.name || "No Stage",
+    contactName: deal.contact?.name || "Mijoz biriktirilmagan",
+    stageName: deal.stage?.name || "Bosqich yo'q",
   }))
 }
 

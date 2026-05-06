@@ -82,14 +82,14 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
           </span>
           <div className="ml-1 flex items-center gap-1 sm:gap-2">
             <button
-              title="backward"
+              title="Oldingi oy"
               onClick={onPrevMonth}
               className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-[#7c7b7b] dark:hover:bg-white/5 dark:hover:text-white"
             >
               <ChevronLeft size={18} />
             </button>
             <button
-              title="forward"
+              title="Keyingi oy"
               onClick={onNextMonth}
               className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-[#7c7b7b] dark:hover:bg-white/5 dark:hover:text-white"
             >
@@ -99,7 +99,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
         </div>
         {showActions ? (
           <button
-            title="add event"
+            title="Vazifa qo'shish"
             onClick={() => setIsAdding(true)}
             className="flex h-7 w-10 shrink-0 items-center justify-center rounded-full bg-[#fa6a2e] text-white shadow-[0_0_15px_rgba(250,106,46,0.2)] transition-transform hover:scale-105 active:scale-95 sm:h-7 sm:w-11 dark:text-black"
           >
@@ -185,13 +185,13 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                 <input
                   autoFocus
                   type="text"
-                  placeholder="Type to search..."
+                  placeholder="Qidirish..."
                   className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-[#fa6a2e] dark:border-zinc-800 dark:focus:border-[#fa6a2e]"
                 />
               </div>
               <div className="mt-4 flex max-h-32 w-full flex-col gap-2 overflow-y-auto">
                 <p className="text-center text-[10px] text-zinc-400">
-                  Start typing to see results
+                  Natijalarni ko'rish uchun yozishni boshlang
                 </p>
               </div>
             </motion.div>
@@ -242,10 +242,10 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
 
         <div>
           <div className="mb-3 grid grid-cols-7 gap-2 text-[8px] font-semibold tracking-wider text-zinc-500 sm:text-[9px] dark:text-[#d4d4d4]">
-            {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((d) => (
+            {['DUSH', 'SESH', 'CHOR', 'PAY', 'JUM', 'SHAN', 'YAK'].map((d) => (
               <div
                 key={d}
-                className="rounded-full border-zinc-100 bg-zinc-50/80 py-1.5 text-center backdrop-blur-sm dark:border-[#222] dark:bg-[#2A2A2A]/50"
+                className="rounded-full border-zinc-100 bg-zinc-50/70 py-1.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-md dark:border-[#222] dark:bg-[#2A2A2A]/45"
               >
                 {d}
               </div>
@@ -263,10 +263,10 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   whileTap={{ scale: 0.95 }}
                   onClick={() => setSelectedId(uniqueId)}
                   transition={spring}
-                  className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border text-[10px] font-medium backdrop-blur-sm transition-colors sm:h-12 sm:text-[11px] ${
+                  className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border text-[10px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md transition-colors sm:h-12 sm:text-[11px] ${
                     day.isMuted
-                      ? 'border-zinc-100 bg-zinc-50/50 text-zinc-300 dark:border-[#161616] dark:bg-[#0e0e0f]/70 dark:text-[#333]'
-                      : 'border-zinc-100 bg-zinc-50/70 text-zinc-700 hover:border-zinc-300 dark:border-[#222] dark:bg-[#2A2A2A]/55 dark:text-[#d4d4d4] dark:hover:border-[#333]'
+                      ? 'border-zinc-100 bg-zinc-50/35 text-zinc-300 dark:border-[#161616] dark:bg-[#0e0e0f]/55 dark:text-[#444]'
+                      : 'border-zinc-100 bg-zinc-50/60 text-zinc-700 hover:border-zinc-300 dark:border-[#222] dark:bg-[#2A2A2A]/45 dark:text-[#d4d4d4] dark:hover:border-[#333]'
                   }`}
                 >
                   {isActive && (

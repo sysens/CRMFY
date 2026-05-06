@@ -123,10 +123,6 @@ function GridBarShape(props: GridBarProps) {
 
 export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelWidgetProps) {
   const chartData = React.useMemo(() => buildChartData(data), [data])
-  const labelInterval = React.useMemo(
-    () => Math.max(0, Math.ceil(chartData.length / 6) - 1),
-    [chartData.length]
-  )
   const total = React.useMemo(() => chartData.reduce((sum, item) => sum + item.count, 0), [chartData])
   const peak = React.useMemo(() => {
     return chartData.reduce(
@@ -173,17 +169,18 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
             <BarChart
               accessibilityLayer
               data={chartData}
-              margin={{ bottom: 0, left: 0, right: 0, top: 4 }}
+              margin={{ bottom: 22, left: 0, right: 0, top: 4 }}
             >
               <XAxis
+                angle={-55}
                 axisLine={false}
                 dataKey="axisLabel"
-                height={36}
-                interval={labelInterval}
-                minTickGap={18}
-                tick={{ fontSize: 10 }}
+                height={74}
+                interval={0}
+                minTickGap={0}
+                tick={{ fontSize: 10, textAnchor: 'end' }}
                 tickLine={false}
-                tickMargin={8}
+                tickMargin={12}
               />
               <Bar
                 activeBar={GridBarShape}

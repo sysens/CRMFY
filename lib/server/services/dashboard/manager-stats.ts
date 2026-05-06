@@ -79,7 +79,7 @@ export async function fetchManagerStats(filters: DashboardFilters): Promise<Mana
       const stats = dealsByOwner.get(member.userId)
       return {
         id: member.user.id,
-        name: member.user.name || "Unknown",
+        name: member.user.name || "Noma'lum",
         dealCount: stats?._count.id || 0,
         totalValueCents: stats?._sum.valueCents || 0,
       }

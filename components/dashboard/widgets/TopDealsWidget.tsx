@@ -42,7 +42,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
       <CardContent className="flex h-full min-h-0 flex-col p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="truncate text-sm font-semibold text-foreground">Eng yaxshi ochiq bitimlar</h3>
-          <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">View all</span>
+          <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">Ko'rish</span>
         </div>
 
         <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-muted/45 dark:bg-black/35">
@@ -64,10 +64,10 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
         </div>
 
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)_74px_42px_78px] gap-2 border-b border-border/70 pb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-          <span>Name</span>
-          <span className="text-right">Visibility</span>
-          <span className="text-right">Rank</span>
-          <span className="text-right">Amount</span>
+          <span>Nomi</span>
+          <span className="text-right">Ulush</span>
+          <span className="text-right">O'rin</span>
+          <span className="text-right">Summa</span>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">

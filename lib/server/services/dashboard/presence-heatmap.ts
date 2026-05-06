@@ -68,6 +68,14 @@ function formatLocalDayKey(date: Date, tzOffsetMinutes: number): string {
   return `${year}-${month}-${day}`
 }
 
+function formatLocalTime(date: Date, tzOffsetMinutes: number): string {
+  const shifted = new Date(date.getTime() - tzOffsetMinutes * MS_PER_MINUTE)
+  const hours = String(shifted.getUTCHours()).padStart(2, "0")
+  const minutes = String(shifted.getUTCMinutes()).padStart(2, "0")
+
+  return `${hours}:${minutes}`
+}
+
 function getNextLocalDayStart(date: Date, tzOffsetMinutes: number): Date {
   const offsetMs = tzOffsetMinutes * MS_PER_MINUTE
   const shifted = new Date(date.getTime() - offsetMs)
@@ -88,7 +96,7 @@ function buildEmptyYearActivities(
 
   for (let cursor = new Date(yearStart); ; cursor = new Date(cursor.getTime() + MS_PER_DAY)) {
     const date = formatLocalDayKey(cursor, tzOffsetMinutes)
-    activities.set(date, { date, count: 0, level: 0 })
+    activities.set(date, { date, count: 0, level: 0, pauses: [] })
 
     const next = new Date(cursor.getTime() + MS_PER_DAY)
     if (next.getUTCFullYear() > cursor.getUTCFullYear() + 1) {
@@ -119,6 +127,35 @@ function addWorkMinutes(
     if (activity) {
       const minutes = Math.max(0, Math.round((segmentEnd.getTime() - cursor.getTime()) / MS_PER_MINUTE))
       activity.count = Math.min(MAX_WORK_MINUTES_PER_DAY, activity.count + minutes)
+    }
+
+    cursor = segmentEnd
+  }
+}
+
+function addPauseInterval(
+  activities: Map<string, EmployeePresenceHeatmapDay>,
+  from: Date,
+  to: Date,
+  tzOffsetMinutes: number
+): void {
+  let cursor = new Date(from)
+
+  while (cursor < to) {
+    const nextDayStart = getNextLocalDayStart(cursor, tzOffsetMinutes)
+    const segmentEnd = nextDayStart < to ? nextDayStart : to
+    const date = formatLocalDayKey(cursor, tzOffsetMinutes)
+    const activity = activities.get(date)
+
+    if (activity) {
+      const minutes = Math.max(0, Math.round((segmentEnd.getTime() - cursor.getTime()) / MS_PER_MINUTE))
+      if (minutes > 0) {
+        activity.pauses.push({
+          from: formatLocalTime(cursor, tzOffsetMinutes),
+          minutes,
+          to: formatLocalTime(segmentEnd, tzOffsetMinutes),
+        })
+      }
     }
 
     cursor = segmentEnd
@@ -219,6 +256,9 @@ export async function fetchEmployeePresenceHeatmap(
       if (isWorkStatus(currentStatus)) {
         addWorkMinutes(activitiesByDate, cursor, log.timestamp, safeTzOffsetMinutes)
       }
+      if (currentStatus === "AWAY") {
+        addPauseInterval(activitiesByDate, cursor, log.timestamp, safeTzOffsetMinutes)
+      }
 
       currentStatus = resolveStatusFromAction(log.action)
       cursor = log.timestamp
@@ -226,6 +266,9 @@ export async function fetchEmployeePresenceHeatmap(
 
     if (isWorkStatus(currentStatus)) {
       addWorkMinutes(activitiesByDate, cursor, intervalEnd, safeTzOffsetMinutes)
+    }
+    if (currentStatus === "AWAY") {
+      addPauseInterval(activitiesByDate, cursor, intervalEnd, safeTzOffsetMinutes)
     }
 
     const activities = applyLevels(Array.from(activitiesByDate.values()))

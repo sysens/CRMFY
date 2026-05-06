@@ -8,9 +8,13 @@ interface DashboardSalaryCardProps {
 
 function CrmfyMark() {
   return (
-    <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 36 36">
+    <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 262 278">
       <path
-        d="M18 2.5c1.14 0 2.15.73 2.5 1.82l1.79 5.54a5.5 5.5 0 0 0 3.54 3.54l5.55 1.79a2.64 2.64 0 0 1 0 5.02L25.83 22a5.5 5.5 0 0 0-3.54 3.54l-1.79 5.55a2.64 2.64 0 0 1-5.02 0l-1.79-5.55A5.5 5.5 0 0 0 10.15 22L4.6 20.2a2.64 2.64 0 0 1 0-5.02l5.55-1.79a5.5 5.5 0 0 0 3.54-3.54l1.79-5.54A2.63 2.63 0 0 1 18 2.5Z"
+        d="M57.6541 65.6418C58.8281 64.8226 60.4465 65.2097 61.2647 66.3823C64.3285 70.7734 68.3982 73.8437 73.2472 75.6378L73.3016 75.6581L92.6744 82.6771C95.575 83.7281 97.8595 86.0054 98.9135 88.896L105.957 108.209L105.978 108.263C107.777 113.094 111.016 117.262 115.261 120.205C119.507 123.148 124.556 124.727 129.729 124.727C134.902 124.727 139.951 123.148 144.197 120.205C148.443 117.262 151.681 113.094 153.48 108.263L153.521 108.155L160.545 88.8977C161.599 86.0081 163.882 83.7316 166.782 82.6805C176.525 79.148 187.434 82.5762 193.381 91.039L223.505 133.91C223.516 133.925 223.524 133.942 223.534 133.957C228.045 140.476 226.441 149.411 219.921 153.96L117.032 225.751C111.613 229.533 110.798 237.692 115.213 243.976C119.63 250.261 127.604 252.292 133.024 248.51L239.241 174.706C245.791 170.156 254.802 171.748 259.381 178.266C263.973 184.801 262.368 193.81 255.801 198.374L149.632 272.144C132.954 283.78 108.421 277.536 94.8322 258.199C93.5324 256.349 92.381 254.445 91.3741 252.506C91.3172 252.396 91.1589 252.398 91.1049 252.509C91.055 252.612 90.9129 252.623 90.8473 252.53L3.77438 128.615C-2.83414 119.21 -0.539816 106.247 8.89813 99.6622L21.4057 90.9343C21.4336 90.9148 21.472 90.9217 21.4914 90.9496C21.513 90.9807 21.5574 90.985 21.5848 90.9588C21.9663 90.5947 22.3802 90.2545 22.8263 89.9432L57.6541 65.6418Z"
+        className="fill-current"
+      />
+      <path
+        d="M184.781 55.435C184.793 57.0601 184.298 58.6488 183.363 59.9801C182.428 61.3115 181.1 62.3194 179.564 62.8638L160.243 69.8673C152.51 72.6702 146.42 78.741 143.609 86.4472L136.586 105.703C136.021 107.22 135.004 108.528 133.672 109.451C132.34 110.375 130.756 110.87 129.133 110.87C127.51 110.87 125.926 110.375 124.594 109.451C123.262 108.528 122.245 107.22 121.68 105.703L114.657 86.4455C111.846 78.7374 105.754 72.6654 98.0192 69.8629L78.7019 62.8638C77.1805 62.3009 75.8684 61.2874 74.9418 59.9594C74.0152 58.6314 73.5186 57.0526 73.5186 55.435C73.5186 53.8174 74.0152 52.2386 74.9418 50.9106C75.8684 49.5826 77.1805 48.5691 78.7019 48.0062L98.0192 41.0071C105.754 38.2046 111.846 32.1326 114.657 24.4245L121.68 5.16662C122.245 3.65013 123.262 2.34224 124.594 1.41864C125.926 0.49505 127.51 0 129.133 0C130.756 0 132.34 0.49505 133.672 1.41864C135.004 2.34224 136.021 3.65013 136.586 5.16662L143.613 24.4281C146.424 32.1342 152.515 38.2044 160.248 41.0066L179.564 48.0062C181.1 48.5506 182.428 49.5585 183.363 50.8899C184.298 52.2213 184.793 53.8099 184.781 55.435Z"
         className="fill-current"
       />
     </svg>
@@ -32,15 +36,14 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
   return (
     <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-card/70 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65 xl:w-[420px] xl:shrink-0">
       <p className="mb-3 text-sm font-semibold text-foreground">Oylik maosh</p>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="flex min-h-0 flex-1 items-center justify-start">
         <TiltCard
-          className="flex aspect-video w-[320px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-white/90 via-zinc-100/85 to-zinc-200/80 p-5 text-zinc-950 shadow-[0_16px_42px_rgba(15,23,42,0.16),inset_0_0_0_1px_rgba(15,23,42,0.08)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0_16px_42px_rgba(0,0,0,0.35),inset_0_0_0_1px_rgba(255,255,255,0.08)]"
+          className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
           perspective={1200}
-          scale={1.04}
+          scale={1.05}
           tiltLimit={10}
         >
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_22%_20%,rgba(255,122,63,0.22),transparent_30%),radial-gradient(circle_at_82%_15%,rgba(43,127,255,0.18),transparent_28%),linear-gradient(135deg,transparent,rgba(255,255,255,0.24))] dark:bg-[radial-gradient(circle_at_22%_20%,rgba(255,122,63,0.18),transparent_30%),radial-gradient(circle_at_82%_15%,rgba(43,127,255,0.14),transparent_28%)]" />
-          <div className="relative z-20 flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2 text-[#FF3F3F]">
               <CrmfyMark />
               <span className="text-lg font-black tracking-tight">CrmfyBank.</span>
@@ -48,14 +51,14 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
             <VisaLogo />
           </div>
 
-          <div className="relative z-20 flex items-center gap-4">
+          <div className="flex items-center gap-4">
             <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-gradient-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
             <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-[#f3e7b0]">
               5.000.000 so&apos;m
             </p>
           </div>
 
-          <div className="relative z-20 flex items-end justify-between gap-4">
+          <div className="flex items-end justify-between gap-4">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold uppercase text-muted-foreground">
                 {userDisplayName}
@@ -65,7 +68,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
               </p>
             </div>
             <div className="text-right">
-              <p className="text-xs font-semibold text-muted-foreground">Exp.</p>
+              <p className="text-xs font-semibold text-muted-foreground">Muddat</p>
               <p className="font-mono text-sm font-semibold tabular-nums">01/24</p>
             </div>
           </div>

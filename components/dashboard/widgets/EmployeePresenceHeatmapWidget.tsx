@@ -17,10 +17,24 @@ interface EmployeePresenceHeatmapWidgetProps {
   data: EmployeePresenceHeatmapStats | null
 }
 
+interface HeatmapTooltipState {
+  date: string
+  pauses: string[]
+  workMinutes: number
+  x: number
+  y: number
+}
+
+interface TooltipActivity {
+  count: number
+  date: string
+  pauses?: { from: string; minutes: number; to: string }[]
+}
+
 const statusLabel: Record<EmployeePresenceHeatmapEmployee['status'], string> = {
   ONLINE: 'Liniyada',
   AWAY: 'Liniyada emas',
-  OFFLINE: 'Offline',
+  OFFLINE: 'Ishda emas',
 }
 
 const statusClassName: Record<EmployeePresenceHeatmapEmployee['status'], string> = {
@@ -32,6 +46,7 @@ const statusClassName: Record<EmployeePresenceHeatmapEmployee['status'], string>
 export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapWidgetProps) {
   const employees = React.useMemo(() => data?.employees ?? [], [data?.employees])
   const [selectedUserId, setSelectedUserId] = React.useState<string | null>(employees[0]?.userId ?? null)
+  const [tooltip, setTooltip] = React.useState<HeatmapTooltipState | null>(null)
 
   React.useEffect(() => {
     if (employees.length === 0) {
@@ -48,15 +63,41 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
     () => employees.find((employee) => employee.userId === selectedUserId) ?? employees[0] ?? null,
     [employees, selectedUserId]
   )
+  const activityByDate = React.useMemo(() => {
+    const map = new Map<string, EmployeePresenceHeatmapEmployee['activities'][number]>()
+    for (const activity of selectedEmployee?.activities ?? []) {
+      map.set(activity.date, activity)
+    }
+    return map
+  }, [selectedEmployee?.activities])
+
+  const handleBlockHover = React.useCallback(
+    (
+      activity: TooltipActivity,
+      event: React.MouseEvent<SVGRectElement>
+    ) => {
+      const pauses = (activity.pauses ?? []).map(
+        (pause) => `${pause.from}-${pause.to} (${pause.minutes} daq)`
+      )
+      setTooltip({
+        date: activity.date,
+        pauses,
+        workMinutes: activity.count,
+        x: event.clientX,
+        y: event.clientY,
+      })
+    },
+    []
+  )
 
   return (
-    <Card className="h-full min-h-80 overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-[#171717]/65">
+    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-[#171717]/65">
       <CardHeader className="border-b border-border/70 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <CardTitle className="truncate text-sm font-semibold text-foreground">Hodim ish vaqti</CardTitle>
             <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-              Presence / {data?.year ?? new Date().getFullYear()}
+              Ish vaqti / {data?.year ?? new Date().getFullYear()}
             </p>
           </div>
           {selectedEmployee ? (
@@ -116,6 +157,9 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                   activity={activity}
                   className="stroke-zinc-300/80 data-[level='0']:fill-zinc-300 data-[level='1']:fill-emerald-200 data-[level='2']:fill-emerald-400 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/15 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                   dayIndex={dayIndex}
+                  onMouseEnter={(event) => handleBlockHover(activityByDate.get(activity.date) ?? activity, event)}
+                  onMouseLeave={() => setTooltip(null)}
+                  onMouseMove={(event) => handleBlockHover(activityByDate.get(activity.date) ?? activity, event)}
                   weekIndex={weekIndex}
                 />
               )}
@@ -145,6 +189,23 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
           </div>
         )}
       </CardContent>
+      {tooltip ? (
+        <div
+          className="pointer-events-none fixed z-[80] max-w-[260px] rounded-xl border border-border/70 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl"
+          style={{ left: tooltip.x + 12, top: tooltip.y + 12 }}
+        >
+          <p className="font-semibold">{formatTooltipDate(tooltip.date)}</p>
+          <p className="mt-1 text-muted-foreground">
+            Ishlagan: <span className="text-foreground">{formatMinutes(tooltip.workMinutes)}</span>
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Pauzalar:{' '}
+            <span className="text-foreground">
+              {tooltip.pauses.length > 0 ? tooltip.pauses.join(', ') : "yo'q"}
+            </span>
+          </p>
+        </div>
+      ) : null}
     </Card>
   )
 }
@@ -162,4 +223,12 @@ function formatMinutes(minutes: number): string {
   }
 
   return remainingMinutes > 0 ? `${hours} soat ${remainingMinutes} daq` : `${hours} soat`
+}
+
+function formatTooltipDate(date: string): string {
+  return new Date(`${date}T00:00:00`).toLocaleDateString('uz-UZ', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
 }

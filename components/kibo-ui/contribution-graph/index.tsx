@@ -66,8 +66,8 @@ const DEFAULT_LABELS: Labels = {
   weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
   totalCount: "{{count}} activities in {{year}}",
   legend: {
-    less: "Less",
-    more: "More",
+    less: "Kam",
+    more: "Ko'p",
   },
 };
 
@@ -387,7 +387,6 @@ export const ContributionGraphCalendar = ({
         viewBox={`0 0 ${width} ${height}`}
         width={width}
       >
-        <title>Contribution Graph</title>
         {!hideMonthLabels && (
           <g className="fill-current">
             {monthLabels.map(({ label, weekIndex }) => (
@@ -490,7 +489,6 @@ export const ContributionGraphLegend = ({
           <Fragment key={level}>{children({ level })}</Fragment>
         ) : (
           <svg height={blockSize} key={level} width={blockSize}>
-            <title>{`${level} contributions`}</title>
             <rect
               className={cn(
                 "stroke-[1px] stroke-border",

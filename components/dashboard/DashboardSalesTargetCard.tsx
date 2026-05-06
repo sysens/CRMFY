@@ -118,7 +118,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             Maqsadga {formatCurrency(remainingCents)} qoldi.
           </p>
           <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            View all
+            Ko'rish
           </span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
@@ -130,8 +130,8 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           />
         </div>
         <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-          <span>{Math.round(fulfillment)}% done</span>
-          <span>Goal: {formatCurrency(targetCents)}</span>
+          <span>{Math.round(fulfillment)}% bajarildi</span>
+          <span>Maqsad: {formatCurrency(targetCents)}</span>
         </div>
       </div>
 
@@ -144,15 +144,15 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             </p>
           </div>
           <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-            View all
+            Ko'rish
           </span>
         </div>
         {stats.performers?.length ? (
           <div className="overflow-hidden rounded-xl border border-border/70">
             <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
-              <span>Name</span>
-              <span>Plan</span>
-              <span className="text-right">Amount</span>
+              <span>Ism</span>
+              <span>Reja</span>
+              <span className="text-right">Summa</span>
             </div>
             {stats.performers.slice(0, 3).map((performer, index) => (
               <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />

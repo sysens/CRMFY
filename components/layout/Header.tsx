@@ -15,7 +15,6 @@ import {
   Info
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -26,6 +25,7 @@ import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { toast } from 'sonner';
 import { formatCurrencyValue } from '@/lib/currency';
 import { PresenceToggle } from '@/components/layout/PresenceToggle';
+import { MorphingDiscoveryBar } from '@/components/ui/morphing-discovery-bar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -78,6 +78,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const { notifications, unreadCount, markAllAsRead } = useRealtime();
   const [searchQuery, setSearchQuery] = useState('');
+  const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -89,13 +90,21 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
 
   useHotkeys('/', (e) => {
     e.preventDefault();
-    searchInputRef.current?.focus();
+    setShowDiscoverySearch(true);
   });
 
   useHotkeys('esc', () => {
     setShowSearchResults(false);
+    setShowDiscoverySearch(false);
     searchInputRef.current?.blur();
   });
+
+  useEffect(() => {
+    if (!showDiscoverySearch) return;
+
+    const frame = window.requestAnimationFrame(() => searchInputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [showDiscoverySearch]);
 
   const performSearch = useCallback(async (query: string) => {
     if (!query || query.length < 2) {
@@ -196,6 +205,97 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
     else if (type === 'task') router.push(`/tasks?id=${id}`);
   };
 
+  const notificationControl = (
+    <Popover
+      open={showNotifications}
+      onOpenChange={(open) => {
+        setShowNotifications(open)
+        if (open) {
+          markAllAsRead()
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          size="icon"
+          variant="secondary"
+          className="relative size-10 rounded-full border border-border/60 bg-background/80 text-secondary-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80"
+        >
+          <Bell size={17} />
+          {unreadCount > 0 ? (
+            <span className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[340px] rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur-2xl">
+        <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium">Bildirishnomalar</p>
+            <p className="text-[11px] text-muted-foreground">Jonli hodisalar</p>
+          </div>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
+            Jonli
+          </span>
+        </div>
+        <ScrollArea className="max-h-[360px]">
+          {notifications.length === 0 ? (
+            <div className="p-8 text-center text-muted-foreground">
+              <Bell className="mx-auto mb-2 opacity-20" size={32} />
+              <p className="text-sm">Yangi bildirishnomalar yo'q</p>
+            </div>
+          ) : (
+            <div className="p-1.5">
+              {notifications.map((notif, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="group flex w-full items-start gap-2 rounded-md px-2.5 py-2.5 text-left transition-colors hover:bg-accent"
+                  onClick={() => {
+                    setShowNotifications(false)
+                    if (notif.taskId) {
+                      router.push(`/tasks?id=${notif.taskId}`)
+                    } else {
+                      router.push('/tasks')
+                    }
+                  }}
+                >
+                  <div
+                    className={cn(
+                      'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md',
+                      notif.type === 'TASK_REMINDER'
+                        ? 'bg-orange-500/10 text-orange-600 dark:text-orange-300'
+                        : 'bg-primary/10 text-primary'
+                    )}
+                  >
+                    {notif.type === 'TASK_REMINDER' ? <Clock size={16} /> : <Info size={16} />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
+                      {notif.title}
+                    </p>
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                      {notif.message}
+                    </p>
+                    {notif.ts ? (
+                      <p className="mt-2 text-[10px] text-muted-foreground">
+                        {new Date(notif.ts).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </p>
+                    ) : null}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </ScrollArea>
+      </PopoverContent>
+    </Popover>
+  )
+
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border/60 bg-background/75 shadow-sm backdrop-blur-2xl backdrop-saturate-150 lg:px-4">
       <div className="flex items-center gap-3 px-3 lg:px-0">
@@ -211,24 +311,37 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
       </div>
 
       <div className="relative mx-4 hidden max-w-xl flex-1 md:block lg:mx-8" ref={searchContainerRef}>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
-            <Input 
-              ref={searchInputRef}
-              type="text" 
-              placeholder="Qidirish uchun / ni bosing" 
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setShowSearchResults(true);
-              }}
-              onFocus={() => setShowSearchResults(true)}
-              className="h-9 rounded-xl border-border/70 bg-card/65 pl-9 shadow-sm backdrop-blur-xl transition focus-visible:ring-2 focus-visible:ring-primary/30"
-            />
-            {isSearching && (
-              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
-            )}
-          </div>
+        <MorphingDiscoveryBar
+          afterCategories={
+            <div className="flex items-center gap-1.5">
+              <PresenceToggle />
+              {notificationControl}
+            </div>
+          }
+          categories={[]}
+          onSearchOpenChange={(open) => {
+            setShowDiscoverySearch(open)
+            if (open) {
+              setShowSearchResults(true)
+              return
+            }
+            setShowSearchResults(false)
+            setSearchQuery('')
+          }}
+          onSearchValueChange={(value) => {
+            setSearchQuery(value)
+            setShowSearchResults(true)
+          }}
+          searchInputRef={(node) => {
+            searchInputRef.current = node
+          }}
+          searchOpen={showDiscoverySearch}
+          searchPlaceholder="Qidirish uchun / ni bosing"
+          searchValue={searchQuery}
+        />
+        {isSearching && showDiscoverySearch ? (
+          <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
+        ) : null}
   
           <AnimatePresence>
             {showSearchResults && (searchQuery.length >= 2) && (
@@ -358,97 +471,6 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
         </div>
   
         <div className="flex items-center gap-2 px-3 lg:px-0">
-
-          <PresenceToggle />
-          <Popover
-            open={showNotifications}
-            onOpenChange={(open) => {
-              setShowNotifications(open)
-              if (open) {
-                markAllAsRead()
-              }
-            }}
-          >
-            <PopoverTrigger asChild>
-              <Button
-                size="icon"
-                variant="secondary"
-                className="relative size-9 rounded-xl border border-border/70 bg-card/70 text-secondary-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80"
-              >
-                <Bell size={18} />
-                {unreadCount > 0 ? (
-                  <span className="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
-                ) : null}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-[340px] rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur-2xl">
-              <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-                <div>
-                  <p className="text-sm font-medium">Bildirishnomalar</p>
-                  <p className="text-[11px] text-muted-foreground">Jonli eventlar</p>
-                </div>
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  Jonli
-                </span>
-              </div>
-              <ScrollArea className="max-h-[360px]">
-                {notifications.length === 0 ? (
-                  <div className="p-8 text-center text-muted-foreground">
-                    <Bell className="mx-auto mb-2 opacity-20" size={32} />
-                    <p className="text-sm">Yangi bildirishnomalar yo'q</p>
-                  </div>
-                ) : (
-                  <div className="p-1.5">
-                    {notifications.map((notif, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        className="group flex w-full items-start gap-2 rounded-md px-2.5 py-2.5 text-left transition-colors hover:bg-accent"
-                        onClick={() => {
-                          setShowNotifications(false)
-                          if (notif.taskId) {
-                            router.push(`/tasks?id=${notif.taskId}`)
-                          } else {
-                            router.push('/tasks')
-                          }
-                        }}
-                      >
-                        <div
-                          className={cn(
-                            'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md',
-                            notif.type === 'TASK_REMINDER'
-                              ? 'bg-orange-500/10 text-orange-600 dark:text-orange-300'
-                              : 'bg-primary/10 text-primary'
-                          )}
-                        >
-                          {notif.type === 'TASK_REMINDER' ? <Clock size={16} /> : <Info size={16} />}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
-                            {notif.title}
-                          </p>
-                          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                            {notif.message}
-                          </p>
-                          {notif.ts ? (
-                            <p className="mt-2 text-[10px] text-muted-foreground">
-                              {new Date(notif.ts).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </p>
-                          ) : null}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ScrollArea>
-            </PopoverContent>
-          </Popover>
-  
           <ThemeToggle />
             
           {userName ? (

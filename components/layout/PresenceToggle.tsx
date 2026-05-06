@@ -1,22 +1,12 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { LogIn, LogOut, Wifi, WifiOff } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { LogIn, Pause, Play, X } from 'lucide-react'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 
@@ -43,6 +33,14 @@ function formatMinutes(minutes: number): string {
   const mins = minutes % 60
   if (hours === 0) return `${mins} daq`
   return `${hours} soat ${mins} daq`
+}
+
+function formatTimer(minutes: number): string {
+  const safeMinutes = Math.max(0, minutes)
+  const hours = Math.floor(safeMinutes / 60)
+  const mins = safeMinutes % 60
+
+  return `${hours}:${String(mins).padStart(2, '0')}`
 }
 
 export function PresenceToggle() {
@@ -120,92 +118,54 @@ export function PresenceToggle() {
   const liveOnlineMinutes =
     (presence?.onlineMinutesToday ?? presence?.totalMinutesToday ?? 0) +
     (status === 'ONLINE' ? Math.max(0, Math.floor((now - lastFetchedAt) / 60000)) : 0)
-  const buttonLabel = status === 'ONLINE' ? formatMinutes(liveOnlineMinutes) : config.label
+  const timerMinutes = isClockedIn ? liveOnlineMinutes : (presence?.totalMinutesToday ?? 0)
+  const primaryAction: PresenceAction = status === 'OFFLINE' ? 'CLOCK_IN' : status === 'ONLINE' ? 'GO_AWAY' : 'GO_AVAILABLE'
+  const PrimaryIcon = status === 'OFFLINE' ? LogIn : status === 'ONLINE' ? Pause : Play
+  const primaryLabel = status === 'OFFLINE' ? 'Ishga kelish' : status === 'ONLINE' ? 'Pauza' : 'Davom etish'
 
   return (
-    <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={cn(
-                "relative h-9 gap-2 rounded-lg px-3 text-xs font-medium transition-all",
-                isClockedIn && "bg-emerald-500/10 hover:bg-emerald-500/15"
-              )}
-              disabled={loading}
-            >
-              <span className={cn("h-2 w-2 rounded-full", config.dotColor, status === 'ONLINE' && "animate-pulse")} />
-              <span className={cn("hidden sm:inline", config.color)}>
-                {buttonLabel}
-              </span>
-              {status === 'AWAY' && (presence?.onlineMinutesToday ?? 0) > 0 && (
-                <Badge variant="secondary" className="h-5 text-[10px] px-1.5">
-                  {formatMinutes(presence?.onlineMinutesToday ?? 0)}
-                </Badge>
-              )}
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent>{config.label}</TooltipContent>
-      </Tooltip>
-
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Ish holati
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-
-        {status === 'OFFLINE' ? (
-          <DropdownMenuItem
-            onClick={() => void updatePresence('CLOCK_IN')}
-            className="gap-2"
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex h-10 items-center gap-2 rounded-full bg-black px-2 pr-3 text-white shadow-sm ring-1 ring-white/10 dark:bg-black">
+          <button
+            aria-label={primaryLabel}
+            className={cn(
+              'flex size-8 items-center justify-center rounded-full text-black transition hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60',
+              status === 'AWAY' ? 'bg-emerald-400' : 'bg-[#C78C00]'
+            )}
+            disabled={loading}
+            onClick={() => void updatePresence(primaryAction)}
+            type="button"
           >
-            <LogIn className="h-4 w-4 text-emerald-500" />
-            <span>Ishga keldim</span>
-          </DropdownMenuItem>
-        ) : (
-          <>
-            {status === 'AWAY' && (
-              <DropdownMenuItem
-                onClick={() => void updatePresence('GO_AVAILABLE')}
-                className="gap-2"
-              >
-                <Wifi className="h-4 w-4 text-emerald-500" />
-                <span>Liniyaga chiqish</span>
-              </DropdownMenuItem>
-            )}
-            {status === 'ONLINE' && (
-              <DropdownMenuItem
-                onClick={() => void updatePresence('GO_AWAY')}
-                className="gap-2"
-              >
-                <WifiOff className="h-4 w-4 text-amber-500" />
-                <span>Liniyadan chiqish</span>
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => void updatePresence('CLOCK_OUT')}
-              className="gap-2 text-destructive"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>Ishdan ketdim</span>
-            </DropdownMenuItem>
-          </>
-        )}
-
-        {presence && isClockedIn && (
-          <>
-            <DropdownMenuSeparator />
-            <div className="space-y-1 px-2 py-1.5 text-xs text-muted-foreground">
-              <div>Liniyada: {formatMinutes(liveOnlineMinutes)}</div>
-              <div>Band: {formatMinutes(presence.awayMinutesToday ?? 0)}</div>
-            </div>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            <PrimaryIcon className="h-4 w-4 fill-current" />
+          </button>
+          <button
+            aria-label="Ishdan ketish"
+            className="flex size-8 items-center justify-center rounded-full bg-white/14 text-white transition hover:bg-white/22 disabled:cursor-not-allowed disabled:opacity-35"
+            disabled={loading || !isClockedIn}
+            onClick={() => void updatePresence('CLOCK_OUT')}
+            type="button"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="flex items-end gap-1 leading-none">
+            <span className="mb-0.5 text-[11px] font-bold text-[#F5B400]">Timer</span>
+            <span className="font-mono text-2xl font-semibold tabular-nums text-[#F5B400]">
+              {formatTimer(timerMinutes)}
+            </span>
+          </div>
+          <span className={cn('sr-only', config.color)}>
+            {config.label}: {formatMinutes(timerMinutes)}
+          </span>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>
+        <div className="space-y-1">
+          <p>{config.label}</p>
+          <p>Liniyada: {formatMinutes(liveOnlineMinutes)}</p>
+          <p>Pauza: {formatMinutes(presence?.awayMinutesToday ?? 0)}</p>
+        </div>
+      </TooltipContent>
+    </Tooltip>
   )
 }

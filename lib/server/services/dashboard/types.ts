@@ -114,6 +114,13 @@ export interface EmployeePresenceHeatmapDay {
   date: string
   count: number
   level: number
+  pauses: EmployeePresencePauseInterval[]
+}
+
+export interface EmployeePresencePauseInterval {
+  from: string
+  minutes: number
+  to: string
 }
 
 export interface EmployeePresenceHeatmapEmployee {
