@@ -22,7 +22,7 @@ interface ManagerDistributionItem {
 }
 
 const managerColors = [
-  { bar: 'bg-white', icon: 'text-zinc-200' },
+  { bar: 'bg-zinc-900 dark:bg-white', icon: 'text-zinc-900 dark:text-zinc-200' },
   { bar: 'bg-orange-500', icon: 'text-orange-400' },
   { bar: 'bg-sky-500', icon: 'text-sky-400' },
   { bar: 'bg-cyan-700', icon: 'text-cyan-500' },
@@ -34,7 +34,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
   const distribution = React.useMemo(() => buildDistribution(managers), [managers])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
       <CardContent className="flex h-full flex-col p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -70,7 +70,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
                   {formatCompactCurrency(manager.totalValueCents)}
                 </span>
               </div>
-              <div className="h-3 overflow-hidden rounded-sm bg-white/[0.06]">
+              <div className="h-3 overflow-hidden rounded-sm bg-muted/60 dark:bg-white/[0.06]">
                 <div
                   className={cn('h-full rounded-sm transition-all duration-500', manager.colorClassName)}
                   style={{ width: `${manager.widthPercent}%` }}

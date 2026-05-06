@@ -50,7 +50,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   )
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <Card className="h-full min-h-80 overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl gap-0 dark:bg-[#171717]/85">
       <CardHeader className="border-b border-border/70 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -82,7 +82,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                   'shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition',
                   selectedEmployee?.userId === employee.userId
                     ? 'border-emerald-400/70 bg-emerald-400/15 text-foreground'
-                    : 'border-border/70 bg-black/50 text-muted-foreground hover:text-foreground'
+                    : 'border-border/70 bg-muted/50 text-muted-foreground hover:text-foreground dark:bg-black/50'
                 )}
                 type="button"
               >
@@ -93,13 +93,13 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
         ) : null}
       </CardHeader>
 
-      <CardContent className="px-4">
+      <CardContent className="px-2 pt-2 h-full">
         {selectedEmployee ? (
           <ContributionGraph
             blockMargin={3}
             blockRadius={2}
             blockSize={8}
-            className="w-full max-w-full text-[11px] text-muted-foreground"
+            className="w-full h-full justify-between max-w-full text-[11px] text-muted-foreground"
             data={selectedEmployee.activities}
             fontSize={11}
             labels={{
@@ -110,7 +110,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             maxLevel={4}
             weekStart={1}
           >
-            <ContributionGraphCalendar className="rounded-lg border border-border/50 bg-black/35 p-3">
+            <ContributionGraphCalendar className="rounded-lg border border-border/50 bg-muted/30 p-3 h-full dark:bg-black/35">
               {({ activity, dayIndex, weekIndex }) => (
                 <ContributionGraphBlock
                   activity={activity}
@@ -140,7 +140,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             </ContributionGraphFooter>
           </ContributionGraph>
         ) : (
-          <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-black/30 text-center text-sm text-muted-foreground">
+          <div className="flex h-55 items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-center text-sm text-muted-foreground dark:bg-black/30">
             Hodimlar presence loglari topilmadi.
           </div>
         )}

@@ -36,7 +36,7 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
   const chartConfig = buildChartConfig(data)
 
   return (
-    <Card className={cn('h-full overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg', className)}>
+    <Card className={cn('h-full overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85', className)}>
       <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'p-2.5' : 'p-4')}>
         <div className="mb-1.5 min-w-0">
           <h3 className="truncate text-xs font-semibold text-foreground">Voronkalar taqsimoti</h3>
@@ -104,7 +104,7 @@ function toChartKey(value: string, index: number): string {
 
 function EmptyChartState() {
   return (
-    <div className="flex h-full items-center justify-center rounded-xl border border-border/60 bg-black/20 text-xs text-muted-foreground">
+    <div className="flex h-full items-center justify-center rounded-xl border border-border/60 bg-muted/30 text-xs text-muted-foreground dark:bg-black/20">
       Ma'lumot yo'q
     </div>
   )

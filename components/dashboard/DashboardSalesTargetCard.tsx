@@ -25,7 +25,7 @@ const ROW_COLORS = ['#FF7A3F', '#2B7FFF', '#FF3F6C', '#9B5CFF', '#10B981', '#00B
 
 const chartConfig = {
   actual: { label: 'Haqiqat', color: '#FF7A3F' },
-  target: { label: 'Reja', color: 'rgba(255,255,255,0.34)' },
+  target: { label: 'Reja', color: 'var(--muted-foreground)' },
 } satisfies ChartConfig
 
 export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null }) {
@@ -38,7 +38,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/80 bg-[#171717] p-5 text-center font-mono shadow-lg">
+      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/80 bg-card/85 p-5 text-center font-mono shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
         <div className="space-y-2">
           <Target className="mx-auto h-8 w-8 text-muted-foreground opacity-25" />
           <p className="text-sm font-semibold text-foreground">Savdo rejasi o&apos;rnatilmagan</p>
@@ -53,7 +53,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
   const progressWidth = Math.min(100, fulfillment)
 
   return (
-    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <section className="h-full min-h-70 overflow-hidden rounded-[24px] border border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">Savdo rejasi</p>
@@ -61,12 +61,12 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             Reja / {stats.period}
           </p>
         </div>
-        <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+        <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
           {Math.round(fulfillment)}%
         </span>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_120px] gap-3 border-b border-border/70 p-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_50%] gap-3 border-b border-border/70 p-3">
         <div className="min-w-0">
           <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
             Joriy davrdagi yopilgan savdo
@@ -82,7 +82,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           </p>
         </div>
 
-        <ChartContainer config={chartConfig} className="h-[76px] w-full">
+        <ChartContainer config={chartConfig} className="h-19 w-full">
           <LineChart accessibilityLayer data={chartData} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 8" />
             <XAxis
@@ -102,7 +102,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
                 />
               }
             />
-            <Line dataKey="target" type="monotone" stroke="var(--color-target)" strokeWidth={2} dot={false} />
+            <Line dataKey="target" type="monotone" stroke="var(--color-target)" strokeOpacity={0.45} strokeWidth={2} dot={false} />
             <Line dataKey="actual" type="monotone" stroke="var(--color-actual)" strokeWidth={2.5} dot={false} />
           </LineChart>
         </ChartContainer>
@@ -117,11 +117,11 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           <p className="truncate text-xs font-semibold text-muted-foreground">
             Maqsadga {formatCurrency(remainingCents)} qoldi.
           </p>
-          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
             View all
           </span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-[#2A2A2A]">
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
           <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${progressWidth}%` }}
@@ -129,7 +129,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             className="h-full rounded-full bg-[#FF7A3F] shadow-[0_0_16px_rgba(255,122,63,0.35)]"
           />
         </div>
-        <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+        <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
           <span>{Math.round(fulfillment)}% done</span>
           <span>Goal: {formatCurrency(targetCents)}</span>
         </div>
@@ -143,13 +143,13 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
               Reja bajarilishi bo'yicha
             </p>
           </div>
-          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
             View all
           </span>
         </div>
         {stats.performers?.length ? (
           <div className="overflow-hidden rounded-xl border border-border/70">
-            <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
               <span>Name</span>
               <span>Plan</span>
               <span className="text-right">Amount</span>
@@ -159,7 +159,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border border-border/70 bg-black/30 px-3 py-2 text-xs text-muted-foreground">
+          <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground dark:bg-black/30">
             Xodimlar bo'yicha savdo topilmadi.
           </div>
         )}
@@ -170,22 +170,22 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
 function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (tab: RangeId) => void }) {
   return (
-    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-black/80 p-1">
+    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-background/80 p-1 backdrop-blur-xl dark:bg-black/80">
       {RANGE_TABS.map((tab) => (
         <button
           key={tab.id}
           type="button"
           onClick={() => onChange(tab.id)}
           className={cn(
-            'relative min-w-[44px] rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-muted-foreground outline-sky-400 transition focus-visible:outline-2',
-            activeTab !== tab.id && 'bg-[#202020] hover:text-white/70'
+            'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-muted-foreground outline-sky-400 transition focus-visible:outline-2',
+            activeTab !== tab.id && 'bg-muted/60 hover:text-foreground dark:bg-[#202020] dark:hover:text-white/70'
           )}
           style={{ WebkitTapHighlightColor: 'transparent' }}
         >
           {activeTab === tab.id ? (
             <motion.span
               layoutId="dashboard-sales-target-tab"
-              className="absolute inset-0 z-0 rounded-full bg-[#3A241D] ring-1 ring-[#FF7A3F]/30"
+              className="absolute inset-0 z-0 rounded-full bg-[#FF7A3F]/10 ring-1 ring-[#FF7A3F]/30 dark:bg-[#3A241D]"
               transition={{ type: 'spring', bounce: 0.2, duration: 0.6 }}
             />
           ) : null}
@@ -215,7 +215,7 @@ function PerformerRow({
         </span>
         <div className="min-w-0">
           <p className="truncate text-xs font-semibold text-foreground">{performer.name}</p>
-          <p className="truncate text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+          <p className="truncate text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
             {performer.roleLabel}
           </p>
         </div>
@@ -228,7 +228,7 @@ function PerformerRow({
       </div>
       <div className="text-right">
         <p className="truncate text-xs font-semibold text-[#39D98A]">{formatCurrency(performer.actualCents)}</p>
-        <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+        <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
           {Math.round(performer.sharePercent)}% share
         </p>
       </div>

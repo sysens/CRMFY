@@ -61,7 +61,7 @@ export function SalesActivityWidget({
 
   return (
     <section className="grid h-full min-h-[420px] grid-rows-2 gap-2">
-      <Card className="min-h-0 overflow-hidden border-border/80 bg-[#171717] pt-0 font-mono text-card-foreground shadow-lg">
+      <Card className="min-h-0 overflow-hidden border-border/80 bg-card/85 pt-0 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
         <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
           <div className="grid min-w-0 flex-1 gap-0.5">
             <CardTitle className="truncate text-sm font-semibold text-foreground">Bitimlar faolligi</CardTitle>
@@ -70,7 +70,7 @@ export function SalesActivityWidget({
             </CardDescription>
           </div>
           <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
-            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-black/70 px-2 text-[10px] font-bold uppercase">
+            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-background/80 px-2 text-[10px] font-bold uppercase dark:bg-black/70">
               <SelectValue placeholder="90 kun" />
             </SelectTrigger>
             <SelectContent className="rounded-xl">

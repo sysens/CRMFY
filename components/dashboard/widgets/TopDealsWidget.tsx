@@ -37,18 +37,18 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
       <CardContent className="flex h-full flex-col p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="truncate text-sm font-semibold text-foreground">Eng yaxshi ochiq bitimlar</h3>
           <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">View all</span>
         </div>
 
-        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-black/35">
+        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-muted/40 dark:bg-black/35">
           {decoratedDeals.length > 0 ? (
             decoratedDeals.map((deal) => (
               <div
-                className={cn('h-full border-r border-[#171717]', deal.barColorClassName)}
+                className={cn('h-full border-r border-card dark:border-[#171717]', deal.barColorClassName)}
                 key={deal.id}
                 style={{ width: `${Math.max(4, deal.sharePercent)}%` }}
                 title={`${deal.name}: ${formatCurrency(deal.valueCents)}`}
@@ -69,7 +69,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {decoratedDeals.map((deal) => (
             <button
-              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-white/[0.03]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-muted/50 dark:hover:bg-white/[0.03]"
               key={deal.id}
               onClick={() => onClickDeal(deal.id)}
               type="button"

@@ -130,7 +130,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
   }, [chartData])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/80 bg-card/85 font-mono text-card-foreground shadow-lg backdrop-blur-xl dark:bg-[#171717]/85">
       <CardContent className="flex h-full flex-col p-4">
         <div className="flex flex-row justify-between gap-4">
           <div className="flex min-w-0 flex-row">
@@ -197,7 +197,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
             </BarChart>
           </ChartContainer>
         ) : (
-          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-black/30 text-sm text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-sm text-muted-foreground dark:bg-black/30">
             Voronka bosqichlari topilmadi.
           </div>
         )}
