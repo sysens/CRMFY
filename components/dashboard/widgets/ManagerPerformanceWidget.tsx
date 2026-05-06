@@ -22,12 +22,12 @@ interface ManagerDistributionItem {
 }
 
 const managerColors = [
-  { bar: 'bg-zinc-900 dark:bg-white', icon: 'text-zinc-900 dark:text-zinc-200' },
+  { bar: 'bg-[#FF7A3F]', icon: 'text-[#FF7A3F]' },
   { bar: 'bg-orange-500', icon: 'text-orange-400' },
   { bar: 'bg-sky-500', icon: 'text-sky-400' },
-  { bar: 'bg-cyan-700', icon: 'text-cyan-500' },
-  { bar: 'bg-zinc-300', icon: 'text-zinc-400' },
-  { bar: 'bg-zinc-600', icon: 'text-zinc-500' },
+  { bar: 'bg-emerald-500', icon: 'text-emerald-400' },
+  { bar: 'bg-violet-500', icon: 'text-violet-400' },
+  { bar: 'bg-rose-500', icon: 'text-rose-400' },
 ] as const
 
 export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPerformanceWidgetProps) {

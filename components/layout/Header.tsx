@@ -197,12 +197,12 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border bg-background lg:px-4">
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border/60 bg-background/75 shadow-sm backdrop-blur-2xl backdrop-saturate-150 lg:px-4">
       <div className="flex items-center gap-3 px-3 lg:px-0">
         <Button
           variant="ghost"
           size="icon"
-          className="rounded-md text-muted-foreground lg:hidden"
+          className="rounded-xl border border-border/60 bg-card/70 text-muted-foreground shadow-sm backdrop-blur-xl lg:hidden"
           onClick={onMenuClick}
         >
           <Menu size={18} />
@@ -223,7 +223,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 setShowSearchResults(true);
               }}
               onFocus={() => setShowSearchResults(true)}
-              className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
+              className="h-9 rounded-xl border-border/70 bg-card/65 pl-9 shadow-sm backdrop-blur-xl transition focus-visible:ring-2 focus-visible:ring-primary/30"
             />
             {isSearching && (
               <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
@@ -236,7 +236,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute left-0 right-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-sm"
+                className="absolute left-0 right-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover/90 shadow-xl backdrop-blur-2xl"
               >
                 <ScrollArea className="max-h-[62vh]">
                   <div className="p-1.5">
@@ -373,7 +373,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               <Button
                 size="icon"
                 variant="secondary"
-                className="relative size-8 rounded-md border border-border bg-background text-secondary-foreground shadow-none hover:bg-accent"
+                className="relative size-9 rounded-xl border border-border/70 bg-card/70 text-secondary-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80"
               >
                 <Bell size={18} />
                 {unreadCount > 0 ? (
@@ -383,7 +383,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 ) : null}
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[340px] rounded-lg border-border p-0 shadow-sm">
+            <PopoverContent align="end" className="w-[340px] rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur-2xl">
               <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
                 <div>
                   <p className="text-sm font-medium">Bildirishnomalar</p>
@@ -456,9 +456,9 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-8 rounded-md border border-transparent px-1.5 hover:border-border hover:bg-accent"
+                  className="h-9 rounded-xl border border-border/60 bg-card/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-accent/80"
                 >
-                  <div className="flex size-7 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-none">
+                  <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none">
                     {userName.charAt(0).toUpperCase()}
                   </div>
                   <span className="hidden max-w-[140px] truncate px-1 text-sm font-medium md:block">

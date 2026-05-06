@@ -110,11 +110,11 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             maxLevel={4}
             weekStart={1}
           >
-            <ContributionGraphCalendar className="rounded-lg border border-border/50 bg-muted/30 p-3 h-full dark:bg-black/35">
+            <ContributionGraphCalendar className="h-full rounded-lg border border-border/50 bg-white/45 p-3 shadow-inner backdrop-blur-xl dark:bg-black/35">
               {({ activity, dayIndex, weekIndex }) => (
                 <ContributionGraphBlock
                   activity={activity}
-                  className="stroke-border/40 data-[level='0']:fill-zinc-200 data-[level='1']:fill-emerald-100 data-[level='2']:fill-emerald-300 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/10 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
+                  className="stroke-zinc-300/80 data-[level='0']:fill-zinc-300 data-[level='1']:fill-emerald-200 data-[level='2']:fill-emerald-400 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/15 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                   dayIndex={dayIndex}
                   weekIndex={weekIndex}
                 />
@@ -127,7 +127,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                   <svg height={8} width={8}>
                     <title>{`${level} level`}</title>
                     <rect
-                      className="stroke-border/40 data-[level='0']:fill-zinc-200 data-[level='1']:fill-emerald-100 data-[level='2']:fill-emerald-300 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:data-[level='0']:fill-white/10 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
+                      className="stroke-zinc-300/80 data-[level='0']:fill-zinc-300 data-[level='1']:fill-emerald-200 data-[level='2']:fill-emerald-400 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/15 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                       data-level={level}
                       height={8}
                       rx={2}

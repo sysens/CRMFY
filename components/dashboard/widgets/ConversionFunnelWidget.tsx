@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 const SQUARE_SIZE = 10
 const GAP = 2
 const CELL_SIZE = SQUARE_SIZE + GAP
+const FUNNEL_COLORS = ['#FF7A3F', '#2B7FFF', '#10B981', '#00B8DB', '#9B5CFF', '#FF3F6C'] as const
 
 interface FunnelData {
   stageId?: string
@@ -20,6 +21,7 @@ interface FunnelData {
 
 interface FunnelChartPoint {
   axisLabel: string
+  color: string
   count: number
   stageId?: string
   stageName: string
@@ -42,8 +44,8 @@ const chartConfig = {
   count: {
     label: 'Bitimlar',
     colors: {
-      light: ['#18181b'],
-      dark: ['#fafafa'],
+      light: ['#FF7A3F'],
+      dark: ['#FFB020'],
     },
   },
 } satisfies ChartConfig
@@ -70,8 +72,8 @@ function GridBarBackground(props: GridBarProps) {
         const squareY = bottomY - (i + 1) * CELL_SIZE + GAP
         return (
           <rect
-            className="opacity-10"
-            fill={fill}
+            className="opacity-25 dark:opacity-15"
+            fill={fill ?? 'var(--muted-foreground)'}
             height={squareSize}
             key={i}
             width={squareSize}
@@ -121,11 +123,15 @@ function GridBarShape(props: GridBarProps) {
 
 export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelWidgetProps) {
   const chartData = React.useMemo(() => buildChartData(data), [data])
+  const labelInterval = React.useMemo(
+    () => Math.max(0, Math.ceil(chartData.length / 6) - 1),
+    [chartData.length]
+  )
   const total = React.useMemo(() => chartData.reduce((sum, item) => sum + item.count, 0), [chartData])
   const peak = React.useMemo(() => {
     return chartData.reduce(
       (max, item) => (item.count > max.count ? item : max),
-      chartData[0] ?? { axisLabel: '-', count: 0, stageName: '-' }
+      chartData[0] ?? { axisLabel: '-', color: FUNNEL_COLORS[0], count: 0, stageName: '-' }
     )
   }, [chartData])
 
@@ -172,20 +178,24 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
               <XAxis
                 axisLine={false}
                 dataKey="axisLabel"
-                interval={0}
+                height={36}
+                interval={labelInterval}
+                minTickGap={18}
+                tick={{ fontSize: 10 }}
                 tickLine={false}
-                tickMargin={10}
+                tickMargin={8}
               />
               <Bar
                 activeBar={GridBarShape}
                 background={GridBarBackground}
                 dataKey="count"
-                fill="var(--color-count-0)"
+                fill="var(--muted-foreground)"
                 shape={GridBarShape}
               >
                 {chartData.map((stage) => (
                   <Cell
                     className={stage.stageId ? 'cursor-pointer' : undefined}
+                    fill={stage.color}
                     key={`${stage.stageId ?? stage.stageName}-${stage.axisLabel}`}
                     onClick={() => {
                       if (stage.stageId) {
@@ -212,6 +222,7 @@ function buildChartData(data: FunnelData[]): FunnelChartPoint[] {
     .filter((stage) => stage.count > 0 || stage.stageName.trim().length > 0)
     .map((stage, index) => ({
       axisLabel: shortenStageLabel(stage.stageName, index),
+      color: FUNNEL_COLORS[index % FUNNEL_COLORS.length],
       count: stage.count,
       stageId: stage.stageId,
       stageName: stage.stageName,

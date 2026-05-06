@@ -14,6 +14,7 @@ export interface DashboardMetricCard {
   colorClassName: string
   icon: LucideIcon
   onOpen?: () => void
+  variant?: 'solid' | 'glass'
 }
 
 interface DashboardMetricCarouselProps {
@@ -63,13 +64,20 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
               layoutId={activeCard.id}
               onClick={keepActiveState}
               className={cn(
-                'relative flex h-[140px] w-full flex-col justify-between overflow-hidden rounded-[28px] p-5 text-white shadow-xl',
-                activeCard.colorClassName
+                'relative flex h-[140px] w-full flex-col justify-between overflow-hidden rounded-[28px] p-5 shadow-xl',
+                activeCard.variant === 'glass'
+                  ? 'border border-border/70 bg-card/70 text-foreground backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65 dark:text-white'
+                  : cn('text-white', activeCard.colorClassName)
               )}
               transition={{ type: 'spring', bounce: 0.18, duration: 0.58 }}
             >
               <div className="relative flex items-start justify-between gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md">
+                <div
+                  className={cn(
+                    'flex h-11 w-11 items-center justify-center rounded-2xl backdrop-blur-md',
+                    activeCard.variant === 'glass' ? 'bg-muted/70 text-foreground dark:bg-white/10 dark:text-white' : 'bg-white/15'
+                  )}
+                >
                   <activeCard.icon className="h-8 w-8" />
                 </div>
 
@@ -80,13 +88,25 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
                       event.stopPropagation()
                       activeCard.onOpen?.()
                     }}
-                    className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-bold text-white backdrop-blur-md transition-colors hover:bg-white/25"
+                    className={cn(
+                      'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold backdrop-blur-md transition-colors',
+                      activeCard.variant === 'glass'
+                        ? 'bg-muted/70 text-foreground hover:bg-muted dark:bg-white/10 dark:text-white dark:hover:bg-white/15'
+                        : 'bg-white/15 text-white hover:bg-white/25'
+                    )}
                   >
                     Ko&apos;rish
                     <ArrowUpRight className="h-4 w-4" />
                   </button>
                 ) : (
-                  <div className="rounded-full bg-white/15 px-4 py-2 text-sm font-bold text-white/80 backdrop-blur-md">
+                  <div
+                    className={cn(
+                      'rounded-full px-4 py-2 text-sm font-bold backdrop-blur-md',
+                      activeCard.variant === 'glass'
+                        ? 'bg-muted/70 text-muted-foreground dark:bg-white/10'
+                        : 'bg-white/15 text-white/80'
+                    )}
+                  >
                     Statistika
                   </div>
                 )}
@@ -102,12 +122,22 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
                       {activeCard.value}
                     </p>
                     {activeCard.subtitle ? (
-                      <p className="pb-0.5 text-base font-bold text-white/70">
+                      <p
+                        className={cn(
+                          'pb-0.5 text-base font-bold',
+                          activeCard.variant === 'glass' ? 'text-muted-foreground' : 'text-white/70'
+                        )}
+                      >
                         {activeCard.subtitle}
                       </p>
                     ) : null}
                   </div>
-                  <p className="mt-2 truncate text-xs font-bold text-white/75">
+                  <p
+                    className={cn(
+                      'mt-2 truncate text-xs font-bold',
+                      activeCard.variant === 'glass' ? 'text-muted-foreground' : 'text-white/75'
+                    )}
+                  >
                     {activeCard.detail}
                   </p>
                 </div>
@@ -134,15 +164,17 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
               }}
               transition={{ type: 'spring', bounce: 0.18, duration: 0.58 }}
               className={cn(
-                'relative flex flex-col justify-between overflow-hidden rounded-[24px] p-4 text-left text-white shadow-lg outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'relative flex flex-col justify-between overflow-hidden rounded-[24px] p-4 text-left shadow-lg outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                 activeCard ? 'h-[108px]' : 'h-full',
-                card.colorClassName
+                card.variant === 'glass'
+                  ? 'border border-border/70 bg-card/70 text-foreground backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65 dark:text-white'
+                  : cn('text-white', card.colorClassName)
               )}
               aria-label={`${card.title} metrikasini ochish`}
             >
               <div className="relative flex items-start justify-between">
                 <card.icon className={cn('shrink-0', activeCard ? 'h-5 w-5' : 'h-7 w-7')} />
-                <span className="rounded-full bg-white/15 p-1.5">
+                <span className={cn('rounded-full p-1.5', card.variant === 'glass' ? 'bg-muted/70 dark:bg-white/10' : 'bg-white/15')}>
                   <MoreHorizontal className="h-4 w-4" />
                 </span>
               </div>
@@ -150,8 +182,9 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
               <div className="relative min-w-0">
                 <h4
                   className={cn(
-                    'truncate font-semibold leading-tight text-white/90',
-                    activeCard ? 'text-xs' : 'text-sm'
+                    'truncate font-semibold leading-tight',
+                    activeCard ? 'text-xs' : 'text-sm',
+                    card.variant === 'glass' ? 'text-foreground dark:text-white/90' : 'text-white/90'
                   )}
                 >
                   {card.title}
@@ -165,7 +198,7 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
                   {card.value}
                 </p>
                 {card.subtitle ? (
-                  <p className="mt-1 truncate text-xs font-bold text-white/60">
+                  <p className={cn('mt-1 truncate text-xs font-bold', card.variant === 'glass' ? 'text-muted-foreground' : 'text-white/60')}>
                     {card.subtitle}
                   </p>
                 ) : null}

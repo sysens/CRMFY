@@ -107,7 +107,7 @@ interface Activity {
 
 export const RecentActivityCard: React.FC<{ activities: Activity[] }> = ({ activities = [] }) => {
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border/70 bg-card/70 shadow-lg backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 hover:shadow-xl dark:bg-[#171717]/65">
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">
           <div className="flex items-center gap-1.5 sm:gap-2 mb-3 sm:mb-4 text-muted-foreground">
             <History size={14} className="sm:hidden" />
@@ -225,7 +225,7 @@ interface TopDeal {
 
 export const TopDealsCard: React.FC<{ deals: TopDeal[]; onClickDeal?: (id: string) => void }> = ({ deals = [], onClickDeal }) => {
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border/70 bg-card/70 shadow-lg backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 hover:shadow-xl dark:bg-[#171717]/65">
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">
         <div className="flex justify-between items-center mb-4 sm:mb-6">
           <h3 className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">Eng yaxshi ochiq bitimlar</h3>
@@ -354,7 +354,7 @@ export const DealDurationCard: React.FC<{ avgDays: number }> = ({ avgDays = 0 })
   const safeDays = isNaN(avgDays) || !isFinite(avgDays) ? 0 : Math.max(0, avgDays);
   
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border/70 bg-card/70 shadow-lg backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 hover:shadow-xl dark:bg-[#171717]/65">
       <CardContent className="p-3 sm:p-4 md:p-6 h-full flex flex-col">
         <div className="flex justify-between items-start mb-3 sm:mb-4">
           <h3 className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-wider">O'rtacha bitim muddati</h3>

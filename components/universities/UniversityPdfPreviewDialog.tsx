@@ -61,7 +61,7 @@ export function UniversityPdfPreviewDialog({
             className="min-h-0 flex-1 bg-muted"
           />
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+          <div className="flex min-h-0 flex-1 items-center justify-start p-8 text-sm text-muted-foreground">
             Bu universitet uchun PDF fayl biriktirilmagan.
           </div>
         )}

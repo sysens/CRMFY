@@ -25,13 +25,13 @@ interface DecoratedDeal {
 }
 
 const dealColors = [
-  { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/18' },
-  { dot: 'bg-orange-400', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/18' },
-  { dot: 'bg-sky-400', edge: 'bg-sky-500', fill: 'bg-sky-500/20 dark:bg-sky-500/18' },
-  { dot: 'bg-violet-400', edge: 'bg-violet-500', fill: 'bg-violet-500/20 dark:bg-violet-500/18' },
-  { dot: 'bg-yellow-400', edge: 'bg-yellow-500', fill: 'bg-yellow-500/20 dark:bg-yellow-500/18' },
-  { dot: 'bg-rose-400', edge: 'bg-rose-500', fill: 'bg-rose-500/20 dark:bg-rose-500/18' },
-  { dot: 'bg-teal-400', edge: 'bg-teal-500', fill: 'bg-teal-500/20 dark:bg-teal-500/18' },
+  { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/20' },
+  { dot: 'bg-orange-400', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
+  { dot: 'bg-sky-400', edge: 'bg-sky-500', fill: 'bg-sky-500/20 dark:bg-sky-500/20' },
+  { dot: 'bg-violet-400', edge: 'bg-violet-500', fill: 'bg-violet-500/20 dark:bg-violet-500/20' },
+  { dot: 'bg-yellow-400', edge: 'bg-yellow-500', fill: 'bg-yellow-500/20 dark:bg-yellow-500/20' },
+  { dot: 'bg-rose-400', edge: 'bg-rose-500', fill: 'bg-rose-500/20 dark:bg-rose-500/20' },
+  { dot: 'bg-teal-400', edge: 'bg-teal-500', fill: 'bg-teal-500/20 dark:bg-teal-500/20' },
 ] as const
 
 export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
@@ -56,7 +56,6 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
               >
                 <span className={cn('absolute inset-0', deal.segmentFillClassName)} />
                 <span className={cn('absolute inset-y-0 left-0 w-0.5', deal.segmentEdgeClassName)} />
-                <span className={cn('absolute inset-y-0 right-0 w-0.5', deal.segmentEdgeClassName)} />
               </div>
             ))
           ) : (

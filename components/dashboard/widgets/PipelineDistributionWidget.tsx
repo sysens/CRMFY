@@ -37,7 +37,7 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
 
   return (
     <Card className={cn('h-full overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65', className)}>
-      <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'p-2.5' : 'p-4')}>
+      <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'px-2.5' : 'px-4')}>
         <div className="mb-1.5 min-w-0">
           <h3 className="truncate text-xs font-semibold text-foreground">Voronkalar taqsimoti</h3>
           <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground">

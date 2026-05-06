@@ -55,8 +55,9 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
       title: "O'rtacha bitim muddati",
       value: `${avgDealDurationDays.toFixed(1)} kun`,
       detail: "Bitim yaratilganidan muvaffaqiyatli yopilguniga qadar o'tgan o'rtacha vaqt.",
-      colorClassName: 'bg-[#171717]',
+      colorClassName: '',
       icon: Clock3,
+      variant: 'glass',
     },
   ]
 

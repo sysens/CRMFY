@@ -17,6 +17,7 @@ import {
   Zap,
   ListTodo,
   Webhook,
+  type LucideIcon,
 } from 'lucide-react'
 import Image from 'next/image'
 
@@ -93,7 +94,7 @@ interface SidebarMeResponse {
 }
 
 interface MenuItem {
-  icon: React.ElementType
+  icon: LucideIcon
   label: string
   id?: View
   badge?: number

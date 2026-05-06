@@ -319,7 +319,13 @@ export default function DashboardPage() {
             allPipelines={[]}
             allBranches={[]}
           />
-          <Button variant="outline" size="sm" onClick={refresh} disabled={Boolean(validationError)} className="font-bold">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={Boolean(validationError)}
+            className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
+          >
             <RefreshCw className="mr-2 h-4 w-4" />
             Yangilash
           </Button>
@@ -361,7 +367,12 @@ export default function DashboardPage() {
             <div className="text-sm text-amber-700 dark:text-amber-300">
               {configError}
             </div>
-            <Button variant="outline" size="sm" onClick={() => void fetchConfig()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchConfig()}
+              className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
+            >
               <RefreshCw className="mr-2 h-4 w-4" />
               Qayta urinish
             </Button>
@@ -396,7 +407,13 @@ export default function DashboardPage() {
 
         <div className="flex items-center gap-2">
           <DashboardPersonalization config={config} onSave={saveConfig} />
-          <Button variant="outline" size="sm" onClick={refresh} disabled={isLoading} className="font-bold">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={isLoading}
+            className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
+          >
             <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -412,7 +429,7 @@ export default function DashboardPage() {
           items={visibleConfig.map(c => c.id)}
           strategy={rectSortingStrategy}
         >
-          <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2 mb-0">
             {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
                 {renderWidget(c.id, { stats, period, pipelineId, userDisplayName, navigateToDeals })}

@@ -121,7 +121,11 @@ export function DashboardPersonalization({ config, onSave }: Props) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-bold">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
+        >
           <Settings className="w-4 h-4 mr-2" />
           Moslashtirish
         </Button>

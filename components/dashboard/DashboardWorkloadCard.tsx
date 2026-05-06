@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { AlertCircle, BriefcaseBusiness, CalendarClock, Clock3, MoreVertical, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import Beams from '@/components/Beams'
 import type { TaskStats } from './types'
 
 interface DashboardWorkloadCardProps {
@@ -69,13 +70,13 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
   )
 
   return (
-    <section className="h-[260px] w-full min-w-0 overflow-hidden rounded-[28px] border border-border/80 bg-[#171717] font-mono text-card-foreground shadow-lg">
+    <section className="h-[260px] w-full min-w-0 overflow-hidden rounded-[28px] border border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
       <div className="grid grid-cols-2 border-b border-border/70">
         {metrics.map((metric, index) => (
           <div
             key={metric.id}
             className={cn(
-              'relative flex min-w-0 flex-col justify-between py-2.5 px-4',
+              'relative flex min-w-0 flex-col justify-between bg-white/25 px-4 py-2.5 backdrop-blur-xl dark:bg-white/[0.02]',
               index % 2 === 0 ? 'border-r border-border/70' : '',
               index < 2 ? 'border-b border-border/70' : ''
             )}
@@ -98,8 +99,21 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
         ))}
       </div>
 
-      <div className="space-y-3 px-4 py-3 bg-black">
-        <div className="flex items-center justify-between gap-3 mb-1">
+      <div className="relative space-y-3 overflow-hidden px-4 py-3">
+        <div className="absolute inset-0 opacity-70 dark:opacity-90">
+          <Beams
+            beamHeight={14}
+            beamNumber={10}
+            beamWidth={1.4}
+            lightColor="#FF7A3F"
+            noiseIntensity={0.75}
+            rotation={10}
+            scale={0.18}
+            speed={1.15}
+          />
+        </div>
+        <div className="absolute inset-0 bg-gradient-to-r from-card/95 via-card/80 to-card/70 dark:from-black/90 dark:via-black/70 dark:to-black/60" />
+        <div className="relative z-10 mb-1 flex items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
               Vazifalar yuklamasi
@@ -114,7 +128,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
           </div>
         </div>
 
-        <div className="flex h-4 items-end gap-0.75 mb-1">
+        <div className="relative z-10 mb-1 flex h-4 items-end gap-0.75">
           {Array.from({ length: SEGMENT_COUNT }, (_, index) => {
             const isActive = index < activeSegments
 
@@ -126,7 +140,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
                 transition={{ delay: index * 0.006, duration: 0.18 }}
                 className={cn(
                   'h-full flex-1 origin-bottom rounded-full transition-colors',
-                  isActive ? 'bg-[#FF7A3F]' : 'bg-muted'
+                  isActive ? 'bg-[#FF7A3F]' : 'bg-muted-foreground/25 dark:bg-white/20'
                 )}
                 style={{ opacity: isActive ? Math.max(0.45, 1 - index * 0.006) : 1 }}
               />
@@ -134,7 +148,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-4 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+        <div className="relative z-10 flex items-center justify-between gap-4 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
           <span>{pendingCount.toLocaleString()} jami kutilmoqda</span>
           <span>{Math.max(0, pendingCount - urgentCount).toLocaleString()} keyingi navbat</span>
         </div>
