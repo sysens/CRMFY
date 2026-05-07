@@ -70,18 +70,18 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
   )
 
   return (
-    <section className="flex h-[260px] w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-3xl backdrop-saturate-200 dark:bg-[#171717]/65">
+    <section className="flex h-[260px] w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
       <div className="grid shrink-0 grid-cols-2 border-b border-border/70">
         {metrics.map((metric, index) => (
           <div
             key={metric.id}
             className={cn(
-              'relative flex min-w-0 flex-col justify-between bg-card/35 px-4 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-3xl backdrop-saturate-200 dark:bg-black/35 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
+              'relative flex min-w-0 flex-col justify-between overflow-hidden bg-card/45 px-4 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/72 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
               index % 2 === 0 ? 'border-r border-border/70' : '',
               index < 2 ? 'border-b border-border/70' : ''
             )}
           >
-            <span className="pointer-events-none absolute inset-0 bg-white/20 opacity-70 dark:bg-white/[0.04]" />
+            <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/18 via-white/8 to-transparent opacity-80 dark:from-white/[0.05] dark:via-white/[0.02]" />
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="truncate text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
@@ -101,20 +101,20 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-hidden px-4 py-3">
-        <div className="absolute inset-0 opacity-85 dark:opacity-95">
+        <div className="absolute -inset-x-20 -inset-y-12 opacity-95 dark:opacity-100">
           <Beams
-            beamHeight={15}
-            beamNumber={12}
-            beamWidth={2}
+            beamHeight={22}
+            beamNumber={18}
+            beamWidth={2.6}
             lightColor="#ffffff"
-            noiseIntensity={1.55}
+            noiseIntensity={1.35}
             rotation={0}
-            scale={0.2}
-            speed={1.25}
+            scale={0.18}
+            speed={1.15}
           />
         </div>
-        <div className="absolute inset-0 bg-gradient-to-r from-card/92 via-card/76 to-card/68 dark:from-black/88 dark:via-black/58 dark:to-black/42" />
-        <div className="relative z-10 flex h-full flex-col justify-between gap-3">
+        <div className="absolute inset-0 bg-gradient-to-r from-card/88 via-card/54 to-card/42 dark:from-black/82 dark:via-black/44 dark:to-black/34" />
+        <div className="relative z-10 flex h-full flex-col justify-between">
           <div className="mb-1 flex items-center justify-between gap-3">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
@@ -130,7 +130,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
             </div>
           </div>
 
-          <div className="mb-1 flex h-4 items-end gap-0.75">
+          <div className="mb-1 grid h-4 grid-cols-[repeat(56,minmax(2px,1fr))] items-end gap-[3px]">
             {Array.from({ length: SEGMENT_COUNT }, (_, index) => {
               const isActive = index < activeSegments
 
@@ -141,8 +141,8 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
                   animate={{ opacity: 1, scaleY: 1 }}
                   transition={{ delay: index * 0.006, duration: 0.18 }}
                   className={cn(
-                    'h-full flex-1 origin-bottom rounded-full transition-colors',
-                    isActive ? 'bg-[#FF7A3F]' : 'bg-muted-foreground/25 dark:bg-white/20'
+                    'block h-full w-full origin-bottom rounded-full transition-colors',
+                    isActive ? 'bg-[#FF7A3F]' : 'bg-foreground/25 dark:bg-white/35'
                   )}
                   style={{ opacity: isActive ? Math.max(0.45, 1 - index * 0.006) : 1 }}
                 />

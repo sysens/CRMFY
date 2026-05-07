@@ -107,10 +107,34 @@ function buildCalendarDays(year: number, monthIndex: number, tasks: TaskCalendar
       date: dayNumber,
       indicators: buildIndicators(dayTasks),
       isLogo: buildTaskBadges(dayTasks),
+      tooltip: buildDayTooltip(dayNumber, dayTasks),
     })
   }
 
   return result
+}
+
+function buildDayTooltip(dayNumber: number, tasks: TaskCalendarItem[]): string {
+  if (tasks.length === 0) {
+    return `${dayNumber}-kun: vazifa yo'q`
+  }
+
+  const completedCount = tasks.filter((task) => task.isDone).length
+  const openCount = tasks.length - completedCount
+  const taskLines = tasks
+    .slice(0, 4)
+    .map((task) => {
+      const dueAt = new Date(task.dueAt)
+      const time = dueAt.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' })
+      return `${time} - ${task.title} (${task.isDone ? 'bajarilgan' : 'ochiq'})`
+    })
+
+  const hiddenCount = tasks.length - taskLines.length
+  if (hiddenCount > 0) {
+    taskLines.push(`yana ${hiddenCount} ta vazifa`)
+  }
+
+  return [`${dayNumber}-kun: ${tasks.length} ta vazifa`, `Ochiq: ${openCount}, bajarilgan: ${completedCount}`, ...taskLines].join('\n')
 }
 
 function buildIndicators(tasks: TaskCalendarItem[]): React.ReactNode[] | undefined {

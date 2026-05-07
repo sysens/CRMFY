@@ -20,6 +20,7 @@ export interface SubscriptionDay {
   isMuted?: boolean;
   isLogo?: React.ReactNode[];
   indicators?: React.ReactNode[];
+  tooltip?: string;
 }
 
 export interface SubscriptionCalendarProps {
@@ -70,7 +71,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
       initial={{ scale: 0.96, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={spring}
-      className="relative w-full max-w-[26.25rem] rounded-[26px] border border-zinc-200 bg-white/60 p-5 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 transition-all duration-500 dark:border-white/10 dark:bg-[#0f0f10]/60"
+      className="relative w-full rounded-[26px] border border-zinc-200 bg-white/60 p-5 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 transition-all duration-500 dark:border-white/10 dark:bg-[#0f0f10]/60"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 overflow-hidden sm:gap-3">
@@ -263,6 +264,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   whileTap={{ scale: 0.95 }}
                   onClick={() => setSelectedId(uniqueId)}
                   transition={spring}
+                  title={day.tooltip}
                   className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border text-[10px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md transition-colors sm:h-12 sm:text-[11px] ${
                     day.isMuted
                       ? 'border-zinc-100 bg-zinc-50/35 text-zinc-300 dark:border-[#161616] dark:bg-[#0e0e0f]/55 dark:text-[#444]'

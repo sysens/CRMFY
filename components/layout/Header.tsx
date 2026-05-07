@@ -2,8 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { 
-  Menu, 
+import {
   Search, 
   Bell,
   LogOut,
@@ -15,7 +14,9 @@ import {
   Info
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { SidebarTrigger } from '@/components/animate-ui/components/radix/sidebar';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
@@ -68,12 +69,11 @@ interface SearchResults {
 }
 
 interface HeaderProps {
-  onMenuClick: () => void;
   title: string;
   userName?: string;
 }
 
-export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
+export const Header = ({ title, userName }: HeaderProps) => {
   const router = useRouter();
   const [showNotifications, setShowNotifications] = useState(false);
   const { notifications, unreadCount, markAllAsRead } = useRealtime();
@@ -158,6 +158,8 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
     const handleClickOutside = (event: MouseEvent) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
         setShowSearchResults(false);
+        setShowDiscoverySearch(false);
+        setSearchQuery('');
       }
     };
 
@@ -297,51 +299,46 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
   )
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border/60 bg-background/75 shadow-sm backdrop-blur-2xl backdrop-saturate-150 lg:px-4">
-      <div className="flex items-center gap-3 px-3 lg:px-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="rounded-xl border border-border/60 bg-card/70 text-muted-foreground shadow-sm backdrop-blur-xl lg:hidden"
-          onClick={onMenuClick}
-        >
-          <Menu size={18} />
-        </Button>
-        <h1 className="text-sm font-semibold tracking-tight text-foreground">{title}</h1>
-      </div>
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-card/55 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-[backdrop-filter]:bg-card/45 dark:bg-[#171717]/55">
+      <div className="flex h-14 items-center justify-between gap-4 px-3 lg:px-4">
+        <div className="flex min-w-0 items-center gap-3">
+        <SidebarTrigger className="size-9 rounded-xl border border-border/60 bg-background/70 text-muted-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80 [&_svg]:size-4" />
+        <Separator orientation="vertical" className="hidden h-4 sm:block" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold tracking-tight text-foreground">{title}</p>
+          <p className="hidden text-[10px] font-medium text-muted-foreground sm:block">Dashboard</p>
+        </div>
+        </div>
 
-      <div className="relative mx-4 hidden max-w-xl flex-1 md:block lg:mx-8" ref={searchContainerRef}>
-        <MorphingDiscoveryBar
-          afterCategories={
-            <div className="flex items-center gap-1.5">
-              <PresenceToggle />
-              {notificationControl}
-            </div>
-          }
-          categories={[]}
-          onSearchOpenChange={(open) => {
-            setShowDiscoverySearch(open)
-            if (open) {
+        <div className="flex min-w-0 items-center justify-end gap-2">
+          <div className="relative hidden md:block" ref={searchContainerRef}>
+          <MorphingDiscoveryBar
+            categories={[]}
+            className="w-auto"
+            onSearchOpenChange={(open) => {
+              setShowDiscoverySearch(open)
+              if (open) {
+                setShowSearchResults(true)
+                return
+              }
+              setShowSearchResults(false)
+              setSearchQuery('')
+            }}
+            onSearchValueChange={(value) => {
+              setSearchQuery(value)
               setShowSearchResults(true)
-              return
-            }
-            setShowSearchResults(false)
-            setSearchQuery('')
-          }}
-          onSearchValueChange={(value) => {
-            setSearchQuery(value)
-            setShowSearchResults(true)
-          }}
-          searchInputRef={(node) => {
-            searchInputRef.current = node
-          }}
-          searchOpen={showDiscoverySearch}
-          searchPlaceholder="Qidirish uchun / ni bosing"
-          searchValue={searchQuery}
-        />
-        {isSearching && showDiscoverySearch ? (
-          <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
-        ) : null}
+            }}
+            searchInputRef={(node) => {
+              searchInputRef.current = node
+            }}
+            searchOpen={showDiscoverySearch}
+            searchPlaceholder="Qidirish uchun / ni bosing"
+            searchValue={searchQuery}
+            showCloseButton={false}
+          />
+          {isSearching && showDiscoverySearch ? (
+            <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
+          ) : null}
   
           <AnimatePresence>
             {showSearchResults && (searchQuery.length >= 2) && (
@@ -349,7 +346,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute left-0 right-0 top-full z-50 mt-2 flex max-h-[70vh] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover/90 shadow-xl backdrop-blur-2xl"
+                className="absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover/90 shadow-xl backdrop-blur-2xl"
               >
                 <ScrollArea className="max-h-[62vh]">
                   <div className="p-1.5">
@@ -468,9 +465,10 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+          </div>
   
-        <div className="flex items-center gap-2 px-3 lg:px-0">
+          <PresenceToggle />
+          {notificationControl}
           <ThemeToggle />
             
           {userName ? (
@@ -509,6 +507,7 @@ export const Header = ({ onMenuClick, title, userName }: HeaderProps) => {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
+        </div>
       </div>
     </header>
   );

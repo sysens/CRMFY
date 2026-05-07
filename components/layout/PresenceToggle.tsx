@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { motion } from 'framer-motion'
 import { LogIn, Pause, Play, X } from 'lucide-react'
 import {
   Tooltip,
@@ -81,7 +82,7 @@ export function PresenceToggle() {
   }, [fetchPresence, pollingEnabled])
 
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 30000)
+    const interval = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(interval)
   }, [])
 
@@ -118,15 +119,50 @@ export function PresenceToggle() {
   const liveOnlineMinutes =
     (presence?.onlineMinutesToday ?? presence?.totalMinutesToday ?? 0) +
     (status === 'ONLINE' ? Math.max(0, Math.floor((now - lastFetchedAt) / 60000)) : 0)
-  const timerMinutes = isClockedIn ? liveOnlineMinutes : (presence?.totalMinutesToday ?? 0)
+  const timerMinutes = isClockedIn ? liveOnlineMinutes : 0
   const primaryAction: PresenceAction = status === 'OFFLINE' ? 'CLOCK_IN' : status === 'ONLINE' ? 'GO_AWAY' : 'GO_AVAILABLE'
   const PrimaryIcon = status === 'OFFLINE' ? LogIn : status === 'ONLINE' ? Pause : Play
   const primaryLabel = status === 'OFFLINE' ? 'Ishga kelish' : status === 'ONLINE' ? 'Pauza' : 'Davom etish'
 
+  if (!isClockedIn) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <motion.button
+            aria-label={primaryLabel}
+            className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-card/80 text-foreground shadow-sm backdrop-blur-xl transition hover:bg-accent/80 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={loading}
+            initial={{ opacity: 0, scale: 0.88 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.88 }}
+            layout
+            onClick={() => void updatePresence(primaryAction)}
+            type="button"
+          >
+            <LogIn className="h-4 w-4" />
+          </motion.button>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className="space-y-1">
+            <p>{config.label}</p>
+            <p>Bugun: {formatMinutes(presence?.totalMinutesToday ?? 0)}</p>
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="flex h-10 items-center gap-2 rounded-full bg-black px-2 pr-3 text-white shadow-sm ring-1 ring-white/10 dark:bg-black">
+        <motion.div
+          animate={{ opacity: 1, scale: 1, width: 'auto' }}
+          className="flex h-10 items-center gap-2 rounded-full bg-black px-2 pr-3 text-white shadow-sm ring-1 ring-white/10 dark:bg-black"
+          exit={{ opacity: 0, scale: 0.96, width: 40 }}
+          initial={{ opacity: 0, scale: 0.96, width: 40 }}
+          layout
+          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        >
           <button
             aria-label={primaryLabel}
             className={cn(
@@ -157,7 +193,7 @@ export function PresenceToggle() {
           <span className={cn('sr-only', config.color)}>
             {config.label}: {formatMinutes(timerMinutes)}
           </span>
-        </div>
+        </motion.div>
       </TooltipTrigger>
       <TooltipContent>
         <div className="space-y-1">

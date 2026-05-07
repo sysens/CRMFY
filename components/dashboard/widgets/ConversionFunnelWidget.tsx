@@ -133,7 +133,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
 
   return (
     <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
-      <CardContent className="flex h-full flex-col p-4">
+      <CardContent className="flex h-full flex-col px-4">
         <div className="flex flex-row justify-between gap-4">
           <div className="flex min-w-0 flex-row">
             <div className="flex flex-col gap-2">
@@ -162,7 +162,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
           </div>
         </div>
 
-        <hr className="my-4 border-t border-dashed border-border/70" />
+        <hr className="my-2 border-t border-dashed border-border/70" />
 
         {chartData.length > 0 ? (
           <ChartContainer config={chartConfig} className="aspect-auto min-h-0 flex-1">

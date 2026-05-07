@@ -12,13 +12,13 @@ import type { TargetStats } from './types'
 type RangeId = 'today' | '7d' | '1m' | '3m' | '6m' | '1y' | 'all'
 
 const RANGE_TABS: { id: RangeId; label: string; points: number }[] = [
-  { id: 'today', label: 'Today', points: 2 },
-  { id: '7d', label: '7D', points: 3 },
-  { id: '1m', label: '1M', points: 4 },
-  { id: '3m', label: '3M', points: 5 },
-  { id: '6m', label: '6M', points: 6 },
+  { id: 'today', label: 'Bugun', points: 2 },
+  { id: '7d', label: '7K', points: 3 },
+  { id: '1m', label: '1O', points: 4 },
+  { id: '3m', label: '3O', points: 5 },
+  { id: '6m', label: '6O', points: 6 },
   { id: '1y', label: '1Y', points: 7 },
-  { id: 'all', label: 'All', points: 8 },
+  { id: 'all', label: 'Hammasi', points: 8 },
 ]
 
 const ROW_COLORS = ['#FF7A3F', '#2B7FFF', '#FF3F6C', '#9B5CFF', '#10B981', '#00B8DB']
@@ -34,7 +34,10 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
   const actualCents = stats?.actualCents ?? 0
   const chartPoints = RANGE_TABS.find((tab) => tab.id === activeRange)?.points ?? 4
   const sourceChartData = stats?.chartData?.length ? stats.chartData : buildChartData(actualCents, targetCents, chartPoints)
-  const chartData = sourceChartData.slice(Math.max(0, sourceChartData.length - chartPoints))
+  const visibleSourceChartData = sourceChartData.slice(Math.max(0, sourceChartData.length - chartPoints))
+  const chartData = hasActualVariance(visibleSourceChartData)
+    ? visibleSourceChartData
+    : buildChartData(actualCents, targetCents, chartPoints)
 
   if (!stats) {
     return (
@@ -121,14 +124,11 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             Ko'rish
           </span>
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
-          <motion.div
-            initial={{ width: 0 }}
-            animate={{ width: `${progressWidth}%` }}
-            transition={{ type: 'spring', bounce: 0.15, duration: 0.8 }}
-            className="h-full rounded-full bg-[#FF7A3F] shadow-[0_0_16px_rgba(255,122,63,0.35)]"
-          />
-        </div>
+        <TargetProgressBar
+          performers={stats.performers ?? []}
+          targetCents={targetCents}
+          progressWidth={progressWidth}
+        />
         <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
           <span>{Math.round(fulfillment)}% bajarildi</span>
           <span>Maqsad: {formatCurrency(targetCents)}</span>
@@ -154,9 +154,11 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
               <span>Reja</span>
               <span className="text-right">Summa</span>
             </div>
-            {stats.performers.slice(0, 3).map((performer, index) => (
-              <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />
-            ))}
+            <div className="max-h-[288px] overflow-y-auto">
+              {stats.performers.map((performer, index) => (
+                <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />
+              ))}
+            </div>
           </div>
         ) : (
           <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground dark:bg-black/30">
@@ -165,6 +167,54 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
         )}
       </div>
     </section>
+  )
+}
+
+function TargetProgressBar({
+  performers,
+  progressWidth,
+  targetCents,
+}: {
+  performers: NonNullable<TargetStats['performers']>
+  progressWidth: number
+  targetCents: number
+}) {
+  const visiblePerformers = performers.slice(0, ROW_COLORS.length)
+  const hasPerformerValue = visiblePerformers.some((performer) => performer.actualCents > 0)
+
+  if (!hasPerformerValue || targetCents <= 0) {
+    return (
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${progressWidth}%` }}
+          transition={{ type: 'spring', bounce: 0.15, duration: 0.8 }}
+          className="h-full rounded-full bg-[#FF7A3F] shadow-[0_0_16px_rgba(255,122,63,0.35)]"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
+      {visiblePerformers.map((performer, index) => {
+        const rawWidth = Math.min(100, Math.max(0, (performer.actualCents / targetCents) * 100))
+        const visibleWidth = rawWidth > 0 ? Math.max(rawWidth, 1.75) : 0
+        const color = ROW_COLORS[index % ROW_COLORS.length]
+
+        return (
+          <motion.span
+            animate={{ flexBasis: `${visibleWidth}%` }}
+            className="h-full shrink-0 shadow-[0_0_14px_currentColor]"
+            initial={{ flexBasis: 0 }}
+            key={performer.userId}
+            style={{ backgroundColor: color, color }}
+            title={`${performer.name}: ${Math.round(performer.fulfillment)}%`}
+            transition={{ type: 'spring', bounce: 0.15, duration: 0.8, delay: index * 0.04 }}
+          />
+        )
+      })}
+    </div>
   )
 }
 
@@ -204,6 +254,7 @@ function PerformerRow({
   performer: NonNullable<TargetStats['performers']>[number]
 }) {
   const fulfillment = Math.min(100, Math.max(0, performer.fulfillment))
+  const visibleFulfillment = fulfillment > 0 ? Math.max(fulfillment, 6) : 0
   const initials = performer.name.slice(0, 2).toUpperCase()
 
   return (
@@ -222,8 +273,14 @@ function PerformerRow({
       </div>
       <div className="space-y-1">
         <p className="text-[11px] font-semibold text-foreground">{Math.round(performer.fulfillment)}%</p>
-        <div className="h-1 overflow-hidden rounded-full bg-muted/50">
-          <span className="block h-full rounded-full" style={{ width: `${fulfillment}%`, backgroundColor: color }} />
+        <div
+          className="h-1.5 overflow-hidden rounded-full"
+          style={{ backgroundColor: `${color}22` }}
+        >
+          <span
+            className="block h-full rounded-full shadow-[0_0_12px_currentColor]"
+            style={{ width: `${visibleFulfillment}%`, backgroundColor: color, color }}
+          />
         </div>
       </div>
       <div className="text-right">
@@ -247,6 +304,13 @@ function buildChartData(actualCents: number, targetCents: number, points: number
       target: Math.round((targetCents * ratio) / 100),
     }
   })
+}
+
+function hasActualVariance(data: { actual: number }[]): boolean {
+  if (data.length < 2) return false
+
+  const firstValue = data[0]?.actual ?? 0
+  return data.some((point) => point.actual !== firstValue)
 }
 
 function formatChartTick(value: string): string {

@@ -25,6 +25,7 @@ export interface MorphingDiscoveryBarProps {
   searchOpen?: boolean;
   searchPlaceholder?: string;
   searchValue?: string;
+  showCloseButton?: boolean;
 }
 
 /* ---------- Motion Settings ---------- */
@@ -46,7 +47,8 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
   searchInputRef,
   searchOpen,
   searchPlaceholder = "Qidirish",
-  searchValue
+  searchValue,
+  showCloseButton = true
 }) => {
   const [internalSearching, setInternalSearching] = useState(false);
   const [internalActiveTab, setInternalActiveTab] = useState(categories[0]?.id);
@@ -194,7 +196,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                     );
                   })}
                 </motion.div>
-              ) : (
+              ) : showCloseButton ? (
                 <motion.button
                   key="close-action"
                   layout
@@ -211,7 +213,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                 >
                   <X size={18} strokeWidth={2.5} />
                 </motion.button>
-              )}
+              ) : null}
             </AnimatePresence>
             {!isSearching && afterCategories ? afterCategories : null}
           </motion.div>

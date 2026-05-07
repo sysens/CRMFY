@@ -17,7 +17,14 @@ import {
 import { DashboardStatsResponse, PipelineStats, SourceStats } from './types'
 
 // Chart color palette
-const CHART_COLORS = ['var(--primary)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
+const CHART_COLORS = [
+  'var(--primary)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  '#38BDF8',
+]
 
 interface WidgetRendererProps {
   stats: DashboardStatsResponse | null
@@ -45,7 +52,7 @@ function prepareSourceChartData(pipelines: PipelineStats[]) {
 }
 
 function prepareLeadSourceChartData(leadSources: SourceStats[]) {
-  return (leadSources ?? []).slice(0, 5).map((s, i) => ({
+  return (leadSources ?? []).map((s, i) => ({
     name: s?.name ?? 'Noma\'lum',
     value: s?.dealCount ?? 0,
     fill: CHART_COLORS[i % CHART_COLORS.length]

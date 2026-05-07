@@ -1,10 +1,14 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Sidebar, View } from './Sidebar';
 import { Header } from './Header';
 import { CommandPalette } from './CommandPalette';
+import {
+  SidebarInset,
+  SidebarProvider,
+} from '@/components/animate-ui/components/radix/sidebar'
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -13,8 +17,6 @@ interface MainLayoutProps {
 }
 
 export default function MainLayout({ children, currentView, onNavigate }: MainLayoutProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
     const getPageTitle = (view: View) => {
       switch (view) {
         case 'desktop': return 'Ish stoli';
@@ -33,20 +35,18 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
     };
 
     return (
-      <div className="min-h-screen bg-background text-foreground font-sans">
-          <Sidebar 
-            isOpen={sidebarOpen} 
-            setIsOpen={setSidebarOpen} 
-            currentView={currentView} 
+      <SidebarProvider defaultOpen={false}>
+        <div className="flex min-h-screen bg-background text-foreground font-sans">
+          <Sidebar
+            currentView={currentView}
             onNavigate={onNavigate}
           />
 
           <CommandPalette />
-          
-          <div className="lg:ml-20 min-h-screen flex flex-col transition-all duration-300">
+
+          <SidebarInset className="min-h-screen bg-transparent">
 
           <Header 
-            onMenuClick={() => setSidebarOpen(true)} 
             title={getPageTitle(currentView)}
           />
           
@@ -55,8 +55,9 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
               {children}
             </div>
           </main>
+          </SidebarInset>
         </div>
-      </div>
+      </SidebarProvider>
     );
 
 }

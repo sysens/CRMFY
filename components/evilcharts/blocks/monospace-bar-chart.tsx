@@ -43,7 +43,7 @@ const chartConfig = {
 
 export function EvilMonospaceBarChart() {
   return (
-    <div className="flex h-full flex-col p-4">
+    <div className="flex h-full flex-col px-4">
       <div className="flex flex-row justify-between">
         <div className="flex flex-row">
           <div className="flex flex-col gap-2">
@@ -72,7 +72,7 @@ export function EvilMonospaceBarChart() {
           </span>
         </div>
       </div>
-      <hr className="my-4 border-t border-dashed" />
+      <hr className="my-2 border-t border-dashed" />
       <ChartContainer config={chartConfig}>
         <BarChart accessibilityLayer data={chartData}>
           <XAxis

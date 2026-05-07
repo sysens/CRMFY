@@ -23,17 +23,25 @@ interface RadialPoint {
   value: number
 }
 
+interface PipelineRow {
+  color: string
+  name: string
+  value: number
+}
+
 const PALETTE = [
   { dark: '#34D399', light: '#10B981' },
   { dark: '#FDE047', light: '#FACC15' },
   { dark: '#A78BFA', light: '#8B5CF6' },
   { dark: '#FB7185', light: '#F43F5E' },
+  { dark: '#38BDF8', light: '#0EA5E9' },
   { dark: '#9CA3AF', light: '#6B7280' },
 ]
 
 export function PipelineDistributionWidget({ className, compact = false, data }: PipelineDistributionWidgetProps) {
   const chartData = buildRadialData(data)
   const chartConfig = buildChartConfig(data)
+  const pipelineRows = buildPipelineRows(data)
 
   return (
     <Card className={cn('h-full overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65', className)}>
@@ -44,21 +52,34 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
             Bitimlar soni bo'yicha
           </p>
         </div>
-        <div className="min-h-0 flex-1">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(124px,0.95fr)_minmax(0,1.05fr)] gap-2">
           {chartData.length ? (
-            <EvilRadialChart
-              barSize={compact ? 8 : 12}
-              chartConfig={chartConfig}
-              className="aspect-auto h-full w-full p-1"
-              data={chartData}
-              dataKey="value"
-              glowingBars={chartData.slice(0, 2).map((item) => item.key)}
-              hideLegend={compact}
-              innerRadius="28%"
-              nameKey="key"
-            />
+            <>
+              <PipelineList rows={pipelineRows} />
+              <div className="flex min-h-0 items-start justify-center overflow-hidden">
+                <EvilRadialChart
+                  barSize={compact ? 8 : 11}
+                  chartConfig={chartConfig}
+                  chartProps={{
+                    cx: '50%',
+                    cy: '50%',
+                    margin: { bottom: 0, left: 0, right: 0, top: 0 },
+                  }}
+                  className="aspect-auto h-[176px] max-h-full w-full p-0"
+                  data={chartData}
+                  dataKey="value"
+                  glowingBars={chartData.slice(0, 2).map((item) => item.key)}
+                  hideLegend
+                  innerRadius="26%"
+                  nameKey="key"
+                  outerRadius="88%"
+                />
+              </div>
+            </>
           ) : (
-            <EmptyChartState />
+            <div className="col-span-2 min-h-0">
+              <EmptyChartState />
+            </div>
           )}
         </div>
       </CardContent>
@@ -66,10 +87,51 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
   )
 }
 
+function buildPipelineRows(data: ChartData[]): PipelineRow[] {
+  return data
+    .filter((item) => item.value > 0)
+    .map((item, index) => ({
+      color: PALETTE[index % PALETTE.length].light,
+      name: item.name,
+      value: item.value,
+    }))
+}
+
+function PipelineList({ rows }: { rows: PipelineRow[] }) {
+  const maxValue = Math.max(1, ...rows.map((row) => row.value))
+
+  return (
+    <div className="min-h-0 overflow-y-auto">
+      <div className="space-y-1.5">
+        {rows.map((row, index) => (
+          <div
+            className="rounded-lg border border-border/55 bg-background/38 px-2 py-1.5 backdrop-blur-xl dark:bg-black/18"
+            key={`${row.name}-${index}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} />
+                <span className="truncate text-[10px] font-semibold text-foreground">{row.name}</span>
+              </span>
+              <span className="text-[10px] font-black tabular-nums text-foreground">{row.value}</span>
+            </div>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted/50 dark:bg-white/10">
+              <span
+                className="block h-full rounded-full"
+                style={{ backgroundColor: row.color, width: `${Math.max(5, (row.value / maxValue) * 100)}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function buildRadialData(data: ChartData[]): RadialPoint[] {
   return data
     .filter((item) => item.value > 0)
-    .slice(0, 5)
+    .slice(0, 6)
     .map((item, index) => ({
       key: toChartKey(item.name, index),
       value: item.value,
@@ -79,7 +141,7 @@ function buildRadialData(data: ChartData[]): RadialPoint[] {
 function buildChartConfig(data: ChartData[]): ChartConfig {
   return data
     .filter((item) => item.value > 0)
-    .slice(0, 5)
+    .slice(0, 6)
     .reduce<ChartConfig>((config, item, index) => {
       const color = PALETTE[index % PALETTE.length]
       config[toChartKey(item.name, index)] = {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef } from 'react'
-import { toast } from 'sonner'
+import { sileo } from 'sileo'
 import { DashboardWidgetConfig, DEFAULT_CONFIG } from '../types'
 import { ApiError, api } from '@/lib/client/api'
 
@@ -143,13 +143,19 @@ export function useDashboardConfig() {
         setConfig(newConfig)
         setConfigError(null)
         if (!options?.silent) {
-          toast.success('Dashboard ko\'rinishi saqlandi')
+          sileo.success({
+            title: 'Dashboard ko\'rinishi saqlandi',
+            position: 'top-center',
+          })
         }
         return true
       } catch {
         setConfigError("Dashboard tartibini saqlab bo'lmadi")
         if (!options?.silent) {
-          toast.error('Dashboard ko\'rinishini saqlashda xatolik')
+          sileo.error({
+            title: 'Dashboard ko\'rinishini saqlashda xatolik',
+            position: 'top-center',
+          })
         }
         return false
       }

@@ -5,7 +5,6 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import useSWR from 'swr';
 import { RefreshCw } from 'lucide-react';
 import { sileo } from 'sileo';
-import { toast } from 'sonner';
 import {
   DndContext,
   closestCenter,
@@ -192,6 +191,8 @@ export default function DashboardPage() {
   const refreshRef = useRef(refresh);
   const dragSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const staleNotificationRef = useRef<string | null>(null);
+  const configNotificationRef = useRef<string | null>(null);
+  const validationNotificationRef = useRef<string | null>(null);
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
@@ -265,7 +266,11 @@ export default function DashboardPage() {
           const saved = await saveConfigSilently(newConfig);
           if (!saved) {
             setConfig(previousConfig);
-            toast.error("Dashboard tartibi saqlanmadi, oldingi holat tiklandi");
+            sileo.error({
+              title: "Dashboard tartibi saqlanmadi",
+              description: "Oldingi holat tiklandi.",
+              position: 'top-center',
+            });
           }
         })();
       }, 350);
@@ -294,6 +299,42 @@ export default function DashboardPage() {
     });
     router.push(`/deals?${params.toString()}`);
   };
+
+  useEffect(() => {
+    if (!configError) {
+      configNotificationRef.current = null;
+      return;
+    }
+
+    if (configNotificationRef.current === configError) return;
+    configNotificationRef.current = configError;
+    sileo.warning({
+      title: configError,
+      description: "Dashboard standart tartib bilan ko'rsatilmoqda.",
+      position: 'top-center',
+      button: {
+        title: 'Qayta urinish',
+        onClick: () => {
+          void fetchConfig();
+        },
+      },
+    });
+  }, [configError, fetchConfig]);
+
+  useEffect(() => {
+    if (!validationError) {
+      validationNotificationRef.current = null;
+      return;
+    }
+
+    if (validationNotificationRef.current === validationError) return;
+    validationNotificationRef.current = validationError;
+    sileo.warning({
+      title: "Filtr to'liq emas",
+      description: validationError,
+      position: 'top-center',
+    });
+  }, [validationError]);
 
   // Loading state — task sahifasidagi kabi skeleton
   if (isLoading && !stats) {
@@ -361,33 +402,6 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {configError ? (
-        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
-          <CardContent className="flex items-center justify-between gap-3 p-4">
-            <div className="text-sm text-amber-700 dark:text-amber-300">
-              {configError}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void fetchConfig()}
-              className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
-            >
-              <RefreshCw className="mr-2 h-4 w-4" />
-              Qayta urinish
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {validationError ? (
-        <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
-          <CardContent className="p-4 text-sm text-amber-700 dark:text-amber-300">
-            {validationError}
-          </CardContent>
-        </Card>
-      ) : null}
-
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <DashboardFilters
             period={period}

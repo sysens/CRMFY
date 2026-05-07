@@ -9,6 +9,10 @@ import { RealtimeProvider } from '@/components/realtime-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ConfirmProvider } from '@/components/ui/confirm-dialog'
 import { AuthenticatedShapeGridBackground } from '@/components/layout/AuthenticatedShapeGridBackground'
+import {
+  SidebarInset,
+  SidebarProvider,
+} from '@/components/animate-ui/components/radix/sidebar'
 
 interface AuthUser {
   id: string
@@ -28,7 +32,6 @@ interface DashboardShellProps {
 }
 
 export function DashboardShell({ children, user, workspace }: DashboardShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false)
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
@@ -129,18 +132,16 @@ return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
           <IntegrationStatusAlerts />
-          <div className="relative isolate h-screen overflow-hidden bg-background text-foreground font-sans">
-            <AuthenticatedShapeGridBackground />
-            <Sidebar 
-              isOpen={sidebarOpen} 
-              setIsOpen={setSidebarOpen} 
-              currentView={currentView} 
-              onNavigate={handleNavigate}
-            />
-            
-            <div className="relative z-10 flex h-full flex-col lg:ml-16">
+          <SidebarProvider defaultOpen={false}>
+            <div className="relative isolate flex h-screen w-full overflow-hidden bg-background text-foreground font-sans">
+              <AuthenticatedShapeGridBackground />
+              <Sidebar
+                currentView={currentView}
+                onNavigate={handleNavigate}
+              />
+
+              <SidebarInset className="relative z-10 h-full min-w-0 bg-transparent">
               <Header 
-                onMenuClick={() => setSidebarOpen(true)} 
                 title={getPageTitle(currentView)}
                 userName={displayUser.name || displayUser.email}
               />
@@ -150,8 +151,9 @@ return (
                   {children}
                 </ErrorBoundary>
               </main>
+              </SidebarInset>
             </div>
-          </div>
+          </SidebarProvider>
         </ConfirmProvider>
       </RealtimeProvider>
     )

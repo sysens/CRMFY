@@ -35,7 +35,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
 
   return (
     <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
-      <CardContent className="flex h-full flex-col p-4">
+      <CardContent className="flex h-full flex-col px-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-foreground">Menejerlar bo'yicha bitimlar</h3>

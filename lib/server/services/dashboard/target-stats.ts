@@ -7,7 +7,7 @@ export async function fetchTargetStats(
   start: Date,
   end: Date,
   now: Date,
-  wonValueCents: number,
+  periodWonValueCents: number,
   baseWhere: DealWhereClause
 ): Promise<TargetStats | null> {
   const target = await prisma.salesTarget.findFirst({
@@ -68,6 +68,8 @@ export async function fetchTargetStats(
     if (!deal.ownerId) continue
     actualByOwner.set(deal.ownerId, (actualByOwner.get(deal.ownerId) ?? 0) + deal.valueCents)
   }
+  const targetActualCents = Array.from(actualByOwner.values()).reduce((sum, value) => sum + value, 0)
+  const shareDenominatorCents = targetActualCents > 0 ? targetActualCents : periodWonValueCents
 
   const userTargetById = new Map<string, number>()
   for (const userTarget of userTargets) {
@@ -89,15 +91,15 @@ export async function fetchTargetStats(
         actualCents: memberActualCents,
         targetCents: memberTargetCents,
         fulfillment: memberTargetCents > 0 ? (memberActualCents / memberTargetCents) * 100 : 0,
-        sharePercent: wonValueCents > 0 ? (memberActualCents / wonValueCents) * 100 : 0,
+        sharePercent: shareDenominatorCents > 0 ? (memberActualCents / shareDenominatorCents) * 100 : 0,
       }
     })
     .sort((a, b) => b.actualCents - a.actualCents)
 
   return {
     targetCents: target.targetCents,
-    actualCents: wonValueCents,
-    fulfillment: target.targetCents > 0 ? (wonValueCents / target.targetCents) * 100 : 0,
+    actualCents: targetActualCents,
+    fulfillment: target.targetCents > 0 ? (targetActualCents / target.targetCents) * 100 : 0,
     period: target.period,
     chartData: buildTargetChartData(target, deals),
     performers,

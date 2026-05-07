@@ -43,15 +43,75 @@ function DashboardFiltersSkeleton() {
 
 function StatsRowSkeleton() {
   return (
-    <div className="col-span-2 grid grid-cols-2 gap-2 md:col-span-2 md:grid-cols-4 lg:col-span-12">
-      {[1, 2, 3, 4].map((item) => (
-        <div className={cn(glassCardClassName, 'min-h-28 p-4')} key={item}>
-          <Skeleton className="h-8 w-8 rounded-full" />
-          <Skeleton className="mt-4 h-3 w-32" />
-          <Skeleton className="mt-3 h-7 w-20" />
-          <Skeleton className="mt-2 h-3 w-24" />
+    <div className="col-span-2 flex w-full flex-col gap-3 lg:col-span-12 xl:flex-row xl:items-start">
+      <div className="h-[260px] w-full max-w-[420px]">
+        <div className="grid h-full grid-cols-2 grid-rows-2 gap-3">
+          {[1, 2, 3, 4].map((item) => (
+            <div className={cn(glassCardClassName, 'rounded-[24px] p-4')} key={item}>
+              <div className="flex items-start justify-between">
+                <Skeleton className="h-8 w-8 rounded-xl" />
+                <Skeleton className="h-7 w-7 rounded-full" />
+              </div>
+              <Skeleton className="mt-6 h-3 w-28" />
+              <Skeleton className="mt-3 h-6 w-16" />
+              <Skeleton className="mt-2 h-3 w-20" />
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
+      <WorkloadSkeleton />
+      <SalarySkeleton />
+    </div>
+  )
+}
+
+function WorkloadSkeleton() {
+  return (
+    <div className={cn(glassCardClassName, 'min-h-[260px] min-w-0 flex-1 rounded-[28px] p-0')}>
+      <div className="grid grid-cols-2 border-b border-border/70">
+        {[1, 2, 3, 4].map((item, index) => (
+          <div
+            className={cn(
+              'min-h-[82px] border-border/60 p-4',
+              index % 2 === 0 && 'border-r',
+              index < 2 && 'border-b'
+            )}
+            key={item}
+          >
+            <Skeleton className="h-2 w-24" />
+            <Skeleton className="mt-4 h-6 w-8" />
+            <Skeleton className="mt-2 h-2 w-32" />
+          </div>
+        ))}
+      </div>
+      <div className="p-4">
+        <Skeleton className="h-3 w-36" />
+        <Skeleton className="mt-3 h-5 w-44" />
+        <div className="mt-4 flex gap-1">
+          {Array.from({ length: 36 }, (_, index) => (
+            <Skeleton className="h-6 w-1.5 rounded-full" key={index} />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SalarySkeleton() {
+  return (
+    <div className={cn(glassCardClassName, 'min-h-[260px] w-full rounded-[28px] p-4 xl:w-[390px]')}>
+      <Skeleton className="h-4 w-24" />
+      <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-muted/35 p-5">
+        <div className="flex items-start justify-between">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-5 w-12" />
+        </div>
+        <div className="mt-10 flex items-center gap-4">
+          <Skeleton className="h-12 w-12 rounded-lg" />
+          <Skeleton className="h-5 w-32" />
+        </div>
+        <Skeleton className="mt-10 h-4 w-28" />
+      </div>
     </div>
   )
 }
