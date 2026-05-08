@@ -115,6 +115,10 @@ vi.mock('@/lib/server/services', () => ({
     listWithDefault: vi.fn(() => Promise.resolve([mockPipeline])),
     departmentExists: vi.fn(() => Promise.resolve(true)),
     orgUnitExists: vi.fn(() => Promise.resolve(true)),
+    buildScopeLookup: vi.fn(() => Promise.resolve({
+      departmentNames: new Map(),
+      orgUnitNames: new Map(),
+    })),
     create: vi.fn(() => Promise.resolve({
       id: 'new-pipeline',
       name: 'New Pipeline',
