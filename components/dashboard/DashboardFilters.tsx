@@ -31,7 +31,7 @@ export function DashboardFilters({
   allBranches,
 }: DashboardFiltersProps) {
   const triggerClassName =
-    'h-9 rounded-xl border-border/70 bg-card/65 font-semibold shadow-sm backdrop-blur-xl transition hover:bg-card/80 focus:ring-primary/25'
+    'h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-semibold shadow-sm backdrop-blur-xl transition hover:bg-neutral-50/75 dark:bg-neutral-900/60 focus:ring-orange-500/25'
 
   return (
     <div className="flex flex-wrap gap-3 items-center">
@@ -53,21 +53,21 @@ export function DashboardFilters({
 
       {period === 'custom' && (
         <div className="flex flex-col gap-1 animate-in fade-in slide-in-from-left-2 duration-200">
-          <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/65 p-1 shadow-sm backdrop-blur-xl">
+          <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-neutral-50 dark:bg-neutral-900/65 p-1 shadow-sm backdrop-blur-xl">
             <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               className="h-8 w-[130px] rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
             />
-            <span className="text-muted-foreground">-</span>
+            <span className="text-neutral-500 dark:text-neutral-400">-</span>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className="h-8 w-[130px] rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
             />
-            <CalendarIcon size={14} className="text-muted-foreground mr-1" />
+            <CalendarIcon size={14} className="text-neutral-500 dark:text-neutral-400 mr-1" />
           </div>
           {validationError ? (
             <p className="text-xs text-amber-600 dark:text-amber-400">{validationError}</p>

@@ -66,7 +66,7 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Kontakt ID</Label>
+            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Kontakt ID</Label>
             <Input 
               value={contactId} 
               onChange={(e) => setContactId(e.target.value)} 
@@ -75,7 +75,7 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
             />
           </div>
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim ID</Label>
+            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim ID</Label>
             <Input 
               value={dealId} 
               onChange={(e) => setDealId(e.target.value)} 

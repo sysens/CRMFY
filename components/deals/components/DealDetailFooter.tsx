@@ -6,8 +6,9 @@
 
 'use client'
 
-import { Loader2, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { TimedUndoAction } from '@/components/ui/shimmer-button'
 import { LABEL_CLOSE } from '../constants'
 
 interface DealDetailFooterProps {
@@ -19,21 +20,18 @@ interface DealDetailFooterProps {
 
 export function DealDetailFooter({ onClose, canDelete, deleting, onDelete }: DealDetailFooterProps) {
   return (
-    <div className="flex items-center justify-between border-t border-border/60 bg-card/95 px-6 py-4">
+    <div className="flex items-center justify-between border-t border-neutral-200/70 bg-neutral-50/86 px-6 py-3 backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-950/86">
       <div>
         {canDelete && (
-          <Button
-            variant="destructive"
-            onClick={onDelete}
+          <TimedUndoAction
             disabled={deleting}
-            className="gap-2 rounded-xl"
-          >
-            {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-            Bitimni o'chirish
-          </Button>
+            deleteLabel="Bitimni o'chirish"
+            icon={<Trash2 className="h-4 w-4" />}
+            onConfirm={onDelete}
+          />
         )}
       </div>
-      <Button variant="outline" onClick={onClose} className="rounded-xl">
+      <Button variant="outline" onClick={onClose} className="rounded-xl border-neutral-200/70 bg-neutral-50/70 dark:border-neutral-800 dark:bg-neutral-900/70">
         {LABEL_CLOSE}
       </Button>
     </div>

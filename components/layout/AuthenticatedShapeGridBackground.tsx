@@ -32,7 +32,7 @@ export function AuthenticatedShapeGridBackground() {
   }, [mutate])
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-background">
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-neutral-50 dark:bg-neutral-950">
       {backgroundImageUrl ? (
         <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat"
@@ -44,14 +44,14 @@ export function AuthenticatedShapeGridBackground() {
           className="opacity-70 dark:opacity-35"
           direction="diagonal"
           fadeColor="rgba(0, 0, 0, 0)"
-          hoverFillColor="rgba(43, 127, 255, 0.18)"
+          hoverFillColor="rgba(255, 122, 63, 0.22)"
           hoverTrailAmount={5}
           shape="square"
           speed={0.35}
           squareSize={44}
         />
       )}
-      <div className={backgroundImageUrl ? 'absolute inset-0 bg-background/45 dark:bg-background/55' : 'absolute inset-0 bg-background/72 dark:bg-background/50'} />
+      <div className={backgroundImageUrl ? 'absolute inset-0 bg-neutral-50/45 dark:bg-neutral-950/55' : 'absolute inset-0 bg-neutral-50/72 dark:bg-neutral-950/50'} />
     </div>
   )
 }

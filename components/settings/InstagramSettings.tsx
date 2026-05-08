@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { ExternalLink } from "lucide-react"
 import { AiFillInstagram } from "react-icons/ai"
 
 import { InstagramCard } from "@/components/ui/integration-card"
@@ -121,6 +122,12 @@ function cleanInstagramOAuthParams() {
   if (changed) {
     window.history.replaceState({}, "", url.toString())
   }
+}
+
+const ZERNIO_PRICING_URL = "https://zernio.com/pricing"
+
+function openZernioPricing() {
+  window.open(ZERNIO_PRICING_URL, "_blank", "noopener,noreferrer")
 }
 
 export function InstagramSettings() {
@@ -343,10 +350,22 @@ export function InstagramSettings() {
         loading={loading || callbackLoading}
         onDisconnect={isConnected ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
-        actionLabel="Ulash"
+        actionLabel="Meta OAuth"
+        onManage={!isConnected ? openZernioPricing : undefined}
+        manageLabel="Zernio"
         actionDisabled={connecting || callbackLoading}
         disconnectDisabled={disconnecting || callbackLoading}
-      />
+        footerNote={!isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
+      >
+        {!isConnected ? (
+          <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" />
+            <span>
+              Zernio orqali Instagram DMs, comments, analytics va scheduling ulash mumkin.
+            </span>
+          </div>
+        ) : null}
+      </InstagramCard>
 
       <Dialog open={accountPickerOpen} onOpenChange={setAccountPickerOpen}>
         <DialogContent>
@@ -362,12 +381,12 @@ export function InstagramSettings() {
               <button
                 key={account.id}
                 type="button"
-                className="w-full rounded-lg border p-3 text-left hover:bg-accent"
+                className="w-full rounded-lg border p-3 text-left hover:bg-neutral-200 dark:bg-neutral-800"
                 onClick={() => void finalizeAccountSelection(account)}
                 disabled={connecting}
               >
                 <div className="font-medium">@{account.username}</div>
-                <div className="text-xs text-muted-foreground">
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">
                   {account.pageName ? `Sahifa: ${account.pageName}` : `Page ID: ${account.pageId ?? "-"}`}
                 </div>
               </button>

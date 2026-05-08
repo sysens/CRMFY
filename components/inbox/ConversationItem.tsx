@@ -70,17 +70,17 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     <div 
       onClick={onClick}
       className={cn(
-        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-all",
+        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left shadow-sm backdrop-blur transition-all",
         isActive
-          ? "border-primary/20 bg-primary/8 shadow-sm"
-          : "border-transparent bg-transparent hover:border-border/70 hover:bg-background/80",
+          ? "border-orange-500/30 bg-orange-500/10 shadow-primary/10"
+          : "border-border/0 bg-neutral-50 dark:bg-neutral-950/28 hover:border-border/70 hover:bg-neutral-50 dark:bg-neutral-950/64",
         conversation.archivedAt && "opacity-75"
       )}
     >
       <div className="relative shrink-0">
         <Avatar className="h-12 w-12 border border-border shadow-sm">
           <AvatarImage src={getConversationAvatarUrl(conversation)} />
-          <AvatarFallback className="bg-primary/5 text-primary text-xs font-bold">
+          <AvatarFallback className="bg-orange-500/5 text-orange-500 text-xs font-bold">
             {displayName.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
@@ -92,36 +92,36 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
       </div>
 
       {conversation.unreadCount > 0 && (
-        <div className="absolute right-3 top-3 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground shadow-sm">
+        <div className="absolute right-3 top-3 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1.5 text-[10px] font-semibold text-white shadow-sm">
           {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
         </div>
       )}
 
       <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-8">
         <div className="flex items-center justify-between">
-          <span className="font-bold truncate text-foreground text-[15px] leading-tight">
+          <span className="font-bold truncate text-neutral-950 dark:text-neutral-50 text-[15px] leading-tight">
             {displayName}
           </span>
-          <span className={cn("text-[11px] shrink-0", isActive ? "text-foreground/70" : "text-muted-foreground")}>
+          <span className={cn("text-[11px] shrink-0", isActive ? "text-neutral-950 dark:text-neutral-50/70" : "text-neutral-500 dark:text-neutral-400")}>
             {lastMsgTime}
           </span>
         </div>
         {statusLabel != null && (
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
             <span
               className={cn(
                 'w-1.5 h-1.5 rounded-full shrink-0',
-                isOnline ? 'bg-green-500' : 'bg-muted-foreground/50'
+                isOnline ? 'bg-green-500' : 'bg-neutral-500/50'
               )}
             />
             <span className="truncate">{statusLabel}</span>
           </div>
         )}
         <div className="flex items-center gap-2">
-          <div className="text-[13px] text-muted-foreground truncate line-clamp-1 flex-1">
+          <div className="text-[13px] text-neutral-500 dark:text-neutral-400 truncate line-clamp-1 flex-1">
             {conversation.lastMessage ? (
               <>
-                {conversation.lastMessage.direction === 'out' && <Check size={14} className="inline mr-1 text-blue-500" />}
+                {conversation.lastMessage.direction === 'out' && <Check size={14} className="inline mr-1 text-orange-500" />}
                 {conversation.lastMessage.text}
               </>
             ) : (
@@ -137,22 +137,22 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
             <Button 
               variant="secondary" 
               size="icon" 
-              className="h-9 w-9 rounded-full border border-border/70 bg-background shadow-sm transition-transform hover:scale-105"
+              className="h-9 w-9 rounded-full border border-border/70 bg-neutral-50 dark:bg-neutral-950 shadow-sm transition-transform hover:scale-105"
             >
               <MoreHorizontal size={18} />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
             <DropdownMenuLabel className="px-3 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Chat ma&apos;lumotlari</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Chat ma&apos;lumotlari</p>
               <div className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold">
-                <div className={cn('h-2 w-2 rounded-full', conversation.deal ? 'bg-blue-500' : 'bg-muted-foreground/30')} />
+                <div className={cn('h-2 w-2 rounded-full', conversation.deal ? 'bg-orange-500' : 'bg-neutral-500/30')} />
                 {conversation.deal ? `Bitimga biriktirilgan: ${conversation.deal.title}` : 'Bitim biriktirilmagan'}
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')} className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
-              <Archive size={16} className="text-muted-foreground" />
+              <Archive size={16} className="text-neutral-500 dark:text-neutral-400" />
               {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
             </DropdownMenuItem>
             <DropdownMenuSeparator />

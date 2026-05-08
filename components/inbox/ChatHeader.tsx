@@ -87,9 +87,9 @@ export function ConversationListHeader({
   }, []);
 
   return (
-    <div className="flex h-14 items-center justify-between border-b px-4">
+    <div className="flex h-14 items-center justify-between border-b border-border/70 px-4">
       <div className="space-y-0.5">
-        <h1 className="text-sm font-semibold tracking-tight text-foreground">Inbox</h1>
+        <h1 className="text-sm font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">Inbox</h1>
       </div>
       <div className="flex items-center gap-1">
         <Tooltip>
@@ -121,7 +121,7 @@ export function ConversationListHeader({
         <Button
           variant={showArchived ? "secondary" : "ghost"}
           size="icon"
-          className={cn("h-8 w-8 rounded-md", showArchived && "bg-primary/10 text-primary")}
+          className={cn("h-8 w-8 rounded-md", showArchived && "bg-orange-500/10 text-orange-500")}
           onClick={onShowArchived}
         >
           <Archive size={16} />
@@ -140,11 +140,11 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
   return (
     <div className="shrink-0 px-4 py-3">
       <div className="relative group">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors" />
         <Input
           type="search"
           placeholder="Chatlarni qidirish..."
-          className="h-8 rounded-md border-border bg-background pl-9 shadow-none"
+          className="h-8 rounded-md border-border/70 bg-neutral-50 dark:bg-neutral-950/55 pl-9 shadow-none backdrop-blur"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -182,7 +182,7 @@ export function ConversationFilterTabs({
           size="sm" 
           className={cn(
             "relative mr-2 h-8 w-fit rounded-md px-2 pr-5 text-xs font-medium transition-all",
-            !unreadOnly && "bg-primary/10 text-primary shadow-none"
+            !unreadOnly && "bg-orange-500/10 text-orange-500 shadow-none"
           )}
           onClick={onShowAll}
         >
@@ -199,7 +199,7 @@ export function ConversationFilterTabs({
           size="sm" 
           className={cn(
             "relative h-8 rounded-md px-2 pr-5 text-xs font-medium transition-all",
-            unreadOnly && "bg-primary/10 text-primary shadow-none"
+            unreadOnly && "bg-orange-500/10 text-orange-500 shadow-none"
           )}
           onClick={onShowUnread}
         >
@@ -251,7 +251,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
       : '—';
 
   return (
-    <div className="relative z-20 flex h-14 items-center justify-between border-b bg-background px-4">
+    <div className="relative z-20 flex h-14 items-center justify-between border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 px-4 backdrop-blur-xl">
       <div className="flex items-center gap-3">
         <Avatar className="h-8 w-8 border border-border shadow-sm">
           <AvatarImage src={getConversationAvatarUrl(conversation)} />
@@ -270,10 +270,10 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
             <span
               className={cn(
                 'w-2 h-2 rounded-full shrink-0',
-                isOnline ? 'bg-green-500 animate-pulse' : 'bg-muted-foreground/50'
+                isOnline ? 'bg-green-500 animate-pulse' : 'bg-neutral-500/50'
               )}
             />
-            <span className="truncate text-[11px] font-medium text-muted-foreground">
+            <span className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
               {statusText}
             </span>
           </div>
@@ -283,7 +283,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
         <ConversationMuteButton conversationId={conversation.id} />
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-muted/60">
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60">
               <Phone size={16} />
             </Button>
           </TooltipTrigger>
@@ -291,7 +291,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-muted/60">
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60">
               <Video size={16} />
             </Button>
           </TooltipTrigger>
@@ -306,7 +306,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
                 size="icon" 
                 className={cn(
                   "h-8 w-8 rounded-md border border-border shadow-none transition-all mr-1",
-                  showScripts && "border-primary bg-primary text-primary-foreground"
+                  showScripts && "border-orange-500 bg-orange-500 text-white"
                 )}
                 onClick={onToggleScripts}
               >
@@ -323,7 +323,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
               size="icon" 
               className={cn(
                 "h-8 w-8 rounded-md border border-border shadow-none transition-all",
-                showInfo && "border-primary bg-primary text-primary-foreground"
+                showInfo && "border-orange-500 bg-orange-500 text-white"
               )}
               onClick={onToggleInfo}
             >
@@ -355,7 +355,7 @@ function ConversationMuteButton({ conversationId }: { conversationId: string }) 
         <Button
           variant="ghost"
           size="icon"
-          className={cn("h-8 w-8 rounded-md hover:bg-muted/60", muted && "text-orange-500")}
+          className={cn("h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60", muted && "text-orange-500")}
           onClick={handleToggle}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}

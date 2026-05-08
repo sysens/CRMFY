@@ -26,7 +26,7 @@ interface PresenceData {
 const STATUS_CONFIG: Record<PresenceStatus, { label: string; color: string; dotColor: string }> = {
   ONLINE: { label: 'Liniyada', color: 'text-emerald-600 dark:text-emerald-400', dotColor: 'bg-emerald-500' },
   AWAY: { label: 'Band', color: 'text-amber-600 dark:text-amber-400', dotColor: 'bg-amber-500' },
-  OFFLINE: { label: 'Ishda emas', color: 'text-muted-foreground', dotColor: 'bg-muted-foreground/50' },
+  OFFLINE: { label: 'Ishda emas', color: 'text-neutral-500 dark:text-neutral-400', dotColor: 'bg-neutral-500/50' },
 }
 
 function formatMinutes(minutes: number): string {
@@ -130,7 +130,7 @@ export function PresenceToggle() {
         <TooltipTrigger asChild>
           <motion.button
             aria-label={primaryLabel}
-            className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-card/80 text-foreground shadow-sm backdrop-blur-xl transition hover:bg-accent/80 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 text-neutral-950 dark:text-neutral-50 shadow-sm backdrop-blur-xl transition hover:bg-neutral-200 dark:bg-neutral-800/80 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={loading}
             initial={{ opacity: 0, scale: 0.88 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -157,7 +157,7 @@ export function PresenceToggle() {
       <TooltipTrigger asChild>
         <motion.div
           animate={{ opacity: 1, scale: 1, width: 'auto' }}
-          className="flex h-10 items-center gap-2 rounded-full bg-black px-2 pr-3 text-white shadow-sm ring-1 ring-white/10 dark:bg-black"
+          className="flex h-10 items-center gap-2 rounded-full bg-neutral-950 px-2 pr-3 text-white shadow-sm ring-1 ring-white/10 dark:bg-neutral-950"
           exit={{ opacity: 0, scale: 0.96, width: 40 }}
           initial={{ opacity: 0, scale: 0.96, width: 40 }}
           layout
@@ -177,7 +177,7 @@ export function PresenceToggle() {
           </button>
           <button
             aria-label="Ishdan ketish"
-            className="flex size-8 items-center justify-center rounded-full bg-white/14 text-white transition hover:bg-white/22 disabled:cursor-not-allowed disabled:opacity-35"
+            className="flex size-8 items-center justify-center rounded-full bg-neutral-50/14 text-white transition hover:bg-neutral-50/22 disabled:cursor-not-allowed disabled:opacity-35"
             disabled={loading || !isClockedIn}
             onClick={() => void updatePresence('CLOCK_OUT')}
             type="button"

@@ -19,7 +19,7 @@ function typeColor(type: OrgUnitTreeData["type"]): string {
     case "ROOT":
       return "bg-slate-500/10 text-slate-700 dark:text-slate-300"
     case "BRANCH":
-      return "bg-blue-500/10 text-blue-700 dark:text-blue-300"
+      return "bg-orange-500/10 text-orange-500"
     case "DEPARTMENT":
       return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
     case "TEAM":
@@ -27,7 +27,7 @@ function typeColor(type: OrgUnitTreeData["type"]): string {
     case "POSITION":
       return "bg-violet-500/10 text-violet-700 dark:text-violet-300"
     default:
-      return "bg-muted text-muted-foreground"
+      return "bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
   }
 }
 
@@ -67,7 +67,7 @@ function OrgUnitTreeNode({
     <div className="space-y-2">
       <div
         className={cn(
-          "flex items-center justify-between rounded-xl border border-border/60 bg-card px-3 py-3",
+          "flex items-center justify-between rounded-xl border border-border/60 bg-neutral-50 dark:bg-neutral-900 px-3 py-3",
           !unit.isActive && "opacity-60"
         )}
         style={{ marginLeft: `${level * 20}px` }}
@@ -93,7 +93,7 @@ function OrgUnitTreeNode({
               <Badge className={cn("border-0", typeColor(unit.type))}>{typeLabel(unit.type)}</Badge>
               {!unit.isActive ? <Badge variant="outline">Faol emas</Badge> : null}
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-neutral-500 dark:text-neutral-400">
               <span>Tartib: {unit.sortOrder}</span>
               {unit.manager ? (
                 <span className="inline-flex items-center gap-1">
@@ -137,7 +137,7 @@ function OrgUnitTreeNode({
 export function OrgUnitTree({ units, onEdit, onDelete }: OrgUnitTreeProps) {
   if (units.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
         Hozircha bo'lim yoki filial mavjud emas.
       </div>
     )

@@ -408,12 +408,12 @@ export default function RolesSettings() {
   )?.label
 
   return (
-    <Card className="border-border/80 bg-card/90 shadow-sm">
+    <Card className="border-border/80 bg-neutral-50/80 dark:bg-neutral-900/60 shadow-sm">
       <CardHeader className="gap-5 border-b border-border/70">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-1.5">
             <CardTitle className="flex items-center gap-2 text-xl">
-              <Shield className="size-5 text-primary" />
+              <Shield className="size-5 text-orange-500" />
               Rollar va ruxsatlar
             </CardTitle>
             <CardDescription className="max-w-2xl text-sm leading-6">
@@ -439,39 +439,39 @@ export default function RolesSettings() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
-          <Card className="rounded-2xl border-border/70 bg-background/70 shadow-none">
+          <Card className="rounded-2xl border-border/70 bg-neutral-50/70 dark:bg-neutral-950/70 shadow-none">
             <CardContent className="flex items-center gap-3 p-4">
-              <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <div className="flex size-10 items-center justify-center rounded-2xl bg-orange-500/10 text-orange-500">
                 <Shield className="size-5" />
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                   Rollar
                 </p>
                 <p className="text-2xl font-semibold">{roles.length}</p>
               </div>
             </CardContent>
           </Card>
-          <Card className="rounded-2xl border-border/70 bg-background/70 shadow-none">
+          <Card className="rounded-2xl border-border/70 bg-neutral-50/70 dark:bg-neutral-950/70 shadow-none">
             <CardContent className="flex items-center gap-3 p-4">
               <div className="flex size-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
                 <KeyRound className="size-5" />
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                   Berilgan ruxsatlar
                 </p>
                 <p className="text-2xl font-semibold">{totalGrantedPermissions}</p>
               </div>
             </CardContent>
           </Card>
-          <Card className="rounded-2xl border-border/70 bg-background/70 shadow-none">
+          <Card className="rounded-2xl border-border/70 bg-neutral-50/70 dark:bg-neutral-950/70 shadow-none">
             <CardContent className="flex items-center gap-3 p-4">
               <div className="flex size-10 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-300">
                 <Sparkles className="size-5" />
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                   Default rollar
                 </p>
                 <p className="text-2xl font-semibold">{defaultRolesCount}</p>
@@ -487,10 +487,10 @@ export default function RolesSettings() {
             <Loader2 className="size-6 animate-spin" />
           </div>
         ) : roles.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-border/80 bg-muted/20 px-6 py-14 text-center">
-            <Lock className="mx-auto mb-3 size-10 text-muted-foreground/60" />
+          <div className="rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 px-6 py-14 text-center">
+            <Lock className="mx-auto mb-3 size-10 text-neutral-500/60 dark:text-neutral-400/60" />
             <p className="text-base font-medium">Maxsus rollar topilmadi</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
               Birinchi rolni yaratib, jamoa uchun ruxsat matritsasini boshqarishni boshlang.
             </p>
           </div>
@@ -502,12 +502,12 @@ export default function RolesSettings() {
               return (
                 <Card
                   key={role.id}
-                  className="rounded-3xl border-border/70 bg-background/70 shadow-none transition-colors hover:bg-muted/20"
+                  className="rounded-3xl border-border/70 bg-neutral-50/70 dark:bg-neutral-950/70 shadow-none transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800/20"
                 >
                   <CardContent className="p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-4">
-                        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-orange-500/10 text-orange-500">
                           <Shield className="size-5" />
                         </div>
                         <div className="min-w-0 space-y-1.5">
@@ -520,9 +520,9 @@ export default function RolesSettings() {
                             ) : null}
                           </div>
                           {role.description ? (
-                            <p className="text-sm leading-6 text-muted-foreground">{role.description}</p>
+                            <p className="text-sm leading-6 text-neutral-500 dark:text-neutral-400">{role.description}</p>
                           ) : (
-                            <p className="text-sm text-muted-foreground">Tavsif kiritilmagan.</p>
+                            <p className="text-sm text-neutral-500 dark:text-neutral-400">Tavsif kiritilmagan.</p>
                           )}
                         </div>
                       </div>
@@ -556,13 +556,13 @@ export default function RolesSettings() {
 
                     <div className="flex items-center justify-between gap-3 text-sm">
                       <div>
-                        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                        <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                           Faol ruxsatlar
                         </p>
                         <p className="mt-1 text-lg font-semibold">{grantedPermissions}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                        <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                           Resurslar
                         </p>
                         <p className="mt-1 text-lg font-semibold">{resources.length}</p>
@@ -638,8 +638,8 @@ export default function RolesSettings() {
                             </SelectContent>
                           </Select>
                           {selectedRoleIdForCreate !== NEW_ROLE_VALUE ? (
-                            <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-                              <span className="font-medium text-foreground">{selectedTemplateRoleLabel}</span>{' '}
+                            <div className="rounded-2xl border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-4 py-3 text-sm text-neutral-500 dark:text-neutral-400">
+                              <span className="font-medium text-neutral-950 dark:text-neutral-50">{selectedTemplateRoleLabel}</span>{' '}
                               rolidan permission va tavsif nusxa olinadi.
                             </div>
                           ) : null}
@@ -681,7 +681,7 @@ export default function RolesSettings() {
                     <div className="overflow-x-auto rounded-2xl border border-border/70">
                       <Table>
                         <TableHeader>
-                          <TableRow className="bg-muted/30">
+                          <TableRow className="bg-neutral-200/30 dark:bg-neutral-800/30">
                             <TableHead className="w-[220px]">Resurs</TableHead>
                             {actions.map((action) => (
                               <TableHead key={action} className="text-center">

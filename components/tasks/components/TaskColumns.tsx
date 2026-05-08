@@ -7,6 +7,7 @@
 'use client'
 
 import React from 'react'
+import type { HTMLAttributes } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -23,6 +24,7 @@ import {
 } from '@dnd-kit/core'
 import {
   arrayMove,
+  horizontalListSortingStrategy,
   SortableContext,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
@@ -30,14 +32,19 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useState } from 'react'
+import { Pencil } from 'lucide-react'
 import type { Task, TaskBucket, TaskColumn } from '../types'
 import { TaskCard } from '../TaskCard'
 import { bucketDueAt } from '../utils/dateUtils'
 import { logger } from '@/lib/utils/logger'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
+import { WorkflowKanbanColumnShell, type WorkflowKanbanTone } from '@/components/kanban/WorkflowKanbanColumnShell'
+import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
+import {
+  getWorkflowColumnId,
+  SortableWorkflowKanbanColumn,
+  workflowColumnSortableId,
+} from '@/components/kanban/SortableWorkflowKanbanColumn'
 
 interface SortableTaskItemProps {
   task: Task
@@ -100,19 +107,15 @@ function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
   )
 }
 
-interface StaticColumnBodyProps {
-  children: React.ReactNode
-}
-
-function StaticColumnBody({ children }: StaticColumnBodyProps) {
-  return <div className="min-h-[100px] flex-1 overflow-y-auto px-2 pb-4">{children}</div>
-}
-
 interface ColumnProps {
   column: TaskColumn
+  collapsed: boolean
+  dragHandleProps?: HTMLAttributes<HTMLDivElement>
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
+  onEditColumn: (column: TaskColumn) => void
   onUpdate: (task: Task, payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>) => Promise<void>
+  onToggleCollapsed: (id: string) => void
   selectedTaskIds: string[]
   onSelectToggle: (id: string) => void
   highlightId: string | null
@@ -120,51 +123,67 @@ interface ColumnProps {
 
 const MemoizedColumn = React.memo(function MemoizedColumn({
   column,
+  collapsed,
+  dragHandleProps,
   onCompleteToggle,
   onDelete,
+  onEditColumn,
   onUpdate,
+  onToggleCollapsed,
   selectedTaskIds,
   onSelectToggle,
   highlightId,
 }: ColumnProps) {
   const count = column.tasks.length
   return (
-    <Card className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 shadow-sm xl:w-[350px] p-0">
-      <CardHeader className={cn(`flex items-center justify-center py-2`, column.accentColor)}>
-        <div className={`flex items-center justify-between gap-3`}>
-          <CardTitle className="text-xs font-semibold uppercase tracking-[0.18em] text-foreground/90">
-            {column.title}
-          </CardTitle>
-          <Badge variant="secondary">{count} ta</Badge>
-        </div>
-      </CardHeader>
+    <WorkflowKanbanColumnShell
+      accentColor={column.accentColor.startsWith('#') ? column.accentColor : undefined}
+      className="h-full"
+      collapsed={collapsed}
+      count={count}
+      dragHandleProps={dragHandleProps}
+      emptyLabel="Bu ustunda hali vazifa yo'q."
+      onCollapse={() => onToggleCollapsed(column.id)}
+      onTitleClick={() => onEditColumn(column)}
+      title={column.title}
+      tone={resolveTaskColumnTone(column.id)}
+      menuItems={[
+        {
+          icon: <Pencil className="h-4 w-4" />,
+          label: 'Tahrirlash',
+          onSelect: () => onEditColumn(column),
+        },
+      ]}
+    >
       <DroppableColumnBody column={column}>
-        <CardContent className="p-3 pt-3">
-          <SortableContext items={column.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-            {column.tasks.length > 0 ? (
-              column.tasks.map((task) => (
-                <SortableTaskItem
-                  key={task.id}
-                  task={task}
-                  onCompleteToggle={onCompleteToggle}
-                  onDelete={onDelete}
-                  onUpdate={onUpdate}
-                  isSelected={selectedTaskIds.includes(task.id)}
-                  onSelectToggle={onSelectToggle}
-                  isHighlighted={task.id === highlightId}
-                />
-              ))
-            ) : (
-              <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-8 text-center text-sm text-muted-foreground">
-                Bu ustunda hali vazifa yo&apos;q.
-              </div>
-            )}
-          </SortableContext>
-        </CardContent>
+        <SortableContext items={column.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          <div className="flex flex-col gap-3">
+            {column.tasks.map((task) => (
+              <SortableTaskItem
+                key={task.id}
+                task={task}
+                onCompleteToggle={onCompleteToggle}
+                onDelete={onDelete}
+                onUpdate={onUpdate}
+                isSelected={selectedTaskIds.includes(task.id)}
+                onSelectToggle={onSelectToggle}
+                isHighlighted={task.id === highlightId}
+              />
+            ))}
+          </div>
+        </SortableContext>
       </DroppableColumnBody>
-    </Card>
+    </WorkflowKanbanColumnShell>
   )
 })
+
+function resolveTaskColumnTone(columnId: string): WorkflowKanbanTone {
+  if (columnId === 'today') return 'success'
+  if (columnId === 'overdue') return 'danger'
+  if (columnId === 'tomorrow') return 'active'
+  if (columnId.startsWith('date-')) return 'warning'
+  return 'neutral'
+}
 
 interface TaskColumnsProps {
   columns: TaskColumn[]
@@ -232,7 +251,19 @@ export function TaskColumns({
   onLoadColumns,
 }: TaskColumnsProps) {
   const [activeTask, setActiveTask] = useState<Task | null>(null)
-  const hasDraggableTasks = columns.some((column) => column.tasks.length > 0)
+  const [editingColumn, setEditingColumn] = useState<TaskColumn | null>(null)
+  const [collapsedColumnIds, setCollapsedColumnIds] = useState<Set<string>>(new Set())
+  const toggleCollapsedColumn = (columnId: string) => {
+    setCollapsedColumnIds((current) => {
+      const next = new Set(current)
+      if (next.has(columnId)) {
+        next.delete(columnId)
+      } else {
+        next.add(columnId)
+      }
+      return next
+    })
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -240,6 +271,9 @@ export function TaskColumns({
   )
 
   const handleDragStart = (event: DragStartEvent) => {
+    if (event.active.data.current?.type === 'WorkflowColumn') {
+      return
+    }
     const task = tasksById.get(String(event.active.id))
     if (task) setActiveTask(task)
   }
@@ -248,6 +282,21 @@ export function TaskColumns({
     const { active, over } = event
     const activeId = String(active.id)
     const overId = over ? String(over.id) : null
+    const activeColumnDragId = getWorkflowColumnId(activeId)
+    const overColumnDragId = overId ? getWorkflowColumnId(overId) : null
+
+    if (activeColumnDragId && overColumnDragId) {
+      if (activeColumnDragId !== overColumnDragId) {
+        setColumns((current) => {
+          const activeIndex = current.findIndex((column) => column.id === activeColumnDragId)
+          const overIndex = current.findIndex((column) => column.id === overColumnDragId)
+          if (activeIndex < 0 || overIndex < 0) return current
+          return arrayMove(current, activeIndex, overIndex)
+        })
+      }
+      setActiveTask(null)
+      return
+    }
 
     const activeColumnId = findColumnId(activeId)
     const overColumnId = overId ? findColumnId(overId) : null
@@ -329,38 +378,34 @@ export function TaskColumns({
     setActiveTask(null)
   }
 
+  const handleSaveColumnEdit = (value: WorkflowBoardEditValue) => {
+    if (!editingColumn) return
+
+    setColumns((current) => {
+      const currentIndex = current.findIndex((column) => column.id === editingColumn.id)
+      if (currentIndex < 0) return current
+
+      const updatedColumns = current.map((column) =>
+        column.id === editingColumn.id
+          ? {
+              ...column,
+              accentColor: value.color,
+              headerTextColor: value.color,
+              title: value.title,
+            }
+          : column
+      )
+
+      const targetIndex = Math.max(0, Math.min(value.order, updatedColumns.length - 1))
+      return arrayMove(updatedColumns, currentIndex, targetIndex)
+    })
+    setEditingColumn(null)
+  }
+
   const dropAnimation: DropAnimation = {
     sideEffects: defaultDropAnimationSideEffects({
       styles: { active: { opacity: '0.3' } },
     }),
-  }
-
-  if (!hasDraggableTasks) {
-    return (
-      <div className="flex-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/20">
-        <div className="flex h-full min-w-max gap-4 p-4">
-          {columns.map((column) => (
-            <Card key={column.id} className="flex h-full w-[300px] flex-col border-border/70 bg-card/95 p-0 shadow-sm xl:w-[350px]">
-              <CardHeader className={cn('flex items-center justify-center py-2', column.accentColor)}>
-                <div className="flex items-center justify-between gap-3">
-                  <CardTitle className="text-xs font-semibold uppercase tracking-[0.18em] text-foreground/90">
-                    {column.title}
-                  </CardTitle>
-                  <Badge variant="secondary">0 ta</Badge>
-                </div>
-              </CardHeader>
-              <StaticColumnBody>
-                <CardContent className="p-3 pt-3">
-                  <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-8 text-center text-sm text-muted-foreground">
-                    Bu ustunda hali vazifa yo&apos;q.
-                  </div>
-                </CardContent>
-              </StaticColumnBody>
-            </Card>
-          ))}
-        </div>
-      </div>
-    )
   }
 
   return (
@@ -370,25 +415,47 @@ export function TaskColumns({
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex-1 overflow-x-auto rounded-xl border border-border/70 bg-muted/20">
+      <div className="flex-1 overflow-x-auto rounded-2xl border border-border/70 bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-xl">
         <div className="flex h-full min-w-max p-4 gap-4">
-          {columns.map((col) => (
-            <MemoizedColumn
-              key={col.id}
-              column={col}
-              onCompleteToggle={onCompleteToggle}
-              onDelete={onDelete}
-              onUpdate={onUpdate}
-              selectedTaskIds={selectedTaskIds}
-              onSelectToggle={onSelectToggle}
-              highlightId={highlightId}
-            />
-          ))}
+          <SortableContext
+            items={columns.map((column) => workflowColumnSortableId(column.id))}
+            strategy={horizontalListSortingStrategy}
+          >
+            {columns.map((col) => (
+              <SortableWorkflowKanbanColumn key={col.id} id={col.id}>
+                {(dragHandleProps) => (
+                  <MemoizedColumn
+                    column={col}
+                    collapsed={collapsedColumnIds.has(col.id)}
+                    dragHandleProps={dragHandleProps}
+                    onCompleteToggle={onCompleteToggle}
+                    onDelete={onDelete}
+                    onEditColumn={setEditingColumn}
+                    onUpdate={onUpdate}
+                    onToggleCollapsed={toggleCollapsedColumn}
+                    selectedTaskIds={selectedTaskIds}
+                    onSelectToggle={onSelectToggle}
+                    highlightId={highlightId}
+                  />
+                )}
+              </SortableWorkflowKanbanColumn>
+            ))}
+          </SortableContext>
         </div>
       </div>
       <DragOverlay dropAnimation={dropAnimation}>
         {activeTask ? <TaskCard task={activeTask} /> : null}
       </DragOverlay>
+      <WorkflowBoardEditDialog
+        open={Boolean(editingColumn)}
+        initialTitle={editingColumn?.title ?? ''}
+        initialColor={editingColumn?.accentColor.startsWith('#') ? editingColumn.accentColor : '#FF7A3F'}
+        initialOrder={editingColumn ? columns.findIndex((column) => column.id === editingColumn.id) : 0}
+        onOpenChange={(open) => {
+          if (!open) setEditingColumn(null)
+        }}
+        onSave={handleSaveColumnEdit}
+      />
     </DndContext>
   )
 }

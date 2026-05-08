@@ -27,7 +27,7 @@ interface DecoratedDeal {
 const dealColors = [
   { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/20' },
   { dot: 'bg-orange-400', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
-  { dot: 'bg-sky-400', edge: 'bg-sky-500', fill: 'bg-sky-500/20 dark:bg-sky-500/20' },
+  { dot: 'bg-orange-500', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
   { dot: 'bg-violet-400', edge: 'bg-violet-500', fill: 'bg-violet-500/20 dark:bg-violet-500/20' },
   { dot: 'bg-yellow-400', edge: 'bg-yellow-500', fill: 'bg-yellow-500/20 dark:bg-yellow-500/20' },
   { dot: 'bg-rose-400', edge: 'bg-rose-500', fill: 'bg-rose-500/20 dark:bg-rose-500/20' },
@@ -38,18 +38,18 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
 
   return (
-    <Card className="h-full min-h-[480px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+    <Card className="h-full min-h-[480px] overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
       <CardContent className="flex h-full min-h-0 flex-col p-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="truncate text-sm font-semibold text-foreground">Eng yaxshi ochiq bitimlar</h3>
-          <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">Ko'rish</span>
+          <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Eng yaxshi ochiq bitimlar</h3>
+          <span className="shrink-0 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">Ko'rish</span>
         </div>
 
-        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-muted/45 dark:bg-black/35">
+        <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-neutral-200/45 dark:bg-neutral-800/45 dark:bg-neutral-950/35">
           {decoratedDeals.length > 0 ? (
             decoratedDeals.map((deal) => (
               <div
-                className="relative h-full overflow-hidden border-r border-card/80 last:border-r-0 dark:border-[#171717]"
+                className="relative h-full overflow-hidden border-r border-card/80 last:border-r-0 dark:border-neutral-900"
                 key={deal.id}
                 style={{ width: `${Math.max(4, deal.sharePercent)}%` }}
                 title={`${deal.name}: ${formatCurrency(deal.valueCents)}`}
@@ -59,11 +59,11 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
               </div>
             ))
           ) : (
-            <div className="h-full w-full bg-muted/20" />
+            <div className="h-full w-full bg-neutral-200/20 dark:bg-neutral-800/20" />
           )}
         </div>
 
-        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_74px_42px_78px] gap-2 border-b border-border/70 pb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_74px_42px_78px] gap-2 border-b border-border/70 pb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-500 dark:text-neutral-400">
           <span>Nomi</span>
           <span className="text-right">Ulush</span>
           <span className="text-right">O'rin</span>
@@ -73,7 +73,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {decoratedDeals.map((deal) => (
             <button
-              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-muted/50 dark:hover:bg-white/[0.04]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 dark:hover:bg-neutral-50/[0.04]"
               key={deal.id}
               onClick={() => onClickDeal(deal.id)}
               type="button"
@@ -81,14 +81,14 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
               <div className="flex min-w-0 items-center gap-2">
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', deal.colorClassName)} />
                 <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold text-foreground">{deal.name}</div>
-                  <div className="truncate text-[10px] text-muted-foreground">
+                  <div className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">{deal.name}</div>
+                  <div className="truncate text-[10px] text-neutral-500 dark:text-neutral-400">
                     {deal.contactName} / {deal.stageName}
                   </div>
                 </div>
               </div>
-              <span className="text-right text-xs font-semibold text-foreground">{Math.round(deal.sharePercent)}%</span>
-              <span className="text-right text-xs font-semibold text-foreground">{deal.rank}</span>
+              <span className="text-right text-xs font-semibold text-neutral-950 dark:text-neutral-50">{Math.round(deal.sharePercent)}%</span>
+              <span className="text-right text-xs font-semibold text-neutral-950 dark:text-neutral-50">{deal.rank}</span>
               <span className="flex items-center justify-end gap-1 text-xs font-semibold text-emerald-500 dark:text-emerald-400">
                 {deal.rank <= 3 ? (
                   <ArrowUpRight className="h-3 w-3" />
@@ -101,7 +101,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
           ))}
 
           {decoratedDeals.length === 0 ? (
-            <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+            <div className="flex h-40 items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
               Ochiq bitimlar topilmadi.
             </div>
           ) : null}

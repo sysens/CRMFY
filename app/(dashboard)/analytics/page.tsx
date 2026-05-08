@@ -137,15 +137,15 @@ function StageTooltip({
   const topDeals = row.deals.slice(0, 5)
 
   return (
-    <div className="rounded-lg border bg-background/95 p-3 shadow-lg max-w-xs">
+    <div className="rounded-lg border bg-neutral-50/90 dark:bg-neutral-950/90 p-3 shadow-lg max-w-xs">
       <p className="font-semibold text-sm">{label}</p>
-      <p className="text-xs text-muted-foreground mt-1">O'rtacha vaqt: {row.avgDaysInStage.toFixed(1)} kun</p>
-      <p className="text-xs text-muted-foreground">Bitimlar soni: {row.dealCount}</p>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">O'rtacha vaqt: {row.avgDaysInStage.toFixed(1)} kun</p>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">Bitimlar soni: {row.dealCount}</p>
       {topDeals.length > 0 ? (
         <div className="mt-2 space-y-1">
           <p className="text-xs font-medium">Bitimlar:</p>
           {topDeals.map((deal) => (
-            <p key={deal.id} className="text-xs text-muted-foreground truncate" title={deal.title}>
+            <p key={deal.id} className="text-xs text-neutral-500 dark:text-neutral-400 truncate" title={deal.title}>
               {deal.title} ({deal.daysInStage.toFixed(1)} kun)
             </p>
           ))}
@@ -306,7 +306,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-8 p-8">
-      <Card className="gap-0 rounded-xl border-border/70 bg-card/90 shadow-sm">
+      <Card className="gap-0 rounded-xl border-border/70 bg-neutral-50/80 dark:bg-neutral-900/60 shadow-sm">
         <CardHeader className="border-b border-border/60">
           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="space-y-2">
@@ -335,14 +335,14 @@ export default function AnalyticsPage() {
         <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-blue-500" /> Savdo tezligi
+              <TrendingUp className="h-4 w-4 text-orange-500" /> Savdo tezligi
             </CardDescription>
             <CardTitle className="text-2xl">
               {showVelocityError ? '—' : `${velocityData?.averageVelocityDays?.toFixed(1) || 0} kun`}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showVelocityError
                 ? "Savdo tezligi ma'lumoti yuklanmadi"
                 : "Bitimni yopish uchun ortacha vaqt"}
@@ -358,7 +358,7 @@ export default function AnalyticsPage() {
             <CardTitle className="text-2xl">{showRoiError ? '—' : formatUsd(totalRevenue)}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showRoiError ? "Daromad ma'lumoti yuklanmadi" : "Yutilgan bitimlardan"}
             </p>
           </CardContent>
@@ -374,7 +374,7 @@ export default function AnalyticsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showRoiError
                 ? "ROI ma'lumoti yuklanmadi"
                 : totalSpend > 0
@@ -392,7 +392,7 @@ export default function AnalyticsPage() {
             <CardTitle className="text-2xl">{showRoiError ? '—' : `${totalWonDeals} ta yutilgan`}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showRoiError ? "Konversiya ma'lumoti yuklanmadi" : "Muvaffaqiyatli konversiyalar"}
             </p>
           </CardContent>
@@ -420,7 +420,7 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px]">
             {showRoiError ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 ROI ma&apos;lumoti yuklanmadi.
               </div>
             ) : (
@@ -452,7 +452,7 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px]">
             {showVelocityError ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 Bosqich statistikasi yuklanmadi.
               </div>
             ) : (
@@ -489,9 +489,9 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px] flex items-center justify-center">
             {showRoiError ? (
-              <div className="text-sm text-muted-foreground">Lead manbalari ma&apos;lumoti yuklanmadi</div>
+              <div className="text-sm text-neutral-500 dark:text-neutral-400">Lead manbalari ma&apos;lumoti yuklanmadi</div>
             ) : leadSourceData.length === 0 ? (
-              <div className="text-sm text-muted-foreground">Lead manbalari bo'yicha ma'lumot yo'q</div>
+              <div className="text-sm text-neutral-500 dark:text-neutral-400">Lead manbalari bo'yicha ma'lumot yo'q</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
                 <PieChart>
@@ -529,7 +529,7 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-[350px]">
             {showHeatmapError ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 Faollik ma&apos;lumoti yuklanmadi.
               </div>
             ) : (() => {
@@ -559,7 +559,7 @@ export default function AnalyticsPage() {
                       </div>
                     ))}
                   </div>
-                  <div className="flex justify-between mt-2 text-[10px] text-muted-foreground">
+                  <div className="flex justify-between mt-2 text-[10px] text-neutral-500 dark:text-neutral-400">
                     {WEEKDAYS.map((day) => (
                       <span key={day} className="flex-1 text-center">
                         {day}

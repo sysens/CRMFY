@@ -29,7 +29,7 @@ const AnimatedItem: React.FC<AnimatedItemProps> = ({ children, delay = 0, index,
       <motion.tr
         {...motionProps}
         ref={ref as React.RefObject<HTMLTableRowElement>}
-        className={['cursor-pointer border-border border-b hover:bg-muted/50', rowClassName].filter(Boolean).join(' ')}
+        className={['cursor-pointer border-border border-b hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50', rowClassName].filter(Boolean).join(' ')}
       >
         {children}
       </motion.tr>
@@ -165,8 +165,8 @@ function AnimatedList<T = string>({
       {renderItem
         ? renderItem(item, index)
         : (
-          <div className={`rounded-xl border border-border/70 bg-card/95 p-4 ${selectedIndex === index ? 'bg-accent/40' : ''} ${itemClassName}`}>
-            <p className="m-0 text-foreground">{String(item)}</p>
+          <div className={`rounded-xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-4 ${selectedIndex === index ? 'bg-neutral-200/40 dark:bg-neutral-800/40' : ''} ${itemClassName}`}>
+            <p className="m-0 text-neutral-950 dark:text-neutral-50">{String(item)}</p>
           </div>
         )}
     </AnimatedItem>

@@ -36,7 +36,7 @@ export function UniversityPdfPreviewDialog({
           <div className="flex flex-col gap-3 pr-8 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0 space-y-1">
               <DialogTitle className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-primary" />
+                <FileText className="h-5 w-5 text-orange-500" />
                 Universitet PDF preview
               </DialogTitle>
               <DialogDescription className="truncate">
@@ -58,10 +58,10 @@ export function UniversityPdfPreviewDialog({
           <iframe
             src={previewUrl}
             title={`${university.universityName} PDF preview`}
-            className="min-h-0 flex-1 bg-muted"
+            className="min-h-0 flex-1 bg-neutral-200 dark:bg-neutral-800"
           />
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-start p-8 text-sm text-muted-foreground">
+          <div className="flex min-h-0 flex-1 items-center justify-start p-8 text-sm text-neutral-500 dark:text-neutral-400">
             Bu universitet uchun PDF fayl biriktirilmagan.
           </div>
         )}

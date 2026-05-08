@@ -69,8 +69,8 @@ export function ProgramDegreesManager({
   return (
     <section className="space-y-4 rounded-lg border border-border p-4">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Darajalar</h3>
-        <p className="text-xs text-muted-foreground">
+        <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Darajalar</h3>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">
           Dasturlar uchun ishlatiladigan daraja roʻyxati. Nomni tahrirlash barcha bogʻlangan
           dasturlarda ham yangilanadi.
         </p>
@@ -78,7 +78,7 @@ export function ProgramDegreesManager({
 
       <div className="space-y-3">
         {degrees.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
             Hozircha darajalar yoʻq.
           </div>
         ) : (

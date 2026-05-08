@@ -166,13 +166,13 @@ export function ConfirmProvider({ children }: ConfirmProviderProps) {
         {undoActions.map((action) => (
           <div
             key={action.id}
-            className="flex items-center gap-3 bg-foreground text-background px-4 py-3 rounded-lg shadow-lg animate-in slide-in-from-bottom-5"
+            className="flex items-center gap-3 bg-neutral-950 dark:bg-neutral-50 text-background px-4 py-3 rounded-lg shadow-lg animate-in slide-in-from-bottom-5"
           >
             <span className="text-sm">{action.message}</span>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 px-2 text-background hover:bg-background/20"
+              className="h-7 px-2 text-background hover:bg-neutral-50/20 dark:bg-neutral-950/20"
               onClick={() => handleUndo(action)}
             >
               <Undo2 className="h-4 w-4 mr-1" />
@@ -181,7 +181,7 @@ export function ConfirmProvider({ children }: ConfirmProviderProps) {
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-background hover:bg-background/20"
+              className="h-7 w-7 text-background hover:bg-neutral-50/20 dark:bg-neutral-950/20"
               onClick={() => dismissUndo(action.id)}
             >
               <X className="h-4 w-4" />
@@ -243,7 +243,7 @@ export function ConfirmDeleteButton({
     <Button
       variant="ghost"
       size="icon"
-      className={cn("text-muted-foreground hover:text-destructive", className)}
+      className={cn("text-neutral-500 dark:text-neutral-400 hover:text-destructive", className)}
       onClick={handleClick}
       disabled={disabled || isDeleting}
     >
@@ -296,12 +296,12 @@ export function BulkActionsBar({
   }
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-primary text-primary-foreground px-4 py-2 rounded-lg shadow-lg animate-in slide-in-from-bottom-5">
+    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-orange-500 text-white px-4 py-2 rounded-lg shadow-lg animate-in slide-in-from-bottom-5">
       <span className="text-sm font-medium">
         {selectedCount} {t("common.selected")}
       </span>
       
-      <div className="h-4 w-px bg-primary-foreground/20" />
+      <div className="h-4 w-px bg-neutral-50 dark:bg-neutral-950/20" />
 
       {actions.map((action, index) => (
         <Button
@@ -309,7 +309,7 @@ export function BulkActionsBar({
           variant="ghost"
           size="sm"
           className={cn(
-            "h-8 text-primary-foreground hover:bg-primary-foreground/20",
+            "h-8 text-white hover:bg-neutral-50 dark:bg-neutral-950/20",
             action.variant === "destructive" && "hover:bg-destructive hover:text-destructive-foreground"
           )}
           onClick={async () => {
@@ -331,7 +331,7 @@ export function BulkActionsBar({
         <Button
           variant="ghost"
           size="sm"
-          className="h-8 text-primary-foreground hover:bg-destructive hover:text-destructive-foreground"
+          className="h-8 text-white hover:bg-destructive hover:text-destructive-foreground"
           onClick={handleBulkDelete}
           disabled={isLoading}
         >
@@ -343,7 +343,7 @@ export function BulkActionsBar({
       <Button
         variant="ghost"
         size="icon"
-        className="h-8 w-8 text-primary-foreground hover:bg-primary-foreground/20"
+        className="h-8 w-8 text-white hover:bg-neutral-50 dark:bg-neutral-950/20"
         onClick={onClearSelection}
       >
         <X className="h-4 w-4" />

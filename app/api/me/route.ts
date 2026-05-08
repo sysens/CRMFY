@@ -18,8 +18,18 @@ const dashboardLayoutItemSchema = z.object({
   visible: z.boolean(),
 })
 
+const dashboardBackgroundImageSchema = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(255),
+  size: z.number().int().nonnegative().max(10 * 1024 * 1024),
+  type: z.enum(["image/jpeg", "image/png"]),
+  url: z.string().url().max(500),
+  uploadedAt: z.string().datetime(),
+})
+
 const userDashboardConfigPatchSchema = z.object({
   backgroundImageUrl: z.string().url().max(500).nullable().optional(),
+  backgroundGalleryImages: z.array(dashboardBackgroundImageSchema).max(60).optional(),
   layout: z.array(dashboardLayoutItemSchema).max(50).optional(),
 })
 

@@ -29,14 +29,14 @@ export function LoginSkeleton() {
         aria-label="Login forma yuklanmoqda"
       >
         <div className="space-y-2">
-          <div className="h-4 bg-muted rounded animate-pulse" />
-          <div className="h-10 bg-muted rounded animate-pulse" />
+          <div className="h-4 bg-neutral-200 dark:bg-neutral-800 rounded animate-pulse" />
+          <div className="h-10 bg-neutral-200 dark:bg-neutral-800 rounded animate-pulse" />
         </div>
         <div className="space-y-2">
-          <div className="h-4 bg-muted rounded animate-pulse" />
-          <div className="h-10 bg-muted rounded animate-pulse" />
+          <div className="h-4 bg-neutral-200 dark:bg-neutral-800 rounded animate-pulse" />
+          <div className="h-10 bg-neutral-200 dark:bg-neutral-800 rounded animate-pulse" />
         </div>
-        <div className="h-11 bg-muted rounded animate-pulse" />
+        <div className="h-11 bg-neutral-200 dark:bg-neutral-800 rounded animate-pulse" />
       </CardContent>
     </Card>
   )

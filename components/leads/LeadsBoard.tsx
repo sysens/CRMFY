@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Plus, Search, Download, Loader2, MoreVertical } from 'lucide-react'
+import { Download, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -22,6 +22,7 @@ import {
 import {
   arrayMove,
   SortableContext,
+  horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
   useSortable,
@@ -29,14 +30,6 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Badge } from '@/components/ui/badge'
 import {
   Card,
   CardContent,
@@ -44,13 +37,21 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { RunActionButton } from '@/components/ui/run-action-button'
+import { SplitActionButton } from '@/components/ui/split-action-button'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
+import { resolveKanbanTone, WorkflowKanbanColumnShell } from '@/components/kanban/WorkflowKanbanColumnShell'
+import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
+import {
+  getWorkflowColumnId,
+  SortableWorkflowKanbanColumn,
+  workflowColumnSortableId,
+} from '@/components/kanban/SortableWorkflowKanbanColumn'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
 import { escapeCsvCell } from '@/lib/shared/csv'
 
@@ -63,11 +64,28 @@ interface Lead {
   status: string
   createdAt: string
   overdueTaskCount: number
+  completedTaskCount?: number
+  totalTaskCount?: number
+  crmDocumentsCount?: number
+  mentionCount?: number
   owner?: {
     id: string
     name: string | null
     email: string | null
+    avatarUrl?: string | null
+    roleLabel?: string | null
   } | null
+  contact?: {
+    id: string
+    name: string | null
+    email: string | null
+    phone: string | null
+    avatarUrl?: string | null
+  } | null
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string | null } | null
 }
 
 interface LeadStatus {
@@ -75,6 +93,7 @@ interface LeadStatus {
   name: string
   color: string
   isCustom?: boolean
+  order?: number
 }
 
 interface KanbanResponse {
@@ -87,6 +106,7 @@ interface LeadColumn {
   title: string
   color: string
   isCustom: boolean
+  order: number
   leads: Lead[]
 }
 
@@ -111,7 +131,7 @@ const DroppableColumnBody = ({ column, children }: { column: LeadColumn; childre
   return (
     <div
       ref={setNodeRef}
-      className="min-h-[120px] flex-1 overflow-y-auto bg-transparent px-3 pb-4 pt-3 custom-scrollbar"
+      className=""
     >
       {children}
     </div>
@@ -149,10 +169,11 @@ const LeadsBoardInner = () => {
   const [isStageDialogOpen, setIsStageDialogOpen] = useState(false)
   const [editingStage, setEditingStage] = useState<LeadStatus | null>(null)
   const [editingStageName, setEditingStageName] = useState('')
-  const [editingStageColor, setEditingStageColor] = useState('#0ea5e9')
+  const [editingStageColor, setEditingStageColor] = useState('#FF7A3F')
   const [savingStageId, setSavingStageId] = useState<string | null>(null)
   const [deletingStageId, setDeletingStageId] = useState<string | null>(null)
   const [dndKey, setDndKey] = useState(0)
+  const [collapsedStageIds, setCollapsedStageIds] = useState<Set<string>>(new Set())
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
@@ -188,11 +209,12 @@ const LeadsBoardInner = () => {
       if (!res.ok) throw new Error('Failed to fetch leads')
         const data: KanbanResponse = await res.json()
         
-        const mappedColumns: LeadColumn[] = data.statuses.map((status: LeadStatus) => ({
+        const mappedColumns: LeadColumn[] = data.statuses.map((status: LeadStatus, index: number) => ({
           id: status.id,
           title: status.name,
           color: status.color,
           isCustom: Boolean(status.isCustom),
+          order: status.order ?? index,
           leads: data.leads.filter((l: Lead) => l.status === status.id)
         }))
       
@@ -216,19 +238,22 @@ const LeadsBoardInner = () => {
   const handleCreateLeadStage = useCallback(async () => {
     setEditingStage(null)
     setEditingStageName('')
-    setEditingStageColor('#0ea5e9')
+    setEditingStageColor('#FF7A3F')
     setIsStageDialogOpen(true)
   }, [])
 
   const openEditStage = useCallback((stage: LeadStatus) => {
     setEditingStage(stage)
     setEditingStageName(stage.name)
-    setEditingStageColor(stage.color || '#0ea5e9')
+    setEditingStageColor(stage.color || '#FF7A3F')
     setIsStageDialogOpen(true)
   }, [])
 
-  const handleSaveStage = useCallback(async () => {
-    if (!editingStageName.trim()) {
+  const handleSaveStage = useCallback(async (value?: WorkflowBoardEditValue) => {
+    const nextName = value?.title ?? editingStageName.trim()
+    const nextColor = value?.color ?? editingStageColor
+
+    if (!nextName.trim()) {
       toast.error("Bosqich nomini kiriting")
       return
     }
@@ -240,8 +265,9 @@ const LeadsBoardInner = () => {
         await api.request(`/api/leads/stages/${editingStage.id}`, {
           method: 'PATCH',
           body: JSON.stringify({
-            name: editingStageName.trim(),
-            color: editingStageColor,
+            name: nextName.trim(),
+            color: nextColor,
+            order: value?.order,
           }),
         })
         toast.success("Bosqich yangilandi")
@@ -249,8 +275,9 @@ const LeadsBoardInner = () => {
         await api.request('/api/leads/stages', {
           method: 'POST',
           body: JSON.stringify({
-            name: editingStageName.trim(),
-            color: editingStageColor,
+            name: nextName.trim(),
+            color: nextColor,
+            order: value?.order,
           }),
         })
         toast.success("Yangi bosqich yaratildi")
@@ -296,6 +323,17 @@ const LeadsBoardInner = () => {
       setDeletingStageId(null)
     }
   }, [confirmAsync, fetchBoard])
+  const toggleCollapsedStage = useCallback((stageId: string) => {
+    setCollapsedStageIds((current) => {
+      const next = new Set(current)
+      if (next.has(stageId)) {
+        next.delete(stageId)
+      } else {
+        next.add(stageId)
+      }
+      return next
+    })
+  }, [])
 
   const leadsById = useMemo(() => {
     const map = new Map<string, Lead>()
@@ -326,6 +364,9 @@ const LeadsBoardInner = () => {
   }
 
   const handleDragStart = (event: DragStartEvent) => {
+    if (event.active.data.current?.type === 'WorkflowColumn') {
+      return
+    }
     const lead = leadsById.get(String(event.active.id))
     if (lead) {
       setActiveLead(lead)
@@ -360,6 +401,7 @@ const LeadsBoardInner = () => {
 
     const activeId = String(active.id)
     const overId = String(over.id)
+    if (active.data.current?.type === 'WorkflowColumn') return
 
     const activeColumnId = findColumnId(activeId)
     const overColumnId = findColumnId(overId)
@@ -393,6 +435,47 @@ const LeadsBoardInner = () => {
     const { active, over } = event
     const activeId = String(active.id)
     const overId = over ? String(over.id) : null
+    const activeColumnDragId = getWorkflowColumnId(activeId)
+    const overColumnDragId = overId ? getWorkflowColumnId(overId) : null
+
+    if (activeColumnDragId && overColumnDragId) {
+      if (activeColumnDragId === overColumnDragId) {
+        cleanupDragState()
+        return
+      }
+
+      const activeIndex = columnsRef.current.findIndex((column) => column.id === activeColumnDragId)
+      const overIndex = columnsRef.current.findIndex((column) => column.id === overColumnDragId)
+      if (activeIndex < 0 || overIndex < 0) {
+        cleanupDragState()
+        return
+      }
+
+      const reorderedColumns = arrayMove(columnsRef.current, activeIndex, overIndex)
+      setColumns(reorderedColumns)
+      try {
+        await Promise.all(
+          reorderedColumns.map((column, index) =>
+            api.request(`/api/leads/stages/${column.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                color: column.color,
+                name: column.title,
+                order: index,
+              }),
+            })
+          )
+        )
+        await fetchBoard()
+      } catch (err) {
+        console.error('[LeadsBoard] Bosqich tartibini saqlashda xatolik:', err)
+        await fetchBoard()
+        toast.error("Bosqich tartibini saqlab bo'lmadi")
+      }
+      cleanupDragState()
+      return
+    }
+
     const overColumnId = over ? findColumnId(String(over.id)) : null
     const sourceColumnId = dragSourceColumnId
     const restoreSnapshotWithReorder = () => {
@@ -528,22 +611,21 @@ const LeadsBoardInner = () => {
   const totalLeads = columns.reduce((count, column) => count + column.leads.length, 0)
   
   return (
-    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm">
-      <CardHeader className="gap-3 border-b border-border/70 px-4 !py-0">
+    <Card className="flex h-full flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-100/45 shadow-sm backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/45">
+      <CardHeader className="gap-3 border-b border-neutral-200/70 px-4 !py-2 dark:border-neutral-800/80">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <CardTitle className="text-base">Lidlar</CardTitle>
-            <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px] font-medium">
-              {totalLeads} lid
-            </Badge>
-            <Badge variant="outline" className="h-6 rounded-md px-2 text-[11px] font-medium">
-              {columns.length} bosqich
-            </Badge>
+            <div className="relative">
+              <CardTitle className="text-base text-neutral-950 dark:text-neutral-50">Lidlar</CardTitle>
+              <span className="absolute -top-3 -right-5 inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50 px-1 text-[10px] font-bold text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                {totalLeads}
+              </span>
+            </div>
           </div>
 
-          <div className="relative w-full max-w-xs flex-1 xl:max-w-sm">
+          <div className="relative ml-auto w-full max-w-xs flex-1 xl:max-w-sm">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400"
               size={16}
             />
             <Input
@@ -551,30 +633,31 @@ const LeadsBoardInner = () => {
               placeholder="Lidlar bo‘yicha qidiruv"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8 rounded-md pl-9"
+              className="h-9 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
             />
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void handleCreateLeadStage()}
-            >
-              <Plus size={16} className="mr-2" />
-              Bosqich qo&apos;shish
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportLeads}
-            >
-              <Download size={16} className="mr-2" />
-              Eksport qilish
-            </Button>
+            <SplitActionButton
+              className="w-32"
+              mainLabel="Amallar"
+              items={[
+                { label: "Bosqich qo'shish", icon: <Plus className="h-4 w-4" />, onClick: () => void handleCreateLeadStage() },
+              ]}
+            />
+            <div onClick={handleExportLeads} className="scale-[0.58] origin-center">
+              <RunActionButton
+                steps={[
+                  { id: 1, label: 'Lidlar tayyorlanmoqda', icon: Download },
+                  { id: 2, label: 'CSV yigʻilmoqda', icon: Download },
+                  { id: 3, label: 'Fayl yuborilmoqda', icon: Download },
+                ]}
+              />
+            </div>
             <Button
               size="sm"
               onClick={() => setIsCreateModalOpen(true)}
+              className="h-9 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
             >
               <Plus size={16} className="mr-2" />
               Yangi lid
@@ -593,63 +676,58 @@ const LeadsBoardInner = () => {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="flex h-full overflow-hidden bg-muted/15">
+          <div className="flex h-full overflow-hidden bg-neutral-50/20 dark:bg-neutral-950/20">
             <div className="flex-1 overflow-x-auto overflow-y-hidden">
-              <div className="flex min-h-full min-w-max gap-4 p-5 pt-0">
-              {filteredColumns.map((col) => (
-                  <div
-                    key={col.id}
-                    className="flex  h-[calc(100vh-14rem)] min-h-128  w-[348px] flex-col overflow-hidden border border-border/70 bg-card/80"
+              <SortableContext
+                items={filteredColumns.map((column) => workflowColumnSortableId(column.id))}
+                strategy={horizontalListSortingStrategy}
+              >
+                <div className="flex min-h-full min-w-max gap-4 p-5 pt-0">
+                {filteredColumns.map((col) => (
+                  <SortableWorkflowKanbanColumn key={col.id} id={col.id}>
+                    {(dragHandleProps) => (
+                    <WorkflowKanbanColumnShell
+                    accentColor={col.color}
+                    className="h-[calc(100vh-14rem)] min-h-128"
+                    collapsed={collapsedStageIds.has(col.id)}
+                    count={col.leads.length}
+                    dragHandleProps={dragHandleProps}
+                    emptyLabel="Bu bosqichda hozircha lid yo'q."
+                    onAdd={() => setIsCreateModalOpen(true)}
+                    onCollapse={() => toggleCollapsedStage(col.id)}
+                    title={col.title}
+                    tone={resolveKanbanTone(col.color)}
+                    menuItems={[
+                      {
+                        icon: <Pencil className="h-4 w-4" />,
+                        label: 'Tahrirlash',
+                        onSelect: () =>
+                          openEditStage({
+                            id: col.id,
+                            name: col.title,
+                            color: col.color,
+                            order: col.order,
+                            isCustom: col.isCustom,
+                          }),
+                      },
+                      ...(col.isCustom
+                        ? [{
+                            destructive: true,
+                            disabled: deletingStageId === col.id,
+                            icon: deletingStageId === col.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />,
+                            label: "O'chirish",
+                            onSelect: () =>
+                              void handleDeleteStage({
+                                id: col.id,
+                                name: col.title,
+                                color: col.color,
+                                order: col.order,
+                                isCustom: col.isCustom,
+                              }),
+                          }]
+                        : []),
+                    ]}
                   >
-                    <div className={`px-4 py-0.5 backdrop-blur `}
-                    style={{ backgroundColor: `${col.color}` }}
-                    >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <div className="min-w-0">
-                          <div className="flex ">
-                            <h3 className="truncate text-sm font-semibold text-foreground">
-                              {col.title}
-                            </h3>
-                            <span
-                              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold text-white">
-                              {col.leads.length}
-                            </span>
-                          </div>
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-2xl">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() =>
-                                openEditStage({
-                                  id: col.id,
-                                  name: col.title,
-                                  color: col.color,
-                                  isCustom: col.isCustom,
-                                })
-                              }
-                            >
-                            Tahrirlash
-                          </DropdownMenuItem>
-                          {col.isCustom ? (
-                            <DropdownMenuItem
-                              className="text-destructive"
-                              disabled={deletingStageId === col.id}
-                              onClick={() => void handleDeleteStage({ id: col.id, name: col.title, color: col.color, isCustom: col.isCustom })}
-                            >
-                              {deletingStageId === col.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                              O'chirish
-                            </DropdownMenuItem>
-                          ) : null}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>
-
                   <DroppableColumnBody column={col}>
                     <SortableContext items={col.leads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
                         <div className="flex flex-col gap-3">
@@ -658,17 +736,15 @@ const LeadsBoardInner = () => {
                             <SortableLeadItem lead={lead} />
                           </div>
                         ))}
-                          {col.leads.length === 0 ? (
-                            <div className="rounded-2xl border border-dashed border-border/70 bg-background/60 px-4 py-10 text-center text-sm text-muted-foreground">
-                              Bu bosqichda hozircha lid yo&apos;q.
-                            </div>
-                          ) : null}
                       </div>
                     </SortableContext>
                   </DroppableColumnBody>
+                </WorkflowKanbanColumnShell>
+                    )}
+                  </SortableWorkflowKanbanColumn>
+                ))}
                 </div>
-              ))}
-              </div>
+              </SortableContext>
             </div>
           </div>
           <DragOverlay
@@ -683,70 +759,22 @@ const LeadsBoardInner = () => {
 
       {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
       {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
-      <Dialog
+      <WorkflowBoardEditDialog
         open={isStageDialogOpen}
+        initialTitle={editingStageName}
+        initialColor={editingStageColor}
+        initialOrder={editingStage?.order ?? (editingStage ? columns.findIndex((column) => column.id === editingStage.id) : columns.length)}
+        isSaving={savingStageId === (editingStage?.id ?? 'new')}
         onOpenChange={(open) => {
           setIsStageDialogOpen(open)
           if (!open) {
             setEditingStage(null)
             setEditingStageName('')
-            setEditingStageColor('#0ea5e9')
+            setEditingStageColor('#FF7A3F')
           }
         }}
-      >
-        <DialogContent className="max-w-xl rounded-xl border-border/80 p-0 shadow-xl">
-          <DialogHeader className="border-b border-border/70 px-6 py-5">
-            <DialogTitle>{editingStage ? 'Lid bosqichini tahrirlash' : 'Yangi lid bosqichi'}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 px-6 py-5">
-            <div className="space-y-2">
-              <Label htmlFor="lead-stage-name">Bosqich nomi</Label>
-              <Input
-                id="lead-stage-name"
-                value={editingStageName}
-                onChange={(event) => setEditingStageName(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="lead-stage-color">Rang</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="lead-stage-color"
-                  type="color"
-                  value={editingStageColor}
-                  onChange={(event) => setEditingStageColor(event.target.value)}
-                  className="h-10 w-14 cursor-pointer rounded-2xl border border-border bg-background"
-                />
-                <Input
-                  value={editingStageColor}
-                  onChange={(event) => setEditingStageColor(event.target.value)}
-                  className="w-28 font-mono"
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter className="border-t border-border/70 px-6 py-4">
-            <Button
-              variant="outline"
-              className="rounded-2xl"
-              onClick={() => {
-                setEditingStage(null)
-                setIsStageDialogOpen(false)
-              }}
-            >
-              Bekor
-            </Button>
-            <Button
-              className="rounded-2xl"
-              onClick={() => void handleSaveStage()}
-              disabled={savingStageId === (editingStage?.id ?? 'new')}
-            >
-              {savingStageId === (editingStage?.id ?? 'new') ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Saqlash
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onSave={(value) => void handleSaveStage(value)}
+      />
     </Card>
   )
 }

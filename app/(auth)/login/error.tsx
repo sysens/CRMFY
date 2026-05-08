@@ -36,12 +36,12 @@ export default function Error({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="bg-muted p-4 rounded-lg">
-            <p className="text-sm text-muted-foreground">
+          <div className="bg-neutral-200 dark:bg-neutral-800 p-4 rounded-lg">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
               Agar muammo davom etsa, administrator bilan bog'laning.
             </p>
             {error.digest && (
-              <p className="text-xs text-muted-foreground mt-2">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2">
                 Xato kodi: {error.digest}
               </p>
             )}

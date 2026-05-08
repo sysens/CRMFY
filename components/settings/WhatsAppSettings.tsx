@@ -145,7 +145,7 @@ const WhatsAppSettings = () => {
           <CardDescription>WhatsApp Cloud API orqali mijozlardan kelgan xabarlarni qabul qiling.</CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
           <Button variant="outline" size="sm" onClick={() => void loadStatus()}>
             <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
           </Button>
@@ -154,35 +154,35 @@ const WhatsAppSettings = () => {
       <CardContent className="space-y-4">
         {error && <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20">{error}</p>}
 
-        <div className="rounded-md border border-border bg-muted p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+        <div className="rounded-md border border-border bg-neutral-200 dark:bg-neutral-800 p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-neutral-950 dark:text-neutral-50">
             <Shield className="h-4 w-4" />
             <span>API konfiguratsiyasi (.env)</span>
           </div>
           <div className="space-y-2 text-xs">
-            <div className={`flex items-center gap-2 ${apiConfigured ? 'text-primary' : 'text-amber-600'}`}>
+            <div className={`flex items-center gap-2 ${apiConfigured ? 'text-orange-500' : 'text-amber-600'}`}>
               {apiConfigured ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
               <span>WHATSAPP_PHONE_NUMBER_ID va WHATSAPP_ACCESS_TOKEN</span>
             </div>
-            <div className={`flex items-center gap-2 ${verifyTokenConfigured ? 'text-primary' : 'text-amber-600'}`}>
+            <div className={`flex items-center gap-2 ${verifyTokenConfigured ? 'text-orange-500' : 'text-amber-600'}`}>
               {verifyTokenConfigured ? <CheckCircle className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
               <span>WHATSAPP_VERIFY_TOKEN</span>
             </div>
           </div>
           {!apiConfigured && (
-            <p className="text-xs text-muted-foreground mt-2">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2">
               .env faylida WHATSAPP_PHONE_NUMBER_ID va WHATSAPP_ACCESS_TOKEN ni sozlang. Ularni Meta App &gt; WhatsApp &gt; API Setup dan oling.
             </p>
           )}
         </div>
 
-        <div className="rounded-md border border-border bg-muted p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm text-foreground">
+        <div className="rounded-md border border-border bg-neutral-200 dark:bg-neutral-800 p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm text-neutral-950 dark:text-neutral-50">
             <LinkIcon className="h-4 w-4" />
             <span>Webhook URL (Meta'ga qo'shish uchun)</span>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Input value={webhookUrl} readOnly className="font-mono text-sm bg-background" />
+            <Input value={webhookUrl} readOnly className="font-mono text-sm bg-neutral-50 dark:bg-neutral-950" />
             <Button variant="outline" size="sm" onClick={() => void handleCopyWebhook()} disabled={!webhookUrl}>
               Nusxa olish
             </Button>
@@ -190,26 +190,26 @@ const WhatsAppSettings = () => {
         </div>
 
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
           </div>
         ) : account ? (
           <div className="space-y-4">
-            <div className="rounded-md border border-primary/20 bg-primary/5 p-4">
+            <div className="rounded-md border border-orange-500/20 bg-orange-500/5 p-4">
               <div className="flex items-center gap-3">
-                <CheckCircle className="h-5 w-5 text-primary" />
+                <CheckCircle className="h-5 w-5 text-orange-500" />
                 <div>
-                  <p className="font-semibold text-foreground">Ulangan</p>
-                  <p className="text-sm text-muted-foreground">{account.name}</p>
+                  <p className="font-semibold text-neutral-950 dark:text-neutral-50">Ulangan</p>
+                  <p className="text-sm text-neutral-500 dark:text-neutral-400">{account.name}</p>
                   {account.phoneNumber && (
-                    <p className="text-sm text-muted-foreground flex items-center gap-1">
+                    <p className="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
                       <Phone className="h-3 w-3" /> {account.phoneNumber}
                     </p>
                   )}
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                <span className="rounded border border-border bg-background/70 px-2 py-1">
+              <div className="mt-3 flex flex-wrap gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+                <span className="rounded border border-border bg-neutral-50/70 dark:bg-neutral-950/70 px-2 py-1">
                   Ulangan: {new Date(account.createdAt).toLocaleString()}
                 </span>
               </div>
@@ -232,7 +232,7 @@ const WhatsAppSettings = () => {
         )}
 
         <div className="space-y-4 rounded-md border border-border p-4">
-          <div className="flex items-center gap-2 text-sm text-foreground">
+          <div className="flex items-center gap-2 text-sm text-neutral-950 dark:text-neutral-50">
             <Phone className="h-4 w-4" />
             <span>WhatsApp hisobingizni ulash</span>
           </div>
@@ -249,12 +249,12 @@ const WhatsAppSettings = () => {
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 placeholder="+998901234567"
               />
-              <p className="text-xs text-muted-foreground">WhatsApp Business hisobingiz raqami</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">WhatsApp Business hisobingiz raqami</p>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void handleConnect()} disabled={saving || !apiConfigured} className="bg-primary hover:bg-primary/90 text-primary-foreground">
+            <Button onClick={() => void handleConnect()} disabled={saving || !apiConfigured} className="bg-orange-500 hover:bg-orange-500/90 text-white">
               {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <PlugZap className="mr-2 h-4 w-4" />}
               {account ? "Yangilash" : "Ulash"}
             </Button>

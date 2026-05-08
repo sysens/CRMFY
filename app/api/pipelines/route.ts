@@ -5,6 +5,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
+import { prisma } from "@/lib/server/db"
 import { pipelineService } from "@/lib/server/services"
 import { canAccessPipelineScope } from "@/lib/server/pipeline-scope"
 
@@ -13,6 +14,71 @@ const createSchema = z.object({
   departmentId: z.string().trim().min(1).nullable().optional(),
   orgUnitId: z.string().trim().min(1).nullable().optional(),
 })
+
+type PipelinePurpose = "deals" | "applications" | "leads" | null
+type PipelineItem = Awaited<ReturnType<typeof pipelineService.listWithDefault>>[number]
+
+interface PipelineScopeLookup {
+  departmentNames: Map<string, string>
+  orgUnitNames: Map<string, string>
+}
+
+function normalizeScopeName(value: string | null | undefined): string {
+  return (value ?? "").trim().toLocaleLowerCase("uz-UZ")
+}
+
+function matchesScope(value: string, keywords: readonly string[]): boolean {
+  return keywords.some((keyword) => value.includes(keyword))
+}
+
+function pipelineMatchesPurpose(
+  pipeline: PipelineItem,
+  purpose: PipelinePurpose,
+  lookup: PipelineScopeLookup
+): boolean {
+  if (!purpose) return true
+
+  const scope = [
+    normalizeScopeName(pipeline.name),
+    normalizeScopeName(pipeline.departmentId ? lookup.departmentNames.get(pipeline.departmentId) : null),
+    normalizeScopeName(pipeline.orgUnitId ? lookup.orgUnitNames.get(pipeline.orgUnitId) : null),
+  ].join(" ")
+
+  if (purpose === "applications") {
+    return matchesScope(scope, ["hujjat", "document"])
+  }
+
+  if (purpose === "leads") {
+    return matchesScope(scope, ["call center", "callcenter", "lid", "lead"])
+  }
+
+  return matchesScope(scope, ["sotuv", "sales", "bitim", "deal"]) || !matchesScope(scope, ["hujjat", "document", "call center", "callcenter"])
+}
+
+async function buildPipelineScopeLookup(workspaceId: string, pipelines: PipelineItem[]): Promise<PipelineScopeLookup> {
+  const departmentIds = [...new Set(pipelines.map((pipeline) => pipeline.departmentId).filter((id): id is string => Boolean(id)))]
+  const orgUnitIds = [...new Set(pipelines.map((pipeline) => pipeline.orgUnitId).filter((id): id is string => Boolean(id)))]
+
+  const [departments, orgUnits] = await Promise.all([
+    departmentIds.length > 0
+      ? prisma.department.findMany({
+          where: { workspaceId, id: { in: departmentIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+    orgUnitIds.length > 0
+      ? prisma.orgUnit.findMany({
+          where: { workspaceId, id: { in: orgUnitIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+  ])
+
+  return {
+    departmentNames: new Map(departments.map((department) => [department.id, department.name])),
+    orgUnitNames: new Map(orgUnits.map((orgUnit) => [orgUnit.id, orgUnit.name])),
+  }
+}
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "pipelines", "view"))) {
@@ -39,7 +105,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           })
         )).filter((pipeline): pipeline is (typeof pipelines)[number] => pipeline !== null)
 
-  return jsonSuccess({ pipelines: visiblePipelines })
+  const purpose = z.enum(["deals", "applications", "leads"]).nullable().catch(null).parse(req.nextUrl.searchParams.get("purpose"))
+  const scopeLookup = await buildPipelineScopeLookup(auth.workspace.id, visiblePipelines)
+  const scopedPipelines = visiblePipelines.filter((pipeline) => pipelineMatchesPurpose(pipeline, purpose, scopeLookup))
+
+  return jsonSuccess({ pipelines: scopedPipelines })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

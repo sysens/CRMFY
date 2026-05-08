@@ -143,7 +143,7 @@ export default function UniversityStudentsPage() {
           <ArrowLeft className="mr-2 h-4 w-4" />
           Universitetlar
         </Button>
-        <p className="text-muted-foreground">Universitet topilmadi.</p>
+        <p className="text-neutral-500 dark:text-neutral-400">Universitet topilmadi.</p>
       </div>
     )
   }
@@ -163,7 +163,7 @@ export default function UniversityStudentsPage() {
               <Skeleton key={index} className="h-24 w-full rounded-xl" />
             ))}
           </div>
-          <div className="rounded-lg border bg-card p-4 space-y-3">
+          <div className="rounded-lg border bg-neutral-50 dark:bg-neutral-900 p-4 space-y-3">
             {Array.from({ length: 6 }).map((_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
             ))}
@@ -189,7 +189,7 @@ export default function UniversityStudentsPage() {
           <h1 className="text-2xl font-bold">
             {university?.name ? `${university.name} - talabalar va arizalar` : 'Talabalar va arizalar'}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
             Universitet kesimida talabalar soni va ariza tafsilotlarini kuzating.
           </p>
         </div>
@@ -203,30 +203,30 @@ export default function UniversityStudentsPage() {
 
       {university ? (
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-xl border bg-card p-4">
-            <div className="text-sm text-muted-foreground">Talabalar soni</div>
+          <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
+            <div className="text-sm text-neutral-500 dark:text-neutral-400">Talabalar soni</div>
             <div className="mt-2 text-3xl font-semibold">{university.uniqueStudentCount ?? 0}</div>
           </div>
-          <div className="rounded-xl border bg-card p-4">
-            <div className="text-sm text-muted-foreground">Arizalar soni</div>
+          <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
+            <div className="text-sm text-neutral-500 dark:text-neutral-400">Arizalar soni</div>
             <div className="mt-2 text-3xl font-semibold">{totalApplications}</div>
           </div>
-          <div className="rounded-xl border bg-card p-4">
-            <div className="text-sm text-muted-foreground">Shahar</div>
+          <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
+            <div className="text-sm text-neutral-500 dark:text-neutral-400">Shahar</div>
             <div className="mt-2 text-xl font-semibold">{university.city || '-'}</div>
           </div>
         </div>
       ) : null}
 
       {applicationsError ? (
-        <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+        <div className="rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-3 text-sm text-neutral-500 dark:text-neutral-400">
           {applicationsError}
         </div>
       ) : (
-        <div className="rounded-lg border bg-card">
+        <div className="rounded-lg border bg-neutral-50 dark:bg-neutral-900">
           <div className="p-4">
             {applications.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground">
+              <div className="py-12 text-center text-neutral-500 dark:text-neutral-400">
                 Bu universitet bo'yicha arizalar topilmadi.
               </div>
             ) : (
@@ -236,7 +236,7 @@ export default function UniversityStudentsPage() {
 
           {totalPages > 1 ? (
             <div className="flex items-center justify-between border-t px-4 py-3">
-              <div className="text-sm text-muted-foreground">
+              <div className="text-sm text-neutral-500 dark:text-neutral-400">
                 Sahifa {page} / {totalPages}
               </div>
               <div className="flex gap-2">

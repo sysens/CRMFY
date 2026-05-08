@@ -42,9 +42,9 @@ const STATUS_CONFIG: Record<VisaAppStatus, { label: string; color: string }> = {
   NOT_STARTED: { label: 'Boshlanmagan', color: 'bg-gray-500' },
   DOCUMENTS_PREPARING: { label: 'Hujjatlar tayyorlanmoqda', color: 'bg-yellow-500' },
   APPOINTMENT_PENDING: { label: 'Uchrashuv kutilmoqda', color: 'bg-orange-500' },
-  APPOINTMENT_SCHEDULED: { label: 'Uchrashuv belgilandi', color: 'bg-blue-500' },
-  SUBMITTED: { label: 'Topshirildi', color: 'bg-purple-500' },
-  UNDER_REVIEW: { label: 'Ko\'rib chiqilmoqda', color: 'bg-indigo-500' },
+  APPOINTMENT_SCHEDULED: { label: 'Uchrashuv belgilandi', color: 'bg-orange-500' },
+  SUBMITTED: { label: 'Topshirildi', color: 'bg-orange-500' },
+  UNDER_REVIEW: { label: 'Ko\'rib chiqilmoqda', color: 'bg-orange-500' },
   ADDITIONAL_DOCS_REQUIRED: { label: 'Qo\'shimcha hujjat kerak', color: 'bg-amber-500' },
   APPROVED: { label: 'Tasdiqlandi', color: 'bg-green-500' },
   REJECTED: { label: 'Rad etildi', color: 'bg-red-500' },
@@ -176,7 +176,7 @@ export default function VisaTracker({ applicationId }: Props) {
           <AlertCircle className="h-10 w-10 text-destructive" />
           <div className="space-y-1">
             <h3 className="font-medium">Viza ma&apos;lumotlari yuklanmadi</h3>
-            <p className="text-sm text-muted-foreground">{error.message}</p>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">{error.message}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void refreshVisa()}>
             Qayta urinish
@@ -190,9 +190,9 @@ export default function VisaTracker({ applicationId }: Props) {
     return (
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-8 text-center">
-          <Plane className="w-12 h-12 text-muted-foreground mb-4" />
+          <Plane className="w-12 h-12 text-neutral-500 dark:text-neutral-400 mb-4" />
           <h3 className="font-medium mb-2">Viza jarayoni boshlanmagan</h3>
-          <p className="text-sm text-muted-foreground mb-4">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4">
             Viza jarayonini boshlash uchun tugmani bosing
           </p>
           <Button onClick={() => setIsDialogOpen(true)}>
@@ -280,8 +280,8 @@ export default function VisaTracker({ applicationId }: Props) {
         </div>
 
         {visaApplication.appointmentDate && (
-          <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 mb-1">
+          <div className="rounded-lg bg-orange-500/10 p-3">
+            <div className="mb-1 flex items-center gap-2 text-orange-500">
               <Calendar className="w-4 h-4" />
               <span className="font-medium">Elchixona uchrashvi</span>
             </div>
@@ -290,7 +290,7 @@ export default function VisaTracker({ applicationId }: Props) {
               {visaApplication.appointmentTime && ` - ${visaApplication.appointmentTime}`}
             </p>
             {visaApplication.appointmentLocation && (
-              <p className="text-sm text-muted-foreground flex items-center gap-1 mt-1">
+              <p className="text-sm text-neutral-500 dark:text-neutral-400 flex items-center gap-1 mt-1">
                 <MapPin className="w-3 h-3" />
                 {visaApplication.appointmentLocation}
               </p>
@@ -306,7 +306,7 @@ export default function VisaTracker({ applicationId }: Props) {
             </div>
             <p className="text-sm">Viza raqami: {visaApplication.visaNumber}</p>
             {visaApplication.visaValidFrom && visaApplication.visaValidTo && (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">
                 {new Date(visaApplication.visaValidFrom).toLocaleDateString('uz')} - {new Date(visaApplication.visaValidTo).toLocaleDateString('uz')}
               </p>
             )}
@@ -335,18 +335,18 @@ export default function VisaTracker({ applicationId }: Props) {
           </div>
           
           {visaApplication.events.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-4">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400 text-center py-4">
               Hodisalar yo'q
             </p>
           ) : (
             <div className="space-y-2 max-h-[200px] overflow-y-auto">
               {visaApplication.events.map((event) => (
                 <div key={event.id} className="flex items-start gap-2 p-2 border rounded text-sm">
-                  <Clock className="w-4 h-4 text-muted-foreground mt-0.5" />
+                  <Clock className="w-4 h-4 text-neutral-500 dark:text-neutral-400 mt-0.5" />
                   <div className="flex-1">
                     <p className="font-medium">{event.type}</p>
-                    <p className="text-muted-foreground">{event.description}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="text-neutral-500 dark:text-neutral-400">{event.description}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
                       {new Date(event.createdAt).toLocaleString('uz')}
                     </p>
                   </div>

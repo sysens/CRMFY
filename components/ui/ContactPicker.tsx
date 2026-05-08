@@ -105,38 +105,38 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
           {value ? (
             <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={handleClear}>
-              <X size={14} className="text-muted-foreground" />
+              <X size={14} className="text-neutral-500 dark:text-neutral-400" />
             </Button>
           ) : null}
-          <Search size={16} className="text-muted-foreground" />
+          <Search size={16} className="text-neutral-500 dark:text-neutral-400" />
         </div>
       </div>
 
       {isOpen && (searchText || value) ? (
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
           {loading ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Qidirilmoqda...</div>
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Qidirilmoqda...</div>
           ) : contacts.length > 0 ? (
             <div>
               {contacts.map((contact) => (
                 <button
                   key={contact.id}
                   type="button"
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-accent flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:bg-neutral-800 flex items-center justify-between"
                   onClick={() => handleSelect(contact)}
                 >
                   <div>
-                    <div className="font-medium text-foreground">{displayName(contact)}</div>
+                    <div className="font-medium text-neutral-950 dark:text-neutral-50">{displayName(contact)}</div>
                     {contact.phone || contact.email ? (
-                      <div className="text-xs text-muted-foreground">{contact.phone || contact.email}</div>
+                      <div className="text-xs text-neutral-500 dark:text-neutral-400">{contact.phone || contact.email}</div>
                     ) : null}
                   </div>
-                  {value?.id === contact.id ? <Check size={16} className="text-primary" /> : null}
+                  {value?.id === contact.id ? <Check size={16} className="text-orange-500" /> : null}
                 </button>
               ))}
             </div>
           ) : searchText.trim() ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Natija topilmadi</div>
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Natija topilmadi</div>
           ) : null}
         </div>
       ) : null}

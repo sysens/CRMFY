@@ -32,7 +32,7 @@ export function BulkActionsBar({
   return (
     <div 
       className={cn(
-        "px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-900/30 flex items-center justify-between",
+        "flex items-center justify-between border-b border-orange-500/20 bg-orange-500/10 px-4 py-2 backdrop-blur",
         selectedCount > 0 && "animate-in slide-in-from-top duration-200"
       )}
       role="toolbar"
@@ -40,18 +40,18 @@ export function BulkActionsBar({
     >
       <div className="flex items-center gap-4">
         <span 
-          className="text-sm font-medium text-blue-700 dark:text-blue-400"
+          className="text-sm font-medium text-orange-500"
           role="status"
           aria-live="polite"
         >
           {selectedCount} ta vazifa tanlandi
         </span>
-        <div className="h-4 w-px bg-blue-200 dark:bg-blue-800" aria-hidden="true" />
+        <div className="h-4 w-px bg-orange-500/25" aria-hidden="true" />
         <div className="flex items-center gap-2">
           <Button 
             variant="ghost" 
             size="sm" 
-            className="text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 hover:text-blue-800 dark:hover:text-blue-300 gap-2"
+            className="gap-2 text-orange-500 hover:bg-orange-500/10 hover:text-orange-500"
             onClick={onBulkComplete}
             disabled={isBulkLoading}
             aria-label={`${selectedCount} ta vazifani bajarilgan deb belgilash`}
@@ -76,7 +76,7 @@ export function BulkActionsBar({
         variant="ghost" 
         size="sm" 
         onClick={onClearSelection}
-        className="text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 gap-2"
+        className="gap-2 text-orange-500 hover:bg-orange-500/10"
         aria-label="Tanlovni bekor qilish"
       >
         <X size={14} aria-hidden="true" />

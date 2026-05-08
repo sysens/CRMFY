@@ -29,7 +29,7 @@ test.describe('Dashboard Authenticated Flow', () => {
 
     await expect(page).toHaveURL(/\/dashboard(?:\?|$)/, { timeout: 15_000 })
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('button', { name: 'Yangilash', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Galareya', exact: true })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Moslashtirish', exact: true })).toBeVisible({ timeout: 15_000 })
   })
 

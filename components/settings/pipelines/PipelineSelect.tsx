@@ -58,12 +58,12 @@ export function PipelineSelect({
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId)
 
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
+    <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-muted-foreground">Voronka</label>
+          <label className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Voronka</label>
           {pipelines.length === 0 ? (
-            <span className="text-sm text-muted-foreground">Voronka yo'q</span>
+            <span className="text-sm text-neutral-500 dark:text-neutral-400">Voronka yo'q</span>
           ) : selectedPipeline && editPipelineId === selectedPipeline.id ? (
             <div className="flex items-center gap-2">
               <Input

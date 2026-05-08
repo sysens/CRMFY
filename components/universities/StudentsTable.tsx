@@ -59,17 +59,17 @@ export function StudentsTable({ applications, onStudentClick }: StudentsTablePro
                 {application.contact.name ?? '-'}
               </Button>
             </TableCell>
-            <TableCell className="text-muted-foreground">
+            <TableCell className="text-neutral-500 dark:text-neutral-400">
               {application.contact.phone ?? '-'}
             </TableCell>
-            <TableCell className="text-muted-foreground">
+            <TableCell className="text-neutral-500 dark:text-neutral-400">
               {application.contact.email ?? '-'}
             </TableCell>
             <TableCell>
               <div className="space-y-1">
                 <div>{application.program.name}</div>
                 {application.program.faculty?.name ? (
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-neutral-500 dark:text-neutral-400">
                     {application.program.faculty.name}
                   </div>
                 ) : null}

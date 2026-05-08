@@ -25,7 +25,7 @@ export function DealDetailSkeleton({ onClose }: DealDetailSkeletonProps) {
         aria-live="polite"
         aria-label={LOADING_DEAL}
       >
-        <div className="border-b border-border/60 bg-card/95 px-5 py-4">
+        <div className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-5 py-4">
           <div className="flex items-start gap-3">
             <Skeleton className="h-10 w-10 rounded-xl" />
             <div className="flex-1 space-y-2">
@@ -45,7 +45,7 @@ export function DealDetailSkeleton({ onClose }: DealDetailSkeletonProps) {
         </div>
 
         <div className="border-b border-border/60 px-5 py-3">
-          <div className="flex w-fit items-center gap-2 rounded-full bg-muted/30 p-1">
+          <div className="flex w-fit items-center gap-2 rounded-full bg-neutral-200/30 dark:bg-neutral-800/30 p-1">
             <Skeleton className="h-8 w-24 rounded-full" />
             <Skeleton className="h-8 w-24 rounded-full" />
             <Skeleton className="h-8 w-20 rounded-full" />

@@ -72,7 +72,7 @@ export class TaskErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <Card className="h-full flex flex-col items-center justify-center p-8 border-border bg-background">
+        <Card className="h-full flex flex-col items-center justify-center p-8 border-border bg-neutral-50 dark:bg-neutral-950">
           <div className="max-w-md text-center space-y-6">
             <div className="flex justify-center">
               <div className="rounded-full bg-red-100 dark:bg-red-900/20 p-4">
@@ -81,31 +81,31 @@ export class TaskErrorBoundary extends Component<Props, State> {
             </div>
             
             <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-foreground">
+              <h2 className="text-2xl font-bold text-neutral-950 dark:text-neutral-50">
                 Nimadir noto'g'ri ketdi
               </h2>
-              <p className="text-muted-foreground">
+              <p className="text-neutral-500 dark:text-neutral-400">
                 Vazifalar sahifasini yuklashda xatolik yuz berdi. 
                 Iltimos sahifani yangilang yoki keyinroq qayta urinib ko'ring.
               </p>
             </div>
 
             {process.env.NODE_ENV === 'development' && this.state.error && (
-              <details className="text-left bg-muted p-4 rounded-lg text-xs">
-                <summary className="cursor-pointer font-semibold mb-2 text-foreground">
+              <details className="text-left bg-neutral-200 dark:bg-neutral-800 p-4 rounded-lg text-xs">
+                <summary className="cursor-pointer font-semibold mb-2 text-neutral-950 dark:text-neutral-50">
                   Xatolik tafsilotlari (faqat development)
                 </summary>
                 <div className="space-y-2">
                   <div>
                     <strong className="text-red-600 dark:text-red-400">Xatolik:</strong>
-                    <pre className="mt-1 overflow-auto text-muted-foreground">
+                    <pre className="mt-1 overflow-auto text-neutral-500 dark:text-neutral-400">
                       {this.state.error.toString()}
                     </pre>
                   </div>
                   {this.state.errorInfo && (
                     <div>
                       <strong className="text-red-600 dark:text-red-400">Stack:</strong>
-                      <pre className="mt-1 overflow-auto text-muted-foreground">
+                      <pre className="mt-1 overflow-auto text-neutral-500 dark:text-neutral-400">
                         {this.state.errorInfo.componentStack}
                       </pre>
                     </div>
@@ -117,7 +117,7 @@ export class TaskErrorBoundary extends Component<Props, State> {
             <div className="flex gap-3 justify-center">
               <Button
                 onClick={this.handleReset}
-                className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                className="gap-2"
               >
                 <RefreshCw size={16} />
                 Sahifani yangilash

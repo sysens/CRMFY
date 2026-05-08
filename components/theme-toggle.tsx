@@ -24,7 +24,7 @@ export function ThemeToggle() {
     <ThemeToggleButton2
       className={cn(
         'size-10 border border-border/60 p-2 shadow-sm backdrop-blur-xl',
-        isDark ? 'bg-black text-white' : 'bg-white/90 text-black'
+        isDark ? 'bg-neutral-950 text-white' : 'bg-neutral-50/90 text-black'
       )}
       isDark={isDark}
       onToggle={toggleTheme}

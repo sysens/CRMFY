@@ -37,14 +37,14 @@ export function LoginFormFooter({
         />
         <Label 
           htmlFor="rememberMe" 
-          className="text-sm font-medium text-muted-foreground cursor-pointer select-none mb-0"
+          className="text-sm font-medium text-neutral-500 dark:text-neutral-400 cursor-pointer select-none mb-0"
         >
           Meni eslab qol
         </Label>
       </div>
       <Link 
         href={FORGOT_PASSWORD_URL}
-        className="text-sm text-primary hover:underline font-semibold transition-colors"
+        className="text-sm text-orange-500 hover:underline font-semibold transition-colors"
         tabIndex={loading ? -1 : 0}
       >
         Parolni unutdingizmi?

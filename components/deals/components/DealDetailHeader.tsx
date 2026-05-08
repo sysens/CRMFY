@@ -39,15 +39,15 @@ export function DealDetailHeader({
   onClose,
 }: DealDetailHeaderProps) {
   return (
-    <div className="border-b border-border/60 bg-card/95 px-5 py-4">
+    <div className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-5 py-4">
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500">
           <DollarSign size={20} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                 Bitim tafsilotlari
               </p>
               <div className="flex min-w-0 items-center gap-1.5">
@@ -55,7 +55,7 @@ export function DealDetailHeader({
                   <Input
                     value={editForm.title}
                     onChange={(e) => onEditFormChange({ title: e.target.value })}
-                    className="h-8 min-w-0 max-w-[22rem] rounded-xl border-border/70 bg-background py-0 font-semibold"
+                    className="h-8 min-w-0 max-w-[22rem] rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 py-0 font-semibold"
                     disabled={saving}
                     aria-label="Bitim sarlavhasi"
                     autoFocus
@@ -63,7 +63,7 @@ export function DealDetailHeader({
                 ) : (
                   <h2
                     id="deal-detail-title"
-                    className="truncate text-xl font-bold leading-tight text-foreground"
+                    className="truncate text-xl font-bold leading-tight text-neutral-950 dark:text-neutral-50"
                   >
                     {deal.title}
                   </h2>
@@ -74,7 +74,7 @@ export function DealDetailHeader({
                   size="icon"
                   onClick={isEditing ? onSave : onToggleEdit}
                   disabled={saving}
-                  className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-primary disabled:opacity-50"
+                  className="h-8 w-8 shrink-0 rounded-full text-neutral-500 dark:text-neutral-400 hover:text-orange-500 disabled:opacity-50"
                   aria-label={isEditing ? 'Saqlash' : 'Tahrirlash'}
                 >
                   {isEditing && saving ? (
@@ -91,7 +91,7 @@ export function DealDetailHeader({
               variant="ghost"
               size="icon"
               onClick={onClose}
-              className="h-8 w-8 shrink-0 rounded-full text-muted-foreground transition-colors hover:text-foreground"
+              className="h-8 w-8 shrink-0 rounded-full text-neutral-500 dark:text-neutral-400 transition-colors hover:text-neutral-950 dark:hover:text-neutral-50"
               aria-label={LABEL_CLOSE}
             >
               <X size={18} aria-hidden="true" />
@@ -105,14 +105,14 @@ export function DealDetailHeader({
             >
               {deal.pipeline?.name}
             </Badge>
-            <ArrowRight size={11} className="text-muted-foreground" aria-hidden="true" />
+            <ArrowRight size={11} className="text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
             {isEditing ? (
               <Select
                 value={editForm.stageId}
                 onValueChange={(value) => onEditFormChange({ stageId: value })}
               >
                 <SelectTrigger
-                  className="h-7 min-w-[120px] rounded-full border-border/70 bg-background px-3 text-[10px] font-semibold uppercase shadow-none"
+                  className="h-7 min-w-[120px] rounded-full border-border/70 bg-neutral-50 dark:bg-neutral-950 px-3 text-[10px] font-semibold uppercase shadow-none"
                   aria-label="Bosqich"
                   disabled={saving}
                 >
@@ -130,7 +130,7 @@ export function DealDetailHeader({
               <Badge
                 className={cn(
                   'rounded-full px-2 py-0.5 text-[10px] uppercase font-semibold',
-                  deal.stage?.color || 'bg-muted text-muted-foreground'
+                  deal.stage?.color || 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
                 )}
               >
                 {deal.stage?.name}

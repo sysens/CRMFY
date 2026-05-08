@@ -41,11 +41,11 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/70 bg-card/70 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
         <div className="space-y-2">
-          <Target className="mx-auto h-8 w-8 text-muted-foreground opacity-25" />
-          <p className="text-sm font-semibold text-foreground">Savdo rejasi o&apos;rnatilmagan</p>
-          <p className="text-xs text-muted-foreground">Ushbu davr uchun reja topilmadi.</p>
+          <Target className="mx-auto h-8 w-8 text-neutral-500 dark:text-neutral-400 opacity-25" />
+          <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi o&apos;rnatilmagan</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Ushbu davr uchun reja topilmadi.</p>
         </div>
       </section>
     )
@@ -56,29 +56,29 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
   const progressWidth = Math.min(100, fulfillment)
 
   return (
-    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-foreground">Savdo rejasi</p>
-          <p className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi</p>
+          <p className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
             Reja / {stats.period}
           </p>
         </div>
-        <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+        <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
           {Math.round(fulfillment)}%
         </span>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_50%] gap-3 border-b border-border/70 p-3">
         <div className="min-w-0">
-          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
             Joriy davrdagi yopilgan savdo
           </p>
           <div className="mt-1.5 flex flex-wrap items-end gap-1.5">
-            <p className="max-w-full truncate text-2xl font-black leading-none tracking-tight text-foreground sm:text-3xl">
+            <p className="max-w-full truncate text-2xl font-black leading-none tracking-tight text-neutral-950 dark:text-neutral-50 sm:text-3xl">
               {formatCurrency(actualCents)}
             </p>
-            <p className="max-w-full truncate pb-0.5 text-xs font-bold text-muted-foreground">/ {formatCurrency(targetCents)}</p>
+            <p className="max-w-full truncate pb-0.5 text-xs font-bold text-neutral-500 dark:text-neutral-400">/ {formatCurrency(targetCents)}</p>
           </div>
           <p className={cn('mt-1.5 truncate text-xs font-semibold', fulfillment >= 100 ? 'text-[#39D98A]' : 'text-[#FF7A3F]')}>
             {fulfillment >= 100 ? 'Reja bajarildi' : `${formatCurrency(remainingCents)} qoldi`}
@@ -117,10 +117,10 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
       <div className="space-y-2 border-b border-border/70 px-3 py-3">
         <div className="flex items-center justify-between gap-3">
-          <p className="truncate text-xs font-semibold text-muted-foreground">
+          <p className="truncate text-xs font-semibold text-neutral-500 dark:text-neutral-400">
             Maqsadga {formatCurrency(remainingCents)} qoldi.
           </p>
-          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             Ko'rish
           </span>
         </div>
@@ -129,7 +129,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           targetCents={targetCents}
           progressWidth={progressWidth}
         />
-        <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+        <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
           <span>{Math.round(fulfillment)}% bajarildi</span>
           <span>Maqsad: {formatCurrency(targetCents)}</span>
         </div>
@@ -138,18 +138,18 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
       <div className="px-3 py-3">
         <div className="mb-2 flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold text-foreground">Xodimlar</p>
-            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+            <p className="text-xs font-semibold text-neutral-950 dark:text-neutral-50">Xodimlar</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
               Reja bajarilishi bo'yicha
             </p>
           </div>
-          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             Ko'rish
           </span>
         </div>
         {stats.performers?.length ? (
           <div className="overflow-hidden rounded-xl border border-border/70">
-            <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+            <div className="grid grid-cols-[minmax(0,1fr)_62px_82px] border-b border-border/70 px-2.5 py-1.5 text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
               <span>Ism</span>
               <span>Reja</span>
               <span className="text-right">Summa</span>
@@ -161,7 +161,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground dark:bg-black/30">
+          <div className="rounded-xl border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Xodimlar bo'yicha savdo topilmadi.
           </div>
         )}
@@ -184,7 +184,7 @@ function TargetProgressBar({
 
   if (!hasPerformerValue || targetCents <= 0) {
     return (
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
+      <div className="h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800/60 dark:bg-neutral-800">
         <motion.div
           initial={{ width: 0 }}
           animate={{ width: `${progressWidth}%` }}
@@ -196,7 +196,7 @@ function TargetProgressBar({
   }
 
   return (
-    <div className="flex h-1.5 overflow-hidden rounded-full bg-muted/60 dark:bg-[#2A2A2A]">
+    <div className="flex h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800/60 dark:bg-neutral-800">
       {visiblePerformers.map((performer, index) => {
         const rawWidth = Math.min(100, Math.max(0, (performer.actualCents / targetCents) * 100))
         const visibleWidth = rawWidth > 0 ? Math.max(rawWidth, 1.75) : 0
@@ -220,22 +220,22 @@ function TargetProgressBar({
 
 function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (tab: RangeId) => void }) {
   return (
-    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-background/80 p-1 backdrop-blur-xl dark:bg-black/80">
+    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-1 backdrop-blur-xl dark:bg-neutral-950/80">
       {RANGE_TABS.map((tab) => (
         <button
           key={tab.id}
           type="button"
           onClick={() => onChange(tab.id)}
           className={cn(
-            'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-muted-foreground outline-sky-400 transition focus-visible:outline-2',
-            activeTab !== tab.id && 'bg-muted/60 hover:text-foreground dark:bg-[#202020] dark:hover:text-white/70'
+            'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-neutral-500 dark:text-neutral-400 outline-orange-500 transition focus-visible:outline-2',
+            activeTab !== tab.id && 'bg-neutral-200/60 dark:bg-neutral-800/60 hover:text-neutral-950 dark:hover:text-neutral-50 dark:bg-neutral-800 dark:hover:text-white/70'
           )}
           style={{ WebkitTapHighlightColor: 'transparent' }}
         >
           {activeTab === tab.id ? (
             <motion.span
               layoutId="dashboard-sales-target-tab"
-              className="absolute inset-0 z-0 rounded-full bg-[#FF7A3F]/10 ring-1 ring-[#FF7A3F]/30 dark:bg-[#3A241D]"
+              className="absolute inset-0 z-0 rounded-full bg-[#FF7A3F]/10 ring-1 ring-[#FF7A3F]/30 dark:bg-orange-500/15"
               transition={{ type: 'spring', bounce: 0.2, duration: 0.6 }}
             />
           ) : null}
@@ -265,14 +265,14 @@ function PerformerRow({
           {initials}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-foreground">{performer.name}</p>
-          <p className="truncate text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+          <p className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">{performer.name}</p>
+          <p className="truncate text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             {performer.roleLabel}
           </p>
         </div>
       </div>
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold text-foreground">{Math.round(performer.fulfillment)}%</p>
+        <p className="text-[11px] font-semibold text-neutral-950 dark:text-neutral-50">{Math.round(performer.fulfillment)}%</p>
         <div
           className="h-1.5 overflow-hidden rounded-full"
           style={{ backgroundColor: `${color}22` }}
@@ -285,7 +285,7 @@ function PerformerRow({
       </div>
       <div className="text-right">
         <p className="truncate text-xs font-semibold text-[#39D98A]">{formatCurrency(performer.actualCents)}</p>
-        <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
+        <p className="text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
           {Math.round(performer.sharePercent)}% share
         </p>
       </div>

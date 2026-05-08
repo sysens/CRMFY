@@ -44,10 +44,10 @@ export function PipelinesSettingsToolbar({
   pipelinesLength,
 }: PipelinesSettingsToolbarProps) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
+    <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
           <Input
             placeholder="Bosqich bo'yicha qidirish..."
             value={searchQuery}
@@ -55,8 +55,8 @@ export function PipelinesSettingsToolbar({
             className="h-9 w-52 pl-9"
           />
         </div>
-        <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5">
-          <Label className="text-xs text-muted-foreground whitespace-nowrap">Yangi voronka</Label>
+        <div className="flex items-center gap-2 rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-1.5">
+          <Label className="text-xs text-neutral-500 dark:text-neutral-400 whitespace-nowrap">Yangi voronka</Label>
           <Input
             placeholder="Voronka nomi"
             value={newPipelineName}

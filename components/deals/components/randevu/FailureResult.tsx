@@ -19,7 +19,7 @@ export function FailureResult({ result }: FailureResultProps) {
         <p className="text-xs font-semibold text-destructive">Xatolik</p>
         <p className="text-xs text-destructive/80 mt-1">{result.error}</p>
         {result.attempts && (
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             Urinishlar: {result.attempts}
           </p>
         )}

@@ -452,7 +452,7 @@ export const ContributionGraphTotalCount = ({
   }
 
   return (
-    <div className={cn("text-muted-foreground", className)} {...props}>
+    <div className={cn("text-neutral-500 dark:text-neutral-400", className)} {...props}>
       {labels.totalCount
         ? labels.totalCount
             .replace("{{count}}", String(totalCount))
@@ -481,7 +481,7 @@ export const ContributionGraphLegend = ({
       className={cn("ml-auto flex items-center gap-[3px]", className)}
       {...props}
     >
-      <span className="mr-1 text-muted-foreground">
+      <span className="mr-1 text-neutral-500 dark:text-neutral-400">
         {labels.legend?.less || "Less"}
       </span>
       {new Array(maxLevel + 1).fill(undefined).map((_, level) =>
@@ -507,7 +507,7 @@ export const ContributionGraphLegend = ({
           </svg>
         )
       )}
-      <span className="ml-1 text-muted-foreground">
+      <span className="ml-1 text-neutral-500 dark:text-neutral-400">
         {labels.legend?.more || "More"}
       </span>
     </div>

@@ -27,13 +27,13 @@ export default function HeroPreviewSwap() {
           {previewCards.map((preview) => (
             <CardSwapCard
               key={preview.title}
-              customClass="!rounded-3xl !border-border/70 !bg-card/95 shadow-xl shadow-black/5 dark:shadow-black/20"
+              customClass="!rounded-3xl !border-border/70 !bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20"
             >
-              <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3 text-sm font-semibold text-foreground">
-                <BiSolidDashboard className="size-4 text-primary" />
+              <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">
+                <BiSolidDashboard className="size-4 text-orange-500" />
                 <span>{preview.title}</span>
               </div>
-              <div className="relative flex-1 bg-muted/30">
+              <div className="relative flex-1 bg-neutral-200/30 dark:bg-neutral-800/30">
                 <Image
                   src={preview.src}
                   alt={preview.alt}

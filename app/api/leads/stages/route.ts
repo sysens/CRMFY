@@ -10,6 +10,7 @@ import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server
 const createLeadStageSchema = z.object({
   name: z.string().trim().min(1).max(64),
   color: z.string().trim().min(1).max(20).optional(),
+  order: z.number().int().min(0).optional(),
 })
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
@@ -42,6 +43,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       creatorId: auth.user.id,
       name: parsed.data.name,
       color: parsed.data.color,
+      order: parsed.data.order,
     })
     return jsonSuccess({ stage }, 201)
   } catch (error) {

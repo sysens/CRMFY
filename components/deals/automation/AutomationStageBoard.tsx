@@ -42,8 +42,8 @@ export function AutomationStageBoard({
             <section
               key={stage.id}
               className={cn(
-                "flex w-[270px] shrink-0 flex-col rounded-2xl border bg-background shadow-sm",
-                activeStageId === stage.id && "border-primary/50 ring-2 ring-primary/10"
+                "flex w-[270px] shrink-0 flex-col rounded-2xl border bg-neutral-50 dark:bg-neutral-950 shadow-sm",
+                activeStageId === stage.id && "border-orange-500/50 ring-2 ring-primary/10"
               )}
             >
               <button
@@ -52,8 +52,8 @@ export function AutomationStageBoard({
                 onClick={() => onStageSelect(stage.id)}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">{stage.name}</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{stageRules.length}</span>
+                  <span className="font-semibold text-neutral-950 dark:text-neutral-50">{stage.name}</span>
+                  <span className="rounded-full bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-xs text-neutral-500 dark:text-neutral-400">{stageRules.length}</span>
                 </div>
               </button>
 
@@ -68,19 +68,19 @@ export function AutomationStageBoard({
                 </Button>
 
                 {stageRules.map((rule) => (
-                  <div key={rule.id} className="rounded-xl border border-border bg-card p-3 shadow-sm">
+                  <div key={rule.id} className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-3 shadow-sm">
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">{getRuleTitle(rule)}</p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">{getRuleTitle(rule)}</p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">
                           {rule.kind === "trigger" ? "Trigger" : "Robot"} · {rule.triggerType}
                         </p>
                       </div>
-                      <span className={cn("size-2 rounded-full", rule.enabled ? "bg-emerald-500" : "bg-muted-foreground")} />
+                      <span className={cn("size-2 rounded-full", rule.enabled ? "bg-emerald-500" : "bg-neutral-500")} />
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-1 text-[11px] text-primary">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-1 text-[11px] text-orange-500">
                         <Zap className="size-3" />
                         {rule.actions[0]?.type ?? "stage move"}
                       </span>
@@ -100,7 +100,7 @@ export function AutomationStageBoard({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-7 text-muted-foreground hover:text-destructive"
+                          className="size-7 text-neutral-500 dark:text-neutral-400 hover:text-destructive"
                           onClick={() => onDelete(rule.id)}
                           aria-label="O‘chirish"
                         >

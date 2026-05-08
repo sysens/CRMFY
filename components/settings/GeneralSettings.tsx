@@ -210,7 +210,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <UserIcon className="h-5 w-5 text-muted-foreground" />
+            <UserIcon className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
             <div>
               <CardTitle>Profil sozlamalari</CardTitle>
               <CardDescription>Shaxsiy ma'lumotlaringiz va hisob xavfsizligini boshqaring.</CardDescription>
@@ -248,7 +248,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-muted-foreground" />
+            <Building2 className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
             <div>
               <CardTitle>Ish maydoni sozlamalari</CardTitle>
               <CardDescription>
@@ -271,7 +271,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
               className="max-w-md"
             />
             {!canEditSettings && (
-              <p className="text-xs text-muted-foreground">Sizda ish maydoni sozlamalarini tahrirlash huquqi yo&apos;q.</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">Sizda ish maydoni sozlamalarini tahrirlash huquqi yo&apos;q.</p>
             )}
           </div>
         </CardContent>

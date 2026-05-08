@@ -68,16 +68,16 @@ export function AutomationRuleForm({
   }
 
   return (
-    <div className="border-t border-border bg-background p-4">
+    <div className="border-t border-border bg-neutral-50 dark:bg-neutral-950 p-4">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-foreground">{stage.name} bosqichi uchun sozlash</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{stage.name} bosqichi uchun sozlash</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
             Test rejimida SMS, email, webhook yoki kanal xabari real yuborilmaydi.
           </p>
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Faol</span>
+          <span className="text-neutral-500 dark:text-neutral-400">Faol</span>
           <Switch checked={draft.enabled} onCheckedChange={(enabled) => onDraftChange({ ...draft, enabled })} />
         </div>
       </div>
@@ -285,7 +285,7 @@ export function AutomationRuleForm({
                 checked={readBoolean(config, "onlyAutomationTasks", true)}
                 onCheckedChange={(checked) => setActionConfig("onlyAutomationTasks", checked)}
               />
-              <span className="text-sm text-muted-foreground">Faqat robot yaratgan vazifalar</span>
+              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat robot yaratgan vazifalar</span>
             </div>
           </>
         ) : null}
@@ -355,7 +355,7 @@ export function AutomationRuleForm({
             </div>
             <div className="flex items-center gap-2 pt-7">
               <Switch checked={readBoolean(config, "requireOnline", true)} onCheckedChange={(checked) => setActionConfig("requireOnline", checked)} />
-              <span className="text-sm text-muted-foreground">Faqat liniyadagi xodimlar</span>
+              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat liniyadagi xodimlar</span>
             </div>
           </>
         ) : null}
@@ -390,7 +390,7 @@ export function AutomationRuleForm({
                 checked={readBoolean(triggerConfig, "caseSensitive", false)}
                 onCheckedChange={(checked) => setTriggerConfig("caseSensitive", checked)}
               />
-              <span className="text-sm text-muted-foreground">Katta-kichik harfni ajratish</span>
+              <span className="text-sm text-neutral-500 dark:text-neutral-400">Katta-kichik harfni ajratish</span>
             </div>
           </>
         ) : null}
@@ -437,7 +437,7 @@ export function AutomationRuleForm({
                 checked={readBoolean(triggerConfig, "onlyAutomationTasks", false)}
                 onCheckedChange={(checked) => setTriggerConfig("onlyAutomationTasks", checked)}
               />
-              <span className="text-sm text-muted-foreground">Faqat robot yaratgan vazifalar</span>
+              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat robot yaratgan vazifalar</span>
             </div>
           </>
         ) : null}

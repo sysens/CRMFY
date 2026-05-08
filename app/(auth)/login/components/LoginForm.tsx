@@ -271,7 +271,7 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
         <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
         <CardDescription>Ta&apos;lim agentligingiz hisobiga kiring</CardDescription>
         {checkingSession ? (
-          <p className="text-muted-foreground text-xs" aria-live="polite">
+          <p className="text-neutral-500 dark:text-neutral-400 text-xs" aria-live="polite">
             Sessiya tekshirilmoqda...
           </p>
         ) : null}
@@ -335,8 +335,8 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
       </form>
 
       <CardFooter className="flex justify-center border-t py-6">
-        <p className="text-muted-foreground text-sm">
-          Akkauntingiz yo&apos;qmi? <span className="text-foreground font-semibold">Admin bilan bog&apos;laning</span>
+        <p className="text-neutral-500 dark:text-neutral-400 text-sm">
+          Akkauntingiz yo&apos;qmi? <span className="text-neutral-950 dark:text-neutral-50 font-semibold">Admin bilan bog&apos;laning</span>
         </p>
       </CardFooter>
     </Card>

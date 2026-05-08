@@ -114,12 +114,12 @@ function ChartTooltipContent({
   return (
     <div
       className={cn(
-        'grid min-w-[8rem] gap-1.5 rounded-lg border border-border/60 bg-background/95 px-2.5 py-2 text-xs shadow-xl backdrop-blur',
+        'grid min-w-[8rem] gap-1.5 rounded-lg border border-border/60 bg-neutral-50/90 dark:bg-neutral-950/90 px-2.5 py-2 text-xs shadow-xl backdrop-blur',
         className
       )}
     >
       {!hideLabel && label !== undefined ? (
-        <div className="font-medium text-foreground">
+        <div className="font-medium text-neutral-950 dark:text-neutral-50">
           {labelFormatter ? labelFormatter(label) : label}
         </div>
       ) : null}
@@ -142,8 +142,8 @@ function ChartTooltipContent({
                 )}
                 style={{ backgroundColor: indicator === 'dashed' ? undefined : color, borderColor: color }}
               />
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">{labelText}</span>
-              <span className="font-mono font-medium text-foreground">
+              <span className="min-w-0 flex-1 truncate text-neutral-500 dark:text-neutral-400">{labelText}</span>
+              <span className="font-mono font-medium text-neutral-950 dark:text-neutral-50">
                 {valueFormatter ? valueFormatter(value, key) : value}
               </span>
             </div>
@@ -173,7 +173,7 @@ function ChartLegendContent({ className, payload }: ChartLegendContentProps) {
   }
 
   return (
-    <div className={cn('flex items-center justify-center gap-3 text-[10px] font-semibold text-muted-foreground', className)}>
+    <div className={cn('flex items-center justify-center gap-3 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400', className)}>
       {payload.map((item) => {
         const key = item.dataKey === undefined ? String(item.value ?? '') : String(item.dataKey)
         const configItem = config[key]

@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 const glassCardClassName =
-  'overflow-hidden rounded-2xl border border-border/70 bg-card/70 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65'
+  'overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65'
 
 export function DashboardSkeleton() {
   return (
@@ -101,7 +101,7 @@ function SalarySkeleton() {
   return (
     <div className={cn(glassCardClassName, 'min-h-[260px] w-full rounded-[28px] p-4 xl:w-[390px]')}>
       <Skeleton className="h-4 w-24" />
-      <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-muted/35 p-5">
+      <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-neutral-200 dark:bg-neutral-800/35 p-5">
         <div className="flex items-start justify-between">
           <Skeleton className="h-5 w-28" />
           <Skeleton className="h-5 w-12" />
@@ -134,7 +134,7 @@ function SalesTargetSkeleton() {
         </div>
         <ChartLineSkeleton />
       </div>
-      <div className="mt-5 grid grid-cols-7 gap-1 rounded-full border border-border/60 bg-muted/30 p-1">
+      <div className="mt-5 grid grid-cols-7 gap-1 rounded-full border border-border/60 bg-neutral-200/30 dark:bg-neutral-800/30 p-1">
         {Array.from({ length: 7 }, (_, index) => (
           <Skeleton className="h-7 rounded-full" key={index} />
         ))}
@@ -222,7 +222,7 @@ function PresenceHeatmapSkeleton() {
           <Skeleton className="h-7 w-28 rounded-full" key={chip} />
         ))}
       </div>
-      <div className="mt-5 grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1 rounded-xl border border-border/60 bg-muted/25 p-4">
+      <div className="mt-5 grid grid-cols-[repeat(26,minmax(0,1fr))] gap-1 rounded-xl border border-border/60 bg-neutral-200 dark:bg-neutral-800/25 p-4">
         {Array.from({ length: 182 }, (_, index) => (
           <Skeleton className="h-2 w-2 rounded-[2px]" key={index} />
         ))}
@@ -234,7 +234,7 @@ function PresenceHeatmapSkeleton() {
 function TaskCalendarSkeleton() {
   return (
     <div className="col-span-2 min-h-[480px] md:col-span-1 lg:col-span-4">
-      <div className="h-full rounded-[26px] border border-border/70 bg-card/60 p-5 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#0f0f10]/60">
+      <div className="h-full rounded-[26px] border border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 p-5 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-950/60">
         <div className="flex items-center justify-between">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-8 w-11 rounded-full" />
@@ -328,7 +328,7 @@ function MetricSkeleton() {
 
 function ChartLineSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cn('relative h-24 overflow-hidden rounded-xl border border-border/50 bg-muted/20', className)}>
+    <div className={cn('relative h-24 overflow-hidden rounded-xl border border-border/50 bg-neutral-200/20 dark:bg-neutral-800/20', className)}>
       <Skeleton className="absolute bottom-8 left-4 h-1 w-1/4 rotate-[-8deg]" />
       <Skeleton className="absolute bottom-12 left-1/4 h-1 w-1/4 rotate-[7deg]" />
       <Skeleton className="absolute bottom-16 left-1/2 h-1 w-1/3 rotate-[-6deg]" />

@@ -84,7 +84,7 @@ function DocumentTemplateFields({
           checked={readBoolean(config, "createPublicLink", showDelivery)}
           onCheckedChange={(checked) => setActionConfig("createPublicLink", checked)}
         />
-        <span className="text-sm text-muted-foreground">Public ko‘rish/imzolash havolasi</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">Public ko‘rish/imzolash havolasi</span>
       </div>
       {showDelivery ? (
         <>
@@ -136,14 +136,14 @@ function DocumentTemplateFields({
               checked={readBoolean(config, "waitForPdf", false)}
               onCheckedChange={(checked) => setActionConfig("waitForPdf", checked)}
             />
-            <span className="text-sm text-muted-foreground">PDF tayyor bo‘lishini kutish</span>
+            <span className="text-sm text-neutral-500 dark:text-neutral-400">PDF tayyor bo‘lishini kutish</span>
           </div>
           <div className="flex items-center gap-2 pt-2">
             <Switch
               checked={readBoolean(config, "withSignatureAndStamp", false)}
               onCheckedChange={(checked) => setActionConfig("withSignatureAndStamp", checked)}
             />
-            <span className="text-sm text-muted-foreground">Imzo va muhr metadata bilan</span>
+            <span className="text-sm text-neutral-500 dark:text-neutral-400">Imzo va muhr metadata bilan</span>
           </div>
         </>
       )}
@@ -201,7 +201,7 @@ export function DocumentActionFields({
             checked={readBoolean(config, "writeToTimeline", true)}
             onCheckedChange={(checked) => setActionConfig("writeToTimeline", checked)}
           />
-          <span className="text-sm text-muted-foreground">Timeline’ga yozish</span>
+          <span className="text-sm text-neutral-500 dark:text-neutral-400">Timeline’ga yozish</span>
         </div>
       </>
     )

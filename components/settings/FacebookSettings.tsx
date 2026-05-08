@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import { ExternalLink } from "lucide-react"
 import { SiFacebook } from "react-icons/si"
 
 import { FacebookCard } from "@/components/ui/integration-card"
@@ -72,6 +73,12 @@ function cleanFacebookOAuthParams() {
   if (changed) {
     window.history.replaceState({}, "", url.toString())
   }
+}
+
+const ZERNIO_PRICING_URL = "https://zernio.com/pricing"
+
+function openZernioPricing() {
+  window.open(ZERNIO_PRICING_URL, "_blank", "noopener,noreferrer")
 }
 
 export function FacebookSettings() {
@@ -215,9 +222,21 @@ export function FacebookSettings() {
       loading={loading}
       onDisconnect={isConnected ? handleDisconnect : undefined}
       onAction={!isConnected ? handleConnect : undefined}
-      actionLabel={t("settings.facebook.connect")}
+      actionLabel="Meta OAuth"
+      onManage={!isConnected ? openZernioPricing : undefined}
+      manageLabel="Zernio"
       actionDisabled={connecting}
       disconnectDisabled={disconnecting}
-    />
+      footerNote={!isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
+    >
+      {!isConnected ? (
+        <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+          <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" />
+          <span>
+            Zernio orqali Facebook Pages uchun DMs, comments, analytics va scheduling ulash mumkin.
+          </span>
+        </div>
+      ) : null}
+    </FacebookCard>
   )
 }

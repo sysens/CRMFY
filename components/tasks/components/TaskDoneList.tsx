@@ -53,10 +53,10 @@ export function TaskDoneList({
   }
 
   return (
-    <Card className="overflow-hidden border-border/70 bg-card/95 shadow-none">
+    <Card className="overflow-hidden border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
       <CardHeader className="border-b border-border/70 pb-4">
         <div className="flex items-center justify-between gap-3">
-          <CardTitle className="text-xs font-black uppercase tracking-widest text-muted-foreground">
+          <CardTitle className="text-xs font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             Bajarilgan vazifalar
           </CardTitle>
           <Badge variant="secondary">{loading ? 'Yuklanmoqda...' : `${tasks.length} ta`}</Badge>
@@ -70,7 +70,7 @@ export function TaskDoneList({
           style={{ height: `${DONE_LIST_HEIGHT_PX}px` }}
         >
           <Table>
-            <TableHeader className="sticky top-0 z-10 bg-muted/50">
+            <TableHeader className="sticky top-0 z-10 bg-neutral-200/50 dark:bg-neutral-800/50">
               <TableRow>
                 <TableHead className="w-[100px] text-[10px] font-bold uppercase">Turi</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase">Vazifa</TableHead>
@@ -81,7 +81,7 @@ export function TaskDoneList({
             <TableBody style={{ position: 'relative' }}>
               {tasks.length === 0 && !loading ? (
                 <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center text-sm italic text-muted-foreground">
+                  <TableCell colSpan={4} className="h-24 text-center text-sm italic text-neutral-500 dark:text-neutral-400">
                     Bajarilgan vazifalar yo&apos;q
                   </TableCell>
                 </TableRow>
@@ -114,7 +114,7 @@ export function TaskDoneList({
                           <div className="flex flex-col">
                             <span className="text-sm font-bold opacity-60 line-through">{task.title}</span>
                             {task.description && (
-                              <span className="line-clamp-1 text-xs text-muted-foreground">{task.description}</span>
+                              <span className="line-clamp-1 text-xs text-neutral-500 dark:text-neutral-400">{task.description}</span>
                             )}
                           </div>
                         </TableCell>
@@ -122,12 +122,12 @@ export function TaskDoneList({
                           <div className="flex flex-col gap-1">
                             {task.contact && (
                               <span className="flex items-center gap-1 text-xs font-medium">
-                                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
                                 {task.contact.name}
                               </span>
                             )}
                             {task.deal && (
-                              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                              <span className="flex items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
                                 <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
                                 {task.deal.title}
                               </span>
@@ -139,7 +139,7 @@ export function TaskDoneList({
                             variant="ghost" 
                             size="sm" 
                             onClick={() => onCompleteToggle(task, false)}
-                            className="h-8 text-xs font-bold text-primary hover:text-primary"
+                            className="h-8 text-xs font-bold text-orange-500 hover:text-orange-500"
                           >
                             Qaytarish
                           </Button>
@@ -147,7 +147,7 @@ export function TaskDoneList({
                             variant="ghost" 
                             size="icon" 
                             onClick={() => onDelete(task)}
-                            className="h-8 w-8 text-muted-foreground hover:text-red-600"
+                            className="h-8 w-8 text-neutral-500 dark:text-neutral-400 hover:text-red-600"
                           >
                             <Trash2 size={14} />
                           </Button>

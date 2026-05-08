@@ -167,7 +167,7 @@ export default function UniversitiesPage() {
       <div className="space-y-4">
         <div>
           <h1 className="text-2xl font-bold">Universitetlar</h1>
-          <p className="text-muted-foreground">Hamkor universitetlar va dasturlar</p>
+          <p className="text-neutral-500 dark:text-neutral-400">Hamkor universitetlar va dasturlar</p>
         </div>
         <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error ?? "Bu bo'limga kirish huquqingiz yo'q."}
@@ -181,11 +181,11 @@ export default function UniversitiesPage() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-bold">Universitetlar</h1>
-          <p className="text-muted-foreground">
+          <p className="text-neutral-500 dark:text-neutral-400">
             Hamkor universitetlar, dasturlar va universitetga tegishli maxsus maydonlarni boshqaring.
           </p>
           {!permissions.canViewApplications ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
               Eslatma: sizda `applications:view` huquqi yo&apos;q, shuning uchun talabalar/arizalar
               sahifasiga o&apos;tish cheklangan. Bu bo&apos;lim uchun `universities:view` va
               `applications:view` ikkalasi ham kerak.
@@ -246,7 +246,7 @@ export default function UniversitiesPage() {
           />
 
           {directoryRows.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border px-4 py-12 text-center text-neutral-500 dark:text-neutral-400">
               {filters.search.trim()
                 ? "Qidiruv bo'yicha ma'lumot topilmadi"
                 : "Tanlangan filterlar bo'yicha ma'lumot topilmadi"}

@@ -45,10 +45,10 @@ export default function WorkspaceForm() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 flex items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <div className="bg-primary/10 text-primary w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl">
+          <div className="bg-orange-500/10 text-orange-500 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl">
             🏢
           </div>
           <CardTitle>Workspace yaratish</CardTitle>

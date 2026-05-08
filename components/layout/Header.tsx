@@ -4,14 +4,11 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search, 
-  Bell,
   LogOut,
   Loader2,
   Users,
   Briefcase,
-  CheckCircle2,
-  Clock,
-  Info
+  CheckCircle2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -27,6 +24,7 @@ import { toast } from 'sonner';
 import { formatCurrencyValue } from '@/lib/currency';
 import { PresenceToggle } from '@/components/layout/PresenceToggle';
 import { MorphingDiscoveryBar } from '@/components/ui/morphing-discovery-bar';
+import { NotificationPopover } from '@/components/layout/NotificationPopover';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,11 +33,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 interface SearchContact {
@@ -75,7 +68,6 @@ interface HeaderProps {
 
 export const Header = ({ title, userName }: HeaderProps) => {
   const router = useRouter();
-  const [showNotifications, setShowNotifications] = useState(false);
   const { notifications, unreadCount, markAllAsRead } = useRealtime();
   const [searchQuery, setSearchQuery] = useState('');
   const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
@@ -208,105 +200,29 @@ export const Header = ({ title, userName }: HeaderProps) => {
   };
 
   const notificationControl = (
-    <Popover
-      open={showNotifications}
-      onOpenChange={(open) => {
-        setShowNotifications(open)
-        if (open) {
-          markAllAsRead()
+    <NotificationPopover
+      notifications={notifications}
+      unreadCount={unreadCount}
+      onMarkAllAsRead={markAllAsRead}
+      onNotificationClick={(notification) => {
+        if (notification.taskId) {
+          router.push(`/tasks?id=${notification.taskId}`)
+        } else {
+          router.push('/tasks')
         }
       }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          size="icon"
-          variant="secondary"
-          className="relative size-10 rounded-full border border-border/60 bg-background/80 text-secondary-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80"
-        >
-          <Bell size={17} />
-          {unreadCount > 0 ? (
-            <span className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
-          ) : null}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-[340px] rounded-2xl border-border/70 bg-popover/95 p-0 shadow-xl backdrop-blur-2xl">
-        <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-          <div>
-            <p className="text-sm font-medium">Bildirishnomalar</p>
-            <p className="text-[11px] text-muted-foreground">Jonli hodisalar</p>
-          </div>
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-            Jonli
-          </span>
-        </div>
-        <ScrollArea className="max-h-[360px]">
-          {notifications.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground">
-              <Bell className="mx-auto mb-2 opacity-20" size={32} />
-              <p className="text-sm">Yangi bildirishnomalar yo'q</p>
-            </div>
-          ) : (
-            <div className="p-1.5">
-              {notifications.map((notif, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="group flex w-full items-start gap-2 rounded-md px-2.5 py-2.5 text-left transition-colors hover:bg-accent"
-                  onClick={() => {
-                    setShowNotifications(false)
-                    if (notif.taskId) {
-                      router.push(`/tasks?id=${notif.taskId}`)
-                    } else {
-                      router.push('/tasks')
-                    }
-                  }}
-                >
-                  <div
-                    className={cn(
-                      'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md',
-                      notif.type === 'TASK_REMINDER'
-                        ? 'bg-orange-500/10 text-orange-600 dark:text-orange-300'
-                        : 'bg-primary/10 text-primary'
-                    )}
-                  >
-                    {notif.type === 'TASK_REMINDER' ? <Clock size={16} /> : <Info size={16} />}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
-                      {notif.title}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {notif.message}
-                    </p>
-                    {notif.ts ? (
-                      <p className="mt-2 text-[10px] text-muted-foreground">
-                        {new Date(notif.ts).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
-                    ) : null}
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </ScrollArea>
-      </PopoverContent>
-    </Popover>
+    />
   )
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-card/55 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-[backdrop-filter]:bg-card/45 dark:bg-[#171717]/55">
+    <header className="sticky top-0 z-40 border-b border-border/60 bg-neutral-50 dark:bg-neutral-900/55 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-900/45 dark:bg-neutral-900/55">
       <div className="flex h-14 items-center justify-between gap-4 px-3 lg:px-4">
         <div className="flex min-w-0 items-center gap-3">
-        <SidebarTrigger className="size-9 rounded-xl border border-border/60 bg-background/70 text-muted-foreground shadow-sm backdrop-blur-xl hover:bg-accent/80 [&_svg]:size-4" />
+        <SidebarTrigger className="size-9 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 text-neutral-500 dark:text-neutral-400 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:bg-neutral-800/80 [&_svg]:size-4" />
         <Separator orientation="vertical" className="hidden h-4 sm:block" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold tracking-tight text-foreground">{title}</p>
-          <p className="hidden text-[10px] font-medium text-muted-foreground sm:block">Dashboard</p>
+          <p className="truncate text-sm font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">{title}</p>
+          <p className="hidden text-[10px] font-medium text-neutral-500 dark:text-neutral-400 sm:block">Dashboard</p>
         </div>
         </div>
 
@@ -337,7 +253,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
             showCloseButton={false}
           />
           {isSearching && showDiscoverySearch ? (
-            <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" size={14} />
+            <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-neutral-500 dark:text-neutral-400" size={14} />
           ) : null}
   
           <AnimatePresence>
@@ -351,7 +267,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                 <ScrollArea className="max-h-[62vh]">
                   <div className="p-1.5">
                   {!searchResults && isSearching && (
-                    <div className="p-6 text-center text-muted-foreground">
+                    <div className="p-6 text-center text-neutral-500 dark:text-neutral-400">
                       <Loader2 className="animate-spin mx-auto mb-2" size={24} />
                       <p className="text-sm font-medium">Qidirilmoqda...</p>
                     </div>
@@ -362,7 +278,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                       {/* Contacts */}
                       {searchResults.contacts.length > 0 && (
                         <div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
                             <Users size={12} />
                             Mijozlar
                           </div>
@@ -370,14 +286,14 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <button
                               key={contact.id}
                               onClick={() => handleResultClick('contact', contact.id)}
-                              className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
+                              className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                             >
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500/10 text-[11px] font-bold text-orange-500">
                                 {contact.name?.charAt(0).toUpperCase() || '?'}
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="truncate text-sm font-medium">{contact.name}</p>
-                                <p className="text-xs text-muted-foreground truncate">{contact.email}</p>
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{contact.email}</p>
                               </div>
                             </button>
                           ))}
@@ -387,7 +303,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                       {/* Deals */}
                       {searchResults.deals.length > 0 && (
                         <div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
                             <Briefcase size={12} />
                             Bitimlar
                           </div>
@@ -395,14 +311,14 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <button
                               key={deal.id}
                               onClick={() => handleResultClick('deal', deal.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                             >
                               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-green-500/10 text-[11px] font-bold text-green-600">
                                 $
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="truncate text-sm font-medium">{deal.title}</p>
-                                <p className="text-xs text-muted-foreground truncate">
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
                                   {formatCurrencyValue(deal.valueCents / 100, deal.currency, {
                                     locale: 'uz-UZ',
                                   })}
@@ -416,7 +332,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                       {/* Tasks */}
                       {searchResults.tasks.length > 0 && (
                         <div>
-                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
                             <CheckCircle2 size={12} />
                             Vazifalar
                           </div>
@@ -424,7 +340,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <button
                               key={task.id}
                               onClick={() => handleResultClick('task', task.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                             >
                               <div className={cn(
                                 "flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-bold",
@@ -434,7 +350,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="truncate text-sm font-medium">{task.title}</p>
-                                <p className="text-xs text-muted-foreground truncate">
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
                                   {task.dueAt ? new Date(task.dueAt).toLocaleDateString() : 'Muddati yo\'q'}
                                 </p>
                               </div>
@@ -444,7 +360,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                       )}
   
                       {searchResults.contacts.length === 0 && searchResults.deals.length === 0 && searchResults.tasks.length === 0 && !isSearching && (
-                        <div className="p-8 text-center text-muted-foreground">
+                        <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">
                           <Search className="mx-auto mb-2 opacity-20" size={32} />
                           <p className="text-sm font-medium">"{searchQuery}" bo'yicha natija topilmadi</p>
                         </div>
@@ -453,13 +369,13 @@ export const Header = ({ title, userName }: HeaderProps) => {
                   )}
                   </div>
                 </ScrollArea>
-                <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <div className="flex items-center justify-between border-t border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2">
+                  <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                     Global qidiruv
                   </p>
                   <div className="flex gap-1">
-                    <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border text-[10px] font-mono text-muted-foreground">ESC</kbd>
-                    <span className="text-[10px] text-muted-foreground">yopish uchun</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 border border-border text-[10px] font-mono text-neutral-500 dark:text-neutral-400">ESC</kbd>
+                    <span className="text-[10px] text-neutral-500 dark:text-neutral-400">yopish uchun</span>
                   </div>
                 </div>
               </motion.div>
@@ -476,9 +392,9 @@ export const Header = ({ title, userName }: HeaderProps) => {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-9 rounded-xl border border-border/60 bg-card/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-accent/80"
+                  className="h-9 rounded-xl border border-border/60 bg-neutral-50 dark:bg-neutral-900/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:bg-neutral-800/80"
                 >
-                  <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none">
+                  <div className="flex size-7 items-center justify-center rounded-lg bg-orange-500 text-xs font-semibold text-white shadow-none">
                     {userName.charAt(0).toUpperCase()}
                   </div>
                   <span className="hidden max-w-[140px] truncate px-1 text-sm font-medium md:block">
@@ -488,10 +404,10 @@ export const Header = ({ title, userName }: HeaderProps) => {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52 rounded-lg p-1 shadow-sm">
                 <DropdownMenuLabel className="px-3 py-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                     Hisob
                   </p>
-                  <p className="mt-1 truncate text-sm font-semibold text-foreground">{userName}</p>
+                  <p className="mt-1 truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">{userName}</p>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import { Loader2, X, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
   Dialog,
   DialogContent,
@@ -306,7 +308,7 @@ export function CreateLeadModal({
         customFields.some((field) => field.id === fieldId)
       )
     );
-    
+
     setLoading(true);
     try {
       const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}/create-lead`, {
@@ -348,7 +350,7 @@ export function CreateLeadModal({
 
   const renderCustomField = (field: CustomFieldDefinition) => {
     const currentValue = customFieldValues[field.id];
-    
+
     if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
       return (
         <Input
@@ -360,7 +362,7 @@ export function CreateLeadModal({
         />
       );
     }
-    
+
     if (field.type === 'number') {
       return (
         <Input
@@ -372,7 +374,7 @@ export function CreateLeadModal({
         />
       );
     }
-    
+
     if (field.type === 'date') {
       return (
         <Input
@@ -383,21 +385,20 @@ export function CreateLeadModal({
         />
       );
     }
-    
+
     if (field.type === 'boolean') {
       return (
         <label className="flex items-center gap-2 cursor-pointer h-9">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={typeof currentValue === 'boolean' ? currentValue : false}
-            onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.checked }))}
+            onCheckedChange={(checked) => setCustomFieldValues(prev => ({ ...prev, [field.id]: checked === true }))}
             className="w-4 h-4 rounded border-border"
           />
           <span className="text-sm">{currentValue ? 'Ha' : "Yo'q"}</span>
         </label>
       );
     }
-    
+
     if (field.type === 'single_select') {
       return (
         <Select value={typeof currentValue === 'string' ? currentValue : ''} onValueChange={(v) => setCustomFieldValues(prev => ({ ...prev, [field.id]: v }))}>
@@ -412,7 +413,7 @@ export function CreateLeadModal({
         </Select>
       );
     }
-    
+
     if (field.type === 'multi_select') {
       return (
         <Select
@@ -427,8 +428,8 @@ export function CreateLeadModal({
         >
           <SelectTrigger className="rounded-xl h-9">
             <SelectValue placeholder="Tanlang...">
-              {Array.isArray(currentValue) && currentValue.length > 0 
-                ? `${currentValue.length} ta tanlandi` 
+              {Array.isArray(currentValue) && currentValue.length > 0
+                ? `${currentValue.length} ta tanlandi`
                 : 'Tanlang...'}
             </SelectValue>
           </SelectTrigger>
@@ -436,9 +437,9 @@ export function CreateLeadModal({
             {[...new Set(field.optionsJson || [])].map((opt: string, idx: number) => {
               const isSelected = Array.isArray(currentValue) && currentValue.includes(opt);
               return (
-                <SelectItem key={`${field.id}-m-${idx}`} value={opt} className={cn(isSelected && "bg-primary/10")}>
+                <SelectItem key={`${field.id}-m-${idx}`} value={opt} className={cn(isSelected && "bg-orange-500/10")}>
                   <span className="flex items-center gap-2">
-                    <span className={cn("w-3 h-3 border rounded", isSelected ? "bg-primary border-primary" : "border-muted-foreground")} />
+                    <span className={cn("w-3 h-3 border rounded", isSelected ? "bg-orange-500 border-orange-500" : "border-muted-foreground")} />
                     {opt}
                   </span>
                 </SelectItem>
@@ -448,19 +449,19 @@ export function CreateLeadModal({
         </Select>
       );
     }
-    
+
     if (field.type === 'file') {
       return (
         <div className="space-y-2">
           {currentValue && typeof currentValue === 'object' && 'url' in currentValue ? (
-            <div className="flex items-center justify-between p-2 bg-muted rounded-xl border border-border group">
-              <a href={(currentValue as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate max-w-[150px] font-medium">
+            <div className="flex items-center justify-between p-2 bg-neutral-200 dark:bg-neutral-800 rounded-xl border border-border group">
+              <a href={(currentValue as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-500 hover:underline truncate max-w-[150px] font-medium">
                 {(currentValue as { url: string }).url.split('/').pop()}
               </a>
-              <button 
+              <button
                 type="button"
                 onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null }))}
-                className="text-muted-foreground hover:text-red-500 transition-colors"
+                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 transition-colors"
               >
                 <X size={14} />
               </button>
@@ -496,10 +497,10 @@ export function CreateLeadModal({
                 id={`file-inbox-${field.id}`}
                 disabled={uploadingFieldId === field.id}
               />
-              <label 
-                htmlFor={`file-inbox-${field.id}`} 
+              <label
+                htmlFor={`file-inbox-${field.id}`}
                 className={cn(
-                  "flex items-center justify-center w-full h-9 border border-dashed border-border rounded-xl cursor-pointer hover:bg-muted/50 transition-colors text-xs text-muted-foreground font-medium",
+                  "flex items-center justify-center w-full h-9 border border-dashed border-border rounded-xl cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium",
                   uploadingFieldId === field.id && "opacity-50 cursor-not-allowed"
                 )}
               >
@@ -515,71 +516,49 @@ export function CreateLeadModal({
         </div>
       );
     }
-    
+
     return null;
   };
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-xl border-border/80 p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b border-border/60 bg-card/95 px-6 py-5">
+        <DialogHeader className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
           <DialogTitle>Chatdan yaratish</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] px-6 py-5">
           {/* Entity Type Selection */}
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Yaratish turi *</Label>
-            <div className="flex gap-3 rounded-2xl border border-border/60 bg-muted/20 p-3">
+            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Yaratish turi *</Label>
+            <RadioGroup
+              className="flex gap-3 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3"
+              value={entityType}
+              onValueChange={(value) => setEntityType(value as 'lead' | 'deal')}
+            >
               <label className={cn(
                 "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
-                entityType === 'lead' 
-                  ? "bg-primary/10 border-primary text-primary font-bold" 
-                  : "bg-background border-border hover:border-primary/50"
+                entityType === 'lead'
+                  ? "bg-orange-500/10 border-orange-500 text-orange-500 font-bold"
+                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-orange-500/50"
               )}>
-                <input
-                  type="radio"
-                  name="entityType"
-                  value="lead"
-                  checked={entityType === 'lead'}
-                  onChange={(e) => setEntityType(e.target.value as 'lead' | 'deal')}
-                  className="sr-only"
-                />
-                <div className={cn(
-                  "w-4 h-4 rounded-full border-2 flex items-center justify-center",
-                  entityType === 'lead' ? "border-primary" : "border-muted-foreground"
-                )}>
-                  {entityType === 'lead' && <div className="w-2 h-2 rounded-full bg-primary" />}
-                </div>
+                <RadioGroupItem value="lead" />
                 <span className="text-sm">Lid</span>
               </label>
               <label className={cn(
                 "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
-                entityType === 'deal' 
-                  ? "bg-primary/10 border-primary text-primary font-bold" 
-                  : "bg-background border-border hover:border-primary/50"
+                entityType === 'deal'
+                  ? "bg-orange-500/10 border-orange-500 text-orange-500 font-bold"
+                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-orange-500/50"
               )}>
-                <input
-                  type="radio"
-                  name="entityType"
-                  value="deal"
-                  checked={entityType === 'deal'}
-                  onChange={(e) => setEntityType(e.target.value as 'lead' | 'deal')}
-                  className="sr-only"
-                />
-                <div className={cn(
-                  "w-4 h-4 rounded-full border-2 flex items-center justify-center",
-                  entityType === 'deal' ? "border-primary" : "border-muted-foreground"
-                )}>
-                  {entityType === 'deal' && <div className="w-2 h-2 rounded-full bg-primary" />}
-                </div>
+                <RadioGroupItem value="deal" />
                 <span className="text-sm">Bitim</span>
               </label>
-            </div>
+            </RadioGroup>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Ism</Label>
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Ism</Label>
               <Input
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
@@ -588,7 +567,7 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Familya</Label>
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familya</Label>
               <Input
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
@@ -600,7 +579,7 @@ export function CreateLeadModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Username</Label>
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Username</Label>
               <Input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -609,7 +588,7 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Mijozning yoshi</Label>
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijozning yoshi</Label>
               <Input
                 type="number"
                 min={1}
@@ -625,7 +604,7 @@ export function CreateLeadModal({
           {entityType === 'lead' && (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-muted-foreground">Lid nomi *</Label>
+                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid nomi *</Label>
                 <Input
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
@@ -634,7 +613,7 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-muted-foreground">Lid bosqichi</Label>
+                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid bosqichi</Label>
                 <Select value={leadStatus} onValueChange={(v) => setLeadStatus(v as LeadStatus)}>
                   <SelectTrigger className="rounded-xl">
                     <SelectValue placeholder="Bosqichni tanlang" />
@@ -654,7 +633,7 @@ export function CreateLeadModal({
           {entityType === 'deal' && (
             <>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim qiymati ($)</Label>
+                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim qiymati ($)</Label>
                 <Input
                   type="number"
                   value={valueCents}
@@ -664,7 +643,7 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-muted-foreground">Bitim nomi *</Label>
+                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim nomi *</Label>
                 <Input
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
@@ -674,7 +653,7 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Voronka *</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Voronka *</Label>
                   <Select value={pipelineId} onValueChange={setPipelineId}>
                     <SelectTrigger className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
@@ -687,7 +666,7 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Bosqich *</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich *</Label>
                   <Select value={stageId} onValueChange={setStageId} disabled={!pipelineId}>
                     <SelectTrigger className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
@@ -704,7 +683,7 @@ export function CreateLeadModal({
           )}
 
           <div className="space-y-1.5">
-            <Label className="text-xs font-bold uppercase text-muted-foreground">Xizmat yo'nalishi</Label>
+            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Xizmat yo'nalishi</Label>
             <Select value={serviceTypeId || undefined} onValueChange={setServiceTypeId}>
               <SelectTrigger className="rounded-xl">
                 <SelectValue placeholder="Tanlang" />
@@ -720,11 +699,11 @@ export function CreateLeadModal({
           </div>
 
           {isUniversityServiceType ? (
-            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Universitet va dastur</Label>
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet va dastur</Label>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Universitet nomi</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet nomi</Label>
                   <Select value={universityId} onValueChange={setUniversityId}>
                     <SelectTrigger className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
@@ -737,7 +716,7 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Fakultet</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Fakultet</Label>
                   <Select
                     value={facultyId}
                     onValueChange={(value) => {
@@ -759,7 +738,7 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Dastur darajasi</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur darajasi</Label>
                   <Select value={programDegree} onValueChange={setProgramDegree} disabled={!universityId}>
                     <SelectTrigger className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
@@ -772,7 +751,7 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-muted-foreground">Dastur nomi</Label>
+                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur nomi</Label>
                   <Select
                     value={programId}
                     onValueChange={setProgramId}
@@ -793,12 +772,12 @@ export function CreateLeadModal({
           ) : null}
 
           {customFields.length > 0 && (
-            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
-              <Label className="text-xs font-bold uppercase text-muted-foreground">Qo&apos;shimcha maydonlar</Label>
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
+              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Qo&apos;shimcha maydonlar</Label>
               <div className="grid grid-cols-2 gap-3">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-muted-foreground">{field.label}</label>
+                    <label className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
                     {renderCustomField(field)}
                   </div>
                 ))}
@@ -806,9 +785,9 @@ export function CreateLeadModal({
             </div>
           )}
 
-          <Button 
-            onClick={handleSubmit} 
-            disabled={loading || !dealTitle || (entityType === 'deal' && (!pipelineId || !stageId))} 
+          <Button
+            onClick={handleSubmit}
+            disabled={loading || !dealTitle || (entityType === 'deal' && (!pipelineId || !stageId))}
             className="h-12 w-full rounded-xl"
           >
             {loading ? <Loader2 className="animate-spin mr-2" size={16} /> : null}

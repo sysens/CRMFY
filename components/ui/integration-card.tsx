@@ -68,13 +68,13 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
                 {icon}
               </div>
               <div className="min-w-0">
-                <h3 className={cn('font-semibold text-foreground truncate', compact && 'text-sm')}>{title}</h3>
-                <p className={cn('text-muted-foreground truncate', compact ? 'text-xs' : 'text-sm')}>{description}</p>
+                <h3 className={cn('font-semibold text-neutral-950 dark:text-neutral-50 truncate', compact && 'text-sm')}>{title}</h3>
+                <p className={cn('text-neutral-500 dark:text-neutral-400 truncate', compact ? 'text-xs' : 'text-sm')}>{description}</p>
               </div>
             </div>
             <div className="flex flex-col items-end gap-0 shrink-0 justify-between">
               {loading ? (
-                <span className="text-[10px] text-muted-foreground">...</span>
+                <span className="text-[10px] text-neutral-500 dark:text-neutral-400">...</span>
               ) : (
                 <>
                   <div className="flex items-center gap-1.5">
@@ -84,15 +84,15 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
                         compact ? 'w-1.5 h-1.5' : 'w-2 h-2',
                         status === 'online'
                           ? 'bg-emerald-500 shadow-sm shadow-emerald-500/50'
-                          : 'bg-muted-foreground/50'
+                          : 'bg-neutral-500/50'
                       )}
                     />
-                    <span className={cn('text-muted-foreground', compact ? 'text-[10px]' : 'text-xs')}>
+                    <span className={cn('text-neutral-500 dark:text-neutral-400', compact ? 'text-[10px]' : 'text-xs')}>
                       {status === 'online' ? 'Online' : 'Offline'}
                     </span>
                   </div>
                   {statusSubtitle ? (
-                    <span className={cn('text-muted-foreground truncate max-w-[120px] text-right', compact ? 'text-[10px]' : 'text-xs')}>
+                    <span className={cn('text-neutral-500 dark:text-neutral-400 truncate max-w-[120px] text-right', compact ? 'text-[10px]' : 'text-xs')}>
                       {statusSubtitle}
                     </span>
                   ) : null}
@@ -114,13 +114,13 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
                 size="sm"
                 onClick={onDisconnect}
                 disabled={disconnectDisabled}
-                className={cn('text-muted-foreground hover:text-destructive', compact && 'h-7 text-xs px-2')}
+                className={cn('text-neutral-500 dark:text-neutral-400 hover:text-destructive', compact && 'h-7 text-xs px-2')}
               >
                 Uzish
               </Button>
             )}
             {footerNote ? (
-              <span className={cn('text-muted-foreground truncate min-w-0 flex-1', compact ? 'text-[10px]' : 'text-xs')} title={footerNote}>
+              <span className={cn('text-neutral-500 dark:text-neutral-400 truncate min-w-0 flex-1', compact ? 'text-[10px]' : 'text-xs')} title={footerNote}>
                 {footerNote}
               </span>
             ) : null}
@@ -153,7 +153,7 @@ IntegrationCard.displayName = 'IntegrationCard'
 
 const TelegramCard = React.forwardRef<HTMLDivElement, Omit<IntegrationCardProps, 'gradientClass'>>(
   (props, ref) => (
-    <IntegrationCard ref={ref} gradientClass="from-blue-500 to-blue-600" {...props} />
+    <IntegrationCard ref={ref} gradientClass="from-primary to-primary/80" {...props} />
   )
 )
 TelegramCard.displayName = 'TelegramCard'
@@ -169,7 +169,7 @@ const InstagramCard = React.forwardRef<HTMLDivElement, Omit<IntegrationCardProps
   (props, ref) => (
     <IntegrationCard
       ref={ref}
-      gradientClass="from-purple-500 via-pink-500 to-orange-400"
+      gradientClass="from-primary via-destructive to-amber-500"
       {...props}
     />
   )
@@ -178,7 +178,7 @@ InstagramCard.displayName = 'InstagramCard'
 
 const FacebookCard = React.forwardRef<HTMLDivElement, Omit<IntegrationCardProps, 'gradientClass'>>(
   (props, ref) => (
-    <IntegrationCard ref={ref} gradientClass="from-blue-600 to-blue-700" {...props} />
+    <IntegrationCard ref={ref} gradientClass="from-primary to-primary/80" {...props} />
   )
 )
 FacebookCard.displayName = 'FacebookCard'

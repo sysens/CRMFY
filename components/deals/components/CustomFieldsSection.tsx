@@ -37,8 +37,8 @@ export function CustomFieldsSection({
       const isSaving = savingFields.has(field.id)
 
       return (
-        <div key={field.id} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-          <p className="mb-2 text-[10px] font-bold uppercase text-muted-foreground">
+        <div key={field.id} className="rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+          <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
             {field.label}
           </p>
           <CustomFieldInput
@@ -61,7 +61,7 @@ export function CustomFieldsSection({
       </CardHeader>
       <CardContent className="pt-6">
         {customFields.length === 0 ? (
-          <p className="text-sm italic text-muted-foreground">
+          <p className="text-sm italic text-neutral-500 dark:text-neutral-400">
             {PLACEHOLDER_NO_CUSTOM_FIELDS}
           </p>
         ) : (

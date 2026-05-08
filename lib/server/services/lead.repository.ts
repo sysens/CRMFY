@@ -213,17 +213,34 @@ export async function findKanbanLeads(workspaceId: string, ownerId?: string, db:
       ...(ownerId ? { ownerId } : {}),
     },
     include: {
-      owner: true,
+      owner: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          avatarUrl: true,
+          memberships: {
+            where: { workspaceId },
+            select: {
+              role: true,
+              customRole: { select: { name: true } },
+            },
+            take: 1,
+          },
+        },
+      },
       leadSource: true,
-      contact: true,
+      contact: { select: { id: true, name: true, email: true, phone: true, avatarUrl: true } },
       serviceType: { select: { id: true, key: true, name: true } },
       university: { select: { id: true, name: true } },
       faculty: { select: { id: true, name: true } },
       program: { select: { id: true, name: true, degree: true } },
       tasks: {
-        where: { isDone: false, dueAt: { lt: new Date() }, deletedAt: null },
-        select: { id: true },
+        where: { deletedAt: null },
+        select: { dueAt: true, isDone: true },
       },
+      internalMessages: { select: { mentions: true } },
+      _count: { select: { crmDocuments: true } },
     },
     orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],
   })

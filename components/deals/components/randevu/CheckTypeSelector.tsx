@@ -16,7 +16,7 @@ interface CheckTypeSelectorProps {
 export function CheckTypeSelector({ value, onChange, disabled }: CheckTypeSelectorProps) {
   return (
     <div>
-      <label className="block text-xs font-medium text-foreground mb-2">
+      <label className="block text-xs font-medium text-neutral-950 dark:text-neutral-50 mb-2">
         Tekshirish turi
       </label>
       <div className="flex gap-2">
@@ -27,8 +27,8 @@ export function CheckTypeSelector({ value, onChange, disabled }: CheckTypeSelect
           className={cn(
             'flex-1 px-3 py-2 text-sm rounded-lg border transition-all',
             value === 'phone'
-              ? 'bg-primary text-primary-foreground border-primary'
-              : 'bg-background text-muted-foreground border-border hover:border-primary/50',
+              ? 'bg-orange-500 text-white border-orange-500'
+              : 'bg-neutral-50 dark:bg-neutral-950 text-neutral-500 dark:text-neutral-400 border-border hover:border-orange-500/50',
             disabled && 'opacity-50 cursor-not-allowed'
           )}
         >
@@ -41,8 +41,8 @@ export function CheckTypeSelector({ value, onChange, disabled }: CheckTypeSelect
           className={cn(
             'flex-1 px-3 py-2 text-sm rounded-lg border transition-all',
             value === 'email'
-              ? 'bg-primary text-primary-foreground border-primary'
-              : 'bg-background text-muted-foreground border-border hover:border-primary/50',
+              ? 'bg-orange-500 text-white border-orange-500'
+              : 'bg-neutral-50 dark:bg-neutral-950 text-neutral-500 dark:text-neutral-400 border-border hover:border-orange-500/50',
             disabled && 'opacity-50 cursor-not-allowed'
           )}
         >

@@ -34,10 +34,10 @@ interface ScriptPlayerProps {
 }
 
 const TYPE_COLORS: Record<string, string> = {
-  question: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
+  question: 'bg-orange-500/10 text-orange-500',
   instruction: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
   objection_handler: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  close: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
+  close: 'bg-orange-500/10 text-orange-500',
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -98,10 +98,10 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
   // Script selection screen
   if (!activeScript) {
     return (
-      <div className="flex h-full flex-col border-l border-border bg-background">
+      <div className="flex h-full flex-col border-l border-border bg-neutral-50 dark:bg-neutral-950">
         <div className="flex h-11 items-center justify-between border-b border-border px-3">
           <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-primary" />
+            <BookOpen className="h-4 w-4 text-orange-500" />
             <span className="text-xs font-semibold">Skriptlar</span>
           </div>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
@@ -111,19 +111,19 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
         <ScrollArea className="flex-1">
           <div className="p-3 space-y-2">
             {loading ? (
-              <p className="text-xs text-muted-foreground text-center py-6">Yuklanmoqda...</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-6">Yuklanmoqda...</p>
             ) : scripts.length === 0 ? (
-              <p className="text-xs text-muted-foreground text-center py-6">Skriptlar yo'q</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-6">Skriptlar yo'q</p>
             ) : (
               scripts.filter(s => s.nodes.length > 0).map(script => (
                 <button
                   key={script.id}
                   onClick={() => startScript(script)}
-                  className="w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent"
+                  className="w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                 >
                   <p className="text-sm font-medium">{script.name}</p>
                   {script.description && (
-                    <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{script.description}</p>
+                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 line-clamp-2">{script.description}</p>
                   )}
                   <Badge variant="secondary" className="mt-2 text-[10px]">
                     {script.nodes.length} qadam
@@ -139,10 +139,10 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
 
   // Active script player
   return (
-    <div className="flex h-full flex-col border-l border-border bg-background">
+    <div className="flex h-full flex-col border-l border-border bg-neutral-50 dark:bg-neutral-950">
       <div className="flex h-11 items-center justify-between border-b border-border px-3">
         <div className="flex items-center gap-2 min-w-0">
-          <BookOpen className="h-4 w-4 shrink-0 text-primary" />
+          <BookOpen className="h-4 w-4 shrink-0 text-orange-500" />
           <span className="text-xs font-semibold truncate">{activeScript.name}</span>
         </div>
         <div className="flex items-center gap-1">
@@ -160,7 +160,7 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
           {currentNode && (
             <>
               {/* Node type badge */}
-              <div className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider', TYPE_COLORS[currentNode.type] || 'bg-muted text-muted-foreground')}>
+              <div className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider', TYPE_COLORS[currentNode.type] || 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400')}>
                 {TYPE_LABELS[currentNode.type] || currentNode.type}
               </div>
 
@@ -168,21 +168,21 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
               <h3 className="text-sm font-semibold">{currentNode.title}</h3>
 
               {/* Node content */}
-              <div className="rounded-lg bg-muted/50 p-3 text-xs leading-relaxed whitespace-pre-wrap">
+              <div className="rounded-lg bg-neutral-200/50 dark:bg-neutral-800/50 p-3 text-xs leading-relaxed whitespace-pre-wrap">
                 {currentNode.content}
               </div>
 
               {/* Options / next steps */}
               {currentNode.options && Array.isArray(currentNode.options) && currentNode.options.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Variantlar:</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Variantlar:</p>
                   {(currentNode.options as ScriptOption[]).map((opt, i) => (
                     <button
                       key={i}
                       onClick={() => opt.nextNodeId && goToNode(opt.nextNodeId)}
-                      className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-accent"
+                      className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                     >
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-orange-500" />
                       <span>{opt.label}</span>
                     </button>
                   ))}
@@ -199,9 +199,9 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
                       <button
                         key={child.id}
                         onClick={() => goToNode(child.id)}
-                        className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-accent"
+                        className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                       >
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
                         <span>{child.title}</span>
                       </button>
                     ))}
@@ -223,7 +223,7 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
         >
           ← Orqaga
         </Button>
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
           {history.length + 1} / {activeScript.nodes.length}
         </span>
       </div>

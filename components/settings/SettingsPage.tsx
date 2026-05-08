@@ -2,14 +2,14 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { 
-  Building2, 
-  GitFork, 
-  Bell, 
-  MapPin, 
-  Layers, 
-  Users, 
-  MessageSquare, 
+import {
+  Building2,
+  GitFork,
+  Bell,
+  MapPin,
+  Layers,
+  Users,
+  MessageSquare,
   Settings as SettingsIcon,
   Shield,
   Zap,
@@ -85,8 +85,8 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
     <div className="space-y-8">
       <section>
         <div className="mb-6">
-          <h3 className="text-xl font-semibold text-foreground">Messengerlar Integratsiyasi</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h3 className="text-xl font-semibold text-neutral-950 dark:text-neutral-50">Messengerlar Integratsiyasi</h3>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
             Ijtimoiy tarmoqlar va messenjerlarni ulash orqali barcha xabarlarni bir joyda boshqaring
           </p>
         </div>
@@ -112,7 +112,7 @@ function SettingsPageSkeleton() {
         <Skeleton className="h-9 w-44" />
         <Skeleton className="h-4 w-72" />
       </div>
-      <div className="flex flex-wrap gap-2 p-1 bg-muted rounded-xl w-fit">
+      <div className="flex flex-wrap gap-2 p-1 bg-neutral-200 dark:bg-neutral-800 rounded-xl w-fit">
         {Array.from({ length: 7 }).map((_, index) => (
           <Skeleton key={index} className="h-9 w-28 rounded-lg" />
         ))}
@@ -273,7 +273,7 @@ const SettingsPage = () => {
   if (bootstrapError) {
     return (
       <div className="mx-auto max-w-4xl space-y-4 pb-8">
-        <Card className="rounded-xl border-border bg-card shadow-sm">
+        <Card className="rounded-xl border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm">
           <CardHeader>
             <CardTitle className="text-lg tracking-tight">Sozlamalarni yuklab bo&apos;lmadi</CardTitle>
             <CardDescription>{bootstrapError}</CardDescription>
@@ -282,7 +282,7 @@ const SettingsPage = () => {
             <button
               type="button"
               onClick={() => void loadBootstrap()}
-              className="inline-flex items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              className="inline-flex items-center rounded-md bg-orange-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-orange-500/90"
             >
               Qayta urinish
             </button>
@@ -308,7 +308,7 @@ const SettingsPage = () => {
     }
 
     if (!tabVisibilityMap[effectiveActiveTab]) {
-      return <div className="p-8 text-center text-muted-foreground">Bu bo'limga kirish huquqingiz yo'q.</div>
+      return <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">Bu bo'limga kirish huquqingiz yo'q.</div>
     }
 
     switch (effectiveActiveTab) {
@@ -319,7 +319,7 @@ const SettingsPage = () => {
       case 'reminders':
         return <AutomationsSettings />
       case 'branches':
-        return shouldShowBranchTab ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-muted-foreground">Filiallar bu workspace uchun yoqilmagan.</div>
+        return shouldShowBranchTab ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">Filiallar bu workspace uchun yoqilmagan.</div>
       case 'departments':
         return <BranchesSettings defaultView="departments" />
       case 'members':
@@ -372,7 +372,7 @@ const SettingsPage = () => {
             <button
               type="button"
               onClick={() => void loadBootstrap()}
-              className="inline-flex items-center rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground ring-1 ring-border transition-colors hover:bg-muted"
+              className="inline-flex items-center rounded-md bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm font-medium text-neutral-950 dark:text-neutral-50 ring-1 ring-border transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
             >
               Qayta urinish
             </button>
@@ -380,7 +380,7 @@ const SettingsPage = () => {
         </Card>
       ) : null}
 
-      <Card className="gap-0 rounded-xl border-border bg-card shadow-sm">
+      <Card className="gap-0 rounded-xl border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm">
         <CardHeader className="border-b border-border/60">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="space-y-1.5">
@@ -392,7 +392,7 @@ const SettingsPage = () => {
               </div>
               <CardDescription>Workspace konfiguratsiyasi.</CardDescription>
               {!isAdmin && (isOperator || isSeller || isDocuments || isManager) ? (
-                <div className="pt-1 text-xs text-muted-foreground">
+                <div className="pt-1 text-xs text-neutral-500 dark:text-neutral-400">
                   Faol rol: {userRole}
                 </div>
               ) : null}
@@ -400,11 +400,11 @@ const SettingsPage = () => {
           </div>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
-          <div className="inline-flex w-full flex-wrap gap-1.5 rounded-lg border border-border/60 bg-muted/20 p-1.5">
+          <div className="inline-flex w-full flex-wrap gap-1.5 rounded-lg border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-1.5">
             {visibleTabs.map((tab) => {
               const Icon = tab.icon
               const isActive = effectiveActiveTab === tab.id
-              
+
               return (
                 <button
                   key={tab.id}
@@ -418,12 +418,12 @@ const SettingsPage = () => {
                   }}
                   className={cn(
                     "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",
-                    isActive 
-                      ? "bg-background text-foreground shadow-sm ring-1 ring-border/60" 
-                      : "text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                    isActive
+                      ? "bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 shadow-sm ring-1 ring-border/60"
+                      : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50/70 dark:bg-neutral-950/70 hover:text-neutral-950 dark:hover:text-neutral-50"
                   )}
                 >
-                  <Icon className={cn("h-4 w-4", isActive ? "text-foreground" : "text-muted-foreground")} />
+                  <Icon className={cn("h-4 w-4", isActive ? "text-neutral-950 dark:text-neutral-50" : "text-neutral-500 dark:text-neutral-400")} />
                   {tab.label}
                 </button>
               )

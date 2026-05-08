@@ -45,21 +45,21 @@ export function DeliveryActionFields({
           checked={readBoolean(config, "includePaymentProducts", true)}
           onCheckedChange={(checked) => setActionConfig("includePaymentProducts", checked)}
         />
-        <span className="text-sm text-muted-foreground">Payment link mahsulotlarini qo‘shish</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">Payment link mahsulotlarini qo‘shish</span>
       </div>
       <div className="flex items-center gap-2 pt-2">
         <Switch
           checked={readBoolean(config, "includeEducationContext", true)}
           onCheckedChange={(checked) => setActionConfig("includeEducationContext", checked)}
         />
-        <span className="text-sm text-muted-foreground">Universitet/fakultet/dastur ma’lumotlarini qo‘shish</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">Universitet/fakultet/dastur ma’lumotlarini qo‘shish</span>
       </div>
       <div className="flex items-center gap-2 pt-2">
         <Switch
           checked={readBoolean(config, "writeToTimeline", true)}
           onCheckedChange={(checked) => setActionConfig("writeToTimeline", checked)}
         />
-        <span className="text-sm text-muted-foreground">Timeline’ga yozish</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">Timeline’ga yozish</span>
       </div>
     </>
   )

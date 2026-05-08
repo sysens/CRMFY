@@ -67,7 +67,7 @@ function BooleanSwitch({
   return (
     <div className="flex items-center gap-2 pt-2">
       <Switch checked={checked} onCheckedChange={onChange} />
-      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-sm text-neutral-500 dark:text-neutral-400">{label}</span>
     </div>
   )
 }

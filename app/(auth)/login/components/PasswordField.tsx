@@ -1,6 +1,6 @@
 /**
  * Password Field Component
- * 
+ *
  * Parol input maydoni
  */
 
@@ -52,8 +52,8 @@ export function PasswordField({
         <Label htmlFor="password" className="font-semibold">Parol</Label>
       </div>
       <div className="relative group">
-        <Lock 
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" 
+        <Lock
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors"
           size={18}
           aria-hidden="true"
         />
@@ -81,7 +81,7 @@ export function PasswordField({
           type="button"
           onClick={onTogglePassword}
           disabled={disabled}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors p-1 disabled:opacity-50"
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 transition-colors p-1 disabled:opacity-50"
           aria-label={showPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}
           aria-pressed={showPassword}
           title="Alt+P bilan ham toggle qilish mumkin"
@@ -89,7 +89,7 @@ export function PasswordField({
           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>
       </div>
-      
+
       {/* Caps Lock warning */}
       {capsLockOn && (
         <div className="flex items-center gap-2 text-xs text-yellow-600 dark:text-yellow-400 ml-1">
@@ -97,19 +97,19 @@ export function PasswordField({
           <span>Caps Lock yoqilgan</span>
         </div>
       )}
-      
+
       {/* Password strength indicator */}
       {showPasswordStrength && (
         <div className="space-y-1 ml-1">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Parol kuchi:</span>
+            <span className="text-neutral-500 dark:text-neutral-400">Parol kuchi:</span>
             <span className={cn("font-medium", passwordStrength.color)}>
               {getStrengthLabel(passwordStrength.strength)}
             </span>
           </div>
           <Progress value={passwordStrength.score} className="h-1" />
           {passwordStrength.feedback.length > 0 && passwordStrength.score < 80 && (
-            <ul className="text-xs text-muted-foreground space-y-0.5 mt-1">
+            <ul className="text-xs text-neutral-500 dark:text-neutral-400 space-y-0.5 mt-1">
               {passwordStrength.feedback.slice(0, 3).map((feedback, i) => (
                 <li key={`feedback-${i}-${feedback.slice(0, 10)}`} className="truncate">
                   • {feedback}
@@ -119,10 +119,10 @@ export function PasswordField({
           )}
         </div>
       )}
-      
+
       {fieldError && (
-        <p 
-          id="password-error" 
+        <p
+          id="password-error"
           className="text-xs font-medium text-destructive ml-1"
           role="alert"
         >

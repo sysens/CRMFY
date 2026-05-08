@@ -152,7 +152,7 @@ const TasksPageInner = () => {
   return (
     <Card
       className={cn(
-        'h-full flex flex-col border-0 bg-background pt-0 ',
+        'h-full flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 pt-0 shadow-sm backdrop-blur-xl',
         showCreate ? 'overflow-visible' : 'overflow-hidden'
       )}
     >

@@ -25,10 +25,10 @@ export function TestSentryPageClient() {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-10">
+    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-neutral-50 dark:bg-neutral-950 px-4 py-10">
       <Card className="w-full max-w-lg rounded-3xl border-border/70 shadow-sm">
         <CardHeader className="space-y-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-500/10 text-orange-500">
             <ShieldAlert size={22} />
           </div>
           <div className="space-y-2">

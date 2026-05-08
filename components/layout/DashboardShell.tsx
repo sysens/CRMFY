@@ -84,7 +84,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
 
   const getPageTitle = (view: View) => {
     switch (view) {
-      case 'desktop': return 'Ish stoli'
+      case 'desktop': return 'Dashboard'
       case 'deals': return 'Bitimlar'
       case 'leads': return 'Lidlar'
       case 'inbox': return 'Xabarlar'
@@ -100,7 +100,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       case 'trash': return 'Savatcha'
       case 'audit': return 'Audit logi'
       case 'analytics': return 'Analitika'
-      default: return 'Ish stoli'
+      default: return 'Dashboard'
     }
   }
 
@@ -133,7 +133,7 @@ return (
         <ConfirmProvider>
           <IntegrationStatusAlerts />
           <SidebarProvider defaultOpen={false}>
-            <div className="relative isolate flex h-screen w-full overflow-hidden bg-background text-foreground font-sans">
+            <div className="relative isolate flex h-screen w-full overflow-hidden bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 font-sans">
               <AuthenticatedShapeGridBackground />
               <Sidebar
                 currentView={currentView}
@@ -146,7 +146,7 @@ return (
                 userName={displayUser.name || displayUser.email}
               />
               
-              <main className="flex-1 min-h-0 overflow-auto pb-4 pt-3 lg:pb-5 lg:pt-4">
+              <main className="flex-1 min-h-0 overflow-auto pb-4 pt-3 lg:p-4">
                 <ErrorBoundary>
                   {children}
                 </ErrorBoundary>

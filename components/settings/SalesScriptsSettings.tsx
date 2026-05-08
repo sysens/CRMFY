@@ -199,7 +199,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
       <CardContent className="space-y-4">
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div> : null}
         {!canEdit ? (
-          <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
             Skriptlarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
           </div>
         ) : null}
@@ -208,25 +208,25 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
           <ScrollArea className="h-[680px] rounded-lg border border-border">
             <div className="space-y-2 p-3">
               {loading ? (
-                <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">Yuklanmoqda...</div>
+                <div className="flex items-center justify-center py-10 text-sm text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
               ) : scripts.length === 0 ? (
-                <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">Skriptlar hali yaratilmagan.</div>
+                <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">Skriptlar hali yaratilmagan.</div>
               ) : (
                 scripts.map((script) => (
                   <button
                     key={script.id}
                     type="button"
                     onClick={() => setSelectedId(script.id)}
-                    className={`w-full rounded-lg border px-3 py-3 text-left transition-colors ${selectedId === script.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40'}`}
+                    className={`w-full rounded-lg border px-3 py-3 text-left transition-colors ${selectedId === script.id ? 'border-orange-500 bg-orange-500/5' : 'border-border hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40'}`}
                   >
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-sm font-medium text-foreground">{script.name}</p>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${script.isActive ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
+                      <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{script.name}</p>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${script.isActive ? 'bg-emerald-500/10 text-emerald-600' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'}`}>
                         {script.isActive ? 'Published' : 'Draft'}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{script.description || 'Tavsif yo\'q'}</p>
-                    <p className="mt-2 text-[11px] text-muted-foreground">{script.nodes.length} ta tugun</p>
+                    <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{script.description || 'Tavsif yo\'q'}</p>
+                    <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">{script.nodes.length} ta tugun</p>
                   </button>
                 ))
               )}
@@ -235,7 +235,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
 
           <div className="space-y-4">
             {!draft ? (
-              <div className="rounded-lg border border-dashed border-border px-4 py-16 text-center text-sm text-muted-foreground">Tahrirlash uchun skript tanlang yoki yangi skript yarating.</div>
+              <div className="rounded-lg border border-dashed border-border px-4 py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">Tahrirlash uchun skript tanlang yoki yangi skript yarating.</div>
             ) : (
               <>
                 <div className="grid gap-4 rounded-lg border border-border p-4 md:grid-cols-[1fr_220px]">
@@ -252,8 +252,8 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                   <div className="space-y-4 rounded-md border border-border/70 p-4">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-sm font-medium text-foreground">E'lon qilish</p>
-                        <p className="text-xs text-muted-foreground">Inbox faqat e'lon qilingan skriptlarni ko'rsatadi.</p>
+                        <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">E'lon qilish</p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Inbox faqat e'lon qilingan skriptlarni ko'rsatadi.</p>
                       </div>
                       <Switch checked={draft.isActive} disabled={!canEdit} onCheckedChange={(checked) => setDraft({ ...draft, isActive: checked })} />
                     </div>
@@ -273,8 +273,8 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-foreground">Skript qadamlari</p>
-                      <p className="text-xs text-muted-foreground">Savollar ketma-ketligi, javob variantlari va taglar shu yerda boshqariladi.</p>
+                      <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Skript qadamlari</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">Savollar ketma-ketligi, javob variantlari va taglar shu yerda boshqariladi.</p>
                     </div>
                     <Button type="button" variant="outline" size="sm" disabled={!canEdit} onClick={() => setDraft({ ...draft, nodes: [...draft.nodes, createEmptyScriptNode(draft.nodes.length)] })}>
                       <Plus className="h-4 w-4" />

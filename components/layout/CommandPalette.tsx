@@ -94,7 +94,7 @@ export function CommandPalette() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="p-0 overflow-hidden max-w-2xl bg-white border-slate-200">
+      <DialogContent className="p-0 overflow-hidden max-w-2xl bg-neutral-50 border-slate-200">
         <div className="flex items-center border-b border-slate-100 px-3">
           <Search className="h-4 w-4 text-slate-400 mr-2" />
           <input
@@ -199,7 +199,7 @@ function NavItem({ icon: Icon, label, onClick }: { icon: LucideIcon, label: stri
       onClick={onClick}
       className="flex items-center px-3 py-2 rounded-md hover:bg-slate-50 text-sm text-slate-600 transition-colors w-full text-left group"
     >
-      <Icon className="h-4 w-4 mr-3 text-slate-400 group-hover:text-blue-500" />
+      <Icon className="mr-3 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-hover:text-orange-500" />
       {label}
     </button>
   )
@@ -220,7 +220,7 @@ function ResultItem({ icon: Icon, title, subtitle, onClick }: { icon: LucideIcon
       onClick={onClick}
       className="flex items-center w-full px-3 py-2 rounded-md hover:bg-slate-50 text-sm transition-colors text-left group"
     >
-      <div className="h-8 w-8 rounded bg-slate-100 flex items-center justify-center mr-3 group-hover:bg-white group-hover:shadow-sm">
+      <div className="h-8 w-8 rounded bg-slate-100 flex items-center justify-center mr-3 group-hover:bg-neutral-50 group-hover:shadow-sm">
         <Icon className="h-4 w-4 text-slate-500" />
       </div>
       <div className="flex-1 min-w-0">

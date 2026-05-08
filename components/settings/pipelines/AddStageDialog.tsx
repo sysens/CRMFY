@@ -80,7 +80,7 @@ export function AddStageDialog({
                 type="color"
                 value={color}
                 onChange={(e) => onColorChange(e.target.value)}
-                className="h-10 w-14 rounded border border-border bg-background cursor-pointer"
+                className="h-10 w-14 rounded border border-border bg-neutral-50 dark:bg-neutral-950 cursor-pointer"
               />
               <Input value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
             </div>

@@ -74,15 +74,15 @@ export function MessageList({
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
-        <Loader2 className="animate-spin text-muted-foreground/20" size={40} />
+        <Loader2 className="animate-spin text-neutral-500/20 dark:text-neutral-400/20" size={40} />
       </div>
     );
   }
 
   if (messages.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground opacity-30">
-        <div className="w-24 h-24 bg-muted rounded-full flex items-center justify-center mb-4">
+      <div className="flex flex-col items-center justify-center h-full text-neutral-500 dark:text-neutral-400 opacity-30">
+        <div className="w-24 h-24 bg-neutral-200 dark:bg-neutral-800 rounded-full flex items-center justify-center mb-4">
           <MessageCircle size={48} />
         </div>
         <span className="text-xl font-black tracking-tight">Yangi suhbat</span>

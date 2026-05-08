@@ -492,7 +492,7 @@ const MembersSettings = () => {
       </CardHeader>
       <CardContent className="space-y-6">
         {canCreateMembers && (
-          <Card className="border-border/70 bg-muted/20 shadow-none">
+          <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Yangi a&apos;zo taklif qilish</CardTitle>
               <CardDescription>Email, rol va bo&apos;limni biriktirib taklif yuboring.</CardDescription>
@@ -597,7 +597,7 @@ const MembersSettings = () => {
           </div>
         )}
 
-        <Card className="border-border/70 bg-card/95 shadow-none">
+        <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -609,7 +609,7 @@ const MembersSettings = () => {
           </CardHeader>
           <CardContent>
           {loading ? (
-            <div className="flex items-center gap-2 text-muted-foreground text-sm py-4">
+            <div className="flex items-center gap-2 text-neutral-500 dark:text-neutral-400 text-sm py-4">
               <Loader2 className="h-4 w-4 animate-spin" /> A&apos;zolar yuklanmoqda...
             </div>
           ) : (
@@ -629,13 +629,13 @@ const MembersSettings = () => {
                       <TableCell className="align-top">
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-foreground">{member.user.name || 'Nomsiz foydalanuvchi'}</span>
+                            <span className="font-medium text-neutral-950 dark:text-neutral-50">{member.user.name || 'Nomsiz foydalanuvchi'}</span>
                             {getRoleIcon(member.role)}
                             <Badge variant="outline" className="font-normal">
                               {getMemberRoleName(member)}
                             </Badge>
                           </div>
-                          <div className="text-sm text-muted-foreground">{member.user.email}</div>
+                          <div className="text-sm text-neutral-500 dark:text-neutral-400">{member.user.email}</div>
                         </div>
                       </TableCell>
                       <TableCell className="align-top">
@@ -689,7 +689,7 @@ const MembersSettings = () => {
                           </Select>
 
                           {canDeleteMembers && (
-                            <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-red-600" onClick={() => void handleRemove(member.id)}>
+                            <Button variant="ghost" size="icon" className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member.id)}>
                               <Trash className="h-4 w-4" />
                             </Button>
                           )}
@@ -700,7 +700,7 @@ const MembersSettings = () => {
 
                   {members.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={4} className="h-24 text-center text-sm text-muted-foreground italic">
+                      <TableCell colSpan={4} className="h-24 text-center text-sm text-neutral-500 dark:text-neutral-400 italic">
                         A&apos;zolar topilmadi.
                       </TableCell>
                     </TableRow>

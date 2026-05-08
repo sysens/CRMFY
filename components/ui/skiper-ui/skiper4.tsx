@@ -74,7 +74,7 @@ const Options = ({
 
   return (
     <motion.div
-      className="top-30 border-foreground/10 bg-muted2 absolute right-1/2 flex w-[245px] translate-x-1/2 flex-col gap-3 rounded-3xl border p-3 backdrop-blur-sm lg:right-4 lg:translate-x-0"
+      className="top-30 border-foreground/10 bg-neutral-200 dark:bg-neutral-8002 absolute right-1/2 flex w-[245px] translate-x-1/2 flex-col gap-3 rounded-3xl border p-3 backdrop-blur-sm lg:right-4 lg:translate-x-0"
       drag={isDragging}
       dragMomentum={false}
     >
@@ -93,7 +93,7 @@ const Options = ({
             setGap(0);
             setFlexDirection("row");
           }}
-          className="hover:bg-foreground/10 group flex cursor-pointer items-center justify-center gap-2 rounded-lg px-2 py-1 text-sm opacity-50"
+          className="hover:bg-neutral-950 dark:bg-neutral-50/10 group flex cursor-pointer items-center justify-center gap-2 rounded-lg px-2 py-1 text-sm opacity-50"
         >
           Options
           <span className="group-active:-rotate-360 rotate-0 cursor-pointer transition-all duration-300 group-hover:rotate-90">
@@ -111,7 +111,7 @@ const Options = ({
             max={100}
             value={scale}
             onChange={(e) => setScale(Number(e.target.value))}
-            className="bg-muted [&::-webkit-slider-runnable-track]:to-background [&::-webkit-slider-thumb]:bg-muted-foreground h-1.5 w-[150px] cursor-pointer appearance-none overflow-clip rounded-lg [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-track]:bg-gradient-to-r [&::-moz-range-track]:from-blue-500 [&::-moz-range-track]:to-[#4F4F4E] [&::-moz-range-track]:bg-[length:var(--range-progress)_100%] [&::-moz-range-track]:bg-no-repeat [&::-webkit-slider-runnable-track]:bg-gradient-to-r [&::-webkit-slider-runnable-track]:from-blue-500 [&::-webkit-slider-runnable-track]:bg-[length:var(--range-progress)_100%] [&::-webkit-slider-runnable-track]:bg-no-repeat [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full"
+            className="bg-neutral-200 dark:bg-neutral-800 [&::-webkit-slider-runnable-track]:to-background [&::-webkit-slider-thumb]:bg-neutral-500 h-1.5 w-[150px] cursor-pointer appearance-none overflow-clip rounded-lg [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-neutral-50 [&::-moz-range-track]:bg-gradient-to-r [&::-moz-range-track]:from-primary [&::-moz-range-track]:to-[#4F4F4E] [&::-moz-range-track]:bg-[length:var(--range-progress)_100%] [&::-moz-range-track]:bg-no-repeat [&::-webkit-slider-runnable-track]:bg-gradient-to-r [&::-webkit-slider-runnable-track]:from-primary [&::-webkit-slider-runnable-track]:bg-[length:var(--range-progress)_100%] [&::-webkit-slider-runnable-track]:bg-no-repeat [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full"
             style={{ "--range-progress": `${scale}%` } as React.CSSProperties}
           />
         </div>
@@ -123,7 +123,7 @@ const Options = ({
             max={100}
             value={gap}
             onChange={(e) => setGap(Number(e.target.value))}
-            className="bg-muted [&::-webkit-slider-runnable-track]:to-background [&::-webkit-slider-thumb]:bg-muted-foreground h-1.5 w-[150px] cursor-pointer appearance-none overflow-clip rounded-lg [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-track]:bg-gradient-to-r [&::-moz-range-track]:from-blue-500 [&::-moz-range-track]:to-[#4F4F4E] [&::-moz-range-track]:bg-[length:var(--range-progress)_100%] [&::-moz-range-track]:bg-no-repeat [&::-webkit-slider-runnable-track]:bg-gradient-to-r [&::-webkit-slider-runnable-track]:from-blue-500 [&::-webkit-slider-runnable-track]:bg-[length:var(--range-progress)_100%] [&::-webkit-slider-runnable-track]:bg-no-repeat [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full"
+            className="bg-neutral-200 dark:bg-neutral-800 [&::-webkit-slider-runnable-track]:to-background [&::-webkit-slider-thumb]:bg-neutral-500 h-1.5 w-[150px] cursor-pointer appearance-none overflow-clip rounded-lg [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-neutral-50 [&::-moz-range-track]:bg-gradient-to-r [&::-moz-range-track]:from-primary [&::-moz-range-track]:to-[#4F4F4E] [&::-moz-range-track]:bg-[length:var(--range-progress)_100%] [&::-moz-range-track]:bg-no-repeat [&::-webkit-slider-runnable-track]:bg-gradient-to-r [&::-webkit-slider-runnable-track]:from-primary [&::-webkit-slider-runnable-track]:bg-[length:var(--range-progress)_100%] [&::-webkit-slider-runnable-track]:bg-no-repeat [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full"
             style={{ "--range-progress": `${gap}%` } as React.CSSProperties}
           />
         </div>
@@ -162,7 +162,7 @@ export const ThemeToggleButton1 = ({
     <button
       type="button"
       className={cn(
-        "rounded-full bg-black text-white transition-all duration-300 active:scale-95",
+        "rounded-full bg-neutral-950 text-white transition-all duration-300 active:scale-95",
         className,
       )}
       onClick={() => setIsDark(!isDark)}
@@ -219,7 +219,7 @@ export const ThemeToggleButton2 = ({
       type="button"
       className={cn(
         "rounded-full transition-all duration-300 active:scale-95",
-        isDark ? "bg-black text-white" : "bg-white text-black",
+        isDark ? "bg-neutral-950 text-white" : "bg-neutral-50 text-black",
         className,
       )}
       onClick={handleClick}
@@ -282,7 +282,7 @@ export const ThemeToggleButton3 = ({
       type="button"
       className={cn(
         "rounded-full transition-all duration-300 active:scale-95",
-        isDark ? "bg-black text-white" : "bg-white text-black",
+        isDark ? "bg-neutral-950 text-white" : "bg-neutral-50 text-black",
         className,
       )}
       onClick={() => setIsDark(!isDark)}
@@ -337,7 +337,7 @@ export const ThemeToggleButton4 = ({
       type="button"
       className={cn(
         "rounded-full transition-all duration-300 active:scale-95",
-        isDark ? "bg-black text-white" : "bg-white text-black",
+        isDark ? "bg-neutral-950 text-white" : "bg-neutral-50 text-black",
         className,
       )}
       onClick={() => setIsDark(!isDark)}
@@ -398,7 +398,7 @@ export const ThemeToggleButton5 = ({
       type="button"
       className={cn(
         "rounded-full transition-all duration-300 active:scale-95",
-        isDark ? "bg-black text-white" : "bg-white text-black",
+        isDark ? "bg-neutral-950 text-white" : "bg-neutral-50 text-black",
         className,
       )}
       onClick={() => setIsDark(!isDark)}

@@ -132,32 +132,32 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
   }, [chartData])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
       <CardContent className="flex h-full flex-col px-4">
         <div className="flex flex-row justify-between gap-4">
           <div className="flex min-w-0 flex-row">
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{'[Σ] Jami bitim'}</span>
-              <span className="text-3xl font-semibold tracking-tighter text-foreground">
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">{'[Σ] Jami bitim'}</span>
+              <span className="text-3xl font-semibold tracking-tighter text-neutral-950 dark:text-neutral-50">
                 {total.toLocaleString('en-US')}
               </span>
             </div>
             <hr className="mx-4 h-full border-l border-dashed border-border/70" />
             <div className="flex min-w-0 flex-col gap-2">
-              <span className="text-xs text-muted-foreground">{'[↑] Eng ko\'p bosqich'}</span>
-              <span className="truncate text-2xl font-semibold tracking-tight text-foreground" title={peak.stageName}>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">{'[↑] Eng ko\'p bosqich'}</span>
+              <span className="truncate text-2xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-50" title={peak.stageName}>
                 {peak.stageName}
               </span>
             </div>
           </div>
           <div className="hidden flex-col justify-end gap-1 text-right sm:flex">
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
               {'// BOSQICH: '}
-              <span className="text-foreground">{chartData.length.toLocaleString('en-US')} ta</span>
+              <span className="text-neutral-950 dark:text-neutral-50">{chartData.length.toLocaleString('en-US')} ta</span>
             </span>
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
               {'// ENG KO\'P: '}
-              <span className="text-foreground">{peak.count.toLocaleString('en-US')} ta</span>
+              <span className="text-neutral-950 dark:text-neutral-50">{peak.count.toLocaleString('en-US')} ta</span>
             </span>
           </div>
         </div>
@@ -205,7 +205,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
             </BarChart>
           </ChartContainer>
         ) : (
-          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-sm text-muted-foreground dark:bg-black/30">
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 text-sm text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Voronka bosqichlari topilmadi.
           </div>
         )}

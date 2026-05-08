@@ -47,28 +47,28 @@ export function EvilMonospaceBarChart() {
       <div className="flex flex-row justify-between">
         <div className="flex flex-row">
           <div className="flex flex-col gap-2">
-            <span className="text-muted-foreground font-mono text-xs">{"[$] Total Sales"}</span>
-            <span className="text-primary font-mono text-3xl">
-              <span className="text-muted-foreground text-xl font-normal">$</span>
+            <span className="text-neutral-500 dark:text-neutral-400 font-mono text-xs">{"[$] Total Sales"}</span>
+            <span className="text-orange-500 font-mono text-3xl">
+              <span className="text-neutral-500 dark:text-neutral-400 text-xl font-normal">$</span>
               <span className="tracking-tighter">14,340</span>
             </span>
           </div>
           <hr className="mx-4 h-full border-l border-dashed" />
           <div className="flex flex-col gap-2">
-            <span className="text-muted-foreground font-mono text-xs">{"[⬆] Top Month"}</span>
-            <span className="text-primary font-mono text-3xl">
+            <span className="text-neutral-500 dark:text-neutral-400 font-mono text-xs">{"[⬆] Top Month"}</span>
+            <span className="text-orange-500 font-mono text-3xl">
               <span className="tracking-tighter">June</span>
             </span>
           </div>
         </div>
         <div className="flex flex-col justify-end gap-1">
-          <span className="text-muted-foreground font-mono text-[10px]">
+          <span className="text-neutral-500 dark:text-neutral-400 font-mono text-[10px]">
             {"// X-AXIS: "}
-            <span className="text-primary">MONTHS</span>
+            <span className="text-orange-500">MONTHS</span>
           </span>
-          <span className="text-muted-foreground font-mono text-[10px]">
+          <span className="text-neutral-500 dark:text-neutral-400 font-mono text-[10px]">
             {"// Y-AXIS: "}
-            <span className="text-primary">SALES</span>
+            <span className="text-orange-500">SALES</span>
           </span>
         </div>
       </div>

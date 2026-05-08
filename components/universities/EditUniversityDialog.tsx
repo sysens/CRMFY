@@ -448,10 +448,10 @@ function EditUniversityDialogContent({
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-4 rounded-xl border bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-4 rounded-xl border bg-neutral-200/20 dark:bg-neutral-800/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
-                      <p className="text-sm font-medium text-foreground">Faol holat</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Faol holat</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
                         Faol bo&apos;lmagan universitet listda qoladi, lekin yangi oqimlarda
                         cheklanadi.
                       </p>
@@ -468,10 +468,10 @@ function EditUniversityDialogContent({
                   {resolvedCustomFieldDefinitions.length > 0 ? (
                     <div className="space-y-4 border-t pt-6">
                       <div className="space-y-1">
-                        <h3 className="text-sm font-semibold text-foreground">
+                        <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">
                           Universitet maydonlari
                         </h3>
-                        <p className="text-sm text-muted-foreground">
+                        <p className="text-sm text-neutral-500 dark:text-neutral-400">
                           `Universitet` yo&apos;nalishi uchun yaratilgan custom fieldlar shu yerda
                           saqlanadi.
                         </p>
@@ -512,7 +512,7 @@ function EditUniversityDialogContent({
               </CardHeader>
               <CardContent className="space-y-4 pt-6">
                 {faculties.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
                     Hozircha fakultet yo&apos;q.
                   </div>
                 ) : (
@@ -601,7 +601,7 @@ function EditUniversityDialogContent({
               </CardHeader>
               <CardContent className="pt-6 px-2">
                 {groupedPrograms.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                  <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
                     Hozircha dastur yo&apos;q.
                   </div>
                 ) : (
@@ -638,7 +638,7 @@ function EditUniversityDialogContent({
           </div>
         </div>
 
-        <DialogFooter className="border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
+        <DialogFooter className="border-t bg-neutral-50/90 dark:bg-neutral-950/90 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-950/75 sm:px-5">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Yopish
           </Button>

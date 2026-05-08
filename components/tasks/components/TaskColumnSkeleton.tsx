@@ -13,7 +13,7 @@ export function TaskColumnSkeleton() {
   return (
     <div className="w-[300px] xl:w-[350px] flex flex-col h-full border-r border-border">
       {/* Header skeleton */}
-      <div className="bg-muted p-3 border-t-[3px] border-border">
+      <div className="bg-neutral-200 dark:bg-neutral-800 p-3 border-t-[3px] border-border">
         <Skeleton className="h-3 w-32 mx-auto mb-2" />
         <Skeleton className="h-3 w-16 mx-auto" />
       </div>
@@ -21,7 +21,7 @@ export function TaskColumnSkeleton() {
       {/* Tasks skeleton */}
       <div className="flex-1 overflow-hidden px-2 py-3 space-y-3">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="bg-card border border-border rounded-lg p-3 space-y-2">
+          <div key={i} className="bg-neutral-50 dark:bg-neutral-900 border border-border rounded-lg p-3 space-y-2">
             <div className="flex items-start justify-between">
               <Skeleton className="h-4 w-20" />
               <Skeleton className="h-4 w-4 rounded" />
@@ -45,7 +45,7 @@ export function TaskColumnsSkeletonLoader({ view }: { view: TaskView }) {
   const columnCount = view === 'day' ? 4 : view === 'week' ? 7 : daysInMonth
 
   return (
-    <div className="flex-1 overflow-x-auto bg-muted/30">
+    <div className="flex-1 overflow-x-auto bg-neutral-200/30 dark:bg-neutral-800/30">
       <div className="flex h-full min-w-max p-4 gap-4">
         {Array.from({ length: columnCount }).map((_, i) => (
           <TaskColumnSkeleton key={i} />

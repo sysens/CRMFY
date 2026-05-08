@@ -133,7 +133,7 @@ function segmentToNode(
       return (
         <code
           key={key}
-          className={cn('px-1 py-0.5 rounded bg-muted/80 font-mono text-[0.9em]', className)}
+          className={cn('px-1 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-800/80 font-mono text-[0.9em]', className)}
         >
           {segment.content}
         </code>
@@ -142,7 +142,7 @@ function segmentToNode(
       return (
         <pre
           key={key}
-          className={cn('block p-2 rounded bg-muted/80 font-mono text-[0.85em] overflow-x-auto whitespace-pre-wrap my-1', className)}
+          className={cn('block p-2 rounded bg-neutral-200/80 dark:bg-neutral-800/80 font-mono text-[0.85em] overflow-x-auto whitespace-pre-wrap my-1', className)}
         >
           <code>{segment.content}</code>
         </pre>
@@ -186,7 +186,7 @@ export function FormattedMessageText({
       nodes.push(
         <blockquote
           key={lineIdx}
-          className={cn('border-l-2 border-muted-foreground/50 pl-2 my-0.5 text-muted-foreground', className)}
+          className={cn('border-l-2 border-neutral-500/50 pl-2 my-0.5 text-neutral-500 dark:text-neutral-400', className)}
         >
           {lineNodes}
         </blockquote>

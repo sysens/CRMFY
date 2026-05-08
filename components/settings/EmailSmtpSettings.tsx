@@ -201,7 +201,7 @@ export function EmailSmtpSettings() {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <Mail className="h-5 w-5 text-primary" />
+            <Mail className="h-5 w-5 text-orange-500" />
             Email SMTP
           </CardTitle>
         </div>
@@ -250,7 +250,7 @@ export function EmailSmtpSettings() {
                   <div className="space-y-2">
                     <Label htmlFor="smtp-password">SMTP password / app password</Label>
                     <div className="relative">
-                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                       <Input id="smtp-password" type="password" className="pl-9" value={password} onChange={(e) => setPassword(e.target.value)} required />
                     </div>
                   </div>
@@ -258,7 +258,7 @@ export function EmailSmtpSettings() {
                 <div className="flex items-center justify-between rounded-md border border-border p-3">
                   <div>
                     <p className="text-sm font-medium">SSL/TLS</p>
-                    <p className="text-xs text-muted-foreground">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi.</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi.</p>
                   </div>
                   <Switch checked={secure} onCheckedChange={setSecure} />
                 </div>
@@ -274,7 +274,7 @@ export function EmailSmtpSettings() {
               </form>
             </DialogContent>
           </Dialog>
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
           <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
             <RefreshCw className="mr-2 h-4 w-4" />
           </Button>
@@ -288,7 +288,7 @@ export function EmailSmtpSettings() {
         )}
 
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
           </div>
         ) : (
@@ -296,13 +296,13 @@ export function EmailSmtpSettings() {
             {accounts.map((account) => (
               <div key={account.id} className="flex items-center justify-between rounded-md border border-border p-4">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                    <Mail className="h-5 w-5 text-primary" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/10">
+                    <Mail className="h-5 w-5 text-orange-500" />
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-foreground">{account.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{account.fromEmail} · {account.smtpHost}:{account.smtpPort}</p>
-                    <p className="flex items-center gap-1 text-xs text-primary">
+                    <p className="truncate font-medium text-neutral-950 dark:text-neutral-50">{account.name}</p>
+                    <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{account.fromEmail} · {account.smtpHost}:{account.smtpPort}</p>
+                    <p className="flex items-center gap-1 text-xs text-orange-500">
                       <CheckCircle className="h-3 w-3" /> {account.status}
                     </p>
                   </div>

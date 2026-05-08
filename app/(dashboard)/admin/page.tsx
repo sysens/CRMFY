@@ -41,7 +41,7 @@ export default function WorkspaceAdminPage() {
     <div className="space-y-6 p-6">
       <div className="space-y-2">
         <h1 className="text-2xl font-bold tracking-tight">Workspace boshqaruvi</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
+        <p className="max-w-2xl text-sm text-neutral-500 dark:text-neutral-400">
           Administrativ bo'limlar, audit nazorati va tiklash jarayonlari uchun markaziy boshqaruv nuqtasi.
         </p>
       </div>
@@ -50,11 +50,11 @@ export default function WorkspaceAdminPage() {
           const Icon = item.icon;
           return (
             <Link key={item.title} href={item.href} className="block">
-              <Card className="border-border/70 bg-card/95 shadow-none transition-colors hover:bg-accent/40">
+              <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none transition-colors hover:bg-neutral-200/40 dark:bg-neutral-800/40">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
-                      <Icon className="h-5 w-5 text-primary" />
+                    <div className="rounded-lg border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 p-2">
+                      <Icon className="h-5 w-5 text-orange-500" />
                     </div>
                     <Badge variant="secondary">{item.status}</Badge>
                   </div>

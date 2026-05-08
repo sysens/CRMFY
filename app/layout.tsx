@@ -5,6 +5,8 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NewRelicBrowserAgent } from '@/components/NewRelicBrowserAgent'
 import { AppToasters } from '@/components/app-toasters'
+import ClickSpark from '@/components/ClickSpark'
+import { TooltipProvider } from '@/components/ui/tooltip'
 
 export const metadata: Metadata = {
   title: {
@@ -50,7 +52,7 @@ export default async function RootLayout({
 
   return (
     <html lang="uz" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans antialiased">
+      <body suppressHydrationWarning className="min-h-screen bg-neutral-50 text-neutral-950 font-sans antialiased dark:bg-neutral-950 dark:text-neutral-50">
         <NewRelicBrowserAgent />
         <ThemeProvider
           attribute="class"
@@ -58,10 +60,14 @@ export default async function RootLayout({
           enableSystem
           nonce={nonce}
         >
-          <ErrorBoundary>
-            <AppToasters />
-            {children}
-          </ErrorBoundary>
+          <TooltipProvider delayDuration={150}>
+            <ClickSpark sparkColor="#f97316" sparkSize={8} sparkRadius={18}>
+              <ErrorBoundary>
+                <AppToasters />
+                {children}
+              </ErrorBoundary>
+            </ClickSpark>
+          </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

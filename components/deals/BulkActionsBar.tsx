@@ -38,12 +38,12 @@ export function BulkActionsBar({
   if (selectedCount === 0) return null
 
   return (
-    <div className="absolute bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-border/60 bg-card/95 px-5 py-3 text-card-foreground shadow-xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
+    <div className="absolute bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-5 py-3 text-neutral-950 dark:text-neutral-50 shadow-xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
       <span className="text-sm font-medium">{selectedCount} {LABEL_SELECTED_COUNT}</span>
       <div className="h-6 w-px bg-border/70" />
       <div className="flex items-center gap-3">
         <Select onValueChange={onMove} disabled={isBulkMoving || isBulkDeleting}>
-          <SelectTrigger className="h-9 w-[160px] rounded-xl border-border/70 bg-background text-xs shadow-none" aria-label={ARIA_SELECT_STAGE}>
+          <SelectTrigger className="h-9 w-[160px] rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 text-xs shadow-none" aria-label={ARIA_SELECT_STAGE}>
             {isBulkMoving ? (
               <span className="flex items-center gap-1">
                 <Loader2 size={12} className="animate-spin" /> {LABEL_MOVING}

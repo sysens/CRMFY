@@ -43,17 +43,9 @@ export async function GET(
     return NextResponse.json({ error: "Webform not found" }, { status: 404 })
   }
 
-  let embedSnippet: string
-  let iframeSnippet: string
-  try {
-    embedSnippet = generateEmbedSnippet(webform.id)
-    iframeSnippet = generateIframeSnippet(webform.id)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "APP_URL must be set for embeds"
-    return NextResponse.json({ error: message }, { status: 500 })
-  }
+  const webhookUrl = generateWebhookUrl(req, webform.id)
 
-  return NextResponse.json({ webform, embedSnippet, iframeSnippet })
+  return NextResponse.json({ webform, webhookUrl })
 }
 
 export async function PUT(
@@ -151,29 +143,7 @@ export async function PUT(
     return NextResponse.json({ success: true })
   }
 
-function requireAppUrl() {
-  const base = getAppUrlBase()
-  if (!base) {
-    throw new Error("APP_URL must be configured to generate webform embed code")
-  }
-  return base
-}
-
-function generateEmbedSnippet(webformId: string): string {
-  const appUrl = requireAppUrl()
-  return `<!-- CRMFY Secure Webform Embed -->
-<div style="width:100%;max-width:100%;overflow:hidden;border:0;border-radius:12px">
-  <iframe
-    src="${appUrl}/webforms/${webformId}"
-    title="CRMFY Webform"
-    loading="lazy"
-    referrerpolicy="strict-origin-when-cross-origin"
-    style="width:100%;min-height:560px;border:0;display:block;background:transparent"
-  ></iframe>
-</div>`
-}
-
-function generateIframeSnippet(webformId: string): string {
-  const appUrl = requireAppUrl()
-  return `<iframe src="${appUrl}/webforms/${webformId}" width="100%" height="500px" frameborder="0" style="border:none;overflow:hidden;"></iframe>`
+function generateWebhookUrl(req: NextRequest, webformId: string): string {
+  const appUrl = getAppUrlBase() || req.nextUrl.origin
+  return `${appUrl}/api/public/webforms/${webformId}/webhook`
 }

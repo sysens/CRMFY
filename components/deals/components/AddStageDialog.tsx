@@ -62,7 +62,7 @@ export function AddStageDialog({
               onChange={(e) => onStageNameChange(e.target.value)}
               onKeyDown={handleKeyDown}
             />
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
               Bosqich nomini xohlagancha qo'yishingiz mumkin.
             </p>
           </div>

@@ -7,7 +7,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Search, Plus, MoreHorizontal, CalendarPlus, X } from "lucide-react"
+import { Columns, Filter, Plus, Search, CalendarPlus, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -86,17 +86,17 @@ export function TaskHeader({
   }
 
   return (
-    <div className="shrink-0 border-b border-border/60 bg-card/95 px-4 py-3 md:px-5">
+    <div className="shrink-0 border-b border-border/60 bg-neutral-50 dark:bg-neutral-900/78 px-4 py-3 backdrop-blur-xl md:px-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Vazifalar</h2>
+          <h2 className="text-lg font-bold tracking-tight text-neutral-950 dark:text-neutral-50">Vazifalar</h2>
           <Badge variant="secondary" className="h-6 rounded-md px-2 text-[11px]">
             {loading ? '...' : `${totalTasks} vazifa`}
           </Badge>
         </div>
 
         <div
-          className="inline-flex rounded-md border border-border/60 bg-muted/30 p-1"
+          className="inline-flex rounded-md border border-border/60 bg-neutral-200/30 dark:bg-neutral-800/30 p-1"
           role="tablist"
           aria-label="Ko'rinish tanlash"
         >
@@ -108,11 +108,11 @@ export function TaskHeader({
               aria-selected={view === nextView}
               aria-label={`${nextView} ko'rinishga o'tish`}
               aria-controls="tasks-content"
-              className={cn(
+            className={cn(
                 "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
                 view === nextView
-                  ? "bg-background text-foreground shadow-sm ring-1 ring-border/60"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 shadow-sm ring-1 ring-border/60"
+                  : "text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50"
               )}
             >
               {nextView === "day" ? "Kunlik" : nextView === "week" ? "Haftalik" : "Oylik"}
@@ -122,7 +122,7 @@ export function TaskHeader({
 
         <div className="relative min-w-[220px] max-w-sm flex-1">
           <Search
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400"
             size={16}
             aria-hidden="true"
           />
@@ -132,7 +132,7 @@ export function TaskHeader({
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             aria-label="Vazifalarni qidirish"
-            className="h-8 rounded-md border-border/70 bg-background pl-9 shadow-none"
+            className="h-8 rounded-md border-border/70 bg-neutral-50 dark:bg-neutral-950 pl-9 shadow-none"
           />
         </div>
 
@@ -140,7 +140,7 @@ export function TaskHeader({
           <Button
             variant={showDone ? "secondary" : "outline"}
             size="sm"
-            className="h-8 rounded-md px-3 text-sm"
+            className="h-8 rounded-lg px-3 text-[13px] font-medium"
             onClick={() => {
               setShowDone(!showDone)
               if (!showDone) {
@@ -157,7 +157,7 @@ export function TaskHeader({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 rounded-md gap-2 px-3 text-sm"
+              className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
               onClick={() => setStageDialogOpen(true)}
               aria-label="Custom bosqich qo'shish"
             >
@@ -167,16 +167,26 @@ export function TaskHeader({
           )}
 
           <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 rounded-md text-muted-foreground"
-            aria-label="Qo'shimcha amallar"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
+            aria-label="Filtrlar"
           >
-            <MoreHorizontal size={18} />
+            <Filter size={14} />
+            Filtrlar
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
+            aria-label="Ustunlar"
+          >
+            <Columns size={14} />
+            Ustunlar
           </Button>
           <Button
             size="sm"
-            className="h-8 rounded-md gap-2 px-3 text-sm font-medium"
+            className="h-8 rounded-lg gap-2 bg-neutral-950 px-3 text-[13px] font-medium text-neutral-50 hover:bg-neutral-950/90 dark:bg-neutral-50 dark:text-neutral-950 dark:hover:bg-neutral-50/90"
             onClick={onShowCreate}
             aria-label="Vazifa qo'shish"
           >
@@ -191,13 +201,13 @@ export function TaskHeader({
           {sortedCustomStages.map((stage) => (
             <div
               key={stage.id}
-              className="inline-flex items-center gap-2 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-700 dark:text-cyan-300"
+              className="inline-flex items-center gap-2 rounded-full border border-[#FF7A3F]/40 bg-[#FF7A3F]/10 px-3 py-1.5 text-xs text-[#FF7A3F]"
             >
               <span className="font-semibold">{stage.title}</span>
               <span className="opacity-80">{formatStageDate(stage.date)}</span>
               <button
                 onClick={() => onRemoveCustomStage(stage.id)}
-                className="rounded-full p-0.5 hover:bg-cyan-500/20"
+                className="rounded-full p-0.5 hover:bg-[#FF7A3F]/20"
                 aria-label={`${stage.title} bosqichini o'chirish`}
               >
                 <X size={12} />

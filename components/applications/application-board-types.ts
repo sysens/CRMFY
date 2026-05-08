@@ -13,6 +13,7 @@ export type ApplicationBoardItem = {
     name: string | null
     email: string | null
     phone: string | null
+    avatarUrl: string | null
   }
   university: {
     id: string
@@ -24,6 +25,7 @@ export type ApplicationBoardItem = {
     name: string
     degree: string
   }
+  paymentCount: number
 }
 
 export type ApplicationBoardColumn = {

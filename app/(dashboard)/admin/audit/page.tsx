@@ -83,7 +83,7 @@ export default function AuditLogPage() {
     const getActionColor = (action: string) => {
       switch (action) {
         case 'CREATE': return 'bg-green-100 text-green-700';
-        case 'UPDATE': return 'bg-blue-100 text-blue-700';
+        case 'UPDATE': return 'bg-orange-500/10 text-orange-500';
         case 'DELETE': return 'bg-red-100 text-red-700';
         case 'RESTORE': return 'bg-purple-100 text-purple-700';
         default: return 'bg-gray-100 text-gray-700';
@@ -136,10 +136,10 @@ export default function AuditLogPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
-              <History className="text-primary" />
+              <History className="text-orange-500" />
               Tizim amallari tarixi
             </h1>
-          <p className="text-muted-foreground">Tizimda foydalanuvchilar tomonidan amalga oshirilgan barcha o'zgarishlar.</p>
+          <p className="text-neutral-500 dark:text-neutral-400">Tizimda foydalanuvchilar tomonidan amalga oshirilgan barcha o'zgarishlar.</p>
         </div>
 
           <div className="flex items-center gap-2">
@@ -198,7 +198,7 @@ export default function AuditLogPage() {
           ) : null}
           <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="bg-muted/50">
+              <TableHeader className="bg-neutral-200/50 dark:bg-neutral-800/50">
                 <TableRow>
                   <TableHead>Vaqt</TableHead>
                   <TableHead>Foydalanuvchi</TableHead>
@@ -219,14 +219,14 @@ export default function AuditLogPage() {
                 ))
               ) : logs.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={6} className="px-4 py-8 text-center text-neutral-500 dark:text-neutral-400">
                     Hech qanday ma'lumot topilmadi.
                   </TableCell>
                 </TableRow>
               ) : (
                 logs.map((log) => (
-                  <TableRow key={log.id} className="transition-colors hover:bg-muted/30">
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                  <TableRow key={log.id} className="transition-colors hover:bg-neutral-200/30 dark:hover:bg-neutral-800/30">
+                    <TableCell className="whitespace-nowrap text-neutral-500 dark:text-neutral-400">
                       <div className="flex items-center gap-2">
                         <Clock size={14} />
                         {format(new Date(log.createdAt), 'dd.MM.yyyy HH:mm')}
@@ -234,12 +234,12 @@ export default function AuditLogPage() {
                     </TableCell>
                     <TableCell>
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
+                          <div className="w-6 h-6 rounded-full bg-orange-500/10 flex items-center justify-center text-[10px] font-bold text-orange-500">
                             {log.user?.name?.[0] || log.user?.email?.[0]?.toUpperCase() || '?'}
                           </div>
                           <div>
                               <div className="font-medium">{log.user?.name || "Noma'lum"}</div>
-                            <div className="text-[10px] text-muted-foreground">{log.user?.email || '-'}</div>
+                            <div className="text-[10px] text-neutral-500 dark:text-neutral-400">{log.user?.email || '-'}</div>
                           </div>
                         </div>
                       </TableCell>
@@ -248,17 +248,17 @@ export default function AuditLogPage() {
                           {getActionLabel(log.action)}
                         </span>
                       </TableCell>
-                      <TableCell className="text-[11px] font-medium text-muted-foreground">
+                      <TableCell className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                         {getEntityTypeLabel(log.entityType)}
                       </TableCell>
-                    <TableCell className="font-mono text-[11px] text-muted-foreground">
+                    <TableCell className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
                       {log.entityId || '-'}
                     </TableCell>
                     <TableCell>
                           {log.payload ? (
                             <Popover>
                               <PopoverTrigger asChild>
-                                <Button variant="ghost" size="sm" className="gap-1 px-0 text-primary hover:text-primary">
+                                <Button variant="ghost" size="sm" className="gap-1 px-0 text-orange-500 hover:text-orange-500">
                                 <Info size={14} /> Ko'rish
                                 </Button>
                               </PopoverTrigger>
@@ -278,10 +278,10 @@ export default function AuditLogPage() {
           </div>
         </CardContent>
 
-        <div className="flex items-center justify-between border-t bg-muted/20 p-4">
-            <p className="text-xs text-muted-foreground">
+        <div className="flex items-center justify-between border-t bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {total > 0 ? (
-                <>Jami: <span className="font-medium text-foreground">{total}</span> tadan {offset + 1}-{Math.min(offset + limit, total)} ko'rsatilmoqda</>
+                <>Jami: <span className="font-medium text-neutral-950 dark:text-neutral-50">{total}</span> tadan {offset + 1}-{Math.min(offset + limit, total)} ko'rsatilmoqda</>
               ) : (
                 <>Hech qanday yozuv topilmadi</>
               )}

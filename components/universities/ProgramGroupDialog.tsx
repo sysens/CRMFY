@@ -330,7 +330,7 @@ function ProgramGroupDialogContent({
                         }
                         placeholder="4"
                       />
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
                         Nuqta va vergul kiritish mumkin. Masalan: 1.5 yoki 4.5.
                       </p>
                     </div>
@@ -375,7 +375,7 @@ function ProgramGroupDialogContent({
                             setFormState((current) => ({ ...current, currency: value }))
                           }
                         >
-                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-background">
+                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-neutral-50 dark:bg-neutral-950">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -394,8 +394,8 @@ function ProgramGroupDialogContent({
 
                   <div className="flex items-center justify-between rounded-2xl border border-border px-4 py-3">
                     <div className="space-y-1">
-                      <p className="text-sm font-medium text-foreground">Faol dastur</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Faol dastur</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
                         Faol bo&apos;lmagan dasturlar yangi arizalarda tanlanmaydi.
                       </p>
                     </div>

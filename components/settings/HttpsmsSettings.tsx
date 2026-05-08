@@ -209,7 +209,7 @@ export function HttpsmsSettings() {
             </div>
           ) : null}
           {!account && !loading ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               Workspace SMS yuborishi uchun httpSMS API key va raqamni ulang.
             </p>
           ) : null}
@@ -224,7 +224,7 @@ export function HttpsmsSettings() {
           <form onSubmit={handleConnect} className="space-y-4">
             <div className="space-y-2">
               <Label>Akkaunt nomi</Label>
-              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              <div className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
                 {adminName || "Admin"}
               </div>
             </div>
@@ -241,7 +241,7 @@ export function HttpsmsSettings() {
             <div className="space-y-2">
               <Label htmlFor="httpsms-api-key">httpSMS API Key</Label>
               <div className="relative">
-                <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
                   id="httpsms-api-key"
                   type="password"
@@ -252,14 +252,14 @@ export function HttpsmsSettings() {
                   required
                 />
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 httpSMS panelidan Account API Key oling.
               </p>
             </div>
             <div className="flex items-center justify-between rounded-md border border-border p-3">
               <div>
                 <p className="text-sm font-medium">Encrypted SMS</p>
-                <p className="text-xs text-muted-foreground">httpSMS encrypted flag ishlatiladi</p>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">httpSMS encrypted flag ishlatiladi</p>
               </div>
               <Switch checked={encrypted} onCheckedChange={setEncrypted} />
             </div>

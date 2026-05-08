@@ -181,7 +181,7 @@ export const CreditCardFront = ({
 }: CreditCardFrontProps) => (
   <div
     className={cn(
-      "backface-hidden absolute inset-0 flex overflow-hidden bg-foreground/90",
+      "backface-hidden absolute inset-0 flex overflow-hidden bg-neutral-950/90 dark:bg-neutral-50/90",
       "@xs:rounded-2xl rounded-lg",
       className
     )}
@@ -259,7 +259,7 @@ export const CreditCardBack = ({
     <CreditCardBackContext.Provider value={{ safeArea }}>
       <div
         className={cn(
-          "backface-hidden absolute inset-0 flex overflow-hidden bg-foreground/90",
+          "backface-hidden absolute inset-0 flex overflow-hidden bg-neutral-950/90 dark:bg-neutral-50/90",
           "@xs:rounded-2xl rounded-lg",
           isInsideFlipper && "rotate-y-180",
           className

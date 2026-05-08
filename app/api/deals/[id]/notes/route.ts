@@ -5,6 +5,7 @@ import { getAuth } from "@/lib/server/auth"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { dealService, noteService } from "@/lib/server/services"
+import { createMentionNotifications } from "@/lib/server/mention-notifications"
 
 const createSchema = z.object({
   body: z.string().trim().min(1),
@@ -61,6 +62,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     contactId: deal.contactId ?? undefined,
     authorId: auth.user.id,
     body: parsed.data.body,
+  })
+
+  await createMentionNotifications({
+    authorId: auth.user.id,
+    authorName: auth.user.name,
+    authorRole: auth.membership.role,
+    body: parsed.data.body,
+    entityId: deal.id,
+    entityTitle: deal.title,
+    entityType: "deal",
+    workspaceId: auth.workspace.id,
   })
 
   return NextResponse.json({ note })

@@ -101,7 +101,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
           <motion.div
             layout
             transition={transition}
-            className="flex items-center gap-1.5 rounded-[32px] border border-border/60 bg-card/65 p-1.5 shadow-sm backdrop-blur-2xl backdrop-saturate-150 max-w-full dark:bg-neutral-950/60"
+            className="flex items-center gap-1.5 rounded-[32px] border border-border/60 bg-neutral-50 dark:bg-neutral-900/65 p-1.5 shadow-sm backdrop-blur-2xl backdrop-saturate-150 max-w-full dark:bg-neutral-950/60"
           >
             {/* SEARCH COMPONENT */}
             <motion.div
@@ -110,7 +110,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
               className={`relative flex items-center shadow-sm border overflow-hidden transition-colors rounded-[28px] ${isSearching
                 ? 'w-[calc(100vw-108px)] xs:w-64 sm:w-80 h-10'
                 : 'w-10 h-10'
-                } bg-background/80 border-border/60 dark:bg-neutral-900/80 dark:border-neutral-800`}
+                } bg-neutral-50/80 dark:bg-neutral-950/80 border-border/60 dark:bg-neutral-900/80 dark:border-neutral-800`}
             >
               <div className="flex items-center justify-center w-full px-3 sm:px-4 h-full">
                 <motion.div layout="position" transition={transition}>
@@ -131,7 +131,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                       exit={{ opacity: 0, x: -5 }}
                       transition={{ duration: 0.15 }}
                       placeholder={searchPlaceholder}
-                      className="bg-transparent border-none outline-none w-full text-sm font-medium ml-2 text-foreground placeholder:text-muted-foreground"
+                      className="bg-transparent border-none outline-none w-full text-sm font-medium ml-2 text-neutral-950 dark:text-neutral-50 placeholder:text-neutral-500 dark:text-neutral-400"
                       value={currentSearchValue}
                       onChange={(e) => updateSearchValue(e.target.value)}
                     />
@@ -158,7 +158,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                   animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
                   exit={{ opacity: 0, scale: 0.9, filter: 'blur(10px)' }}
                   transition={transition}
-                  className="flex items-center gap-1 rounded-full p-1 border bg-background/75 border-border/60 dark:bg-neutral-900/75 dark:border-neutral-800 overflow-hidden"
+                  className="flex items-center gap-1 rounded-full p-1 border bg-neutral-50 dark:bg-neutral-950/75 border-border/60 dark:bg-neutral-900/75 dark:border-neutral-800 overflow-hidden"
                 >
                   {categories.map((cat) => {
                     const isActive = activeTab === cat.id;
@@ -209,7 +209,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                     setSearching(false);
                     updateSearchValue("");
                   }}
-                  className="w-10 h-10 rounded-full flex items-center justify-center shadow-sm border shrink-0 transition-colors bg-background/80 border-border/60 text-foreground dark:bg-neutral-900/80 dark:border-neutral-800"
+                  className="w-10 h-10 rounded-full flex items-center justify-center shadow-sm border shrink-0 transition-colors bg-neutral-50/80 dark:bg-neutral-950/80 border-border/60 text-neutral-950 dark:text-neutral-50 dark:bg-neutral-900/80 dark:border-neutral-800"
                 >
                   <X size={18} strokeWidth={2.5} />
                 </motion.button>

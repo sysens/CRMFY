@@ -245,7 +245,7 @@ export function CreateUniversityDialog({
                 qo&apos;shimcha maydonlarni birga yarating.
               </DialogDescription>
             </div>
-            <div className="inline-flex w-fit items-center rounded-full border bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground">
+            <div className="inline-flex w-fit items-center rounded-full border bg-neutral-200/40 dark:bg-neutral-800/40 px-3 py-1 text-xs font-medium text-neutral-500 dark:text-neutral-400">
               Yangi yozuv
             </div>
           </div>
@@ -333,10 +333,10 @@ export function CreateUniversityDialog({
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-4 rounded-xl border bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-4 rounded-xl border bg-neutral-200/20 dark:bg-neutral-800/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
-                      <p className="text-sm font-medium text-foreground">Faol holat</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Faol holat</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
                         Faol bo&apos;lmagan universitetlar listda saqlanadi, lekin yangi
                         oqimlarda cheklanishi mumkin.
                       </p>
@@ -374,7 +374,7 @@ export function CreateUniversityDialog({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="text-muted-foreground"
+                        className="text-neutral-500 dark:text-neutral-400"
                         onClick={() => removeFaculty(index)}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -410,7 +410,7 @@ export function CreateUniversityDialog({
                 </CardHeader>
                 <CardContent className="pt-6">
                   {normalizedPrograms.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                    <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
                       Hozircha dastur qo&apos;shilmagan. Yuqoridagi tugma orqali dastur qo&apos;shing.
                     </div>
                   ) : (
@@ -474,7 +474,7 @@ export function CreateUniversityDialog({
             </div>
           </div>
 
-          <DialogFooter className="border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
+          <DialogFooter className="border-t bg-neutral-50/90 dark:bg-neutral-950/90 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-950/75 sm:px-5">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Bekor qilish
             </Button>

@@ -752,10 +752,11 @@ export function InboxPage() {
   }, [])
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-hidden bg-background lg:inset-y-0 lg:left-16 lg:right-0">
+    <div className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-hidden bg-neutral-50/82 dark:bg-neutral-950/82 backdrop-blur-sm lg:inset-y-0 lg:left-16 lg:right-0">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_34%),radial-gradient(circle_at_bottom_right,color-mix(in_oklab,var(--foreground)_8%,transparent),transparent_32%)]" />
       <TooltipProvider delayDuration={0}>
-        <div className="flex h-full w-full p-2 lg:p-3 pl-0 lg:pl-0">
-          <div className="relative flex min-h-0 w-full overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="relative flex h-full w-full p-2 pl-0 lg:p-3 lg:pl-0">
+          <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/62 shadow-lg backdrop-blur-2xl">
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}
@@ -786,7 +787,7 @@ export function InboxPage() {
                 contactStatusByExternalId={userStatusMap}
               />
 
-              <div className="flex min-h-0 min-w-0 flex-1 bg-background">
+              <div className="flex min-h-0 min-w-0 flex-1 bg-neutral-50/24 dark:bg-neutral-950/24">
                 <ChatArea
                   conversation={activeConversation}
                   messages={messages}

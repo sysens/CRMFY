@@ -27,7 +27,6 @@ import { DealDetailFooter } from './components/DealDetailFooter'
 import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 interface DealDetailModalProps {
   dealId: string
@@ -40,7 +39,6 @@ export function DealDetailModal({
   onClose,
   onUpdated,
 }: DealDetailModalProps) {
-  const { confirmAsync } = useConfirmDialog()
   const [activeTab, setActiveTab] = useState<DealDetailTab>(TAB_INFO)
   const [deleting, setDeleting] = useState(false)
 
@@ -130,15 +128,6 @@ export function DealDetailModal({
 
   const handleDeleteDeal = useCallback(async () => {
     if (!deal || deleting) return
-    const confirmed = await confirmAsync({
-      title: "Bitimni o'chirish",
-      message: `"${deal.title}" bitimini o'chirmoqchimisiz?`,
-      confirmLabel: "O'chirish",
-      cancelLabel: "Bekor qilish",
-      variant: "destructive",
-    })
-    if (!confirmed) return
-
     setDeleting(true)
     try {
       const res = await fetchWithCsrf(`/api/deals/${deal.id}`, { method: 'DELETE' })
@@ -154,7 +143,7 @@ export function DealDetailModal({
     } finally {
       setDeleting(false)
     }
-  }, [confirmAsync, deal, deleting, onClose, onUpdated])
+  }, [deal, deleting, onClose, onUpdated])
 
   // Loading skeleton
   if (loading && !deal) {
@@ -168,7 +157,7 @@ export function DealDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[90vh] max-h-[90vh] max-w-[45rem] flex-col overflow-hidden p-0"
+        className="flex h-[92vh] max-h-[92vh] w-[calc(100vw-1.25rem)] max-w-6xl flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90"
       >
         {/* Header */}
         <DealDetailHeader
@@ -187,7 +176,7 @@ export function DealDetailModal({
         <DealDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
         {/* Content */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">
           {activeTab === TAB_INFO && (
             <div
               className="space-y-5 animate-in fade-in duration-300"

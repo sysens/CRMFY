@@ -52,12 +52,12 @@ import { ContactDetailModal } from './ContactDetailModal'
 import { useContacts, useContactActions, getContactDisplayName, getContactInitials, formatDate } from './hooks/useContacts'
 
 const OWNER_AVATAR_COLORS = [
-  'bg-blue-600',
+  'bg-orange-500',
   'bg-emerald-600',
   'bg-pink-600',
   'bg-violet-600',
   'bg-amber-600',
-  'bg-cyan-600',
+  'bg-orange-500',
   'bg-rose-600',
   'bg-indigo-600',
   'bg-teal-600',
@@ -77,8 +77,8 @@ function getAvatarColor(id: string): string {
 const SOURCE_STYLES: Record<string, { bg: string; text: string; icon?: typeof MessageCircle }> = {
   telegram: { bg: 'bg-[#0088cc]/20', text: 'text-[#0088cc] border-[#0088cc]/40', icon: Send },
   instagram: { bg: 'bg-pink-500/20', text: 'text-pink-600 border-pink-500/40', icon: MessageCircle },
-  tiktok: { bg: 'bg-cyan-500/20', text: 'text-cyan-600 border-cyan-500/40', icon: MessageCircle },
-  facebook: { bg: 'bg-blue-600/20', text: 'text-blue-600 border-blue-600/40', icon: MessageCircle },
+  tiktok: { bg: 'bg-orange-500/20', text: 'text-orange-500 border-orange-500/40', icon: MessageCircle },
+  facebook: { bg: 'bg-orange-500/20', text: 'text-orange-500 border-orange-500/40', icon: MessageCircle },
   whatsapp: { bg: 'bg-emerald-500/20', text: 'text-emerald-600 border-emerald-500/40', icon: MessageCircle },
 }
 
@@ -90,13 +90,13 @@ function getSourceStyle(nameOrSlug: string): { bg: string; text: string; icon?: 
   if (key.includes('tiktok')) return SOURCE_STYLES.tiktok
   if (key.includes('facebook')) return SOURCE_STYLES.facebook
   if (key.includes('whatsapp')) return SOURCE_STYLES.whatsapp
-  return { bg: 'bg-muted', text: 'text-muted-foreground border-border' }
+  return { bg: 'bg-neutral-200 dark:bg-neutral-800', text: 'text-neutral-500 dark:text-neutral-400 border-border' }
 }
 
 function ContactStatusBadge({ archivedAt }: { archivedAt: string | null }) {
   if (archivedAt) {
     return (
-      <Badge variant="outline" className="bg-muted/80 text-muted-foreground border-muted-foreground/30 text-xs font-medium">
+      <Badge variant="outline" className="bg-neutral-200/80 dark:bg-neutral-800/80 text-neutral-500 dark:text-neutral-400 border-muted-foreground/30 text-xs font-medium">
         Arxivlangan
       </Badge>
     )
@@ -127,7 +127,7 @@ export function ContactsList() {
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
   return (
-    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-card shadow-sm gap-0">
+    <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm gap-0">
       <CardHeader className="gap-4 border-b border-border/60 pb-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="space-y-1.5">
@@ -153,13 +153,13 @@ export function ContactsList() {
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="relative min-w-[220px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" size={18} />
             <Input
               type="text"
               placeholder="Mijozlarni qidirish..."
               value={contactsData.search}
               onChange={(e) => contactsData.setSearch(e.target.value)}
-              className="h-8 rounded-md bg-background pl-9"
+              className="h-8 rounded-md bg-neutral-50 dark:bg-neutral-950 pl-9"
             />
           </div>
 
@@ -173,7 +173,7 @@ export function ContactsList() {
           </Button>
 
           <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
-            <SelectTrigger className="h-8 w-full min-w-[190px] rounded-md bg-background">
+            <SelectTrigger className="h-8 w-full min-w-[190px] rounded-md bg-neutral-50 dark:bg-neutral-950">
               <SelectValue placeholder="Barcha manbalar" />
             </SelectTrigger>
             <SelectContent>
@@ -190,9 +190,9 @@ export function ContactsList() {
 
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
         {actions.selectedIds.length > 0 && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-orange-500/20 bg-orange-500/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-medium text-primary">
+              <span className="text-sm font-medium text-orange-500">
                 {actions.selectedIds.length} ta mijoz tanlandi
               </span>
               <Select
@@ -200,7 +200,7 @@ export function ContactsList() {
                   actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))
                 }
               >
-                <SelectTrigger className="h-9 w-auto min-w-[210px] rounded-xl border-primary/20 bg-background">
+                <SelectTrigger className="h-9 w-auto min-w-[210px] rounded-xl border-orange-500/20 bg-neutral-50 dark:bg-neutral-950">
                   <div className="flex items-center gap-2">
                     <UserPlus size={14} />
                     <SelectValue placeholder="Mas'ulni o'zgartirish" />
@@ -229,14 +229,14 @@ export function ContactsList() {
               variant="ghost"
               size="sm"
               onClick={actions.clearSelection}
-              className="justify-start rounded-xl text-primary hover:text-primary"
+              className="justify-start rounded-xl text-orange-500 hover:text-orange-500"
             >
               Tanlovni bekor qilish
             </Button>
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-hidden bg-muted/15">
+        <div className="min-h-0 flex-1 overflow-hidden bg-neutral-200/15 dark:bg-neutral-800/15">
         {contactsData.loading && contactsData.contacts.length === 0 ? (
           <div className="p-4 space-y-3">
             {Array.from({ length: 8 }).map((_, index) => (
@@ -254,10 +254,10 @@ export function ContactsList() {
             ))}
           </div>
         ) : contactsData.contacts.length === 0 ? (
-          <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-muted-foreground">
+          <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-neutral-500 dark:text-neutral-400">
             <User size={48} className="mb-4 opacity-50" />
-            <p className="text-base font-medium text-foreground">Mijozlar topilmadi</p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Mijozlar topilmadi</p>
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
               Filter yoki qidiruv natijasi bo&apos;yicha yozuv topilmadi.
             </p>
             {contactsData.search && (
@@ -281,12 +281,12 @@ export function ContactsList() {
                           aria-label="Barchasini tanlash"
                         />
                       </TableHead>
-                      <TableHead className="text-muted-foreground">Ism</TableHead>
-                      <TableHead className="text-muted-foreground">Mijoz ma'lumotlari</TableHead>
-                      <TableHead className="text-muted-foreground">Mas'ul</TableHead>
-                      <TableHead className="text-muted-foreground">Manba</TableHead>
-                      <TableHead className="text-muted-foreground">Yaratilgan</TableHead>
-                      <TableHead className="text-muted-foreground">Holat</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Ism</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Mijoz ma'lumotlari</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Mas'ul</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Manba</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Yaratilgan</TableHead>
+                      <TableHead className="text-neutral-500 dark:text-neutral-400">Holat</TableHead>
                       <TableHead className="w-10" />
                     </TableRow>
                   </TableHeader>
@@ -299,7 +299,7 @@ export function ContactsList() {
                       onItemSelect={(contact) => setViewingContact(contact)}
                       getRowClassName={(contact) =>
                         cn(
-                          'transition-colors hover:bg-muted/30',
+                          'transition-colors hover:bg-neutral-200/30 dark:hover:bg-neutral-800/30',
                           contact.archivedAt ? 'opacity-60' : undefined
                         )
                       }
@@ -310,7 +310,7 @@ export function ContactsList() {
                         return (
                           <>
                             <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
-                              <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
+                              <GripVertical className="h-4 w-4 cursor-grab text-neutral-500 dark:text-neutral-400" />
                             </TableCell>
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <Checkbox
@@ -330,16 +330,16 @@ export function ContactsList() {
                                   </AvatarFallback>
                                 </Avatar>
                                 <div className="min-w-0">
-                                  <div className="font-medium text-foreground truncate">{getContactDisplayName(contact)}</div>
+                                  <div className="font-medium text-neutral-950 dark:text-neutral-50 truncate">{getContactDisplayName(contact)}</div>
                                   {identities.length > 0 && (
-                                    <div className="text-xs text-muted-foreground truncate">
+                                    <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
                                       {identities[0].provider}: {identities[0].username || identities[0].externalId}
                                     </div>
                                   )}
                                 </div>
                               </div>
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="text-neutral-500 dark:text-neutral-400">
                               <div className="space-y-0.5">
                                 {contact.email && (
                                   <div className="flex items-center gap-2 truncate">
@@ -367,10 +367,10 @@ export function ContactsList() {
                                       {(contact.owner.name || contact.owner.email || '?').slice(0, 2).toUpperCase()}
                                     </AvatarFallback>
                                   </Avatar>
-                                  <span className="text-sm text-foreground truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
+                                  <span className="text-sm text-neutral-950 dark:text-neutral-50 truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
                                 </div>
                               ) : (
-                                <span className="text-muted-foreground/60">—</span>
+                                <span className="text-neutral-500/60 dark:text-neutral-400/60">—</span>
                               )}
                             </TableCell>
                             <TableCell>
@@ -380,11 +380,11 @@ export function ContactsList() {
                                   {contact.leadSource.name}
                                 </Badge>
                               ) : (
-                                <span className="text-muted-foreground/60">—</span>
+                                <span className="text-neutral-500/60 dark:text-neutral-400/60">—</span>
                               )}
                             </TableCell>
                             <TableCell>
-                              <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
+                              <div className="flex items-center gap-1.5 text-neutral-500 dark:text-neutral-400 text-xs">
                                 <Calendar className="h-3.5 w-3.5 shrink-0" />
                                 {formatDate(contact.createdAt)}
                               </div>
@@ -435,13 +435,13 @@ export function ContactsList() {
               </div>
 
               {(showPagination || hasContacts) && (
-                <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-                  <span className="text-sm text-muted-foreground">
+                <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-neutral-50 dark:bg-neutral-900 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+                  <span className="text-sm text-neutral-500 dark:text-neutral-400">
                     {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
                   </span>
                   <div className="flex flex-wrap items-center gap-4">
-                    <span className="text-sm text-muted-foreground">Sahifa</span>
-                    <span className="text-sm text-foreground">
+                    <span className="text-sm text-neutral-500 dark:text-neutral-400">Sahifa</span>
+                    <span className="text-sm text-neutral-950 dark:text-neutral-50">
                       {contactsData.page} / {contactsData.totalPages || 1}
                     </span>
                     <div className="flex items-center gap-1">

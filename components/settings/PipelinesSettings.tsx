@@ -35,12 +35,12 @@ export default function PipelinesSettings() {
   return (
     <Card>
       <CardHeader className="space-y-4">
-        <div className="rounded-lg border border-border bg-card p-4">
-          <h2 className="text-lg font-semibold text-foreground">Voronkalar va bosqichlar</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
+          <h2 className="text-lg font-semibold text-neutral-950 dark:text-neutral-50">Voronkalar va bosqichlar</h2>
+          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
             Sotuv voronkalari va ularning bosqichlarini boshqarish. Voronkani tanlang, keyin bosqichlarni jadvalda ko'ring va tahrirlang.
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
             Bosqich kategoriyasi (Faol, Won, Lost) bitimlarni filtrlash va hisobotlar uchun ishlatiladi.
           </p>
         </div>
@@ -93,21 +93,21 @@ export default function PipelinesSettings() {
 
       <CardContent className="space-y-4">
         {isLoading && !hasData ? (
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-card p-6 text-muted-foreground text-sm">
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-neutral-500 dark:text-neutral-400 text-sm">
             <Loader2 className="h-4 w-4 animate-spin" /> Voronkalar yuklanmoqda...
           </div>
         ) : null}
 
         {!isLoading && !hasData ? (
-          <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
             Hozircha voronkalar yo'q. &quot;Yangi voronka&quot; orqali bittasini yarating.
           </div>
         ) : null}
 
         {hasData && selectedPipeline && (
           <>
-            <div className="rounded-lg border border-border bg-card px-4 py-2">
-              <h3 className="text-sm font-medium text-foreground">Bosqichlar — {pipelineNames[selectedPipeline.id] ?? selectedPipeline.name}</h3>
+            <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-2">
+              <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Bosqichlar — {pipelineNames[selectedPipeline.id] ?? selectedPipeline.name}</h3>
             </div>
             <PipelinesStagesTable
               stages={paginatedStages}
@@ -128,7 +128,7 @@ export default function PipelinesSettings() {
         )}
 
         {hasData && !selectedPipeline && (
-          <div className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
             Voronka tanlang.
           </div>
         )}

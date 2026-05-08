@@ -1,7 +1,7 @@
 'use client'
 
-import React from 'react'
-import { MessageCircle } from 'lucide-react'
+import React, { useRef, useState } from 'react'
+import { ImageIcon, MessageCircle, X } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
 import type { Message, Conversation, Template } from '@/lib/types/inbox'
 
@@ -69,12 +69,39 @@ export function ChatArea({
   onAddAttachments,
   onRemoveAttachment,
 }: ChatAreaProps) {
+  const [, refreshWallpaper] = useState(0)
+  const wallpaperInputRef = useRef<HTMLInputElement | null>(null)
+  const wallpaper =
+    conversation?.id && typeof window !== 'undefined'
+      ? window.localStorage.getItem(`inbox-wallpaper:${conversation.id}`)
+      : null
+
+  const handleWallpaperChange = (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file || !conversation?.id) return
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : null
+      if (!result) return
+      window.localStorage.setItem(`inbox-wallpaper:${conversation.id}`, result)
+      refreshWallpaper((value) => value + 1)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const clearWallpaper = () => {
+    if (!conversation?.id) return
+    window.localStorage.removeItem(`inbox-wallpaper:${conversation.id}`)
+    refreshWallpaper((value) => value + 1)
+  }
+
   if (!conversation) {
     return <EmptyChatArea />
   }
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-neutral-50/20 dark:bg-neutral-950/20">
       <ChatHeader
         conversation={conversation}
         showInfo={showInfo}
@@ -85,8 +112,47 @@ export function ChatArea({
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
-          <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-neutral-50/72 dark:bg-neutral-950/72"
+          style={
+            wallpaper
+              ? {
+                  backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 18%, transparent), color-mix(in oklab, var(--background) 18%, transparent)), url(${wallpaper})`,
+                  backgroundPosition: 'center',
+                  backgroundSize: 'cover',
+                }
+              : undefined
+          }
+        >
+          <div className="pointer-events-none absolute inset-0 bg-neutral-50/18 dark:bg-neutral-950/18 backdrop-blur-[1px]" />
+          <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
+            <input
+              ref={wallpaperInputRef}
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(event) => handleWallpaperChange(event.target.files)}
+            />
+            {wallpaper ? (
+              <button
+                type="button"
+                onClick={clearWallpaper}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 text-neutral-500 dark:text-neutral-400 shadow-sm backdrop-blur-xl transition-colors hover:text-neutral-950 dark:hover:text-neutral-50"
+                title="Chat fonini olib tashlash"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => wallpaperInputRef.current?.click()}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 text-neutral-500 dark:text-neutral-400 shadow-sm backdrop-blur-xl transition-colors hover:text-neutral-950 dark:hover:text-neutral-50"
+              title="Chat fonini o'zgartirish"
+            >
+              <ImageIcon className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="relative z-0 min-h-0 flex-1 overflow-y-auto px-2 pt-10">
             <MessageList
               messages={messages}
               loading={messagesLoading}
@@ -129,14 +195,14 @@ export function ChatArea({
 
 function EmptyChatArea() {
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.06),transparent_30%)]">
+    <div className="relative flex flex-1 flex-col items-center justify-center bg-neutral-50/24 dark:bg-neutral-950/24">
       <div className="pointer-events-none absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }} />
       <div className="relative z-10 max-w-md px-8 text-center">
-        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-2xl border border-border/60 bg-card shadow-xl animate-in zoom-in-50 duration-500">
-          <MessageCircle size={48} className="text-primary/20" />
+        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-2xl border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-xl backdrop-blur-xl animate-in zoom-in-50 duration-500">
+          <MessageCircle size={48} className="text-orange-500/20" />
         </div>
-        <h2 className="mb-3 text-3xl font-semibold tracking-tight text-foreground">Sizning xabarlaringiz</h2>
-        <p className="text-sm font-medium leading-relaxed text-muted-foreground">
+        <h2 className="mb-3 text-3xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">Sizning xabarlaringiz</h2>
+        <p className="text-sm font-medium leading-relaxed text-neutral-500 dark:text-neutral-400">
           Mijozlar bilan muloqotni boshlash uchun chap tarafdan chatni tanlang.
         </p>
       </div>

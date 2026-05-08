@@ -37,8 +37,8 @@ export function AutomationCatalogPanel({
   })
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,340px)_1fr] overflow-hidden border-t border-border bg-muted/20">
-      <ScrollArea className="h-full min-h-0 border-r border-border bg-background/90">
+    <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,340px)_1fr] overflow-hidden border-t border-border bg-neutral-200/20 dark:bg-neutral-800/20">
+      <ScrollArea className="h-full min-h-0 border-r border-border bg-neutral-50/90 dark:bg-neutral-950/90">
         <div className="space-y-2 p-3">
           {groups.map((group) => (
             <Button
@@ -47,13 +47,13 @@ export function AutomationCatalogPanel({
               variant="ghost"
               className={cn(
                 "h-auto w-full items-start justify-start whitespace-normal rounded-xl px-3 py-3 text-left",
-                activeGroup === group.key && "bg-primary/10 text-primary hover:bg-primary/15"
+                activeGroup === group.key && "bg-orange-500/10 text-orange-500 hover:bg-orange-500/15"
               )}
               onClick={() => onGroupChange(group.key)}
             >
               <span className="block min-w-0 overflow-hidden">
                 <span className="block whitespace-normal text-sm font-semibold leading-5">{group.title}</span>
-                <span className="line-clamp-2 block text-xs text-muted-foreground">{group.description}</span>
+                <span className="line-clamp-2 block text-xs text-neutral-500 dark:text-neutral-400">{group.description}</span>
               </span>
             </Button>
           ))}
@@ -61,9 +61,9 @@ export function AutomationCatalogPanel({
       </ScrollArea>
 
       <div className="flex min-h-0 flex-col">
-        <div className="border-b border-border bg-background/80 p-3">
+        <div className="border-b border-border bg-neutral-50/80 dark:bg-neutral-950/80 p-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
             <Input
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
@@ -78,25 +78,25 @@ export function AutomationCatalogPanel({
               <button
                 key={item.id}
                 type="button"
-                className="rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary/40 hover:bg-primary/5"
+                className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-left shadow-sm transition hover:border-orange-500/40 hover:bg-orange-500/5"
                 onClick={() => onSelectItem(item)}
               >
                 <div className="mb-2 flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <span className="flex size-9 items-center justify-center rounded-full bg-orange-500/10 text-orange-500">
                       <Zap className="size-4" />
                     </span>
-                    <span className="font-semibold text-foreground">{item.title}</span>
+                    <span className="font-semibold text-neutral-950 dark:text-neutral-50">{item.title}</span>
                   </div>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="rounded-full bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                     {item.kind === "trigger" ? "Trigger" : "Robot"}
                   </span>
                 </div>
-                <p className="text-sm leading-5 text-muted-foreground">{item.description}</p>
+                <p className="text-sm leading-5 text-neutral-500 dark:text-neutral-400">{item.description}</p>
               </button>
             ))}
             {filteredItems.length === 0 ? (
-              <div className="col-span-full rounded-xl border border-dashed border-border bg-background p-8 text-center text-sm text-muted-foreground">
+              <div className="col-span-full rounded-xl border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
                 Bu guruhda qidiruvga mos robot topilmadi.
               </div>
             ) : null}

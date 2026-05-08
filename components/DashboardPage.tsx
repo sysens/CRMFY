@@ -25,6 +25,7 @@ import { CSS } from '@dnd-kit/utilities';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { DashboardBackgroundGalleryModal } from './dashboard/DashboardBackgroundGalleryModal';
 import { DashboardPersonalization } from './DashboardPersonalization';
 import { DashboardFilters } from './dashboard/DashboardFilters';
 import { useDashboardData } from './dashboard/hooks/useDashboardData';
@@ -65,7 +66,7 @@ function SortableWidget({ id, className, children }: SortableWidgetProps) {
         className="absolute top-2 right-2 p-1 bg-secondary/50 rounded opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing z-20 transition-opacity"
         title="O'rnini almashtirish"
       >
-        <RefreshCw size={12} className="text-muted-foreground" />
+        <RefreshCw size={12} className="text-neutral-500 dark:text-neutral-400" />
       </div>
       {children}
     </div>
@@ -360,25 +361,19 @@ export default function DashboardPage() {
             allPipelines={[]}
             allBranches={[]}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refresh}
-            disabled={Boolean(validationError)}
-            className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Yangilash
-          </Button>
+          <div className="flex items-center gap-2">
+            <DashboardBackgroundGalleryModal />
+            <DashboardPersonalization config={config} onSave={saveConfig} />
+          </div>
         </div>
 
-        <Card className="border-border/70 bg-card shadow-sm">
+        <Card className="border-border/70 bg-neutral-50 dark:bg-neutral-900 shadow-sm">
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <div className="space-y-1">
-              <h2 className="text-base font-semibold text-foreground">
+              <h2 className="text-base font-semibold text-neutral-950 dark:text-neutral-50">
                 {validationError ? "Erkin davr to‘liq tanlanmagan" : "Dashboard ma'lumotlarini yuklab bo'lmadi"}
               </h2>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">
                 {validationError ?? "Statistikani olishda xatolik yuz berdi. Qayta urinib ko'ring."}
               </p>
             </div>
@@ -420,17 +415,8 @@ export default function DashboardPage() {
           />
 
         <div className="flex items-center gap-2">
+          <DashboardBackgroundGalleryModal />
           <DashboardPersonalization config={config} onSave={saveConfig} />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refresh}
-            disabled={isLoading}
-            className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
-          >
-            <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
-            Yangilash
-          </Button>
         </div>
       </div>
 

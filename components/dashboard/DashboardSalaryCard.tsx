@@ -34,8 +34,8 @@ function VisaLogo() {
 
 export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProps) {
   return (
-    <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-card/70 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65 xl:w-[420px] xl:shrink-0">
-      <p className="mb-3 text-sm font-semibold text-foreground">Oylik maosh</p>
+    <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65 xl:w-[420px] xl:shrink-0">
+      <p className="mb-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
       <div className="flex min-h-0 flex-1 items-center justify-start">
         <TiltCard
           className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
@@ -53,14 +53,14 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
 
           <div className="flex items-center gap-4">
             <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-gradient-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
-            <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-[#f3e7b0]">
+            <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
               5.000.000 so&apos;m
             </p>
           </div>
 
           <div className="flex items-end justify-between gap-4">
             <div className="min-w-0">
-              <p className="truncate text-xs font-semibold uppercase text-muted-foreground">
+              <p className="truncate text-xs font-semibold uppercase text-neutral-500 dark:text-neutral-400">
                 {userDisplayName}
               </p>
               <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
@@ -68,7 +68,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
               </p>
             </div>
             <div className="text-right">
-              <p className="text-xs font-semibold text-muted-foreground">Muddat</p>
+              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Muddat</p>
               <p className="font-mono text-sm font-semibold tabular-nums">01/24</p>
             </div>
           </div>

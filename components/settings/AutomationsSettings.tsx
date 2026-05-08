@@ -515,7 +515,7 @@ const AutomationsSettings = () => {
                   value={String(action.config.taskType || 'call')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, taskType: v } }))}
                 >
-                  <SelectTrigger className="bg-background border-border">
+                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>
                   <SelectContent>
@@ -607,7 +607,7 @@ const AutomationsSettings = () => {
                       }))
                     }
                   >
-                    <SelectTrigger className="bg-background border-border">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Pipeline bo'limi" />
                     </SelectTrigger>
                     <SelectContent>
@@ -650,7 +650,7 @@ const AutomationsSettings = () => {
                   value={String(action.config.field || 'ownerId')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, field: v, value: '' } }))}
                 >
-                  <SelectTrigger className="bg-background border-border">
+                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>
                   <SelectContent>
@@ -669,7 +669,7 @@ const AutomationsSettings = () => {
                     value={String(action.config.value || '')}
                     onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v } }))}
                   >
-                    <SelectTrigger className="bg-background border-border">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Bosqichni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -902,8 +902,8 @@ const AutomationsSettings = () => {
         <div className="rounded-md border border-border">
           <div className="flex items-center justify-between px-4 py-3">
             <div className="space-y-1">
-              <h3 className="text-sm font-medium text-foreground">Qoida yaratish</h3>
-              <p className="text-xs text-muted-foreground">Triggerni tanlang va bir yoki bir nechta amallarni biriktiring.</p>
+              <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Qoida yaratish</h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">Triggerni tanlang va bir yoki bir nechta amallarni biriktiring.</p>
             </div>
             <Button size="sm" onClick={handleCreateRule} disabled={creating}>
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -919,7 +919,7 @@ const AutomationsSettings = () => {
                     value={newRule.triggerType} 
                     onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerType: v as (typeof TRIGGER_TYPES)[number]['value'] }))}
                   >
-                    <SelectTrigger className="bg-background border-border">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -945,7 +945,7 @@ const AutomationsSettings = () => {
                         } 
                       }))}
                     >
-                      <SelectTrigger className="bg-background border-border">
+                      <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                         <SelectValue placeholder="Bosqichni tanlang" />
                       </SelectTrigger>
                       <SelectContent>
@@ -967,7 +967,7 @@ const AutomationsSettings = () => {
                         value={tv.leadCreatedPipelineId} 
                         onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, leadCreatedPipelineId: v } }))}
                       >
-                        <SelectTrigger className="bg-background border-border">
+                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                           <SelectValue placeholder="Istalgan voronka" />
                         </SelectTrigger>
                         <SelectContent>
@@ -986,7 +986,7 @@ const AutomationsSettings = () => {
                         value={tv.leadCreatedStageId} 
                         onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, leadCreatedStageId: v } }))}
                       >
-                        <SelectTrigger className="bg-background border-border">
+                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
                           <SelectValue placeholder="Istalgan bosqich" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1050,7 +1050,7 @@ const AutomationsSettings = () => {
     
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold text-foreground">Amallar</h4>
+                  <h4 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Amallar</h4>
                   <Button variant="outline" size="sm" onClick={addAction}>
                     <Plus className="h-4 w-4" />
                     <span className="ml-2">Amal qo'shish</span>
@@ -1061,14 +1061,14 @@ const AutomationsSettings = () => {
                     <div key={index} className="rounded-md border border-border p-4">
                       <div className="flex items-center justify-between">
                         <div className="space-y-1">
-                          <Label className="text-xs uppercase text-muted-foreground">{index + 1}-Amal</Label>
+                          <Label className="text-xs uppercase text-neutral-500 dark:text-neutral-400">{index + 1}-Amal</Label>
                           <Select
                             value={action.type}
                             onValueChange={(v) =>
                               updateAction(index, () => ({ type: v as ActionDraft['type'], config: {} }))
                             }
                           >
-                            <SelectTrigger className="bg-background border-border w-[200px]">
+                            <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-[200px]">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -1088,7 +1088,7 @@ const AutomationsSettings = () => {
                     </div>
                   ))}
                   {newRule.actions.length === 0 && (
-                    <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                    <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
                       Hozircha amallar yo'q. Kamida bittasini qo'shing.
                     </div>
                   )}
@@ -1099,11 +1099,11 @@ const AutomationsSettings = () => {
     
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">Mavjud qoidalar</h3>
-              {loading && <span className="text-xs text-muted-foreground">Yuklanmoqda…</span>}
+              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Mavjud qoidalar</h3>
+              {loading && <span className="text-xs text-neutral-500 dark:text-neutral-400">Yuklanmoqda…</span>}
             </div>
             {rules.length === 0 && !loading ? (
-              <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">Hozircha avtomatizatsiya qoidalari yo'q.</div>
+              <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">Hozircha avtomatizatsiya qoidalari yo'q.</div>
             ) : (
               <Table>
                 <TableHeader>
@@ -1117,18 +1117,18 @@ const AutomationsSettings = () => {
                 <TableBody>
                     {rules.map((rule) => (
                       <TableRow key={rule.id}>
-                        <TableCell className="max-w-xs text-sm text-foreground">{describeTrigger(rule)}</TableCell>
-                        <TableCell className="space-y-1 text-sm text-muted-foreground">
+                        <TableCell className="max-w-xs text-sm text-neutral-950 dark:text-neutral-50">{describeTrigger(rule)}</TableCell>
+                        <TableCell className="space-y-1 text-sm text-neutral-500 dark:text-neutral-400">
                           {rule.actions.map((action) => (
                             <div key={action.id} className="flex items-center gap-2">
-                              <span className="rounded bg-muted px-2 py-0.5 text-xs uppercase text-muted-foreground">{action.type}</span>
+                              <span className="rounded bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-xs uppercase text-neutral-500 dark:text-neutral-400">{action.type}</span>
                               <span>{describeAction(action)}</span>
                             </div>
                           ))}
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2 text-sm text-foreground">
-                            {rule.enabled ? <ToggleRight className="h-4 w-4 text-green-600" /> : <ToggleLeft className="h-4 w-4 text-muted-foreground" />}
+                          <div className="flex items-center gap-2 text-sm text-neutral-950 dark:text-neutral-50">
+                            {rule.enabled ? <ToggleRight className="h-4 w-4 text-green-600" /> : <ToggleLeft className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
                             <span>{rule.enabled ? 'Yoqilgan' : 'O\'chirilgan'}</span>
                           </div>
                         </TableCell>

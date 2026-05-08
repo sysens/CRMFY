@@ -2,19 +2,28 @@
 
 import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
-import { Building2, CalendarDays, FileText, GraduationCap, GripVertical, Phone, User2 } from 'lucide-react'
 
-import { Card, CardContent } from '@/components/ui/card'
+import { WorkflowKanbanCard } from '@/components/kanban/WorkflowKanbanCard'
+import { buildPreferenceBadges, toWorkflowCustomer } from '@/components/kanban/workflow-kanban-utils'
 import { cn } from '@/lib/utils'
 import type { ApplicationBoardItem } from './application-board-types'
 
 interface ApplicationBoardCardProps {
   application: ApplicationBoardItem
+  onOpen: (application: ApplicationBoardItem) => void
   saving: boolean
+}
+
+function formatApplicationDate(application: ApplicationBoardItem): string {
+  const value = application.submittedAt ?? application.createdAt
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Ariza'
+  return date.toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short' })
 }
 
 export function ApplicationBoardCard({
   application,
+  onOpen,
   saving,
 }: ApplicationBoardCardProps) {
   const { attributes, isDragging, listeners, setNodeRef, transform } = useDraggable({
@@ -28,55 +37,44 @@ export function ApplicationBoardCard({
     : undefined
 
   return (
-    <Card
+    <div
       ref={setNodeRef}
       style={dragStyle}
       className={cn(
-        'touch-none border-border/70 bg-card/95 shadow-none transition-shadow',
-        saving ? 'cursor-wait opacity-70' : 'cursor-grab active:cursor-grabbing',
+        'touch-none cursor-grab active:cursor-grabbing',
+        saving && 'cursor-wait opacity-70',
         isDragging && 'z-20 opacity-70 shadow-lg ring-2 ring-primary/40'
       )}
+      onClick={() => {
+        if (!saving) {
+          onOpen(application)
+        }
+      }}
       {...listeners}
       {...attributes}
     >
-      <CardContent className="space-y-3 p-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
-              <User2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{application.contact.name || "Nomsiz mijoz"}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Building2 className="h-3.5 w-3.5" />
-            <span className="truncate">{application.university.name}</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <GraduationCap className="h-3.5 w-3.5" />
-            <span className="truncate">{application.program.name}</span>
-          </div>
-        </div>
-
-        <div className="space-y-1 text-xs text-muted-foreground">
-          {application.contact.phone ? (
-            <div className="flex items-center gap-2">
-              <Phone className="h-3.5 w-3.5" />
-              <span>{application.contact.phone}</span>
-            </div>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <CalendarDays className="h-3.5 w-3.5" />
-            <span>{new Date(application.createdAt).toLocaleDateString('uz-UZ')}</span>
-          </div>
-          {application.notes ? (
-            <div className="flex items-start gap-2">
-              <FileText className="mt-0.5 h-3.5 w-3.5" />
-              <span className="line-clamp-2">{application.notes}</span>
-            </div>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+      <WorkflowKanbanCard
+        badges={buildPreferenceBadges({
+          faculty: null,
+          program: application.program,
+          serviceType: { key: 'university', name: 'Universitet' },
+          university: application.university,
+        })}
+        customer={toWorkflowCustomer(application.contact, 'Nomsiz mijoz')}
+        metrics={{
+          documents: 1,
+          mentions: application.paymentCount,
+          tasksLabel: application.acceptedAt ? '1/1' : '0/1',
+        }}
+        owner={{
+          avatarUrl: null,
+          initials: 'HB',
+          name: "Hujjatlar bo'limi",
+          role: "Mas'ul bo'lim",
+        }}
+        title={application.contact.name || application.program.name || 'Nomsiz ariza'}
+        valueLabel={formatApplicationDate(application)}
+      />
+    </div>
   )
 }

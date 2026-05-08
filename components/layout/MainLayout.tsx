@@ -36,7 +36,7 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
 
     return (
       <SidebarProvider defaultOpen={false}>
-        <div className="flex min-h-screen bg-background text-foreground font-sans">
+        <div className="flex min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 font-sans">
           <Sidebar
             currentView={currentView}
             onNavigate={onNavigate}

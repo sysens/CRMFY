@@ -61,7 +61,7 @@ export function ProgramGroupCard({
         <div className="flex items-start justify-between gap-3 ">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-            <p className="truncate text-sm font-semibold text-foreground">{program.name}</p>
+            <p className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">{program.name}</p>
             {program.degrees.map((degree) => (
               <Badge key={`${program.name}-${degree}`} variant="secondary">
                 {degree}
@@ -102,12 +102,12 @@ export function ProgramGroupCard({
               key={`${program.name}-${item.label}`}
               className="min-w-0"
             >
-              <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+              <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">{item.label}</p>
               <p
                 className={
                   item.truncate
-                    ? 'mt-1 truncate text-sm text-foreground'
-                    : 'mt-1 whitespace-normal wrap-break-word text-sm text-foreground'
+                    ? 'mt-1 truncate text-sm text-neutral-950 dark:text-neutral-50'
+                    : 'mt-1 whitespace-normal wrap-break-word text-sm text-neutral-950 dark:text-neutral-50'
                 }
               >
                 {item.value}
@@ -116,7 +116,7 @@ export function ProgramGroupCard({
           ))}
         </div>
         {program.description ? (
-          <p className="text-xs text-muted-foreground">{program.description}</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{program.description}</p>
         ) : null}
       </div>
     </div>

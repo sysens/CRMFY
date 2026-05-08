@@ -1,61 +1,81 @@
 'use client'
 
 import { useDroppable } from '@dnd-kit/core'
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
-import type { ApplicationBoardColumn as ApplicationBoardColumnType } from './application-board-types'
+import type { HTMLAttributes } from 'react'
+import { Pencil } from 'lucide-react'
+
+import { resolveKanbanTone, WorkflowKanbanColumnShell } from '@/components/kanban/WorkflowKanbanColumnShell'
+import type {
+  ApplicationBoardColumn as ApplicationBoardColumnType,
+  ApplicationBoardItem,
+} from './application-board-types'
 import { ApplicationBoardCard } from './ApplicationBoardCard'
 
 interface ApplicationBoardColumnProps {
   column: ApplicationBoardColumnType
+  collapsed: boolean
+  dragHandleProps?: HTMLAttributes<HTMLDivElement>
+  onApplicationClick: (application: ApplicationBoardItem) => void
+  onEditColumn: (column: ApplicationBoardColumnType) => void
+  onToggleCollapsed: (status: ApplicationBoardColumnType['status']) => void
   savingApplicationId: string | null
+}
+
+function resolveStageDescription(stageType: string): string {
+  if (stageType === 'won') return 'Yakuniy bosqich'
+  if (stageType === 'lost') return 'Yopilgan bosqich'
+  return 'Faol bosqich'
 }
 
 export function ApplicationBoardColumn({
   column,
+  collapsed,
+  dragHandleProps,
+  onApplicationClick,
+  onEditColumn,
+  onToggleCollapsed,
   savingApplicationId,
 }: ApplicationBoardColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: column.status })
 
   return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        'flex h-full w-[340px] min-w-[340px] flex-col overflow-hidden rounded-xl border border-border/70 bg-card/80 transition-colors',
-        isOver && 'border-primary/60 bg-primary/5'
-      )}
-    >
-      <div className="border-b border-border/70 px-4 py-3" style={{ backgroundColor: `${column.color}18` }}>
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-foreground">{column.title}</div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              {column.stageType === 'won'
-                ? 'Yakuniy bosqich'
-                : column.stageType === 'lost'
-                  ? 'Yopilgan bosqich'
-                  : 'Faol bosqich'}
-            </div>
-          </div>
-          <Badge variant="secondary">{column.applications.length}</Badge>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
-        {column.applications.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border/70 bg-background/60 px-4 py-10 text-center text-sm text-muted-foreground">
-            Bu bosqichda ariza yo&apos;q.
-          </div>
-        ) : (
-          column.applications.map((application) => (
+    <div ref={setNodeRef}>
+      <WorkflowKanbanColumnShell
+        accentColor={column.color}
+        className="h-full min-h-[calc(100vh-16rem)]"
+        collapsed={collapsed}
+        count={column.applications.length}
+        dragHandleProps={dragHandleProps}
+        emptyLabel="Bu bosqichda ariza yo'q."
+        isOver={isOver}
+        onCollapse={() => onToggleCollapsed(column.status)}
+        onTitleClick={() => onEditColumn(column)}
+        title={column.title}
+        tone={resolveKanbanTone(column.stageType || column.color)}
+        menuItems={[
+          {
+            icon: <Pencil className="h-4 w-4" />,
+            label: 'Tahrirlash',
+            onSelect: () => onEditColumn(column),
+          },
+          {
+            disabled: true,
+            label: resolveStageDescription(column.stageType),
+            onSelect: () => {},
+          },
+        ]}
+      >
+        <div className="space-y-3">
+          {column.applications.map((application) => (
             <ApplicationBoardCard
               key={application.id}
               application={application}
+              onOpen={onApplicationClick}
               saving={savingApplicationId === application.id}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      </WorkflowKanbanColumnShell>
     </div>
   )
 }

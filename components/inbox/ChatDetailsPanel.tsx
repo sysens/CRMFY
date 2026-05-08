@@ -41,11 +41,11 @@ export function ChatDetailsPanel({
   const displayName = getConversationDisplayName(conversation);
 
   return (
-    <aside className="flex h-full w-[360px] shrink-0 animate-in slide-in-from-right duration-500 flex-col border-l border-border/70 bg-background/95 backdrop-blur">
+    <aside className="flex h-full w-[360px] shrink-0 animate-in slide-in-from-right duration-500 flex-col border-l border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 backdrop-blur-xl">
       <div className="flex h-[72px] items-center justify-between border-b border-border/60 px-6">
         <div className="space-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Chat context</p>
-          <span className="text-base font-semibold tracking-tight text-foreground">Ma&apos;lumotlar</span>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Chat context</p>
+          <span className="text-base font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">Ma&apos;lumotlar</span>
         </div>
         <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full" onClick={onClose}>
           <X size={20} />
@@ -53,7 +53,7 @@ export function ChatDetailsPanel({
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div className="space-y-6 p-6">
-          <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+          <Card className="gap-0 rounded-2xl border-border/70 bg-neutral-50/45 dark:bg-neutral-950/45 shadow-sm backdrop-blur">
             <CardContent className="space-y-4 pt-6">
               <div className="flex flex-col items-center space-y-4 text-center">
                 <div className="relative">
@@ -64,8 +64,8 @@ export function ChatDetailsPanel({
                   <div className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full border-4 border-background bg-emerald-500 shadow-sm" />
                 </div>
                 <div className="space-y-2">
-                  <h3 className="text-xl font-semibold tracking-tight text-foreground">{displayName}</h3>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  <h3 className="text-xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">{displayName}</h3>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-500 dark:text-neutral-400">
                     Chat ID: {conversation.externalChatId}
                   </p>
                 </div>
@@ -83,7 +83,7 @@ export function ChatDetailsPanel({
             </CardContent>
           </Card>
 
-          <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+          <Card className="gap-0 rounded-2xl border-border/70 bg-neutral-50/45 dark:bg-neutral-950/45 shadow-sm backdrop-blur">
             <CardHeader className="border-b border-border/60">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -99,12 +99,12 @@ export function ChatDetailsPanel({
             </CardHeader>
             <CardContent className="pt-6">
               {conversation.deal ? (
-                <div className="group rounded-2xl border border-primary/15 bg-primary/5 p-5 transition-colors hover:border-primary/30">
+                <div className="group rounded-2xl border border-orange-500/15 bg-orange-500/5 p-5 transition-colors hover:border-orange-500/30">
                   <div className="flex flex-col gap-2">
-                    <div className="text-[15px] font-semibold tracking-tight transition-colors group-hover:text-primary">
+                    <div className="text-[15px] font-semibold tracking-tight transition-colors group-hover:text-orange-500">
                       {conversation.deal.title}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                       Kod: {conversation.deal.id.split('-')[0]}
                     </div>
                     <div className="mt-2 flex items-center gap-2">
@@ -118,15 +118,15 @@ export function ChatDetailsPanel({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center space-y-2 rounded-2xl border border-dashed border-border bg-muted/20 p-6 text-center text-muted-foreground">
-                  <Hash size={24} className="text-muted-foreground/40" />
+                <div className="flex flex-col items-center justify-center space-y-2 rounded-2xl border border-dashed border-border bg-neutral-200/20 dark:bg-neutral-800/20 p-6 text-center text-neutral-500 dark:text-neutral-400">
+                  <Hash size={24} className="text-neutral-500/40 dark:text-neutral-400/40" />
                   <p className="text-xs font-medium">Bitim biriktirilmagan.</p>
                 </div>
               )}
             </CardContent>
           </Card>
 
-          <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
+          <Card className="gap-0 rounded-2xl border-border/70 bg-neutral-50/45 dark:bg-neutral-950/45 shadow-sm backdrop-blur">
             <CardHeader className="border-b border-border/60">
               <CardTitle className="text-base">Tezkor amallar</CardTitle>
               <CardDescription>Arxiv, o&apos;chirish va bloklash shu yerdan boshqariladi.</CardDescription>
@@ -138,7 +138,7 @@ export function ChatDetailsPanel({
               </Button>
               <Separator />
               <Button variant="ghost" className="h-11 w-full justify-start rounded-xl px-4 text-sm font-medium" onClick={onArchive}>
-                <Archive size={16} className="mr-3 text-muted-foreground" />
+                <Archive size={16} className="mr-3 text-neutral-500 dark:text-neutral-400" />
                 {conversation.archivedAt ? 'Chatni arxivdan chiqarish' : 'Chatni arxivlash'}
               </Button>
               <Button variant="ghost" className="h-11 w-full justify-start rounded-xl px-4 text-sm font-medium text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={onBlock}>

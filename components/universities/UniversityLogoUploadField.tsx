@@ -64,10 +64,10 @@ export function UniversityLogoUploadField({
         onChange={(event) => void handleFileChange(event)}
       />
 
-      <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex items-center gap-3">
           {value ? (
-            <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border/70 bg-background">
+            <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-md border border-border/70 bg-neutral-50 dark:bg-neutral-950">
               <Image
                 src={value}
                 alt="Universitet logosi"
@@ -79,7 +79,7 @@ export function UniversityLogoUploadField({
               />
             </div>
           ) : (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border/70 bg-background text-muted-foreground">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border/70 bg-neutral-50 dark:bg-neutral-950 text-neutral-500 dark:text-neutral-400">
               <ImageIcon className="h-5 w-5" />
             </div>
           )}
@@ -107,7 +107,7 @@ export function UniversityLogoUploadField({
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-muted-foreground"
+              className="h-8 w-8 text-neutral-500 dark:text-neutral-400"
               disabled={disabled || uploading}
               onClick={() => onChange('')}
             >

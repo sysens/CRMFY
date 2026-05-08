@@ -122,7 +122,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
       <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-xl border-border/80 p-0 shadow-xl">
         <DialogHeader className="border-b border-border/70 px-6 py-5">
           <div className="flex items-center justify-between gap-3">
-            <DialogTitle id="create-deal-title" className="text-lg font-bold text-foreground">
+            <DialogTitle id="create-deal-title" className="text-lg font-bold text-neutral-950 dark:text-neutral-50">
               {TITLE_NEW_DEAL}
             </DialogTitle>
             <Button variant="ghost" size="icon" onClick={onClose} aria-label={ARIA_CLOSE}>
@@ -135,7 +135,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
           <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_DEAL_NAME}</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_DEAL_NAME}</label>
               <Input
                 required
                 placeholder={PLACEHOLDER_DEAL_NAME}
@@ -144,7 +144,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_CONTACT_NAME}</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CONTACT_NAME}</label>
               <Input
                 placeholder={PLACEHOLDER_CONTACT_NAME}
                 value={form.contactName}
@@ -155,7 +155,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select value={form.serviceTypeId || undefined} onValueChange={form.setServiceTypeId}>
                 <SelectTrigger className="h-10">
                   <SelectValue placeholder="Yo'nalishni tanlang" />
@@ -170,7 +170,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_VALUE} / {LABEL_CURRENCY.toLowerCase()}</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_VALUE} / {LABEL_CURRENCY.toLowerCase()}</label>
               <div className="flex">
                 <Input
                   type="number"
@@ -196,10 +196,10 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
           {form.isUniversityServiceType ? (
             <div className="space-y-3 rounded-md border border-border p-3">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Universitet tanlovi</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet tanlovi</label>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2 col-span-2">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Universitet</label>
+                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                   <Select value={form.universityId || undefined} onValueChange={form.setUniversityId}>
                     <SelectTrigger className="h-10">
                       <SelectValue placeholder="Universitetni tanlang" />
@@ -214,7 +214,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Fakultet</label>
+                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
                   <Select
                     value={form.facultyId || undefined}
                     onValueChange={(value) => {
@@ -236,7 +236,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Daraja</label>
+                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
                   <Select
                     value={form.programDegree || undefined}
                     onValueChange={form.setProgramDegree}
@@ -255,7 +255,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
                   </Select>
                 </div>
                 <div className="space-y-2 col-span-2">
-                  <label className="text-xs font-bold text-muted-foreground uppercase">Dastur</label>
+                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
                   <Select
                     value={form.programId || undefined}
                     onValueChange={form.setProgramId}
@@ -278,7 +278,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
           ) : null}
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_STAGE}</label>
+            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_STAGE}</label>
             <Select value={form.stageId} onValueChange={form.setStageId}>
               <SelectTrigger className="h-10">
                 <SelectValue />
@@ -294,7 +294,7 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Mas'ul xodim</label>
+            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
             <MemberPicker
               value={form.ownerId ? { id: form.ownerId, name: null } : null}
               onChange={(member) => form.setOwnerId(member?.id || '')}
@@ -305,11 +305,11 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
 
           {form.customFields.length > 0 && (
             <div className="space-y-3 pt-2 border-t border-border">
-              <label className="text-xs font-bold text-muted-foreground uppercase">{LABEL_CUSTOM_FIELDS}</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CUSTOM_FIELDS}</label>
               <div className="grid grid-cols-2 gap-3">
                 {form.customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-muted-foreground">{field.label}</label>
+                    <label className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
                     <CustomFieldInput
                       field={field}
                       value={form.customFieldValues[field.id] as EditableCustomFieldValue}

@@ -108,7 +108,7 @@ export const SleekFlowSettings = () => {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
         <CardTitle className="flex items-center gap-2">
-          <Globe className="h-5 w-5 text-primary" />
+          <Globe className="h-5 w-5 text-orange-500" />
           SleekFlow (TikTok DM)
         </CardTitle>
         <CardDescription>
@@ -116,7 +116,7 @@ export const SleekFlowSettings = () => {
         </CardDescription>
       </div>
       <div className="flex items-center gap-2">
-        {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+        {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
         <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
           <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
         </Button>
@@ -126,7 +126,7 @@ export const SleekFlowSettings = () => {
       {error && <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20">{error}</p>}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
         </div>
       ) : accounts.length > 0 ? (
@@ -135,12 +135,12 @@ export const SleekFlowSettings = () => {
             <div key={acc.id} className="flex flex-col gap-3 p-4 rounded-md border border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <Globe className="h-5 w-5 text-primary" />
+                  <div className="h-10 w-10 rounded-full bg-orange-500/10 flex items-center justify-center">
+                    <Globe className="h-5 w-5 text-orange-500" />
                   </div>
                   <div>
-                    <p className="font-medium text-foreground">{acc.name}</p>
-                    <p className="text-xs text-primary flex items-center gap-1">
+                    <p className="font-medium text-neutral-950 dark:text-neutral-50">{acc.name}</p>
+                    <p className="text-xs text-orange-500 flex items-center gap-1">
                       <CheckCircle className="h-3 w-3" /> Faol
                     </p>
                   </div>
@@ -156,12 +156,12 @@ export const SleekFlowSettings = () => {
                 </Button>
               </div>
               
-              <div className="bg-muted p-3 rounded text-xs space-y-2">
-                <p className="font-semibold text-foreground">Webhook URL:</p>
-                <code className="block p-2 bg-background border border-border rounded break-all select-all">
+              <div className="bg-neutral-200 dark:bg-neutral-800 p-3 rounded text-xs space-y-2">
+                <p className="font-semibold text-neutral-950 dark:text-neutral-50">Webhook URL:</p>
+                <code className="block p-2 bg-neutral-50 dark:bg-neutral-950 border border-border rounded break-all select-all">
                   {typeof window !== 'undefined' ? `${window.location.origin}/api/public/sleekflow/webhook?workspaceId=YOUR_WORKSPACE_ID` : ''}
                 </code>
-                <p className="text-muted-foreground">
+                <p className="text-neutral-500 dark:text-neutral-400">
                   SleekFlow panelida ushbu URL-ni webhook sifatida sozlang.
                 </p>
               </div>
@@ -182,7 +182,7 @@ export const SleekFlowSettings = () => {
           <div className="space-y-2">
             <Label htmlFor="apiKey">SleekFlow Platform API Key</Label>
             <div className="relative">
-              <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
               <Input 
                 id="apiKey"
                 type="password"
@@ -193,12 +193,12 @@ export const SleekFlowSettings = () => {
                 required
               />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               SleekFlow panelidan (Integrations {' > '} Platform API) olishingiz mumkin.
             </p>
           </div>
 
-          <Button type="submit" disabled={connecting} className="w-full bg-primary hover:bg-primary/90 text-primary-foreground">
+          <Button type="submit" disabled={connecting} className="w-full bg-orange-500 hover:bg-orange-500/90 text-white">
             {connecting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

@@ -58,7 +58,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
   }
 
   return (
-    <Card className="border-border/70 bg-card/95">
+    <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
       <CardHeader>
         <CardTitle>Yangi kompaniya qo&apos;shish</CardTitle>
         <CardDescription>
@@ -102,7 +102,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
             />
           </div>
           <div className="flex items-end">
-            <div className="flex h-10 w-full items-center gap-3 rounded-xl border border-border/70 bg-muted/20 px-3">
+            <div className="flex h-10 w-full items-center gap-3 rounded-xl border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-3">
               <Checkbox
                 id="admin-company-has-branches"
                 checked={hasBranches}

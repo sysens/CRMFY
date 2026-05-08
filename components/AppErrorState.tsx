@@ -31,15 +31,15 @@ export function AppErrorState({
             <AlertCircle className="h-6 w-6 text-destructive" />
           </div>
           <CardTitle className="text-xl">{presentation.title}</CardTitle>
-          <p className="max-w-lg text-sm text-muted-foreground">{presentation.message}</p>
+          <p className="max-w-lg text-sm text-neutral-500 dark:text-neutral-400">{presentation.message}</p>
         </CardHeader>
         <CardContent className="space-y-4">
           {showDebugDetails ? (
-            <details className="rounded-md border border-border bg-muted/30 px-3 py-2 text-left">
-              <summary className="cursor-pointer text-sm font-medium text-foreground">
+            <details className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-left">
+              <summary className="cursor-pointer text-sm font-medium text-neutral-950 dark:text-neutral-50">
                 Texnik tafsilotlar
               </summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+              <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-neutral-500 dark:text-neutral-400">
                 {presentation.debugMessage}
               </pre>
             </details>

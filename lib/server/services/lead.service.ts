@@ -209,10 +209,44 @@ export class LeadService {
       repository.findKanbanLeads(workspaceId, ownerId),
     ])
 
-    const mappedLeads = leads.map((lead: (typeof leads)[number]) => ({
-      ...mapLeadStatus(lead),
-      overdueTaskCount: lead.tasks.length,
-    }))
+    const now = Date.now()
+    const mappedLeads = leads.map((lead: (typeof leads)[number]) => {
+      const completedTaskCount = lead.tasks.filter((task) => task.isDone).length
+      const overdueTaskCount = lead.tasks.filter(
+        (task) => !task.isDone && task.dueAt.getTime() < now
+      ).length
+      const mentionCount = lead.internalMessages.reduce(
+        (sum, message) => sum + message.mentions.length,
+        0
+      )
+      const ownerMembership = lead.owner?.memberships[0] ?? null
+      const normalizedLead = mapLeadStatus(lead)
+      const {
+        tasks: _tasks,
+        internalMessages: _internalMessages,
+        _count: _counts,
+        owner: _owner,
+        ...leadPayload
+      } = normalizedLead
+
+      return {
+        ...leadPayload,
+        completedTaskCount,
+        totalTaskCount: lead.tasks.length,
+        overdueTaskCount,
+        crmDocumentsCount: lead._count.crmDocuments,
+        mentionCount,
+        owner: lead.owner
+          ? {
+              id: lead.owner.id,
+              name: lead.owner.name,
+              email: lead.owner.email,
+              avatarUrl: lead.owner.avatarUrl,
+              roleLabel: ownerMembership?.customRole?.name || (ownerMembership?.role === "admin" ? "Admin" : "Xodim"),
+            }
+          : null,
+      }
+    })
 
     return {
       statuses: leadStages.map((stage: (typeof leadStages)[number]) => ({

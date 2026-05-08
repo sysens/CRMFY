@@ -14,6 +14,7 @@ import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server
 const updateLeadStageSchema = z.object({
   name: z.string().trim().min(1).max(64),
   color: z.string().trim().min(1).max(20).optional(),
+  order: z.number().int().min(0).optional(),
 })
 
 type Params = { id: string }
@@ -40,6 +41,7 @@ export const PATCH = withAuth(
         stageId: params?.id ?? "",
         name: parsed.data.name,
         color: parsed.data.color,
+        order: parsed.data.order,
       })
       return jsonSuccess({ stage })
     } catch (error) {

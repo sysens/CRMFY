@@ -13,7 +13,7 @@ interface WorkspaceToggleProps {
 
 export function WorkspaceToggle({ user, onToggle }: WorkspaceToggleProps) {
   if (user.memberships.length === 0) {
-    return <span className="text-xs italic text-muted-foreground">Workspace yo&apos;q</span>
+    return <span className="text-xs italic text-neutral-500 dark:text-neutral-400">Workspace yo&apos;q</span>
   }
 
   return (
@@ -21,12 +21,12 @@ export function WorkspaceToggle({ user, onToggle }: WorkspaceToggleProps) {
       {user.memberships.map((membership) => (
         <div
           key={membership.workspace.id}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2"
         >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-muted-foreground" />
-              <span className="truncate text-sm font-medium text-foreground">
+              <Building2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+              <span className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">
                 {membership.workspace.name}
               </span>
             </div>

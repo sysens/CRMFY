@@ -1,17 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Copy, Loader2, Plus, RefreshCw, Save, Trash, Eye } from "lucide-react"
+import { Copy, Loader2, RefreshCw, Eye } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
+import { SaveToggle } from "@/components/ui/save-toggle"
+import { TimedUndoAction } from "@/components/ui/shimmer-button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Textarea } from "@/components/ui/textarea"
 
 import {
   Select,
@@ -103,10 +101,9 @@ function getDefaultBuilderState(pipelines: Pipeline[]): BuilderState {
 }
 
 const WebformsSettings = () => {
-  const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [webforms, setWebforms] = useState<WebformListItem[]>([])
-  const [details, setDetails] = useState<Record<string, WebformDetail & { embedSnippet?: string; iframeSnippet?: string }>>({})
+  const [details, setDetails] = useState<Record<string, WebformDetail & { webhookUrl?: string }>>({})
 
 
   const [loading, setLoading] = useState(true)
@@ -117,7 +114,6 @@ const WebformsSettings = () => {
 
   const [builder, setBuilder] = useState<BuilderState>(defaultBuilder())
   const [error, setError] = useState<string | null>(null)
-  const [envError, setEnvError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const stageOptions = useMemo(() => {
@@ -127,7 +123,7 @@ const WebformsSettings = () => {
 
   const loadPipelines = useCallback(async () => {
     try {
-      const res = await fetch("/api/pipelines")
+      const res = await fetch("/api/pipelines?purpose=deals")
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Failed to load pipelines")
       setPipelines(body.pipelines || [])
@@ -139,7 +135,6 @@ const WebformsSettings = () => {
   const loadWebforms = useCallback(async () => {
     setRefreshing(true)
     setError(null)
-    setEnvError(null)
     try {
       const res = await fetch("/api/webforms")
       const body = await res.json().catch(() => ({}))
@@ -154,7 +149,6 @@ const WebformsSettings = () => {
 
   const loadInitial = useCallback(async () => {
     setLoading(true)
-    setEnvError(null)
     try {
       await Promise.all([loadPipelines(), loadWebforms()])
     } finally {
@@ -181,20 +175,14 @@ const WebformsSettings = () => {
   const fetchDetail = async (id: string) => {
     setLoadingDetailId(id)
     setError(null)
-    setEnvError(null)
     try {
       const res = await fetch(`/api/webforms/${id}`)
       const body = await res.json().catch(() => ({}))
-      if (res.status === 500 && body.error) {
-        setEnvError(body.error)
-        return null
-      }
       if (!res.ok) throw new Error(body.error || "Failed to load webform")
       const detail = body.webform as WebformDetail
-      const embedSnippet = body.embedSnippet as string | undefined
-      const iframeSnippet = body.iframeSnippet as string | undefined
-      setDetails((prev) => ({ ...prev, [id]: { ...detail, embedSnippet, iframeSnippet } }))
-      return { detail, embedSnippet, iframeSnippet }
+      const webhookUrl = body.webhookUrl as string | undefined
+      setDetails((prev) => ({ ...prev, [id]: { ...detail, webhookUrl } }))
+      return { detail, webhookUrl }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load webform")
       return null
@@ -213,24 +201,6 @@ const WebformsSettings = () => {
       pipelineId,
       stageId: getDefaultStageIdForPipeline(pipelines, pipelineId),
     }))
-  }
-
-  const handleAddField = () => {
-    setBuilder((prev) => ({
-      ...prev,
-      fields: [...prev.fields, { key: `field_${prev.fields.length + 1}`, label: "Yangi maydon", type: "text", required: false }],
-    }))
-  }
-
-  const handleFieldChange = (idx: number, key: keyof WebformField, value: string | boolean) => {
-    setBuilder((prev) => ({
-      ...prev,
-      fields: prev.fields.map((f, i) => (i === idx ? { ...f, [key]: value } : f)),
-    }))
-  }
-
-  const handleRemoveField = (idx: number) => {
-    setBuilder((prev) => ({ ...prev, fields: prev.fields.filter((_, i) => i !== idx) }))
   }
 
   const handleEdit = async (id: string) => {
@@ -265,15 +235,6 @@ const WebformsSettings = () => {
       setError("Tanlangan bosqich endi mavjud emas. Qaytadan tanlang.")
       return
     }
-    if (!builder.fields.length) {
-      setError("Kamida bitta maydon qo'shing")
-      return
-    }
-    if (builder.fields.some((f) => !f.key.trim() || !f.label.trim())) {
-      setError("Maydon kaliti va nomi kiritilishi shart")
-      return
-    }
-
     setSaving(true)
     setError(null)
     try {
@@ -282,7 +243,7 @@ const WebformsSettings = () => {
         pipelineId: builder.pipelineId,
         stageId: builder.stageId,
         enabled: builder.enabled,
-        fieldsJson: builder.fields.map((f) => ({ ...f, key: f.key.trim(), label: f.label.trim() })),
+        fieldsJson: builder.fields.length > 0 ? builder.fields : DEFAULT_FIELDS,
       }
       const method = builder.id ? "PUT" : "POST"
       const url = builder.id ? `/api/webforms/${builder.id}` : "/api/webforms"
@@ -301,15 +262,6 @@ const WebformsSettings = () => {
   }
 
   const handleDelete = async (id: string) => {
-    const confirmed = await confirmAsync({
-      title: "Veb-formani o'chirish",
-      message: "Ushbu veb-formani o'chirishni xohlaysizmi?",
-      confirmLabel: "O'chirish",
-      cancelLabel: "Bekor qilish",
-      variant: "destructive",
-    })
-    if (!confirmed) return
-
     setDeletingId(id)
     setError(null)
     try {
@@ -339,36 +291,33 @@ const WebformsSettings = () => {
   const selectedDetail = selectedId ? details[selectedId] : null
 
   return (
-    <Card>
+    <Card className="border-neutral-200/70 bg-neutral-50/82 shadow-sm backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/62">
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle>Veb-formalar</CardTitle>
-          <CardDescription>Lidlarni to'plang, voronka va bosqichni tanlang va formani saytga joylashtiring.</CardDescription>
+          <CardDescription className="text-neutral-500 dark:text-neutral-400">
+            Tashqi React yoki HTML formalardan keladigan webhook so'rovlarini kerakli voronka bosqichiga ulang.
+          </CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500" />}
           <Button variant="outline" size="sm" onClick={() => void loadWebforms()}>
             <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {envError && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-            {envError} — embeds yaratilishi uchun env faylida APP_URL ni sozlang.
-          </div>
-        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
           {loading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
               <Loader2 className="h-4 w-4 animate-spin" /> Veb-formalar yuklanmoqda...
             </div>
           ) : (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
-              <Card className="border-border/70 bg-muted/15 shadow-none">
+              <Card className="border-border/70 bg-neutral-200/15 dark:bg-neutral-800/15 shadow-none">
                 <CardHeader className="pb-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-foreground">{builder.id ? "Veb-formani tahrirlash" : "Yangi veb-forma"}</h3>
+                  <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{builder.id ? "Veb-formani tahrirlash" : "Yangi veb-forma"}</h3>
                 {builder.id && (
                   <Button variant="ghost" size="sm" onClick={resetBuilder}>
                     Bekor qilish
@@ -390,7 +339,7 @@ const WebformsSettings = () => {
                     <div className="space-y-1">
                       <Label>Voronka</Label>
                         <Select value={builder.pipelineId} onValueChange={handlePipelineChange}>
-                        <SelectTrigger className="bg-background border-border h-10">
+                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
                           <SelectValue placeholder="Tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -405,7 +354,7 @@ const WebformsSettings = () => {
                     <div className="space-y-1">
                       <Label>Bosqich</Label>
                       <Select value={builder.stageId} onValueChange={(v) => setBuilder((prev) => ({ ...prev, stageId: v }))} disabled={!builder.pipelineId}>
-                        <SelectTrigger className="bg-background border-border h-10">
+                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
                           <SelectValue placeholder="Tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -429,84 +378,21 @@ const WebformsSettings = () => {
                     </Label>
                   </div>
 
-                  <Separator />
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="text-sm font-semibold text-foreground">Maydonlar</h4>
-                        <p className="text-xs text-muted-foreground">Veb-formada ko'rsatiladigan kirish maydonlarini qo'shing.</p>
-                      </div>
-                      <Button variant="outline" size="sm" onClick={handleAddField}>
-                        <Plus className="mr-2 h-4 w-4" /> Maydon qo'shish
-                      </Button>
-                    </div>
-                    <ScrollArea className="max-h-[420px] pr-4">
-                      <div className="space-y-3">
-                        {builder.fields.map((field, idx) => (
-                          <div key={`${field.key}-${idx}`} className="rounded-md border border-border p-3">
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <div className="space-y-1">
-                                <Label>Nomi</Label>
-                                <Input
-                                  value={field.label}
-                                  onChange={(e) => handleFieldChange(idx, "label", e.target.value)}
-                                  placeholder="To'liq ism"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <Label>Maydon kaliti</Label>
-                                <Input
-                                  value={field.key}
-                                  onChange={(e) => handleFieldChange(idx, "key", e.target.value)}
-                                  placeholder="name"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <Label>Turi</Label>
-                                <Select value={field.type} onValueChange={(v) => handleFieldChange(idx, "type", v)}>
-                                  <SelectTrigger className="bg-background border-border h-10">
-                                    <SelectValue placeholder="Tanlang" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {FIELD_TYPES.map((t) => (
-                                      <SelectItem key={t.value} value={t.value}>
-                                        {t.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <div className="flex items-center justify-between gap-2 pt-6">
-                                <div className="flex items-center gap-2">
-                                  <Checkbox
-                                    id={`wf-req-${idx}`}
-                                    checked={Boolean(field.required)}
-                                    onCheckedChange={(checked) => handleFieldChange(idx, "required", checked)}
-                                  />
-                                  <Label htmlFor={`wf-req-${idx}`} className="text-sm font-normal cursor-pointer">
-                                    Majburiy
-                                  </Label>
-                                </div>
-                                <Button variant="ghost" size="sm" onClick={() => handleRemoveField(idx)}>
-                                  <Trash className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                        {builder.fields.length === 0 && (
-                          <p className="text-xs text-muted-foreground">Hozircha maydonlar yo'q. Kamida bittasini qo'shing.</p>
-                        )}
-                      </div>
-                    </ScrollArea>
+                  <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
+                    <h4 className="font-semibold text-neutral-950 dark:text-neutral-50">Webhook URL orqali qabul qilish</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                      Kompaniya o'z saytida istalgan React yoki HTML formani yaratadi va submit paytida shu webform IDga bog'langan URLga JSON yoki form-data yuboradi.
+                    </p>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <Button onClick={() => void handleSave()} disabled={saving}>
-                      {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                      {builder.id ? "Saqlash" : "Veb-formani yaratish"}
-                    </Button>
+                    <SaveToggle
+                      disabled={saving}
+                      idleText={builder.id ? "Saqlash" : "Yaratish"}
+                      loading={saving}
+                      onClick={handleSave}
+                      savedText="Saqlandi"
+                    />
                     <Button variant="outline" onClick={resetBuilder} disabled={saving}>
                       Tozalash
                     </Button>
@@ -515,11 +401,11 @@ const WebformsSettings = () => {
               </Card>
 
             <div className="space-y-4">
-              <Card className="border-border/70 bg-card/95 shadow-none">
+              <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
                 <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground">Mavjud veb-formalar</h3>
-                <span className="text-xs text-muted-foreground">jami {webforms.length} ta</span>
+                <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Mavjud veb-formalar</h3>
+                <span className="text-xs text-neutral-500 dark:text-neutral-400">jami {webforms.length} ta</span>
               </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -535,18 +421,18 @@ const WebformsSettings = () => {
                   </TableHeader>
                     <TableBody>
                       {webforms.map((wf) => (
-                        <TableRow key={wf.id} className={!wf.enabled ? "bg-muted/50" : undefined}>
+                        <TableRow key={wf.id} className={!wf.enabled ? "bg-neutral-200/50 dark:bg-neutral-800/50" : undefined}>
                           <TableCell className="font-medium">
                             <div className="flex items-center gap-2">
                               <span>{wf.name}</span>
-                              {!wf.enabled && <span className="text-xs text-muted-foreground">(o'chirilgan)</span>}
+                              {!wf.enabled && <span className="text-xs text-neutral-500 dark:text-neutral-400">(o'chirilgan)</span>}
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
+                          <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                             <div>{wf.pipeline?.name || ""}</div>
-                            <div className="text-xs text-muted-foreground">{wf.stage?.name || ""}</div>
+                            <div className="text-xs text-neutral-500 dark:text-neutral-400">{wf.stage?.name || ""}</div>
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{wf._count?.submissions ?? 0}</TableCell>
+                          <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">{wf._count?.submissions ?? 0}</TableCell>
                           <TableCell className="flex justify-end gap-2 text-sm">
                             <Button variant="ghost" size="sm" onClick={() => void handleSelectPreview(wf.id)}>
                               <Eye className="mr-1 h-4 w-4" /> Ko'rish
@@ -554,22 +440,20 @@ const WebformsSettings = () => {
                             <Button variant="ghost" size="sm" onClick={() => void handleEdit(wf.id)}>
                               Tahrirlash
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-destructive hover:text-destructive/90"
-                              onClick={() => void handleDelete(wf.id)}
+                            <TimedUndoAction
+                              className="h-9"
+                              deleteLabel="O'chirish"
                               disabled={deletingId === wf.id}
-                            >
-                              {deletingId === wf.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash className="mr-2 h-4 w-4" />}
-                              O'chirish
-                            </Button>
+                              initialSeconds={6}
+                              onConfirm={() => handleDelete(wf.id)}
+                              undoLabel="Bekor"
+                            />
                           </TableCell>
                         </TableRow>
                       ))}
                       {webforms.length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                          <TableCell colSpan={4} className="text-center text-sm text-neutral-500 dark:text-neutral-400">
                             Hozircha veb-formalar yo'q.
                           </TableCell>
                         </TableRow>
@@ -581,86 +465,45 @@ const WebformsSettings = () => {
               </Card>
 
               {selectedDetail && (
-                <Card className="border-border/70 bg-muted/10 shadow-none">
+                <Card className="border-border/70 bg-neutral-200/10 dark:bg-neutral-800/10 shadow-none">
                   <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-foreground">Ko'rish: {selectedDetail.name}</p>
-                      <p className="text-xs text-muted-foreground">Ommaviy forma maydonlari va joylashtirish kodi</p>
+                      <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Ko'rish: {selectedDetail.name}</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">Tashqi formalar uchun webhook URL</p>
                     </div>
-                    {loadingDetailId === selectedDetail.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                    {loadingDetailId === selectedDetail.id && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
                   </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
 
-                  <div className="space-y-2 rounded-md border border-border bg-muted p-3">
-                    {selectedDetail.fieldsJson?.map((f) => (
-                      <div key={f.key} className="space-y-1 text-sm">
-                        <div className="font-medium text-foreground">{f.label}</div>
-                        {f.type === "textarea" ? (
-                          <Textarea
-                            rows={2}
-                            placeholder={f.label}
-                            readOnly
-                          />
-                        ) : (
-                          <Input placeholder={f.label} readOnly />
-                        )}
-                        {f.required && <span className="text-xs text-amber-600">Majburiy</span>}
+                    <div className="space-y-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Webhook URL</p>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(selectedDetail.webhookUrl || "")
+                          }}
+                        >
+                          <Copy className="mr-2 h-4 w-4" /> Nusxa olish
+                        </Button>
                       </div>
-                    ))}
-                    {(!selectedDetail.fieldsJson || selectedDetail.fieldsJson.length === 0) && (
-                      <p className="text-xs text-muted-foreground">Maydonlar sozlanmagan.</p>
-                    )}
-                  </div>
-
-                    {selectedDetail.embedSnippet && (
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <p className="text-sm font-semibold text-foreground">Script joylashtirish kodi</p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(selectedDetail.embedSnippet || "")
-                              }}
-                            >
-                              <Copy className="mr-2 h-4 w-4" /> Nusxa olish
-                            </Button>
-                          </div>
-                          <Textarea
-                            className="font-mono text-xs"
-                            rows={6}
-                            readOnly
-                            value={selectedDetail.embedSnippet}
-                          />
-                        </div>
-
-                        {selectedDetail.iframeSnippet && (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <p className="text-sm font-semibold text-foreground">Iframe joylashtirish kodi</p>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  void navigator.clipboard.writeText(selectedDetail.iframeSnippet || "")
-                                }}
-                              >
-                                <Copy className="mr-2 h-4 w-4" /> Nusxa olish
-                              </Button>
-                            </div>
-                            <Textarea
-                              className="font-mono text-xs"
-                              rows={3}
-                              readOnly
-                              value={selectedDetail.iframeSnippet}
-                            />
-                          </div>
-                        )}
+                      <div className="rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
+                        {selectedDetail.webhookUrl || "Webhook URL yuklanmadi"}
                       </div>
-                    )}
+                      <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`await fetch("${selectedDetail.webhookUrl || "WEBHOOK_URL"}", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    name: "Ali Valiyev",
+    phone: "+998901234567",
+    email: "ali@example.com",
+    message: "Men bilan bog'laning"
+  })
+})`}</pre>
+                    </div>
 
                   </CardContent>
                 </Card>

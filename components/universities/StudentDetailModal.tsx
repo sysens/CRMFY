@@ -19,7 +19,7 @@ export interface StudentDetailModalProps {
 function DetailRow({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="text-xs text-neutral-500 dark:text-neutral-400">{label}</span>
       <span className="text-sm">{value ?? '-'}</span>
     </div>
   )
@@ -50,12 +50,12 @@ export function StudentDetailModal({
           <DetailRow label="Fakultet" value={application.program.faculty?.name ?? null} />
           <DetailRow label="Daraja" value={application.program.degree} />
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Ariza holati</span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">Ariza holati</span>
             <Badge variant="outline">{application.status}</Badge>
           </div>
           {stage ? (
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Deal bosqichi</span>
+              <span className="text-xs text-neutral-500 dark:text-neutral-400">Deal bosqichi</span>
               <Badge
                 variant="secondary"
                 className="w-fit border-0"

@@ -240,6 +240,7 @@ export async function createLeadStage(params: {
   creatorId: string
   name: string
   color?: string
+  order?: number
 }): Promise<LeadStageItem> {
   const name = params.name.trim()
   if (!name) {
@@ -280,8 +281,8 @@ export async function createLeadStage(params: {
       pipelineId,
       creatorId: params.creatorId,
       name,
-      color: params.color ?? "#0ea5e9",
-      order: (maxOrder._max.order ?? 99) + 1,
+      color: params.color ?? "#FF7A3F",
+      order: params.order ?? (maxOrder._max.order ?? 99) + 1,
       stageType: StageType.normal,
     },
     select: {
@@ -308,6 +309,7 @@ export async function updateLeadStage(params: {
   stageId: string
   name: string
   color?: string
+  order?: number
 }): Promise<LeadStageItem> {
   const name = params.name.trim()
   if (!name) {
@@ -363,6 +365,7 @@ export async function updateLeadStage(params: {
     data: {
       name,
       color: params.color ?? existingStage.color,
+      order: params.order ?? existingStage.order ?? 100,
     },
     select: {
       id: true,

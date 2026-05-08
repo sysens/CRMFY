@@ -49,7 +49,7 @@ export function EditStageDialog({
         <div className="space-y-4 py-4">
           <div className="space-y-2">
             <Label>Voronka</Label>
-            <Input value={stage.pipelineName} disabled className="bg-muted" />
+            <Input value={stage.pipelineName} disabled className="bg-neutral-200 dark:bg-neutral-800" />
           </div>
           <div className="space-y-2">
             <Label>Bosqich nomi</Label>
@@ -62,7 +62,7 @@ export function EditStageDialog({
                 type="color"
                 value={color}
                 onChange={(e) => onColorChange(e.target.value)}
-                className="h-10 w-14 rounded border border-border bg-background cursor-pointer"
+                className="h-10 w-14 rounded border border-border bg-neutral-50 dark:bg-neutral-950 cursor-pointer"
               />
               <Input value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
             </div>

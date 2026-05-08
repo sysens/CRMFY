@@ -71,28 +71,28 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
       initial={{ scale: 0.96, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={spring}
-      className="relative w-full rounded-[26px] border border-zinc-200 bg-white/60 p-5 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 transition-all duration-500 dark:border-white/10 dark:bg-[#0f0f10]/60"
+      className="relative w-full rounded-[26px] border border-zinc-200 bg-neutral-50/60 p-5 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 transition-all duration-500 dark:border-white/10 dark:bg-neutral-950/60"
     >
       <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 overflow-hidden sm:gap-3">
-          <h2 className="truncate text-[12px] font-medium text-zinc-800 sm:text-[13px] dark:text-[#D8D8D8]">
+          <h2 className="truncate text-[12px] font-medium text-zinc-800 sm:text-[13px] dark:text-neutral-200">
             {month}, {year}
           </h2>
-          <span className="xs:inline-block hidden cursor-default rounded-full border border-zinc-200 bg-transparent px-3 py-0.5 text-[10px] whitespace-nowrap text-zinc-500 dark:border-white/20 dark:text-[#a3a3a3]">
+          <span className="xs:inline-block hidden cursor-default rounded-full border border-zinc-200 bg-transparent px-3 py-0.5 text-[10px] whitespace-nowrap text-zinc-500 dark:border-white/20 dark:text-neutral-400">
             Bugun
           </span>
           <div className="ml-1 flex items-center gap-1 sm:gap-2">
             <button
               title="Oldingi oy"
               onClick={onPrevMonth}
-              className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-[#7c7b7b] dark:hover:bg-white/5 dark:hover:text-white"
+              className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-neutral-500 dark:hover:bg-neutral-50/5 dark:hover:text-white"
             >
               <ChevronLeft size={18} />
             </button>
             <button
               title="Keyingi oy"
               onClick={onNextMonth}
-              className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-[#7c7b7b] dark:hover:bg-white/5 dark:hover:text-white"
+              className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-neutral-500 dark:hover:bg-neutral-50/5 dark:hover:text-white"
             >
               <ChevronRight size={18} />
             </button>
@@ -116,7 +116,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
               initial={{ opacity: 0, scale: 0.9, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 10 }}
-              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-white/95 p-4 backdrop-blur-md sm:p-6 dark:bg-black/95"
+              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-neutral-50/95 p-4 backdrop-blur-md sm:p-6 dark:bg-neutral-950/95"
             >
               <button
                 onClick={() => setIsAdding(false)}
@@ -137,18 +137,18 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                 <input
                   type="text"
                   placeholder="Vazifa nomi"
-                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-[#fa6a2e] dark:border-zinc-800 dark:focus:border-[#fa6a2e]"
+                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
                 />
                 <div className="xs:flex-row flex flex-col gap-2">
                   <input
                     type="text"
                     placeholder="Mas'ul"
-                    className="flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-[#fa6a2e] dark:border-zinc-800 dark:focus:border-[#fa6a2e]"
+                    className="flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
                   />
                   <input
                     type="text"
                     placeholder="Sana"
-                    className="xs:w-20 w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-[#fa6a2e] dark:border-zinc-800 dark:focus:border-[#fa6a2e]"
+                    className="xs:w-20 w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
                   />
                 </div>
                 <button
@@ -168,7 +168,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
               initial={{ opacity: 0, scale: 0.9, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 10 }}
-              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-white/95 p-4 backdrop-blur-md sm:p-6 dark:bg-black/95"
+              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-neutral-50/95 p-4 backdrop-blur-md sm:p-6 dark:bg-neutral-950/95"
             >
               <button
                 onClick={() => setIsSearching(false)}
@@ -187,7 +187,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   autoFocus
                   type="text"
                   placeholder="Qidirish..."
-                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-[#fa6a2e] dark:border-zinc-800 dark:focus:border-[#fa6a2e]"
+                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
                 />
               </div>
               <div className="mt-4 flex max-h-32 w-full flex-col gap-2 overflow-y-auto">
@@ -203,7 +203,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
               initial={{ opacity: 0, scale: 0.9, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 10 }}
-              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-white/95 p-4 backdrop-blur-md sm:p-6 dark:bg-black/95"
+              className="absolute inset-0 z-50 flex flex-col items-center justify-center rounded-[25px] bg-neutral-50/95 p-4 backdrop-blur-md sm:p-6 dark:bg-neutral-950/95"
             >
               <button
                 onClick={() => setIsSummaryOpen(false)}
@@ -242,11 +242,11 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
         </AnimatePresence>
 
         <div>
-          <div className="mb-3 grid grid-cols-7 gap-2 text-[8px] font-semibold tracking-wider text-zinc-500 sm:text-[9px] dark:text-[#d4d4d4]">
+          <div className="mb-3 grid grid-cols-7 gap-2 text-[8px] font-semibold tracking-wider text-zinc-500 sm:text-[9px] dark:text-neutral-300">
             {['DUSH', 'SESH', 'CHOR', 'PAY', 'JUM', 'SHAN', 'YAK'].map((d) => (
               <div
                 key={d}
-                className="rounded-full border-zinc-100 bg-zinc-50/70 py-1.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-md dark:border-[#222] dark:bg-[#2A2A2A]/45"
+                className="rounded-full border-zinc-100 bg-zinc-50/70 py-1.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-800/45"
               >
                 {d}
               </div>
@@ -267,14 +267,14 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   title={day.tooltip}
                   className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border text-[10px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md transition-colors sm:h-12 sm:text-[11px] ${
                     day.isMuted
-                      ? 'border-zinc-100 bg-zinc-50/35 text-zinc-300 dark:border-[#161616] dark:bg-[#0e0e0f]/55 dark:text-[#444]'
-                      : 'border-zinc-100 bg-zinc-50/60 text-zinc-700 hover:border-zinc-300 dark:border-[#222] dark:bg-[#2A2A2A]/45 dark:text-[#d4d4d4] dark:hover:border-[#333]'
+                      ? 'border-zinc-100 bg-zinc-50/35 text-zinc-300 dark:border-neutral-900 dark:bg-neutral-950/55 dark:text-neutral-600'
+                      : 'border-zinc-100 bg-zinc-50/60 text-zinc-700 hover:border-zinc-300 dark:border-neutral-800 dark:bg-neutral-800/45 dark:text-neutral-300 dark:hover:border-neutral-700'
                   }`}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="activeGlow"
-                      className="absolute inset-0 z-0 rounded-xl border-[1.5px] border-[#b3522f] bg-orange-50 dark:bg-[#32211A]"
+                      className="absolute inset-0 z-0 rounded-xl border-[1.5px] border-[#b3522f] bg-orange-50 dark:bg-orange-500/15"
                       transition={spring}
                     />
                   )}
@@ -297,7 +297,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
       </div>
 
       {/* Footer Info*/}
-      <div className="mt-5 flex items-center justify-between gap-2 text-[8px] font-semibold tracking-widest text-zinc-400 sm:text-[9px] dark:text-[#555]">
+      <div className="mt-5 flex items-center justify-between gap-2 text-[8px] font-semibold tracking-widest text-zinc-400 sm:text-[9px] dark:text-neutral-600">
         <div className="flex items-center gap-2 sm:gap-4">
           <span className="flex cursor-default items-center gap-1.5 transition-colors hover:text-[#fa6a2e]">
             <span className="h-1 w-1 rounded-full bg-[#fa6a2e] sm:h-1.5 sm:w-1.5" />
@@ -309,20 +309,20 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
           </span>
         </div>
 
-        <span className="whitespace-nowrap text-zinc-500 dark:text-[#666]">
-          <span className="text-zinc-900 dark:text-[#ccc7c7]">
+        <span className="whitespace-nowrap text-zinc-500 dark:text-neutral-500">
+          <span className="text-zinc-900 dark:text-neutral-300">
             {subscriptionsCount}
           </span>{' '}
           VAZIFA /{' '}
-          <span className="text-zinc-900 dark:text-[#ccc7c7]">{newCount}</span>{' '}
+          <span className="text-zinc-900 dark:text-neutral-300">{newCount}</span>{' '}
           YANGI
         </span>
       </div>
 
       {/* Bottom Bar*/}
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 dark:border-[#1a1a1b]">
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-100 pt-4 dark:border-neutral-900">
         {showActions ? (
-          <div className="flex gap-3 text-zinc-400 sm:gap-4 dark:text-[#555]">
+          <div className="flex gap-3 text-zinc-400 sm:gap-4 dark:text-neutral-600">
             <Search
               size={16}
               onClick={() => setIsSearching(true)}
@@ -346,12 +346,12 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
             />
           </div>
         ) : (
-          <span className="text-[9px] font-semibold tracking-widest text-zinc-400 dark:text-[#555]">
+          <span className="text-[9px] font-semibold tracking-widest text-zinc-400 dark:text-neutral-600">
             VAZIFALAR
           </span>
         )}
 
-        <div className="truncate text-[9px] font-medium text-zinc-500 sm:text-[10px] dark:text-[#666]">
+        <div className="truncate text-[9px] font-medium text-zinc-500 sm:text-[10px] dark:text-neutral-500">
           OYLIK JAMI :{' '}
           <span className="ml-1 text-[11px] font-bold text-zinc-900 sm:text-[12px] dark:text-white">
             {monthlyTotal.toLocaleString()} ta

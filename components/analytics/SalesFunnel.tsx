@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { cn } from '@/lib/utils'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 interface FunnelStage {
   stageId: string
@@ -48,11 +49,11 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
 
   if (!hasLoaded && !data) {
     return (
-      <div className="rounded-xl border border-border bg-card p-6">
-        <div className="h-6 w-40 animate-pulse rounded bg-muted mb-4" />
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
+        <div className="h-6 w-40 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800 mb-4" />
         <div className="space-y-3">
           {[1, 2, 3, 4].map(i => (
-            <div key={i} className="h-10 animate-pulse rounded bg-muted" style={{ width: `${100 - i * 15}%` }} />
+            <div key={i} className="h-10 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" style={{ width: `${100 - i * 15}%` }} />
           ))}
         </div>
       </div>
@@ -61,7 +62,7 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
 
   if (!data || data.funnel.length === 0) {
     return (
-      <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
         Voronka ma'lumotlari mavjud emas
       </div>
     )
@@ -70,19 +71,23 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
   const maxCount = Math.max(...data.funnel.map(s => s.count), 1)
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5">
+    <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
         {data.pipelines.length > 1 && (
-          <select
+          <Select
             value={selectedPipeline || data.pipeline?.id || ''}
-            onChange={e => setSelectedPipeline(e.target.value)}
-            className="h-7 rounded-md border border-border bg-background px-2 text-xs"
+            onValueChange={setSelectedPipeline}
           >
+            <SelectTrigger className="h-7 min-w-40 rounded-md px-2 text-xs">
+              <SelectValue placeholder="Pipeline" />
+            </SelectTrigger>
+            <SelectContent>
             {data.pipelines.map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
+              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
             ))}
-          </select>
+            </SelectContent>
+          </Select>
         )}
       </div>
 
@@ -93,7 +98,7 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
             <div key={stage.stageId} className="group">
               <div className="flex items-center gap-3">
                 <div className="w-24 shrink-0 text-right">
-                  <span className="text-xs font-medium text-muted-foreground">{stage.stageName}</span>
+                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{stage.stageName}</span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div
@@ -109,13 +114,13 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
                     }}
                   >
                     <div className="absolute inset-0 flex items-center justify-between px-3">
-                      <span className="text-xs font-bold text-foreground">{stage.count}</span>
-                      <span className="text-[10px] text-muted-foreground">{stage.percentage}%</span>
+                      <span className="text-xs font-bold text-neutral-950 dark:text-neutral-50">{stage.count}</span>
+                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{stage.percentage}%</span>
                     </div>
                   </div>
                 </div>
                 <div className="w-20 shrink-0 text-right">
-                  <span className="text-xs font-medium text-muted-foreground">{formatCurrency(stage.value)}</span>
+                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{formatCurrency(stage.value)}</span>
                 </div>
               </div>
             </div>
@@ -124,8 +129,8 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
       </div>
 
       <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
-        <span className="text-xs text-muted-foreground">Jami: {data.totalDeals} ta bitim</span>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs text-neutral-500 dark:text-neutral-400">Jami: {data.totalDeals} ta bitim</span>
+        <span className="text-xs text-neutral-500 dark:text-neutral-400">
           {data.pipeline?.name}
         </span>
       </div>

@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react'
 import useSWR, { mutate } from 'swr'
-import { 
-  Plus, 
-  Trash2, 
-  Settings, 
-  Loader2, 
+import {
+  Plus,
+  Trash2,
+  Settings,
+  Loader2,
   Save,
   Zap,
   Mail,
@@ -97,9 +97,9 @@ const TRIGGER_TYPES = [
 ] as const
 
 const NODE_TYPES = [
-  { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-blue-500/90' },
+  { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-orange-500/90' },
   { value: 'send_notification', label: 'Bildirishnoma', icon: Bell, color: 'bg-amber-500/90' },
-  { value: 'send_telegram', label: 'Telegram xabar', icon: MessageSquare, color: 'bg-cyan-500/90' },
+  { value: 'send_telegram', label: 'Telegram xabar', icon: MessageSquare, color: 'bg-orange-500/90' },
   { value: 'wait', label: 'Kutish', icon: Clock, color: 'bg-slate-500/90' },
   { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-violet-500/90' },
   { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-emerald-500/90' },
@@ -235,13 +235,13 @@ export default function WorkflowBuilder() {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null>(null)
   const [saving, setSaving] = useState(false)
-  
+
   const [form, setForm] = useState({
     name: '',
     description: '',
     triggerType: 'deal_created' as TriggerType,
   })
-  
+
   const [nodes, setNodes] = useState<WorkflowNode[]>([])
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
 
@@ -299,7 +299,7 @@ export default function WorkflowBuilder() {
       toast.error('Workflow uchun kamida bitta qadam qo\'shing')
       return
     }
-    
+
     setSaving(true)
     try {
       const normalizedNodes = normalizeWorkflowNodesForSave(nodes)
@@ -314,7 +314,7 @@ export default function WorkflowBuilder() {
               nodes: normalizedNodes,
             }),
           })
-          
+
           toast.success('Workflow yangilandi')
         } else {
         await api.request('/api/workflows', {
@@ -329,7 +329,7 @@ export default function WorkflowBuilder() {
         })
         toast.success('Workflow yaratildi')
       }
-      
+
       mutate('/api/workflows')
       setIsDialogOpen(false)
       setEditingWorkflow(null)
@@ -401,14 +401,14 @@ export default function WorkflowBuilder() {
           </div>
         ) : error ? (
           <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4">
-            <p className="font-medium text-foreground">Workflow&apos;lar yuklanmadi</p>
-            <p className="mt-1 text-sm text-muted-foreground">{error.message}</p>
+            <p className="font-medium text-neutral-950 dark:text-neutral-50">Workflow&apos;lar yuklanmadi</p>
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{error.message}</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshWorkflows()}>
               Qayta urinish
             </Button>
           </div>
         ) : workflows.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground">
+          <div className="text-center py-8 text-neutral-500 dark:text-neutral-400">
             <Zap className="w-12 h-12 mx-auto mb-4 opacity-20" />
             <p>Workflow'lar topilmadi</p>
             <p className="text-sm">Yangi workflow yaratib, jarayonlarni avtomatlashtirishni boshlang</p>
@@ -418,11 +418,11 @@ export default function WorkflowBuilder() {
             <div className="grid gap-3">
               {workflows.map((workflow) => {
                 const TriggerIcon = TRIGGER_TYPES.find(t => t.value === workflow.trigger.type)?.icon || Zap
-                
+
                 return (
                   <div
                     key={workflow.id}
-                    className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50"
+                    className="flex items-center justify-between p-4 border rounded-lg hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50"
                   >
                     <div className="flex items-center gap-4">
                       <div
@@ -430,12 +430,12 @@ export default function WorkflowBuilder() {
                           "flex h-10 w-10 items-center justify-center rounded-full border",
                           workflow.isActive
                             ? "border-emerald-500/30 bg-emerald-500/10"
-                            : "border-border bg-muted/60"
+                            : "border-border bg-neutral-200/60 dark:bg-neutral-800/60"
                         )}
                       >
                         <TriggerIcon className={cn(
                           "w-5 h-5",
-                          workflow.isActive ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                          workflow.isActive ? "text-emerald-600 dark:text-emerald-400" : "text-neutral-500 dark:text-neutral-400"
                         )} />
                       </div>
                       <div>
@@ -446,9 +446,9 @@ export default function WorkflowBuilder() {
                           </Badge>
                         </div>
                         {workflow.description && (
-                          <p className="text-sm text-muted-foreground">{workflow.description}</p>
+                          <p className="text-sm text-neutral-500 dark:text-neutral-400">{workflow.description}</p>
                         )}
-                        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-3 mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                           <span>{workflow.nodes?.length || 0} ta qadam</span>
                           <span>•</span>
                           <span>{workflow._count?.executions || 0} marta ishga tushirilgan</span>
@@ -491,7 +491,7 @@ export default function WorkflowBuilder() {
               {editingWorkflow ? 'Workflowni tahrirlash' : 'Yangi workflow'}
             </DialogTitle>
           </DialogHeader>
-          
+
           <div className="flex-1 overflow-y-auto">
             <div className="space-y-6">
               <div className="grid gap-4 md:grid-cols-2">
@@ -522,7 +522,7 @@ export default function WorkflowBuilder() {
                   </Select>
                 </div>
               </div>
-              
+
               <div className="space-y-2">
                 <Label>Tavsif</Label>
                 <Textarea
@@ -552,9 +552,9 @@ export default function WorkflowBuilder() {
                 </div>
 
                 <div className="flex gap-4 min-h-[300px]">
-                  <div className="flex-1 border rounded-lg p-4 bg-muted/30">
+                  <div className="flex-1 border rounded-lg p-4 bg-neutral-200/30 dark:bg-neutral-800/30">
                     {nodes.length === 0 ? (
-                      <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                      <div className="h-full flex items-center justify-center text-neutral-500 dark:text-neutral-400 text-sm">
                         <p>Qadamlar qo'shilmagan. Yuqoridagi tugmalardan birini tanlang.</p>
                       </div>
                     ) : (
@@ -562,15 +562,15 @@ export default function WorkflowBuilder() {
                         {nodes.map((node, index) => {
                           const nodeType = NODE_TYPES.find(t => t.value === node.type)
                           const Icon = nodeType?.icon || Settings
-                          
+
                           return (
                             <div key={node.id}>
                               <div
                                 className={cn(
                                   "flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-all",
-                                  selectedNode === node.id 
-                                    ? "border-primary bg-primary/5" 
-                                    : "border-border hover:border-primary/50"
+                                  selectedNode === node.id
+                                    ? "border-orange-500 bg-orange-500/5"
+                                    : "border-border hover:border-orange-500/50"
                                 )}
                                 onClick={() => setSelectedNode(node.id)}
                               >
@@ -584,7 +584,7 @@ export default function WorkflowBuilder() {
                                       {isConfiguredNode(node) ? 'Tayyor' : 'Draft'}
                                     </Badge>
                                   </div>
-                                  <p className="text-xs text-muted-foreground truncate">
+                                  <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
                                     {getNodeFlowLabel(node, nodes)}
                                   </p>
                                 </div>
@@ -625,7 +625,7 @@ export default function WorkflowBuilder() {
                               </div>
                               {index < nodes.length - 1 && (
                                 <div className="flex justify-center py-1">
-                                  <ArrowRight className="w-4 h-4 text-muted-foreground rotate-90" />
+                                  <ArrowRight className="w-4 h-4 text-neutral-500 dark:text-neutral-400 rotate-90" />
                                 </div>
                               )}
                             </div>
@@ -648,7 +648,7 @@ export default function WorkflowBuilder() {
                           <X className="w-3 h-3" />
                         </Button>
                       </div>
-                      
+
                       <div className="space-y-3">
                         {selectedNodeData.type === 'send_email' && (
                           <>
@@ -673,7 +673,7 @@ export default function WorkflowBuilder() {
                             </div>
                           </>
                         )}
-                        
+
                         {selectedNodeData.type === 'send_notification' && (
                           <>
                             <div className="space-y-1">
@@ -697,7 +697,7 @@ export default function WorkflowBuilder() {
                             </div>
                           </>
                         )}
-                        
+
                         {selectedNodeData.type === 'send_telegram' && (
                           <div className="space-y-1">
                             <Label className="text-xs">Xabar matni</Label>
@@ -710,7 +710,7 @@ export default function WorkflowBuilder() {
                             />
                           </div>
                         )}
-                        
+
                         {selectedNodeData.type === 'wait' && (
                           <div className="space-y-1">
                             <Label className="text-xs">Kutish vaqti (daqiqa)</Label>
@@ -739,7 +739,7 @@ export default function WorkflowBuilder() {
                         {selectedNodeData.type === 'update_status' && (
                           <div className="space-y-1">
                             <Label className="text-xs">Yangi status</Label>
-                            <Select 
+                            <Select
                               value={String(selectedNodeData.config.status || '')}
                               onValueChange={(v) => updateNodeConfig(selectedNode, { status: v })}
                             >
@@ -958,7 +958,7 @@ export default function WorkflowBuilder() {
               </div>
             </div>
           </div>
-          
+
           <DialogFooter className="border-t pt-4">
             <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
               Bekor qilish

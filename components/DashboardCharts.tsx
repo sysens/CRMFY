@@ -101,7 +101,7 @@ function getSourcesChartLayout(labelCount: number): SourcesChartLayout {
 export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
     const chartData = (data || []).filter(d => d && typeof d.value === 'number');
     if (chartData.length === 0) {
-      return <div className="flex h-full min-h-[160px] w-full items-center justify-center text-sm text-muted-foreground">Ma'lumot yo'q</div>;
+      return <div className="flex h-full min-h-[160px] w-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">Ma'lumot yo'q</div>;
     }
 
     const layout = getSourcesChartLayout(chartData.length)
@@ -154,7 +154,7 @@ export const SourcesChart = ({ data = [] }: SourcesChartProps) => {
               />
               <span
                 className={cn(
-                  'whitespace-nowrap font-bold uppercase leading-tight text-muted-foreground',
+                  'whitespace-nowrap font-bold uppercase leading-tight text-neutral-500 dark:text-neutral-400',
                   layout.labelFontClassName
                 )}
                 style={{ maxWidth: `${layout.labelMaxWidthPx}px` }}
@@ -177,7 +177,7 @@ interface ForecastChartProps {
 export const ForecastChart = ({ data = [] }: ForecastChartProps) => {
   const chartData = (data || []).filter(d => d && typeof d.value === 'number');
   if (chartData.length === 0) {
-    return <div className="w-full h-full min-h-[150px] flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+    return <div className="w-full h-full min-h-[150px] flex items-center justify-center text-neutral-500 dark:text-neutral-400 text-sm">Ma'lumot yo'q</div>;
   }
   return (
     <div className="w-full h-full">
@@ -225,7 +225,7 @@ interface FunnelChartProps {
 
 export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
     if (!data || data.length === 0) {
-      return <div className="w-full h-full flex items-center justify-center text-muted-foreground text-sm">Ma'lumot yo'q</div>;
+      return <div className="w-full h-full flex items-center justify-center text-neutral-500 dark:text-neutral-400 text-sm">Ma'lumot yo'q</div>;
     }
     
     const counts = data.map(d => d?.count ?? 0);
@@ -249,9 +249,9 @@ export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
                 )}
                 onClick={() => stage?.stageId && onClickStage?.(stage.stageId)}
               >
-                <div className="flex justify-between items-center mb-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-tighter text-muted-foreground  transition-colors">
+                <div className="flex justify-between items-center mb-1 text-[9px] sm:text-[10px] font-bold uppercase tracking-tighter text-neutral-500 dark:text-neutral-400  transition-colors">
                   <span className={`truncate max-w-[80px] sm:max-w-[120px]`}>{stage?.stageName ?? 'Noma\'lum'}</span>
-                  <span className="text-foreground whitespace-nowrap ml-1">{stageCount} bitim</span>
+                  <span className="text-neutral-950 dark:text-neutral-50 whitespace-nowrap ml-1">{stageCount} bitim</span>
                 </div>
                 <div className="h-1 sm:h-2 w-full bg-secondary/30 rounded-full overflow-hidden flex justify-center group-hover:bg-secondary/50 transition-colors">
                   <div 
@@ -266,8 +266,8 @@ export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
               </div>
               {i < data.length - 1 && safeConversionRate !== null && (
                 <div className="flex items-center justify-center -my-1 z-10">
-                  <div className="bg-background border border-border px-1.5 sm:px-2 py-0.5 rounded-full shadow-sm">
-                    <span className="text-[8px] sm:text-[9px] font-black text-primary">
+                  <div className="bg-neutral-50 dark:bg-neutral-950 border border-border px-1.5 sm:px-2 py-0.5 rounded-full shadow-sm">
+                    <span className="text-[8px] sm:text-[9px] font-black text-orange-500">
                       {safeConversionRate}% konversiya
                     </span>
                   </div>

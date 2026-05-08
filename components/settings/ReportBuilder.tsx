@@ -568,7 +568,7 @@ export default function ReportBuilder() {
           <div className="space-y-4">
             <div>
               <CardTitle className="flex items-center gap-2 text-xl">
-                <BarChart3 className="h-5 w-5 text-primary" />
+                <BarChart3 className="h-5 w-5 text-orange-500" />
                 Hisobot Builder
               </CardTitle>
               <CardDescription className="mt-1 max-w-2xl">
@@ -605,9 +605,9 @@ export default function ReportBuilder() {
               <Loader2 className="w-6 h-6 animate-spin" />
             </div>
           ) : reports.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-border/80 bg-muted/20 px-6 py-16 text-center text-muted-foreground">
+            <div className="rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 px-6 py-16 text-center text-neutral-500 dark:text-neutral-400">
               <BarChart3 className="mx-auto mb-4 h-12 w-12 opacity-20" />
-              <p className="text-base font-medium text-foreground">Hisobotlar topilmadi</p>
+              <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Hisobotlar topilmadi</p>
               <p className="mt-1 text-sm">
                 Yangi hisobot yaratib, ma&apos;lumotlarni tahlil qilishni boshlang.
               </p>
@@ -619,24 +619,24 @@ export default function ReportBuilder() {
                 return (
                   <div
                     key={report.id}
-                    className="rounded-3xl border border-border/80 bg-card/70 p-5 shadow-sm transition-colors hover:bg-accent/25"
+                    className="rounded-3xl border border-border/80 bg-neutral-50/70 dark:bg-neutral-900/60 p-5 shadow-sm transition-colors hover:bg-neutral-200 dark:bg-neutral-800/25"
                   >
                     <div className="flex flex-col gap-4">
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex items-start gap-4">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-500/10 text-orange-500">
                             <TypeIcon className="h-5 w-5" />
                           </div>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-base font-semibold text-foreground">{report.name}</p>
+                              <p className="truncate text-base font-semibold text-neutral-950 dark:text-neutral-50">{report.name}</p>
                               {report.isPublic ? (
                                 <Badge variant="secondary" className="rounded-full px-2.5 py-0.5">
                                   Ochiq
                                 </Badge>
                               ) : null}
                             </div>
-                            <p className="mt-1 text-sm text-muted-foreground">
+                            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                               {report.description || 'Tavsif qo‘shilmagan'}
                             </p>
                           </div>
@@ -645,7 +645,7 @@ export default function ReportBuilder() {
                           {REPORT_TYPES.find((item) => item.value === report.type)?.label}
                         </Badge>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-500 dark:text-neutral-400">
                         <Badge variant="outline" className="rounded-full px-2.5 py-1">
                           {ENTITY_OPTIONS.find((item) => item.value === report.config.entity)?.label}
                         </Badge>
@@ -714,7 +714,7 @@ export default function ReportBuilder() {
             </DialogHeader>
 
             <Tabs defaultValue="general" className="flex flex-1 flex-col overflow-hidden px-6 py-5">
-              <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-muted/60 p-1">
+              <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-neutral-200/60 dark:bg-neutral-800/60 p-1">
                 <TabsTrigger value="general">Asosiy</TabsTrigger>
                 <TabsTrigger value="columns">Ustunlar</TabsTrigger>
                 <TabsTrigger value="filters">Filterlar</TabsTrigger>
@@ -816,24 +816,24 @@ export default function ReportBuilder() {
                     ))}
                   </div>
                   {form.columns.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Hech bo'lmasa bitta ustun tanlang</p>
+                    <p className="text-sm text-neutral-500 dark:text-neutral-400">Hech bo'lmasa bitta ustun tanlang</p>
                   ) : null}
                 </div>
               </TabsContent>
 
               <TabsContent value="filters" className="mt-0">
                 {form.entity !== 'deals' ? (
-                  <div className="rounded-lg border p-4 text-sm text-muted-foreground">
+                  <div className="rounded-lg border p-4 text-sm text-neutral-500 dark:text-neutral-400">
                     Soddalashtirilgan filterlar hozircha bitim hisobotlari uchun yoqilgan.
                   </div>
                 ) : (
                   <div className="space-y-5">
                     <div className="rounded-lg border p-4 space-y-4">
                       <div className="flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-primary" />
+                        <Filter className="w-4 h-4 text-orange-500" />
                         <div>
                           <p className="text-sm font-medium">Bitimlarni aniq segment bo'yicha oling</p>
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-xs text-neutral-500 dark:text-neutral-400">
                             Avval xizmat turini tanlang, kerak bo'lsa universitet va bosqichni ham cheklang.
                           </p>
                         </div>
@@ -920,24 +920,24 @@ export default function ReportBuilder() {
                       ) : null}
 
                       <div className="grid gap-3 md:grid-cols-3">
-                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                        <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                             Xizmat turi
                           </p>
                           <p className="mt-2 text-sm font-medium">
                             {selectedServiceType?.name || 'Barchasi'}
                           </p>
                         </div>
-                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                        <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                             Universitet
                           </p>
                           <p className="mt-2 text-sm font-medium">
                             {universities.find((item) => item.id === filters.universityId)?.name || 'Barchasi'}
                           </p>
                         </div>
-                        <div className="rounded-2xl border border-border/80 bg-muted/20 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                        <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                             Bosqich
                           </p>
                           <p className="mt-2 text-sm font-medium">
@@ -1004,7 +1004,7 @@ export default function ReportBuilder() {
                     <CardContent className="min-h-0 flex-1 p-0">
                       <ScrollArea className="h-[52vh]">
                         <DataTable>
-                          <TableHeader className="sticky top-0 z-10 bg-muted/60 backdrop-blur">
+                          <TableHeader className="sticky top-0 z-10 bg-neutral-200/60 dark:bg-neutral-800/60 backdrop-blur">
                             <TableRow>
                               {columnLabels.map((label) => (
                                 <TableHead key={label} className="whitespace-nowrap px-4 py-3 font-semibold">
@@ -1031,7 +1031,7 @@ export default function ReportBuilder() {
                 )
               })()
             ) : (
-              <div className="flex h-full items-center justify-center rounded-3xl border border-dashed border-border/80 bg-muted/20 py-12 text-center text-muted-foreground">
+              <div className="flex h-full items-center justify-center rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 py-12 text-center text-neutral-500 dark:text-neutral-400">
                 {runResult?.data.length === 0 ? "Ma'lumotlar topilmadi" : 'Hisobotni ishga tushiring'}
               </div>
             )}

@@ -29,6 +29,7 @@ type ApplicationBoardItem = {
     name: string | null
     email: string | null
     phone: string | null
+    avatarUrl: string | null
   }
   university: {
     id: string
@@ -40,6 +41,7 @@ type ApplicationBoardItem = {
     name: string
     degree: string
   }
+  paymentCount: number
 }
 
 async function resolveDocumentsPipeline(
@@ -115,6 +117,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             name: true,
             email: true,
             phone: true,
+            avatarUrl: true,
           },
         },
         university: {
@@ -129,6 +132,11 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             id: true,
             name: true,
             degree: true,
+          },
+        },
+        _count: {
+          select: {
+            payments: true,
           },
         },
       },
@@ -160,6 +168,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             name: application.contact.name,
             email: application.contact.email,
             phone: application.contact.phone,
+            avatarUrl: application.contact.avatarUrl,
           },
           university: {
             id: application.university.id,
@@ -171,6 +180,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             name: application.program.name,
             degree: application.program.degree,
           },
+          paymentCount: application._count.payments,
         })),
     }
   })

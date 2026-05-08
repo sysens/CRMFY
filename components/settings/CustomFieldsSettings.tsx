@@ -204,7 +204,7 @@ function SortableFieldRow({ children, definitionId }: SortableFieldRowProps) {
       ref={setNodeRef}
       style={style}
       data-state={isDragging ? 'selected' : undefined}
-      className={isDragging ? 'relative z-10 bg-muted/50 shadow-sm' : undefined}
+      className={isDragging ? 'relative z-10 bg-neutral-200/50 dark:bg-neutral-800/50 shadow-sm' : undefined}
     >
       {children({ attributes, listeners, isDragging })}
     </TableRow>
@@ -699,8 +699,8 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
         {canEdit ? (
           <div className="space-y-4 rounded-lg border border-border p-4">
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-foreground">Xizmat yo'nalishi yaratish</h3>
-              <p className="text-xs text-muted-foreground">
+              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Xizmat yo'nalishi yaratish</h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Masalan: Universitet, Viza, Konsalting.
               </p>
             </div>
@@ -721,8 +721,8 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
         <div className="rounded-lg border border-border">
           <div className="flex items-center justify-between px-4 py-3">
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-foreground">Maydon yaratish</h3>
-              <p className="text-xs text-muted-foreground">
+              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Maydon yaratish</h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Xizmat yo'nalishi va tur kombinatsiyasi uchun kalit noyob bo'ladi.
               </p>
             </div>
@@ -757,7 +757,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Universitet sahifasida ko'rinishi kerak bo'lgan maydonlar uchun shu yerda
                 {' '}<strong>Universitet</strong>{' '}yo'nalishini tanlang.
               </p>
@@ -847,7 +847,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
               </Label>
             </div>
 
-            <div className="rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground md:col-span-2 xl:col-span-4">
+            <div className="rounded-lg border border-dashed border-border bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 md:col-span-2 xl:col-span-4">
               Tartib yangi maydon qo'shilgandan keyin pastdagi jadvalda drag-and-drop orqali boshqariladi.
             </div>
           </div>
@@ -855,22 +855,22 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground">Mavjud maydonlar</h3>
-            {loading ? <span className="text-xs text-muted-foreground">Yuklanmoqda...</span> : null}
+            <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Mavjud maydonlar</h3>
+            {loading ? <span className="text-xs text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</span> : null}
           </div>
 
           {!loading && filteredDefinitions.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
               Hozircha mos qo'shimcha maydonlar yo'q.
             </div>
           ) : (
             <div className="space-y-3">
               {canEdit ? (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Maydon tartibini drag-and-drop orqali o'zgartiring. Reorder bir xil xizmat yo'nalishi va tur guruhi ichida saqlanadi.
                 </p>
               ) : null}
-              <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <div className="overflow-hidden rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900">
                 <DndContext
                   sensors={sensors}
                   collisionDetection={closestCenter}
@@ -880,7 +880,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                 >
                   <Table>
                     <TableHeader>
-                      <TableRow className="bg-muted/30">
+                      <TableRow className="bg-neutral-200/30 dark:bg-neutral-800/30">
                         {canEdit ? <TableHead className="w-14">Tartib</TableHead> : null}
                         <TableHead>Xizmat yo'nalishi</TableHead>
                         <TableHead>Tur</TableHead>
@@ -895,10 +895,10 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                     <TableBody>
                       {groupedDefinitions.map((group) => (
                         <Fragment key={group.key}>
-                          <TableRow className="bg-muted/15 hover:bg-muted/15">
+                          <TableRow className="bg-neutral-200/15 dark:bg-neutral-800/15 hover:bg-neutral-200 dark:hover:bg-neutral-800/15">
                             <TableCell
                               colSpan={canEdit ? 9 : 7}
-                              className="border-y px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+                              className="border-y px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-neutral-500 dark:text-neutral-400"
                             >
                               {group.title}
                             </TableCell>
@@ -932,10 +932,10 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               {isSavingOrder ? (
                                                 <Loader2 className="h-4 w-4 animate-spin" />
                                               ) : (
-                                                <GripVertical className="h-4 w-4 text-muted-foreground" />
+                                                <GripVertical className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                                               )}
                                             </Button>
-                                            <span className="text-xs font-medium text-muted-foreground">
+                                            <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
                                               {visibleOrderMap.get(definition.id) ?? definition.order + 1}
                                             </span>
                                           </div>
@@ -1005,7 +1005,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                             (definition.optionsJson ?? []).join(', ')
                                           )
                                         ) : (
-                                          <span className="text-muted-foreground">-</span>
+                                          <span className="text-neutral-500 dark:text-neutral-400">-</span>
                                         )}
                                       </TableCell>
                                       {canEdit ? (

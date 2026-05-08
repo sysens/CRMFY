@@ -136,7 +136,7 @@ export function useDealDragDrop(
             stageId: overColumnId,
             status: {
               label: col.title || col.name || "",
-              color: col.color || "text-muted-foreground",
+              color: col.color || "text-neutral-500 dark:text-neutral-400",
             },
           }
 

@@ -44,11 +44,11 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
   const pipelineRows = buildPipelineRows(data)
 
   return (
-    <Card className={cn('h-full overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65', className)}>
+    <Card className={cn('h-full overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65', className)}>
       <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'px-2.5' : 'px-4')}>
         <div className="mb-1.5 min-w-0">
-          <h3 className="truncate text-xs font-semibold text-foreground">Voronkalar taqsimoti</h3>
-          <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">Voronkalar taqsimoti</h3>
+          <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
             Bitimlar soni bo'yicha
           </p>
         </div>
@@ -105,17 +105,17 @@ function PipelineList({ rows }: { rows: PipelineRow[] }) {
       <div className="space-y-1.5">
         {rows.map((row, index) => (
           <div
-            className="rounded-lg border border-border/55 bg-background/38 px-2 py-1.5 backdrop-blur-xl dark:bg-black/18"
+            className="rounded-lg border border-border/55 bg-neutral-50 dark:bg-neutral-950/38 px-2 py-1.5 backdrop-blur-xl dark:bg-neutral-950/18"
             key={`${row.name}-${index}`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} />
-                <span className="truncate text-[10px] font-semibold text-foreground">{row.name}</span>
+                <span className="truncate text-[10px] font-semibold text-neutral-950 dark:text-neutral-50">{row.name}</span>
               </span>
-              <span className="text-[10px] font-black tabular-nums text-foreground">{row.value}</span>
+              <span className="text-[10px] font-black tabular-nums text-neutral-950 dark:text-neutral-50">{row.value}</span>
             </div>
-            <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted/50 dark:bg-white/10">
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-neutral-200/50 dark:bg-neutral-800/50 dark:bg-neutral-50/10">
               <span
                 className="block h-full rounded-full"
                 style={{ backgroundColor: row.color, width: `${Math.max(5, (row.value / maxValue) * 100)}%` }}
@@ -166,7 +166,7 @@ function toChartKey(value: string, index: number): string {
 
 function EmptyChartState() {
   return (
-    <div className="flex h-full items-center justify-center rounded-xl border border-border/60 bg-muted/30 text-xs text-muted-foreground dark:bg-black/20">
+    <div className="flex h-full items-center justify-center rounded-xl border border-border/60 bg-neutral-200/30 dark:bg-neutral-800/30 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/20">
       Ma'lumot yo'q
     </div>
   )

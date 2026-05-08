@@ -13,12 +13,12 @@ import { ContactPicker } from '@/components/ui/ContactPicker'
 import { DealPicker } from '@/components/ui/DealPicker'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { MultiMemberPicker } from '@/components/ui/MultiMemberPicker'
-import { Calendar } from '@/components/ui/calendar'
+import { ScheduleDate } from '@/components/ui/schedule-date'
+import { SplitToEdit } from '@/components/ui/split-to-edit'
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -27,9 +27,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { addDays } from 'date-fns'
-import { uz } from 'date-fns/locale'
-import { CalendarIcon, Clock } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -83,34 +81,31 @@ interface TimePickerProps {
 }
 
 function TimePicker({ label, value, onChange, error, onErrorClear }: TimePickerProps) {
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let next = e.target.value.replace(/[^\d]/g, '')
-
-    if (next.length > 4) {
-      next = next.slice(0, 4)
-    }
-
-    if (next.length >= 3) {
-      next = `${next.slice(0, 2)}:${next.slice(2)}`
-    }
-
-    onChange(next)
-    if (onErrorClear) onErrorClear()
-  }
+  const [initialHours, initialMinutes] = value.split(':').map((part) => Number.parseInt(part, 10))
+  const safeHours = Number.isFinite(initialHours) ? Math.min(23, Math.max(0, initialHours)) : 9
+  const safeMinutes = Number.isFinite(initialMinutes) ? Math.min(59, Math.max(0, initialMinutes)) : 0
+  const formatTime = (hours: number, minutes: number) =>
+    `${String(Math.min(23, Math.max(0, hours))).padStart(2, '0')}:${String(
+      Math.min(59, Math.max(0, minutes))
+    ).padStart(2, '0')}`
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground font-medium">{label}</span>
-      <div className="relative">
-        <Clock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 shrink-0 text-muted-foreground pointer-events-none" />
-        <Input
-          type="text"
-          inputMode="numeric"
-          value={value}
-          onChange={handleChange}
-          placeholder="HH:MM"
-          className={cn('h-10 pl-9', error && 'border-red-500')}
-          aria-invalid={!!error}
+      <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
+      <div
+        className={cn(
+          'flex min-h-10 items-center rounded-xl border border-neutral-200 bg-neutral-50/80 px-2 dark:border-neutral-800 dark:bg-neutral-900/70',
+          error && 'border-red-500'
+        )}
+        aria-invalid={!!error}
+      >
+        <SplitToEdit
+          initialHours={safeHours}
+          initialMinutes={safeMinutes}
+          onSave={(hours, minutes) => {
+            onChange(formatTime(hours, minutes))
+            if (onErrorClear) onErrorClear()
+          }}
         />
       </div>
       {error && (
@@ -130,36 +125,20 @@ function PresetDatePicker({
   error,
   onErrorClear,
 }: PresetDatePickerProps) {
-  const baseDate = value ? new Date(value) : new Date()
   const [open, setOpen] = useState(false)
-  const [date, setDate] = useState<Date | undefined>(baseDate)
-  const [currentMonth, setCurrentMonth] = useState<Date>(
-    new Date(baseDate.getFullYear(), baseDate.getMonth(), 1)
-  )
-
-  const handleSelect = (selected: Date | undefined) => {
+  const selectedDate = value ? new Date(value) : null
+  const handleApply = (range: { start: Date | null; end: Date | null }) => {
+    const selected = range.start ?? range.end
     if (!selected) return
-    setDate(selected)
     const iso = selected.toISOString().slice(0, 10)
     onChange(iso)
     if (onErrorClear) onErrorClear()
-    setCurrentMonth(new Date(selected.getFullYear(), selected.getMonth(), 1))
-    setOpen(false)
-  }
-
-  const handlePresetClick = (days: number) => {
-    const newDate = addDays(new Date(), days)
-    setDate(newDate)
-    const iso = newDate.toISOString().slice(0, 10)
-    onChange(iso)
-    if (onErrorClear) onErrorClear()
-    setCurrentMonth(new Date(newDate.getFullYear(), newDate.getMonth(), 1))
     setOpen(false)
   }
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs text-muted-foreground font-medium">
+      <span className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">
         {label} {required && <span className="text-red-500">*</span>}
       </span>
       <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o && onErrorClear) onErrorClear() }}>
@@ -167,55 +146,28 @@ function PresetDatePicker({
           <Button
             variant="outline"
             className={cn(
-              'w-full justify-start text-left font-normal h-10',
+              'h-10 w-full justify-start rounded-xl border-neutral-200 bg-neutral-50/80 text-left font-normal dark:border-neutral-800 dark:bg-neutral-900/70',
               error && 'border-red-500',
-              !value && 'text-muted-foreground'
+              !value && 'text-neutral-500 dark:text-neutral-400'
             )}
             aria-invalid={!!error}
           >
-            <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
+            <CalendarDays className="mr-2 h-4 w-4 shrink-0" />
             {value || 'Sanani tanlang'}
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="z-80 w-auto p-0 visually-hiddn"
+          className="z-80 w-[min(92vw,780px)] border-none bg-transparent p-0 shadow-none"
           align="start"
           side="bottom"
           sideOffset={8}
           collisionPadding={16}
         >
-            <CardContent className="p-0">
-              <Calendar
-                locale={uz}
-                mode="single"
-                selected={date}
-                onSelect={handleSelect}
-                month={currentMonth}
-                onMonthChange={setCurrentMonth}
-                fixedWeeks
-                className="p-0 px-2 [--cell-size:--spacing(9.5)]"
-              />
-            </CardContent>
-            <CardFooter className="grid grid-cols-3 gap-2 border-t px-6 pt-4 pb-4">
-              {[
-                { label: 'Bugun', value: 0 },
-                { label: 'Ertaga', value: 1 },
-                { label: "3 kun", value: 3 },
-                { label: "1 hafta", value: 7 },
-                { label: "2 hafta", value: 14 },
-              ].map((preset) => (
-                <Button
-                  key={preset.value}
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  type="button"
-                  onClick={() => handlePresetClick(preset.value)}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </CardFooter>
+          <ScheduleDate
+            initialDate={selectedDate}
+            onApply={handleApply}
+            onCancel={() => setOpen(false)}
+          />
         </PopoverContent>
       </Popover>
       {error && (
@@ -275,17 +227,17 @@ export function TaskCreateForm({
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
           <div className="space-y-1">
             <h3 className="text-base font-semibold tracking-tight">Yangi vazifa</h3>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
               Vazifa tafsilotlarini, mas&apos;ullarni va eslatma vaqtini bir joyda belgilang.
             </p>
           </div>
-          <div className="inline-flex items-center rounded-lg border border-border/60 bg-card/70 px-3 py-2 text-xs text-muted-foreground shadow-xs">
+          <div className="inline-flex items-center rounded-lg border border-border/60 bg-neutral-50/70 dark:bg-neutral-900/60 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 shadow-xs">
             Maydonlar mavjud oqim bilan ishlaydi, faqat ko&apos;rinish yangilandi.
           </div>
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+          <Card className="gap-0 border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 shadow-xs">
             <CardHeader className="gap-1 border-b border-border/60 pb-4">
               <CardTitle className="text-sm font-semibold md:text-base">
                 Asosiy ma&apos;lumotlar
@@ -297,7 +249,7 @@ export function TaskCreateForm({
             <CardContent className="space-y-4 pt-5">
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     Vazifa nomi <span className="text-red-500">*</span>
                   </span>
                   <Input
@@ -312,7 +264,7 @@ export function TaskCreateForm({
                     aria-invalid={!!errors.title}
                     aria-describedby={errors.title ? 'title-error' : undefined}
                     className={cn(
-                      'rounded-lg bg-background/90 shadow-none',
+                      'rounded-lg bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none',
                       errors.title && 'border-red-500'
                     )}
                   />
@@ -324,14 +276,14 @@ export function TaskCreateForm({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     Turi
                   </span>
                   <Select
                     value={form.type}
                     onValueChange={(v) => setForm((prev) => ({ ...prev, type: v as Task['type'] }))}
                   >
-                    <SelectTrigger className="h-11 rounded-lg border-border/70 bg-background/90 shadow-none">
+                    <SelectTrigger className="h-11 rounded-lg border-border/70 bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -345,7 +297,7 @@ export function TaskCreateForm({
               </div>
 
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Tavsif
                 </span>
                 <Input
@@ -360,7 +312,7 @@ export function TaskCreateForm({
                   aria-invalid={!!errors.description}
                   aria-describedby={errors.description ? 'description-error' : undefined}
                   className={cn(
-                    'h-11 rounded-lg bg-background/90 shadow-none',
+                    'h-11 rounded-lg bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none',
                     errors.description && 'border-red-500'
                   )}
                 />
@@ -373,7 +325,7 @@ export function TaskCreateForm({
             </CardContent>
           </Card>
 
-          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+          <Card className="gap-0 border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 shadow-xs">
             <CardHeader className="gap-1 border-b border-border/60 pb-4">
               <CardTitle className="text-sm font-semibold md:text-base">
                 Muddat va eslatma
@@ -432,7 +384,7 @@ export function TaskCreateForm({
         </div>
 
         <div className="grid gap-4 xl:grid-cols-2">
-          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+          <Card className="gap-0 border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 shadow-xs">
             <CardHeader className="gap-1 border-b border-border/60 pb-4">
               <CardTitle className="text-sm font-semibold md:text-base">Bog&apos;lanishlar</CardTitle>
               <CardDescription>
@@ -441,7 +393,7 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Kontakt
                 </span>
                 <ContactPicker
@@ -450,7 +402,7 @@ export function TaskCreateForm({
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Bitim
                 </span>
                 <DealPicker
@@ -461,7 +413,7 @@ export function TaskCreateForm({
             </CardContent>
           </Card>
 
-          <Card className="gap-0 border-border/60 bg-card/80 shadow-xs">
+          <Card className="gap-0 border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 shadow-xs">
             <CardHeader className="gap-1 border-b border-border/60 pb-4">
               <CardTitle className="text-sm font-semibold md:text-base">
                 Mas&apos;ullar va ijrochilar
@@ -472,7 +424,7 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Mas&apos;ul
                 </span>
                 <MemberPicker
@@ -481,7 +433,7 @@ export function TaskCreateForm({
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Ijrochilar
                 </span>
                 <MultiMemberPicker
@@ -493,11 +445,11 @@ export function TaskCreateForm({
           </Card>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-card/70 shadow-xs">
+        <div className="rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-xs">
           <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <p className="text-sm font-medium">Saqlashdan oldin tekshirish</p>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">
                 Muddati majburiy. Eslatma maydonlari ixtiyoriy va joriy pickerlar bilan ishlaydi.
               </p>
             </div>

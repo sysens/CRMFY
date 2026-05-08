@@ -10,6 +10,8 @@ import 'yet-another-react-lightbox/styles.css';
 import { FormattedMessageText } from './FormattedMessageText';
 import Image from 'next/image';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ViewOnMap } from '@/components/ui/view-on-map';
+import { TranscribeVoiceMessage } from '@/components/ui/voice-transcribe';
 
 const Lightbox = dynamic(
   () => import('yet-another-react-lightbox').then((mod) => mod.default),
@@ -19,12 +21,12 @@ const Lightbox = dynamic(
 const ReactPlayer = dynamic(() => import('react-player').then((m) => m.default), {
   ssr: false,
   loading: () => (
-    <div className="relative h-full min-h-[200px] w-full overflow-hidden rounded-2xl bg-muted/40">
+    <div className="relative h-full min-h-[200px] w-full overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40">
       <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
       <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
-        <Skeleton className="h-10 w-10 rounded-full bg-white/10" />
-        <Skeleton className="h-3 w-1/2 bg-white/10" />
-        <Skeleton className="h-3 w-1/3 bg-white/10" />
+        <Skeleton className="h-10 w-10 rounded-full bg-neutral-50/10" />
+        <Skeleton className="h-3 w-1/2 bg-neutral-50/10" />
+        <Skeleton className="h-3 w-1/3 bg-neutral-50/10" />
       </div>
     </div>
   ),
@@ -67,19 +69,21 @@ function CallMessageBubble({
     <div
       className={cn(
         'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[200px] max-w-[280px] shadow-sm',
-        isOutgoing ? 'bg-primary/20' : 'bg-muted/70'
+        isOutgoing
+          ? 'border border-orange-500/25 bg-orange-500 text-white'
+          : 'border border-border/70 bg-neutral-50/82 dark:bg-neutral-900/65 text-neutral-950 dark:text-neutral-50 backdrop-blur-xl'
       )}
     >
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-foreground">{text}</p>
-        <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
-          {callType === 'outgoing' && <ArrowUpRight size={12} className="shrink-0 text-primary" />}
-          {(callType === 'incoming' || callType === 'missed') && <ArrowDownLeft size={12} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : 'text-primary')} />}
+        <p className={cn("text-sm font-medium", isOutgoing ? "text-white" : "text-neutral-950 dark:text-neutral-50")}>{text}</p>
+        <div className={cn("mt-0.5 flex items-center gap-1.5 text-[11px]", isOutgoing ? "text-white/75" : "text-neutral-500 dark:text-neutral-400")}>
+          {callType === 'outgoing' && <ArrowUpRight size={12} className={cn("shrink-0", isOutgoing ? "text-white" : "text-orange-500")} />}
+          {(callType === 'incoming' || callType === 'missed') && <ArrowDownLeft size={12} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-orange-500')} />}
           {(callType === 'declined' || callType === 'canceled') && <ArrowDownLeft size={12} className="shrink-0 text-red-500" />}
           <span>{timeAndDuration}</span>
         </div>
       </div>
-      <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : 'text-primary')} />
+      <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-orange-500')} />
     </div>
   );
 }
@@ -130,14 +134,27 @@ function ImageWithExpiredFallbackBody({
 }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const imageSrc = retryNonce > 0 && src ? `${src}${src.includes('?') ? '&' : '?'}retry=${retryNonce}` : src;
 
   if (failed || !src) {
     return (
-      <PendingMediaPlaceholder
-        kind="image"
-        variant="unavailable"
-        className={fallbackClassName}
-      />
+      <div className={cn("space-y-2", fallbackClassName)}>
+        <PendingMediaPlaceholder kind="image" variant="unavailable" className="mb-0" />
+        {src ? (
+          <button
+            type="button"
+            className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
+            onClick={() => {
+              setFailed(false);
+              setLoaded(false);
+              setRetryNonce((value) => value + 1);
+            }}
+          >
+            Mediani qayta yuklash
+          </button>
+        ) : null}
+      </div>
     );
   }
   return (
@@ -145,7 +162,7 @@ function ImageWithExpiredFallbackBody({
       type="button"
       onClick={onClick}
       className={cn(
-        "relative block overflow-hidden rounded-2xl bg-muted/40 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
+        "relative block overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40 text-left outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2",
         buttonClassName ? "mb-0.5 h-full w-full min-h-[140px]" : "mb-0.5 w-[240px] max-w-full min-h-[180px] aspect-[4/5]",
         buttonClassName
       )}
@@ -160,7 +177,7 @@ function ImageWithExpiredFallbackBody({
         </div>
       ) : null}
       <Image
-        src={src}
+        src={imageSrc ?? src}
         alt={alt}
         loading="lazy"
         fill
@@ -193,16 +210,16 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-muted/70 mb-1 border border-border/40",
+          "flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-neutral-200/70 dark:bg-neutral-800/70 mb-1 border border-border/40",
           className
         )}
       >
-        <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
-          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 rounded-full bg-primary/60" />}
+        <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/20 text-orange-500">
+          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 rounded-full bg-orange-500/60" />}
         </div>
         <div className="flex-1 min-w-0">
-          <Skeleton className="h-3 w-24 bg-muted-foreground/20" />
-          <Skeleton className="mt-2 h-1.5 w-full bg-muted-foreground/20" />
+          <Skeleton className="h-3 w-24 bg-neutral-500/20" />
+          <Skeleton className="mt-2 h-1.5 w-full bg-neutral-500/20" />
         </div>
       </div>
     );
@@ -212,16 +229,16 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px] border border-border/40",
+          "flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-[200px] border border-border/40",
           className
         )}
       >
-        <div className="rounded-lg bg-primary/20 p-2">
-          <FileText size={24} className="text-primary" />
+        <div className="rounded-lg bg-orange-500/20 p-2">
+          <FileText size={24} className="text-orange-500" />
         </div>
         <div className="flex-1 min-w-0">
-          <Skeleton className="h-3 w-28 bg-muted-foreground/20" />
-          <Skeleton className="mt-2 h-1.5 w-full bg-muted-foreground/20" />
+          <Skeleton className="h-3 w-28 bg-neutral-500/20" />
+          <Skeleton className="mt-2 h-1.5 w-full bg-neutral-500/20" />
         </div>
       </div>
     );
@@ -231,16 +248,16 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "relative mb-1 w-[320px] max-w-full min-h-[200px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+          "relative mb-1 w-[320px] max-w-full min-h-[200px] overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
           className
         )}
       >
         <div className="aspect-video w-full" />
         <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
         <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
-          <Skeleton className="h-10 w-10 rounded-full bg-white/10" />
-          <Skeleton className="h-3 w-1/2 bg-white/10" />
-          <Skeleton className="h-3 w-1/3 bg-white/10" />
+          <Skeleton className="h-10 w-10 rounded-full bg-neutral-50/10" />
+          <Skeleton className="h-3 w-1/2 bg-neutral-50/10" />
+          <Skeleton className="h-3 w-1/3 bg-neutral-50/10" />
         </div>
       </div>
     );
@@ -249,18 +266,18 @@ function PendingMediaPlaceholder({
   return (
     <div
       className={cn(
-        "relative mb-1 w-[240px] max-w-full min-h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-muted/40",
+        "relative mb-1 w-[240px] max-w-full min-h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
         className
       )}
     >
       <div className="aspect-[4/5] w-full" />
       <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
-      <div className="absolute inset-0 bg-white/5" />
+      <div className="absolute inset-0 bg-neutral-50/5" />
       <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
-        <Skeleton className="h-[55%] w-full rounded-xl bg-white/10" />
+        <Skeleton className="h-[55%] w-full rounded-xl bg-neutral-50/10" />
         <div className="space-y-1">
-          <Skeleton className="h-3 w-2/3 bg-white/10" />
-          <Skeleton className="h-3 w-1/3 bg-white/10" />
+          <Skeleton className="h-3 w-2/3 bg-neutral-50/10" />
+          <Skeleton className="h-3 w-1/3 bg-neutral-50/10" />
         </div>
       </div>
     </div>
@@ -292,7 +309,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 
   return (
     <div className="flex flex-col gap-1 mb-1 items-center">
-      <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-black shadow-lg ring-2 ring-black/10">
+      <div className="relative w-[280px] h-[280px] rounded-full overflow-hidden bg-neutral-950 shadow-lg ring-2 ring-black/10">
         <div className="absolute inset-0">
           <video
             ref={videoRef}
@@ -339,19 +356,19 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
         <button
           type="button"
           onClick={togglePlay}
-          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-black/50 text-white shadow-md hover:bg-black/70 transition"
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-neutral-950/50 text-white shadow-md hover:bg-neutral-950/70 transition"
         >
           {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
         </button>
 
         {/* Pastki badge'lar */}
         <div className="absolute bottom-3 left-4 flex items-center gap-1 text-[11px] text-white/90">
-          <span className="px-2 py-0.5 rounded-full bg-black/60">
+          <span className="px-2 py-0.5 rounded-full bg-neutral-950/60">
             {formatAudioTime(duration || 0)}
           </span>
         </div>
         <div className="absolute bottom-3 right-4 flex items-center gap-1 text-[11px] text-white/90">
-          <span className="px-2 py-0.5 rounded-full bg-black/60">
+          <span className="px-2 py-0.5 rounded-full bg-neutral-950/60">
             {time}
           </span>
         </div>
@@ -361,91 +378,11 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 }
 
 /** Telegram uslubidagi ovozli xabar pleer: play tugmasi, waveform progress, vaqt */
-function AudioMessagePlayer({ msg, isOutgoing }: { msg: Message; isOutgoing: boolean }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [ready, setReady] = useState(false);
-
+function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
   const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
-
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    const onTimeUpdate = () => setCurrentTime(el.currentTime);
-    const onLoadedMetadata = () => {
-      setDuration(el.duration);
-      setReady(true);
-    };
-    const onEnded = () => {
-      setIsPlaying(false);
-      setCurrentTime(0);
-    };
-    el.addEventListener('timeupdate', onTimeUpdate);
-    el.addEventListener('loadedmetadata', onLoadedMetadata);
-    el.addEventListener('ended', onEnded);
-    return () => {
-      el.removeEventListener('timeupdate', onTimeUpdate);
-      el.removeEventListener('loadedmetadata', onLoadedMetadata);
-      el.removeEventListener('ended', onEnded);
-    };
-  }, [src]);
-
-  const togglePlay = () => {
-    const el = audioRef.current;
-    if (!el) return;
-    if (isPlaying) {
-      el.pause();
-    } else {
-      void el.play().catch(() => {});
-    }
-    setIsPlaying(!isPlaying);
-  };
-
-  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
-  const barCount = 28;
-  const bars = Array.from({ length: barCount }, (_, i) => {
-    const pos = (i + 0.5) / barCount;
-    const filled = pos <= progress;
-    const height = 0.35 + Math.sin(i * 0.6) * 0.25 + Math.cos(i * 0.35) * 0.2;
-    const h = Math.max(0.25, Math.min(1, height));
-    return { filled, heightPx: 6 + h * 18 };
-  });
-
   return (
-    <div
-      className={cn(
-        'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm',
-        isOutgoing ? 'bg-primary/20' : 'bg-muted/70'
-      )}
-    >
-      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
-      <button
-        type="button"
-        onClick={togglePlay}
-        className="shrink-0 w-10 h-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-md hover:opacity-90 active:scale-95 transition-transform"
-      >
-        {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
-      </button>
-      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div className="flex items-end justify-between gap-1 h-6">
-          {bars.map((b, i) => (
-            <div
-              key={i}
-              className={cn(
-                'w-0.5 rounded-full shrink-0 transition-colors duration-150',
-                b.filled ? 'bg-primary' : 'bg-muted-foreground/30'
-              )}
-              style={{ height: b.heightPx }}
-            />
-          ))}
-        </div>
-        <div className="flex justify-between items-baseline text-[11px] text-muted-foreground font-medium">
-          <span>{formatAudioTime(currentTime)}</span>
-          {ready && <span>{formatAudioTime(duration)}</span>}
-        </div>
-      </div>
+    <div className="min-w-[220px] max-w-[320px] rounded-2xl border border-neutral-200/70 bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-900/80">
+      <TranscribeVoiceMessage audioSrc={src} duration={0} transcription="" showTranscriptionToggle={false} className="p-2" />
     </div>
   );
 }
@@ -501,6 +438,16 @@ function isGroupedImageCandidate(msg: Message): boolean {
 function getResolvedMediaUrl(mediaUrl: string | null | undefined): string | null {
   const resolved = getMediaUrl(mediaUrl);
   return typeof resolved === 'string' && resolved.length > 0 ? resolved : null;
+}
+
+function parseLocationAddress(msg: Message): string | null {
+  const mediaType = (msg.mediaType ?? "").toLowerCase();
+  const text = msg.text?.trim() ?? "";
+  if (mediaType === "location" && text) return text;
+  if (text.startsWith("geo:")) return text.replace(/^geo:/i, "");
+  if (/maps\.google|google\.com\/maps|maps\.app\.goo\.gl/i.test(text)) return text;
+  const prefixed = text.match(/^(location|joylashuv|xarita):\s*(.+)$/i);
+  return prefixed?.[2]?.trim() || null;
 }
 
 function isPendingMediaUrl(mediaUrl: string | null | undefined): boolean {
@@ -644,7 +591,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         );
       }
       return (
-        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] max-w-full mb-1 rounded-2xl overflow-hidden bg-black/5 shadow-md border border-border/50">
+        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] max-w-full mb-1 rounded-2xl overflow-hidden bg-neutral-950/5 shadow-md border border-border/50">
           <div className="relative w-full aspect-video max-h-80 min-h-[200px] [&_video]:rounded-2xl">
             <div className="absolute inset-0">
               <ReactPlayer
@@ -671,9 +618,9 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     if (isFile && resolvedMediaUrl) {
       return (
-        <div key={msg.id} className="flex items-center gap-3 p-2 bg-background/10 rounded-xl mb-1 min-w-[200px]">
-          <div className="p-2 bg-primary/20 rounded-lg">
-            <FileText size={24} className="text-primary" />
+        <div key={msg.id} className="flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-[200px]">
+          <div className="p-2 bg-orange-500/20 rounded-lg">
+            <FileText size={24} className="text-orange-500" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold truncate">Fayl</p>
@@ -681,7 +628,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               href={resolvedMediaUrl} 
               target="_blank" 
               rel="noopener noreferrer"
-              className="text-[10px] text-primary hover:underline font-bold uppercase"
+              className="text-[10px] text-orange-500 hover:underline font-bold uppercase"
             >
               Faylni yuklab olish
             </a>
@@ -694,9 +641,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   };
   const { isVideo } = inferMediaKind(message);
   const isSticker = message.mediaType === 'image/webp';
+  const locationAddress = !hasItems ? parseLocationAddress(message) : null;
   const groupText = hasItems 
     ? message.items?.map(i => i.text).filter(Boolean).join('\n') 
     : message.text;
+  const visibleText = locationAddress ? '' : groupText;
   const isCallMessage = Boolean(message.callType);
   const hasMedia = hasItems || Boolean(message.mediaUrl);
 
@@ -711,10 +660,12 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           : isSticker && !groupText
             ? "bg-transparent shadow-none px-0 py-0"
             : isOutgoing
-              ? "bg-primary text-primary-foreground rounded-br-none"
-              : "text-foreground rounded-bl-none"
+              ? "border border-orange-500/25 bg-orange-500 text-white rounded-br-none"
+              : "border border-border/70 bg-neutral-50/82 dark:bg-neutral-900/65 text-neutral-950 dark:text-neutral-50 backdrop-blur-xl rounded-bl-none"
       )}>
-        {isCallMessage ? (
+        {locationAddress ? (
+          <ViewOnMap address={locationAddress} className="my-1" />
+        ) : isCallMessage ? (
           <CallMessageBubble
             text={message.text}
             time={time}
@@ -736,7 +687,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
                   <div
                     key={item.id}
                     className={cn(
-                      "relative overflow-hidden rounded-2xl bg-black/5",
+                      "relative overflow-hidden rounded-2xl bg-neutral-950/5",
                       getGroupedImageTileClass(visibleGroupedImageItems.length, idx)
                     )}
                   >
@@ -748,7 +699,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
                       <button
                         type="button"
                         onClick={() => openLightboxAt(imageIndex >= 0 ? imageIndex : idx)}
-                        className="absolute inset-0 flex items-center justify-center bg-black/55 text-2xl font-bold text-white"
+                        className="absolute inset-0 flex items-center justify-center bg-neutral-950/55 text-2xl font-bold text-white"
                       >
                         +{overlayCount}
                       </button>
@@ -770,11 +721,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           renderMedia(message)
         )}
 
-        {!isCallMessage && groupText && (
-          <p className="whitespace-pre-wrap wrap-break-word">
+        {!isCallMessage && visibleText && (
+          <p className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             <FormattedMessageText
-              text={groupText}
-              linkClassName={isOutgoing ? 'text-primary-foreground' : 'text-foreground'}
+              text={visibleText}
+              linkClassName={isOutgoing ? 'text-white underline' : 'text-neutral-950 dark:text-neutral-50 underline'}
             />
           </p>
         )}
@@ -785,8 +736,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         {!isCallMessage && (
           <div className={cn(
             "text-[10px] ml-2 flex items-center gap-1.5",
-            isOutgoing ? "text-primary-foreground/70" : "text-muted-foreground",
-            isSticker && !groupText && "bg-background/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
+            isOutgoing ? "text-white/70" : "text-neutral-500 dark:text-neutral-400",
+            isSticker && !groupText && "bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
           )}>
             <span>{time}</span>
             {isOutgoing && message.status === 'pending' && <Loader2 size={12} className="animate-spin" />}

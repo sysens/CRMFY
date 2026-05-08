@@ -5,9 +5,9 @@ import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
 
 const PROVIDER_META: Record<string, { label: string; shortLabel: string; className: string }> = {
-  telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-sky-500' },
-  instagram: { label: 'Instagram', shortLabel: 'IG', className: 'bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-600' },
-  facebook: { label: 'Facebook', shortLabel: 'FB', className: 'bg-blue-600' },
+  telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-orange-500' },
+  instagram: { label: 'Instagram', shortLabel: 'IG', className: 'bg-gradient-to-tr from-primary via-destructive to-amber-500' },
+  facebook: { label: 'Facebook', shortLabel: 'FB', className: 'bg-orange-500' },
   whatsapp: { label: 'WhatsApp', shortLabel: 'WA', className: 'bg-green-500' },
   tiktok: { label: 'TikTok', shortLabel: 'TT', className: 'bg-zinc-900' },
   httpsms: { label: 'SMS', shortLabel: 'SMS', className: 'bg-amber-500' },
@@ -199,13 +199,13 @@ export function PlatformIcon({ provider, className }: { provider: string, classN
 
   if (normalizedProvider === 'telegram') {
     return (
-      <div className={cn("w-5 h-5 rounded-full bg-sky-500 flex items-center justify-center shadow-sm", className)} title="Telegram">
+      <div className={cn("w-5 h-5 rounded-full bg-orange-500 flex items-center justify-center shadow-sm", className)} title="Telegram">
         <TelegramIcon className="w-3 h-3 text-white" />
       </div>
     );
   }
 
-  const fallback = { shortLabel: '?', className: 'bg-muted' };
+  const fallback = { shortLabel: '?', className: 'bg-neutral-200 dark:bg-neutral-800' };
   const { shortLabel, className: bgClass } = PROVIDER_META[normalizedProvider] ?? fallback;
 
   return (

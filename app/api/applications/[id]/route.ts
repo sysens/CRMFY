@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server"
+import { Prisma } from "@prisma/client"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
@@ -6,6 +7,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { ApplicationStatus, PaymentStatus, PaymentType, VisaStatus } from "@/lib/shared/prisma-enums"
+import { createMentionNotifications } from "@/lib/server/mention-notifications"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),
@@ -54,15 +56,20 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = applicationUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten())
   }
 
   const existing = await auth.db.application.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
+    include: {
+      contact: { select: { name: true } },
+      university: { select: { name: true } },
+      program: { select: { name: true } },
+    },
   })
   if (!existing) return notFound("Application not found")
 
-  const updateData: Record<string, unknown> = { ...parsed.data }
+  const updateData: Prisma.ApplicationUpdateInput = { ...parsed.data }
 
   if (parsed.data.status === ApplicationStatus.SUBMITTED && !existing.submittedAt) {
     updateData.submittedAt = new Date()
@@ -84,6 +91,19 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       payments: true,
     },
   })
+
+  if (parsed.data.notes && parsed.data.notes !== existing.notes) {
+    await createMentionNotifications({
+      authorId: auth.user.id,
+      authorName: auth.user.name,
+      authorRole: auth.member.role,
+      body: parsed.data.notes,
+      entityId: existing.id,
+      entityTitle: `${existing.contact.name || "Mijoz"} - ${existing.university.name} / ${existing.program.name}`,
+      entityType: "application",
+      workspaceId: auth.workspace.id,
+    })
+  }
 
   return jsonSuccess({ application })
 })
@@ -116,7 +136,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   if (action === "add-payment") {
     const parsed = paymentCreateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+      return badRequest("Invalid body", parsed.error.flatten())
     }
     if (!isSupportedCurrencyInput(parsed.data.currency)) {
       return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")

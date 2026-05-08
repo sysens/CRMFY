@@ -1,91 +1,125 @@
 'use client'
 
-import React from 'react'
-import { Calendar, Phone, Mail, User, Clock, BadgeCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { WorkflowKanbanCard } from '@/components/kanban/WorkflowKanbanCard'
+import {
+  buildPreferenceBadges,
+  formatTaskRatio,
+  toWorkflowCustomer,
+  toWorkflowPerson,
+} from '@/components/kanban/workflow-kanban-utils'
+
+interface LeadCardLead {
+  id: string
+  title: string
+  name?: string
+  phone?: string
+  email?: string
+  status: string
+  createdAt: string
+  overdueTaskCount: number
+  completedTaskCount?: number
+  totalTaskCount?: number
+  crmDocumentsCount?: number
+  mentionCount?: number
+  owner?: {
+    id: string
+    name: string | null
+    email: string | null
+    avatarUrl?: string | null
+    roleLabel?: string | null
+  } | null
+  contact?: {
+    id: string
+    name: string | null
+    email: string | null
+    phone: string | null
+    avatarUrl?: string | null
+  } | null
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string | null } | null
+}
 
 interface LeadCardProps {
-  lead: {
-    id: string
-    title: string
-    name?: string
-    phone?: string
-    email?: string
-    status: string
-    createdAt: string
-    overdueTaskCount: number
-    owner?: {
-      id: string
-      name: string | null
-      email: string | null
-    } | null
-  }
+  lead: LeadCardLead
+}
+
+function formatLeadDate(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Yangi lid'
+  const day = date.toLocaleDateString('en-US', { day: '2-digit' })
+  const month = date.toLocaleDateString('en-US', { month: 'short' })
+  return `${day}-${month}`
+}
+
+function renderLeadTitle(title: string) {
+  const [rawProvider, ...rest] = title.split(':')
+  if (rest.length === 0) return title
+
+  const provider = rawProvider.trim()
+  const providerKey = provider.toLowerCase()
+  const providerClassName =
+    providerKey.includes('telegram')
+      ? 'text-[#0088cc]'
+      : providerKey.includes('instagram')
+        ? 'text-pink-500'
+        : providerKey.includes('tiktok')
+          ? 'text-neutral-950 dark:text-neutral-50'
+          : providerKey.includes('facebook')
+            ? 'text-orange-500'
+            : providerKey.includes('whatsapp')
+              ? 'text-emerald-500'
+              : 'text-orange-500'
+
+  return (
+    <>
+      <span className={providerClassName}>{provider}</span>
+      <span>: {rest.join(':').trim()}</span>
+    </>
+  )
 }
 
 export const LeadCard = ({ lead }: LeadCardProps) => {
-  const ownerLabel = lead.owner?.name || lead.owner?.email || null
+  const title = lead.title || lead.name || 'Nomsiz lid'
+  const customer = toWorkflowCustomer(
+    lead.contact ?? {
+      avatarUrl: null,
+      email: lead.email ?? null,
+      name: lead.name ?? null,
+      phone: lead.phone ?? null,
+    },
+    'Lid mijozi'
+  )
 
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-border/70 bg-background/95 p-4 text-card-foreground shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-md">
-      <div className="absolute inset-x-0 top-0 h-1 group-hover:opacity-100" />
-
-      <div className="flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-3">
-          <h4 className="line-clamp-2 text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
-            {lead.title || lead.name || 'Nomsiz lid'}
-          </h4>
-          {lead.overdueTaskCount > 0 ? (
-            <Badge variant="destructive" className="rounded-full px-2 py-0.5 text-[10px] font-semibold">
-              {lead.overdueTaskCount} ta kechikkan
-            </Badge>
-          ) : null}
-        </div>
-
-        {lead.name ? (
-          <div className="flex items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
-            <div className='flex items-center'>
-              <User size={12} className="text-muted-foreground/70" />
-              <span className="truncate">{lead.name}</span>
-            </div>
-            {ownerLabel && <span className="truncate">Mas&apos;ul: <span className='font-bold'>{ownerLabel}</span></span>}
-          </div>
-        ) : null}
-
-        {(lead.phone || lead.email) ? (
-          <div className="grid gap-2">
-            {lead.phone ? (
-              <div className="flex items-center gap-1.5 rounded-xl border border-border/70 bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                <Phone size={11} className="text-muted-foreground/70" />
-                <span className="truncate">{lead.phone}</span>
-              </div>
-            ) : null}
-            {lead.email ? (
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Mail size={11} className="text-muted-foreground/70" />
-                <span className="truncate">{lead.email}</span>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="mt-1 flex items-center justify-between border-t border-border/60 pt-3">
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/80">
-            <Calendar size={10} />
-            <span>{new Date(lead.createdAt).toLocaleDateString()}</span>
-          </div>
-          {lead.overdueTaskCount > 0 ? (
-            <div className="flex items-center gap-1 text-[10px] font-medium text-destructive">
-              <Clock size={10} />
-              <span>Vazifa nazorati kerak</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400">
-              <BadgeCheck size={10} />
-              <span>Faol</span>
-            </div>
-          )}
-        </div>
-      </div>
+    <div className="relative cursor-pointer">
+      {lead.overdueTaskCount > 0 ? (
+        <Badge variant="destructive" className="absolute left-3 top-3 z-10 h-5 px-1.5 text-[9px] shadow-sm">
+          {lead.overdueTaskCount} kechikkan
+        </Badge>
+      ) : null}
+      <WorkflowKanbanCard
+        badgesPlacement="top"
+        badges={buildPreferenceBadges({
+          faculty: lead.faculty,
+          program: lead.program,
+          serviceType: lead.serviceType,
+          university: lead.university,
+        })}
+        className={lead.overdueTaskCount > 0 ? 'pt-8' : undefined}
+        customer={customer}
+        metrics={{
+          documents: lead.crmDocumentsCount ?? 0,
+          mentions: lead.mentionCount ?? 0,
+          tasksLabel: formatTaskRatio(lead.completedTaskCount ?? 0, lead.totalTaskCount ?? 0),
+        }}
+        owner={toWorkflowPerson(lead.owner ?? {}, "Mas'ul belgilanmagan", 'Xodim')}
+        title={title}
+        titleContent={renderLeadTitle(title)}
+        valueLabel={formatLeadDate(lead.createdAt)}
+      />
     </div>
   )
 }

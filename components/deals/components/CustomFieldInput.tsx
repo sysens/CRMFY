@@ -9,6 +9,8 @@
 import { useCallback } from 'react'
 import { Download, Loader2, Plus, Printer, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { downloadFile, printFile } from '@/lib/client/file-actions'
 import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
@@ -121,11 +123,10 @@ export function CustomFieldInput({
     const boolValue = getBooleanValue(value)
     return (
       <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={boolValue}
-          onChange={(e) => {
-            onChange(e.target.checked)
+          onCheckedChange={(checked) => {
+            onChange(checked === true)
             onSave?.()
           }}
           className="w-4 h-4 rounded border-border"
@@ -140,23 +141,25 @@ export function CustomFieldInput({
   // Single select field
   if (field.type === 'single_select') {
     return (
-      <select
+      <Select
         value={getStringValue(value)}
-        onChange={(e) => {
-          onChange(e.target.value)
+        onValueChange={(nextValue) => {
+          onChange(nextValue)
           onSave?.()
         }}
-        className="w-full h-8 text-sm rounded-md border border-input bg-background px-3"
         disabled={disabled}
-        aria-label={field.label}
       >
-        <option value="">{PLACEHOLDER_SELECT}</option>
+        <SelectTrigger className="h-8 w-full text-sm" aria-label={field.label}>
+          <SelectValue placeholder={PLACEHOLDER_SELECT} />
+        </SelectTrigger>
+        <SelectContent>
         {field.optionsJson?.map((opt) => (
-          <option key={opt} value={opt}>
+          <SelectItem key={opt} value={opt}>
             {opt}
-          </option>
+          </SelectItem>
         ))}
-      </select>
+        </SelectContent>
+      </Select>
     )
   }
 
@@ -181,8 +184,8 @@ export function CustomFieldInput({
               className={cn(
                 'px-2 py-1 text-xs rounded-full border transition-colors',
                 isSelected
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-muted border-border hover:bg-muted/80'
+                  ? 'bg-orange-500 text-white border-orange-500'
+                  : 'bg-neutral-200 dark:bg-neutral-800 border-border hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80'
               )}
               disabled={disabled}
               aria-label={`${opt} ${isSelected ? 'tanlangan' : 'tanlanmagan'}`}
@@ -201,13 +204,13 @@ export function CustomFieldInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="rounded border border-border bg-muted p-2 group">
+          <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2 group">
             <div className="flex items-center justify-between gap-2">
               <a
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-primary hover:underline truncate max-w-[180px] font-medium"
+                className="text-xs text-orange-500 hover:underline truncate max-w-[180px] font-medium"
               >
                 {getFilenameFromUrl(fileValue.url)}
               </a>
@@ -217,7 +220,7 @@ export function CustomFieldInput({
                   onChange(null)
                   onSave?.()
                 }}
-                className="text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
                 disabled={disabled}
                 aria-label="Faylni o'chirish"
               >
@@ -228,7 +231,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => downloadFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
               >
                 <Download size={12} aria-hidden="true" />
                 Yuklab olish
@@ -236,7 +239,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => printFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
               >
                 <Printer size={12} aria-hidden="true" />
                 Chop etish
@@ -256,7 +259,7 @@ export function CustomFieldInput({
             <label
               htmlFor={`file-${field.id}`}
               className={cn(
-                'flex items-center justify-center w-full h-8 border border-dashed border-border rounded-md cursor-pointer hover:bg-muted/50 transition-colors text-xs text-muted-foreground font-medium',
+                'flex items-center justify-center w-full h-8 border border-dashed border-border rounded-md cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium',
                 (disabled || uploading) && 'opacity-50 cursor-not-allowed'
               )}
             >
@@ -280,7 +283,7 @@ export function CustomFieldInput({
 
   // Unsupported field type
   return (
-    <p className="text-sm text-muted-foreground italic">
+    <p className="text-sm text-neutral-500 dark:text-neutral-400 italic">
       {PLACEHOLDER_UNSUPPORTED_FIELD}
     </p>
   )

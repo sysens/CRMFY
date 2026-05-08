@@ -93,7 +93,7 @@ function createPasswordStrength(): PasswordStrengthResult {
   return {
     strength: "weak",
     score: 0,
-    color: "text-muted-foreground",
+    color: "text-neutral-500 dark:text-neutral-400",
     feedback: [],
   }
 }

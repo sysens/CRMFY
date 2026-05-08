@@ -61,16 +61,16 @@ export function SalesActivityWidget({
 
   return (
     <section className="grid h-full min-h-[420px] grid-rows-2 gap-2">
-      <Card className="min-h-0 overflow-hidden border-border/70 bg-card/70 pt-0 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-[#171717]/65">
+      <Card className="min-h-0 overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 pt-0 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
         <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
           <div className="grid min-w-0 flex-1 gap-0.5">
-            <CardTitle className="truncate text-sm font-semibold text-foreground">Bitimlar faolligi</CardTitle>
-            <CardDescription className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+            <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Bitimlar faolligi</CardTitle>
+            <CardDescription className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
               Jami voronka: {formatCurrency(totalDealsValue)}
             </CardDescription>
           </div>
           <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
-            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-background/80 px-2 text-[10px] font-bold uppercase dark:bg-black/70">
+            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
               <SelectValue placeholder="90 kun" />
             </SelectTrigger>
             <SelectContent className="rounded-xl">

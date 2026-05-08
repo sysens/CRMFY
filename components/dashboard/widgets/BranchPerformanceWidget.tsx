@@ -14,9 +14,9 @@ export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetPro
   const maxBranchWonValue = branchWonValues.length > 0 ? Math.max(...branchWonValues) : 1
 
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm hover:shadow-md transition-all duration-200">
       <CardContent className="p-6">
-        <div className="flex items-center gap-2 mb-4 text-muted-foreground">
+        <div className="flex items-center gap-2 mb-4 text-neutral-500 dark:text-neutral-400">
           <BarChart3 size={18} />
           <h3 className="font-bold text-xs uppercase tracking-wider">Filiallar samaradorligi</h3>
         </div>
@@ -28,11 +28,11 @@ export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetPro
               <div key={branch?.id ?? `branch-performance-${index}`} className="space-y-1">
                 <div className="flex justify-between text-xs font-bold">
                   <span>{branch?.name ?? 'Noma\'lum'}</span>
-                  <span className="text-primary">${(wonValueCents / 100).toLocaleString()} yutildi</span>
+                  <span className="text-orange-500">${(wonValueCents / 100).toLocaleString()} yutildi</span>
                 </div>
                 <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
                   <div
-                    className="bg-primary h-full transition-all duration-500"
+                    className="bg-orange-500 h-full transition-all duration-500"
                     style={{ width: `${Math.min(100, percentage)}%` }}
                   />
                 </div>
@@ -40,7 +40,7 @@ export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetPro
             )
           })}
           {(!branches || branches.length === 0) && (
-            <div className="text-sm text-muted-foreground text-center py-4 italic">Filiallar topilmadi</div>
+            <div className="text-sm text-neutral-500 dark:text-neutral-400 text-center py-4 italic">Filiallar topilmadi</div>
           )}
         </div>
       </CardContent>

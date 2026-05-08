@@ -178,7 +178,7 @@ const WebhookSubscriptionsSettings = () => {
           <CardDescription>CRM voqealarini o'z manzillaringizga yuboring.</CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
           <Button variant="outline" size="sm" onClick={() => void loadSubscriptions()}>
             <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
           </Button>
@@ -191,7 +191,7 @@ const WebhookSubscriptionsSettings = () => {
           </div>
         )}
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="border-border/70 bg-muted/20 shadow-none">
+          <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -214,11 +214,11 @@ const WebhookSubscriptionsSettings = () => {
               </div>
               <div className="space-y-2">
                 <Label>Voqealar</Label>
-                <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-background/80 p-3 text-sm">
+                <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-3 text-sm">
                   {allowedEvents.map((event) => {
                     const checked = newSub.events.includes(event)
                     return (
-                      <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+                      <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50">
                         <Checkbox
                           id={`new-event-${event}`}
                           checked={checked}
@@ -231,16 +231,16 @@ const WebhookSubscriptionsSettings = () => {
                             }))
                           }}
                         />
-                        <label htmlFor={`new-event-${event}`} className="cursor-pointer text-sm font-normal text-foreground">
+                        <label htmlFor={`new-event-${event}`} className="cursor-pointer text-sm font-normal text-neutral-950 dark:text-neutral-50">
                           {event}
                         </label>
                       </div>
                     )
                   })}
-                  {allowedEvents.length === 0 && <span className="text-xs text-muted-foreground">Voqealar yuklanmadi.</span>}
+                  {allowedEvents.length === 0 && <span className="text-xs text-neutral-500 dark:text-neutral-400">Voqealar yuklanmadi.</span>}
                 </div>
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2">
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2">
                 <Checkbox
                   id="new-sub-enabled"
                   checked={newSub.enabled}
@@ -259,10 +259,10 @@ const WebhookSubscriptionsSettings = () => {
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">Obunalar</h3>
+              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Obunalar</h3>
               <Badge variant="secondary">jami {subscriptions.length} ta</Badge>
             </div>
-            <div className="overflow-hidden rounded-lg border border-border/70 bg-card/95">
+            <div className="overflow-hidden rounded-lg border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -275,7 +275,7 @@ const WebhookSubscriptionsSettings = () => {
                 <TableBody>
                   {loading ? (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={4} className="text-center text-sm text-neutral-500 dark:text-neutral-400">
                         <div className="flex items-center justify-center gap-2">
                           <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
                         </div>
@@ -283,20 +283,20 @@ const WebhookSubscriptionsSettings = () => {
                     </TableRow>
                   ) : subscriptions.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={4} className="text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={4} className="text-center text-sm text-neutral-500 dark:text-neutral-400">
                         Hozircha webhook obunalari yo'q.
                       </TableCell>
                     </TableRow>
                   ) : (
                     subscriptions.map((sub) => (
-                      <TableRow key={sub.id} className={selectedId === sub.id ? "bg-muted" : undefined}>
-                        <TableCell className="text-sm font-medium text-foreground">
+                      <TableRow key={sub.id} className={selectedId === sub.id ? "bg-neutral-200 dark:bg-neutral-800" : undefined}>
+                        <TableCell className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
                           <div className="flex items-center gap-2 break-all">
-                            <Link2 className="h-4 w-4 text-muted-foreground" /> {sub.url}
+                            <Link2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" /> {sub.url}
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{sub.events.join(", ")}</TableCell>
-                        <TableCell className="text-sm text-foreground">{sub.enabled ? "Yoqilgan" : "O'chirilgan"}</TableCell>
+                        <TableCell className="text-xs text-neutral-500 dark:text-neutral-400">{sub.events.join(", ")}</TableCell>
+                        <TableCell className="text-sm text-neutral-950 dark:text-neutral-50">{sub.enabled ? "Yoqilgan" : "O'chirilgan"}</TableCell>
                         <TableCell className="text-right text-sm">
                           <div className="flex justify-end gap-2">
                             <Button variant="ghost" size="sm" onClick={() => void loadDetail(sub.id)}>
@@ -322,7 +322,7 @@ const WebhookSubscriptionsSettings = () => {
             </div>
 
             {detail && selectedId && (
-              <Card className="border-border/70 bg-muted/20 shadow-none">
+              <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
                 <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
                   <div>
@@ -345,17 +345,17 @@ const WebhookSubscriptionsSettings = () => {
                   </div>
                   <div className="space-y-1">
                     <Label>Voqealar</Label>
-                    <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-background/80 p-3 text-sm">
+                    <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-3 text-sm">
                       {allowedEvents.map((event) => {
                         const checked = selectedEvents.has(event)
                         return (
-                          <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/50">
+                          <div key={event} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50">
                             <Checkbox
                               id={`detail-event-${event}`}
                               checked={checked}
                               onCheckedChange={() => toggleEvent(event)}
                             />
-                            <label htmlFor={`detail-event-${event}`} className="text-sm font-normal text-foreground cursor-pointer">
+                            <label htmlFor={`detail-event-${event}`} className="text-sm font-normal text-neutral-950 dark:text-neutral-50 cursor-pointer">
                               {event}
                             </label>
                           </div>
@@ -363,7 +363,7 @@ const WebhookSubscriptionsSettings = () => {
                       })}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2">
+                  <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2">
                     <Checkbox
                       id="detail-sub-enabled"
                       checked={detail.enabled}
@@ -374,9 +374,9 @@ const WebhookSubscriptionsSettings = () => {
                     </Label>
                   </div>
                 {detail.secret && (
-                  <div className="space-y-1 rounded-lg border border-border/70 bg-background/80 p-3">
-                    <p className="text-xs font-semibold text-muted-foreground">Imzo kaliti (secret)</p>
-                    <code className="block break-all text-xs text-foreground">{detail.secret}</code>
+                  <div className="space-y-1 rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-3">
+                    <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Imzo kaliti (secret)</p>
+                    <code className="block break-all text-xs text-neutral-950 dark:text-neutral-50">{detail.secret}</code>
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2">

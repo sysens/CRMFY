@@ -21,19 +21,19 @@ export function ProfileBackgroundSettings({
   onUpload,
 }: ProfileBackgroundSettingsProps) {
   return (
-    <div className="grid gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 md:grid-cols-[180px_minmax(0,1fr)]">
-      <div className="relative h-28 overflow-hidden rounded-lg border border-border/70 bg-background">
+    <div className="grid gap-4 rounded-xl border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-4 md:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="relative h-28 overflow-hidden rounded-lg border border-border/70 bg-neutral-50 dark:bg-neutral-950">
         {backgroundImageUrl ? (
           <div
             className="absolute inset-0 bg-cover bg-center"
             style={{ backgroundImage: `url(${JSON.stringify(backgroundImageUrl)})` }}
           />
         ) : (
-          <div className="flex h-full items-center justify-center text-muted-foreground">
+          <div className="flex h-full items-center justify-center text-neutral-500 dark:text-neutral-400">
             <ImageIcon className="h-7 w-7" />
           </div>
         )}
-        <div className="absolute inset-0 bg-background/15" />
+        <div className="absolute inset-0 bg-neutral-50 dark:bg-neutral-950/15" />
       </div>
 
       <div className="min-w-0 space-y-2">
@@ -55,9 +55,9 @@ export function ProfileBackgroundSettings({
             className="h-8 max-w-md cursor-pointer text-xs"
             disabled={uploading}
           />
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : null}
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" /> : null}
         </div>
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
           JPG yoki PNG yuklang. Saqlangandan keyin login&apos;dan keyingi sahifalarda ShapeGrid o&apos;rniga shu rasm chiqadi.
         </p>
       </div>

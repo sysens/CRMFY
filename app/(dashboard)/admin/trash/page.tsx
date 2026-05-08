@@ -165,13 +165,13 @@ export default function TrashPage() {
 
   const getTypeColor = (type: string) => {
     switch (type) {
-      case 'contact': return 'bg-blue-100 text-blue-700';
+      case 'contact': return 'bg-orange-500/10 text-orange-500';
       case 'deal': return 'bg-green-100 text-green-700';
       case 'lead': return 'bg-violet-100 text-violet-700';
       case 'task': return 'bg-amber-100 text-amber-700';
       case 'pipeline': return 'bg-purple-100 text-purple-700';
       case 'stage': return 'bg-indigo-100 text-indigo-700';
-      case 'webform': return 'bg-cyan-100 text-cyan-700';
+      case 'webform': return 'bg-orange-500/10 text-orange-500';
       case 'note': return 'bg-orange-100 text-orange-700';
       default: return 'bg-gray-100 text-gray-700';
     }
@@ -207,7 +207,7 @@ export default function TrashPage() {
               <Trash2 className="w-6 h-6 text-red-500" />
               Axlat qutisi
             </h1>
-            <p className="text-muted-foreground">O'chirilgan elementlarni boshqaring va tiklang.</p>
+            <p className="text-neutral-500 dark:text-neutral-400">O'chirilgan elementlarni boshqaring va tiklang.</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void fetchTrash()} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -223,7 +223,7 @@ export default function TrashPage() {
         <CardContent>
           <div className="flex flex-col gap-4 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500 dark:text-neutral-400" />
               <Input 
                 placeholder="O'chirilgan elementlarni qidirish..." 
                 className="pl-10"
@@ -300,7 +300,7 @@ export default function TrashPage() {
                   ))
                 ) : items.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
+                    <TableCell colSpan={4} className="text-center py-10 text-neutral-500 dark:text-neutral-400">
                       Axlat qutisi bo&apos;sh
                     </TableCell>
                   </TableRow>
@@ -313,7 +313,7 @@ export default function TrashPage() {
                           {getTypeLabel(item.type)}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className="text-neutral-500 dark:text-neutral-400">
                         {format(new Date(item.deletedAt), 'dd.MM.yyyy HH:mm')}
                       </TableCell>
                       <TableCell className="text-right">
@@ -349,8 +349,8 @@ export default function TrashPage() {
       </Card>
 
       {!loadError && totalPages > 1 ? (
-        <div className="flex items-center justify-between rounded-lg border border-border/70 bg-card px-4 py-3">
-          <div className="text-sm text-muted-foreground">
+        <div className="flex items-center justify-between rounded-lg border border-border/70 bg-neutral-50 dark:bg-neutral-900 px-4 py-3">
+          <div className="text-sm text-neutral-500 dark:text-neutral-400">
             Sahifa {page} / {totalPages}
           </div>
           <div className="flex gap-2">

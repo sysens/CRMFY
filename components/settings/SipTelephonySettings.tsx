@@ -265,7 +265,7 @@ export function SipTelephonySettings() {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <PhoneCall className="h-5 w-5 text-primary" />
+            <PhoneCall className="h-5 w-5 text-orange-500" />
             SIP / PBX telefoniya
           </CardTitle>
         </div>
@@ -319,7 +319,7 @@ export function SipTelephonySettings() {
                   <div className="space-y-2">
                     <Label htmlFor="sip-ari-password">ARI password</Label>
                     <div className="relative">
-                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                       <Input id="sip-ari-password" type="password" className="pl-9" value={ariPassword} onChange={(e) => setAriPassword(e.target.value)} required />
                     </div>
                   </div>
@@ -327,7 +327,7 @@ export function SipTelephonySettings() {
                 <div className="space-y-2">
                   <Label htmlFor="sip-endpoint-template">Asterisk endpoint template</Label>
                   <Input id="sip-endpoint-template" value={endpointTemplate} onChange={(e) => setEndpointTemplate(e.target.value)} required />
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
                     {countryCode === "UZ" ? "Uztelecom" : "Turk Telekom"} uchun default:{" "}
                     <code>{countryOption.endpointTemplate}</code>. CRMFY {"{phone}"} o'rniga mijoz raqamini qo'yadi.
                   </p>
@@ -342,7 +342,7 @@ export function SipTelephonySettings() {
                     <Input id="sip-webhook-secret" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} required />
                   </div>
                 </div>
-                <div className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <div className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-xs text-neutral-500 dark:text-neutral-400">
                   PBX webhook URL: <code>{webhookUrl}</code>. PBX bu endpointga <code>Authorization: Bearer &lt;secret&gt;</code> bilan call event yuboradi.
                 </div>
                 <DialogFooter>
@@ -358,7 +358,7 @@ export function SipTelephonySettings() {
             </DialogContent>
           </Dialog>
 
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
           <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
             <RefreshCw className="mr-2 h-4 w-4" />
           </Button>
@@ -371,12 +371,12 @@ export function SipTelephonySettings() {
           </p>
         )}
 
-        <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+        <p className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-sm text-neutral-500 dark:text-neutral-400">
           O&apos;zbekiston va Turkiya raqamlarini ketma-ket ulang. Qo&apos;ng&apos;iroq mijoz raqami prefiksiga qarab mos trunk orqali chiqadi.
         </p>
 
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
             <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
           </div>
         ) : (
@@ -384,16 +384,16 @@ export function SipTelephonySettings() {
             {accounts.map((account) => (
               <div key={account.id} className="flex items-center justify-between rounded-md border border-border p-4">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                    <PhoneCall className="h-5 w-5 text-primary" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/10">
+                    <PhoneCall className="h-5 w-5 text-orange-500" />
                   </div>
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-foreground">{account.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate font-medium text-neutral-950 dark:text-neutral-50">{account.name}</p>
+                    <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
                       {getSipCountryLabel(account.countryCode)} ·
                       {account.phoneNumber} · {account.ariBaseUrl}
                     </p>
-                    <p className="flex items-center gap-1 text-xs text-primary">
+                    <p className="flex items-center gap-1 text-xs text-orange-500">
                       <CheckCircle className="h-3 w-3" /> {account.status}
                     </p>
                   </div>

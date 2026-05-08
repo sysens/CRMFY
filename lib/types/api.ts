@@ -29,7 +29,17 @@ export interface User {
   createdAt: string
   dashboardConfig?: {
     backgroundImageUrl?: string | null
+    backgroundGalleryImages?: DashboardBackgroundImage[]
   }
+}
+
+export interface DashboardBackgroundImage {
+  id: string
+  name: string
+  size: number
+  type: "image/jpeg" | "image/png"
+  url: string
+  uploadedAt: string
 }
 
 export interface Workspace {

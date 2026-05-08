@@ -174,11 +174,11 @@ export function AutomationBuilderDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[calc(100vh-64px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-200px)] sm:max-w-[calc(100vw-200px)]">
-        <DialogHeader className="border-b border-border bg-card px-5 py-4">
+        <DialogHeader className="border-b border-border bg-neutral-50 dark:bg-neutral-900 px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <DialogTitle className="flex items-center gap-2 text-xl">
-                <Bot className="size-5 text-primary" /> Robotlar
+                <Bot className="size-5 text-orange-500" /> Robotlar
               </DialogTitle>
               <DialogDescription>
                 {pipelineName ?? "Tanlangan voronka"} uchun stage-based robot va triggerlar.
@@ -197,7 +197,7 @@ export function AutomationBuilderDialog({
 
         {loading ? (
           <div className="flex flex-1 items-center justify-center">
-            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+            <Loader2 className="size-6 animate-spin text-neutral-500 dark:text-neutral-400" />
           </div>
         ) : (
           <Tabs defaultValue="rules" className="flex min-h-0 flex-1 flex-col gap-0">
@@ -245,10 +245,10 @@ export function AutomationBuilderDialog({
               ) : null}
             </TabsContent>
 
-            <TabsContent value="variables" className="p-6 text-sm text-muted-foreground">
+            <TabsContent value="variables" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
               Hozircha v1 tokenlari: {"{{deal.id}}"}, {"{{deal.stageId}}"}, {"{{deal.pipelineId}}"}, {"{{deal.ownerId}}"}.
             </TabsContent>
-            <TabsContent value="constants" className="p-6 text-sm text-muted-foreground">
+            <TabsContent value="constants" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
               Doimiy qiymatlar v1’da key-value contract sifatida saqlanadi; full formula engine keyingi iteratsiyaga qoldirildi.
             </TabsContent>
             <TabsContent value="logs" className="flex min-h-0 flex-col">

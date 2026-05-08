@@ -308,87 +308,87 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="z-[60] !flex max-h-[90vh] max-w-2xl flex-col overflow-hidden rounded-xl border-border/80 bg-card p-0 shadow-xl"
+        className="z-[60] !flex max-h-[90vh] max-w-2xl flex-col overflow-hidden rounded-xl border-border/80 bg-neutral-50 dark:bg-neutral-900 p-0 shadow-xl"
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           void attemptClose()
         }}
       >
-        <div className="flex shrink-0 items-center justify-between border-b border-border/60 bg-card/95 px-6 py-5">
-          <h2 className="font-bold text-foreground uppercase tracking-tight">Yangi lid qo'shish</h2>
-          <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full hover:bg-muted">
+        <div className="flex shrink-0 items-center justify-between border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
+          <h2 className="font-bold text-neutral-950 dark:text-neutral-50 uppercase tracking-tight">Yangi lid qo'shish</h2>
+          <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full hover:bg-neutral-200 dark:hover:bg-neutral-800">
             <X size={20} />
           </Button>
         </div>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
           <div className="space-y-1">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Sarlavha (Zarur)</label>
+            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Sarlavha (Zarur)</label>
             <Input 
               placeholder="Masalan: Yangi mijoz so'rovi" 
               value={formData.title} 
               onChange={e => setFormData({...formData, title: e.target.value})}
               autoFocus
-              className="bg-background border-border"
+              className="bg-neutral-50 dark:bg-neutral-950 border-border"
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Ism</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Ism</label>
               <Input 
                 placeholder="Ism" 
                 value={formData.firstName} 
                 onChange={e => setFormData({...formData, firstName: e.target.value})}
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Familya</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familya</label>
               <Input 
                 placeholder="Familya" 
                 value={formData.lastName} 
                 onChange={e => setFormData({...formData, lastName: e.target.value})}
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Telefon</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Telefon</label>
               <Input 
                 placeholder="+998..." 
                 value={formData.phone} 
                 onChange={e => setFormData({...formData, phone: e.target.value})}
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Email</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Email</label>
               <Input 
                 placeholder="example@mail.com" 
                 value={formData.email} 
                 onChange={e => setFormData({...formData, email: e.target.value})}
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Username</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Username</label>
               <Input
                 placeholder="@username"
                 value={formData.username}
                 onChange={e => setFormData({ ...formData, username: e.target.value })}
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Manba</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Manba</label>
               <Select
                 value={formData.leadSourceId || undefined}
                 onValueChange={val => setFormData({ ...formData, leadSourceId: val })}
               >
-                <SelectTrigger className="bg-background border-border w-full">
+                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                   <SelectValue placeholder="Manbani tanlang" />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
@@ -399,7 +399,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Mas'ul xodim</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
               <MemberPicker
                 value={formData.ownerId ? { id: formData.ownerId, name: null } : null}
                 onChange={(member) => setFormData((prev) => ({ ...prev, ownerId: member?.id || '' }))}
@@ -411,12 +411,12 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Xizmat yo'nalishi</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select
                 value={serviceTypeId || undefined}
                 onValueChange={setServiceTypeId}
               >
-                <SelectTrigger className="bg-background border-border w-full">
+                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                   <SelectValue placeholder="Yo'nalishni tanlang" />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
@@ -429,12 +429,12 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </Select>
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Bosqich</label>
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
               <Select
                 value={formData.status}
                 onValueChange={val => setFormData({ ...formData, status: val })}
               >
-                <SelectTrigger className="bg-background border-border w-full">
+                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                   <SelectValue placeholder="Bosqichni tanlang" />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
@@ -449,15 +449,15 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           </div>
 
           {isUniversityServiceType ? (
-            <div className="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
-              <label className="text-xs font-bold text-muted-foreground uppercase">
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">
                 Universitet tanlovi
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1 col-span-2">
-                  <label className="text-xs text-muted-foreground uppercase">Universitet</label>
+                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                   <Select value={universityId || undefined} onValueChange={setUniversityId}>
-                    <SelectTrigger className="bg-background border-border w-full">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Universitetni tanlang" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -468,9 +468,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground uppercase">Fakultet</label>
+                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
                   <Select value={facultyId || undefined} onValueChange={setFacultyId} disabled={!universityId}>
-                    <SelectTrigger className="bg-background border-border w-full">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Fakultet" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -481,9 +481,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-muted-foreground uppercase">Daraja</label>
+                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
                   <Select value={programDegree || undefined} onValueChange={setProgramDegree} disabled={!universityId}>
-                    <SelectTrigger className="bg-background border-border w-full">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -494,13 +494,13 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
                   </Select>
                 </div>
                 <div className="space-y-1 col-span-2">
-                  <label className="text-xs text-muted-foreground uppercase">Dastur</label>
+                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
                   <Select
                     value={programId || undefined}
                     onValueChange={setProgramId}
                     disabled={!universityId || programsByDegree.length === 0}
                   >
-                    <SelectTrigger className="bg-background border-border w-full">
+                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Dastur" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -513,14 +513,14 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
               </div>
             </div>
           ) : null}
-          <div className="space-y-2 rounded-2xl border border-border/60 bg-muted/20 p-4">
-            <label className="text-xs font-bold text-muted-foreground uppercase">Yangi bosqich qo'shish</label>
+          <div className="space-y-2 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Yangi bosqich qo'shish</label>
             <div className="flex gap-2">
               <Input
                 value={newStageName}
                 onChange={(e) => setNewStageName(e.target.value)}
                 placeholder="Masalan: Qiziqmoqda"
-                className="bg-background border-border"
+                className="bg-neutral-50 dark:bg-neutral-950 border-border"
               />
               <Button type="button" variant="outline" className="rounded-xl" onClick={handleCreateStage} disabled={isCreatingStage}>
                 {isCreatingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : "Qo'shish"}
@@ -529,12 +529,12 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
           </div>
 
           {customFields.length > 0 && (
-            <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-4 shadow-sm">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Qo'shimcha maydonlar</label>
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Qo'shimcha maydonlar</label>
               <div className="space-y-3">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-muted-foreground">
+                    <label className="text-xs text-neutral-500 dark:text-neutral-400">
                       {field.label}
                       {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                     </label>
@@ -557,9 +557,9 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
           </div>
 
-          <div className="flex shrink-0 gap-3 border-t border-border/60 bg-card/95 p-6">
-            <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-muted" onClick={() => void attemptClose()}>Bekor qilish</Button>
-            <Button className="flex-1 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90" type="submit" disabled={isSaving}>
+          <div className="flex shrink-0 gap-3 border-t border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 p-6">
+            <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-neutral-200 dark:hover:bg-neutral-800" onClick={() => void attemptClose()}>Bekor qilish</Button>
+            <Button className="flex-1 rounded-xl bg-orange-500 text-white hover:bg-orange-500/90" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Saqlash
             </Button>

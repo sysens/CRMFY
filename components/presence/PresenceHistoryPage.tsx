@@ -104,7 +104,7 @@ export function PresenceHistoryPage() {
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Ish vaqti tarixi</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
             Xodimlarning ishga kelishi, liniyada bo'lgan va band holatdagi vaqtlari.
           </p>
         </div>
@@ -119,7 +119,7 @@ export function PresenceHistoryPage() {
           <CardHeader className="pb-2">
             <CardDescription>Xodimlar</CardDescription>
             <CardTitle className="flex items-center gap-2 text-2xl">
-              <Users className="h-5 w-5 text-muted-foreground" />
+              <Users className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
               {totals.employees}
             </CardTitle>
           </CardHeader>
@@ -146,7 +146,7 @@ export function PresenceHistoryPage() {
           <CardHeader className="pb-2">
             <CardDescription>Status almashinuvi</CardDescription>
             <CardTitle className="flex items-center gap-2 text-2xl">
-              <Activity className="h-5 w-5 text-sky-500" />
+              <Activity className="h-5 w-5 text-orange-500" />
               {totals.transitions}
             </CardTitle>
           </CardHeader>
@@ -166,7 +166,7 @@ export function PresenceHistoryPage() {
           ) : null}
 
           {loading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 py-8 text-sm text-neutral-500 dark:text-neutral-400">
               <Loader2 className="h-4 w-4 animate-spin" />
               Yuklanmoqda...
             </div>
@@ -189,7 +189,7 @@ export function PresenceHistoryPage() {
                     <TableRow key={item.userId}>
                       <TableCell>
                         <div className="font-medium">{item.user.name || item.user.email}</div>
-                        <div className="text-xs text-muted-foreground">{item.user.email}</div>
+                        <div className="text-xs text-neutral-500 dark:text-neutral-400">{item.user.email}</div>
                       </TableCell>
                       <TableCell>
                         <Badge variant={item.status === 'ONLINE' ? 'default' : 'secondary'}>
@@ -206,7 +206,7 @@ export function PresenceHistoryPage() {
 
                   {stats.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="h-24 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={7} className="h-24 text-center text-sm text-neutral-500 dark:text-neutral-400">
                         Hozircha ish vaqti yozuvlari yo'q.
                       </TableCell>
                     </TableRow>

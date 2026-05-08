@@ -147,9 +147,9 @@ export default function RegisterPage() {
       </form>
 
       <CardFooter className="flex justify-center border-t py-6">
-        <p className="text-muted-foreground text-sm">
+        <p className="text-neutral-500 dark:text-neutral-400 text-sm">
           Akkauntingiz bormi?{' '}
-          <Link href="/login" className="text-primary hover:underline font-semibold">
+          <Link href="/login" className="text-orange-500 hover:underline font-semibold">
             Kirish
           </Link>
         </p>

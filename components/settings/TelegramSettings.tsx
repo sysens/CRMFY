@@ -494,7 +494,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           )}
 
           {infoMessage && (
-            <div className="rounded bg-blue-500/10 px-2 py-1 text-xs text-blue-600 dark:text-blue-300">
+            <div className="rounded bg-orange-500/10 px-2 py-1 text-xs text-orange-500">
               {infoMessage}
             </div>
           )}
@@ -502,7 +502,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           {!loading && !isConnected && step === "enter_2fa" && (
             <div className="space-y-2">
               <p className="text-xs text-amber-600 dark:text-amber-400">2FA parol</p>
-              <div className="flex rounded-md border border-input bg-background shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
+              <div className="flex rounded-md border border-input bg-neutral-50 dark:bg-neutral-950 shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
                 <Input
                   type="password"
                   value={password}
@@ -515,7 +515,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 shrink-0 rounded-none border-l border-input text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                  className="h-8 w-8 shrink-0 rounded-none border-l border-input text-neutral-500 dark:text-neutral-400 hover:text-destructive hover:bg-destructive/10"
                   onClick={() => { setStep("idle"); setPassword("") }}
                   aria-label="Bekor qilish"
                 >
@@ -524,7 +524,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                 <Button
                   type="button"
                   size="icon"
-                  className="h-8 w-8 shrink-0 rounded-none bg-primary text-primary-foreground hover:bg-primary/90"
+                  className="h-8 w-8 shrink-0 rounded-none bg-orange-500 text-white hover:bg-orange-500/90"
                   onClick={() => void handleVerify2FA()}
                   disabled={connecting}
                   aria-label="Tasdiqlash"
@@ -537,7 +537,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
           {!loading && !isConnected && step === "enter_code" && (
             <div className="space-y-2">
-              <div className="flex rounded-md border border-input bg-background shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
+              <div className="flex rounded-md border border-input bg-neutral-50 dark:bg-neutral-950 shadow-xs overflow-hidden focus-within:ring-[3px] focus-within:ring-ring/50 focus-within:border-ring">
                 <Input
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
@@ -558,7 +558,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                 <Button
                   type="button"
                   size="icon"
-                  className="h-8 w-8 shrink-0 rounded-none bg-primary text-primary-foreground hover:bg-primary/90"
+                  className="h-8 w-8 shrink-0 rounded-none bg-orange-500 text-white hover:bg-orange-500/90"
                   onClick={() => void handleVerifyCode()}
                   disabled={connecting}
                   aria-label="Tasdiqlash"
@@ -576,13 +576,13 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                 onChange={(e) => setPhone(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleSendCode() } }}
                 placeholder="+998901234567"
-                className="h-8 text-sm bg-background flex-1 min-w-0"
+                className="h-8 text-sm bg-neutral-50 dark:bg-neutral-950 flex-1 min-w-0"
               />
               <Button
                 size="sm"
                 onClick={() => void handleSendCode()}
                 disabled={connecting || (waitSeconds !== null && waitSeconds > 0)}
-                className="h-8 shrink-0 bg-linear-to-r from-blue-500 to-blue-600"
+                className="h-8 shrink-0 bg-linear-to-r from-primary to-primary/80"
               >
                 {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {waitSeconds !== null && waitSeconds > 0 ? `Qayta ${formatDuration(waitSeconds)}` : "Ulash"}

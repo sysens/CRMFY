@@ -333,14 +333,14 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         );
       case 'boolean':
         return (
-          <label className="flex items-center gap-3 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
+          <label className="flex items-center gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2.5">
             <Checkbox
               checked={!!value}
               onCheckedChange={(checked) =>
                 setCustomValues((prev) => ({ ...prev, [field.id]: checked === true }))
               }
             />
-            <span className="text-sm text-muted-foreground">{field.label}</span>
+            <span className="text-sm text-neutral-500 dark:text-neutral-400">{field.label}</span>
           </label>
         );
       case 'single_select':
@@ -354,7 +354,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
               }))
             }
           >
-            <SelectTrigger className="h-11 rounded-xl bg-background">
+            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
               <SelectValue placeholder={`Tanlang: ${field.label}`} />
             </SelectTrigger>
             <SelectContent>
@@ -373,18 +373,17 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           <div className="space-y-2">
             {(field.optionsJson || []).map((option) => (
               <label key={option} className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selectedValues.includes(option)}
-                  onChange={(event) => {
-                    const newValues = event.target.checked
+                  onCheckedChange={(checked) => {
+                    const newValues = checked === true
                       ? [...selectedValues, option]
                       : selectedValues.filter((current) => current !== option);
                     setCustomValues((prev) => ({ ...prev, [field.id]: newValues }));
                   }}
                   className="w-4 h-4 rounded border-input"
                 />
-                <span className="text-sm text-muted-foreground">{option}</span>
+                <span className="text-sm text-neutral-500 dark:text-neutral-400">{option}</span>
               </label>
             ))}
           </div>
@@ -416,10 +415,10 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         showCloseButton={false}
         className="flex h-[88vh] max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
       >
-        <DialogHeader className="shrink-0 border-b border-border/60 bg-card/95 px-6 py-5">
+        <DialogHeader className="shrink-0 border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2">
-              <DialogTitle className="text-xl tracking-tight text-foreground">
+              <DialogTitle className="text-xl tracking-tight text-neutral-950 dark:text-neutral-50">
                 {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
               </DialogTitle>
             </div>
@@ -446,7 +445,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 <CardContent className="space-y-4 pt-6">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Ism</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Ism</label>
                       <Input
                         type="text"
                         value={firstName}
@@ -456,7 +455,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Familya</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Familya</label>
                       <Input
                         type="text"
                         value={lastName}
@@ -474,7 +473,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Elektron pochta</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Elektron pochta</label>
                       <Input
                         type="email"
                         value={email}
@@ -484,7 +483,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Telefon</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Telefon</label>
                       <Input
                         type="tel"
                         value={phone}
@@ -505,12 +504,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 <CardContent className="space-y-4 pt-6">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Xizmat yo&apos;nalishi</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Xizmat yo&apos;nalishi</label>
                       <Select
                         value={serviceTypeId || EMPTY_SELECT_VALUE}
                         onValueChange={(value) => setServiceTypeId(value === EMPTY_SELECT_VALUE ? '' : value)}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-background">
+                        <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                           <SelectValue placeholder="Xizmat yo'nalishini tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -525,12 +524,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-foreground">Mas&apos;ul</label>
+                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Mas&apos;ul</label>
                       <Select
                         value={ownerId || EMPTY_SELECT_VALUE}
                         onValueChange={(value) => setOwnerId(value === EMPTY_SELECT_VALUE ? '' : value)}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-background">
+                        <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                           <SelectValue placeholder="Biriktirilmagan" />
                         </SelectTrigger>
                         <SelectContent>
@@ -546,12 +545,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-sm font-medium text-foreground">Lead manbasi</label>
+                    <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Lead manbasi</label>
                     <Select
                       value={leadSourceId || EMPTY_SELECT_VALUE}
                       onValueChange={(value) => setLeadSourceId(value === EMPTY_SELECT_VALUE ? '' : value)}
                     >
-                      <SelectTrigger className="h-11 rounded-xl bg-background">
+                      <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                         <SelectValue placeholder="Tanlanmagan" />
                       </SelectTrigger>
                       <SelectContent>
@@ -566,11 +565,11 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                   </div>
 
                   {isUniversityServiceType ? (
-                    <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-4">
-                      <p className="text-sm font-medium text-foreground">Universitet tanlovi</p>
+                    <div className="space-y-4 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+                      <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet tanlovi</p>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-foreground">Universitet</label>
+                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet</label>
                           <Select
                             value={universityId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -581,7 +580,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                               setProgramId('');
                             }}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -596,7 +595,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-foreground">Fakultet</label>
+                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Fakultet</label>
                           <Select
                             value={facultyId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -605,7 +604,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -620,7 +619,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-foreground">Daraja</label>
+                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Daraja</label>
                           <Select
                             value={programDegree || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -629,7 +628,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -644,13 +643,13 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-foreground">Dastur</label>
+                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Dastur</label>
                           <Select
                             value={programId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => setProgramId(value === EMPTY_SELECT_VALUE ? '' : value)}
                             disabled={!universityId || programsByDegree.length === 0}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-background">
+                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -679,7 +678,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                     {customFieldDefinitions.map((field) => (
                       <div key={field.id} className="space-y-1.5">
                         {field.type !== 'boolean' ? (
-                          <label className="block text-sm font-medium text-foreground">
+                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">
                             {field.label}
                             {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                           </label>
@@ -693,7 +692,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
             </div>
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-3 border-t border-border/60 bg-card/95 px-6 py-4">
+          <div className="shrink-0 flex items-center justify-end gap-3 border-t border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-4">
             <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="rounded-xl">
               Bekor qilish
             </Button>

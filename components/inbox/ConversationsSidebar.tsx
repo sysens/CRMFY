@@ -68,8 +68,8 @@ export function ConversationsSidebar({
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
-    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border bg-background xl:w-[19rem] xl:max-w-[19rem]">
-      <div className="shrink-0 border-b bg-background">
+    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border/70 bg-neutral-50 dark:bg-neutral-900/62 backdrop-blur-2xl xl:w-[19rem] xl:max-w-[19rem]">
+      <div className="shrink-0 border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 backdrop-blur-2xl">
         <ConversationListHeader
           onRefresh={onRefresh}
           loading={loading}
@@ -79,7 +79,7 @@ export function ConversationsSidebar({
           showSms={showSms}
         />
         <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
-        <div className="border-b">
+        <div className="border-b border-border/70">
           <ConversationFilterTabs
             unreadOnly={unreadOnly}
             totalCount={totalCount}
@@ -139,7 +139,7 @@ function ConversationListSkeleton() {
       {Array.from({ length: 8 }).map((_, index) => (
         <div
           key={`conversation-skeleton-${index}`}
-          className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border/50 bg-background/75 p-2.5 shadow-sm"
+        className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 bg-neutral-50 dark:bg-neutral-950/55 p-2.5 shadow-sm backdrop-blur"
         >
           <div className="relative shrink-0">
             <Skeleton className="h-12 w-12 rounded-full" />
@@ -164,11 +164,11 @@ function ConversationListSkeleton() {
 
 function EmptyConversations() {
   return (
-    <div className="mx-2 mt-3 flex h-48 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 px-6 text-center text-muted-foreground">
-      <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-background shadow-sm">
+    <div className="mx-2 mt-3 flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-border/70 bg-neutral-50 dark:bg-neutral-950/35 px-6 text-center text-neutral-500 dark:text-neutral-400 backdrop-blur">
+      <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-neutral-50/75 dark:bg-neutral-900/60 shadow-sm">
         <MessageCircle size={32} className="opacity-20" />
       </div>
-      <span className="text-sm font-semibold text-foreground">Chatlar topilmadi</span>
+      <span className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Chatlar topilmadi</span>
       <p className="mt-1 text-xs opacity-70">Boshqa narsani qidirib ko&apos;ring yoki yangilang.</p>
     </div>
   )

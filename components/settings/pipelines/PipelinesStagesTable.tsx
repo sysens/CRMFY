@@ -59,7 +59,7 @@ export function PipelinesStagesTable({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-border bg-card">
+      <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900">
         <Table>
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
@@ -67,17 +67,17 @@ export function PipelinesStagesTable({
               <TableHead className="w-10">
                 <Checkbox checked={allSelected} onCheckedChange={toggleAllStages} />
               </TableHead>
-              <TableHead className="text-muted-foreground">Bosqich nomi</TableHead>
-              <TableHead className="text-muted-foreground">Rang</TableHead>
-              <TableHead className="text-muted-foreground">Turi</TableHead>
-              <TableHead className="text-muted-foreground">Tartib</TableHead>
+              <TableHead className="text-neutral-500 dark:text-neutral-400">Bosqich nomi</TableHead>
+              <TableHead className="text-neutral-500 dark:text-neutral-400">Rang</TableHead>
+              <TableHead className="text-neutral-500 dark:text-neutral-400">Turi</TableHead>
+              <TableHead className="text-neutral-500 dark:text-neutral-400">Tartib</TableHead>
               <TableHead className="w-10" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {!hasStages ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground text-sm py-8">
+                <TableCell colSpan={7} className="text-center text-neutral-500 dark:text-neutral-400 text-sm py-8">
                   Bosqichlar yo'q. &quot;Yangi bosqich&quot; orqali qo'shing.
                 </TableCell>
               </TableRow>
@@ -85,9 +85,9 @@ export function PipelinesStagesTable({
               stages.map((row) => {
                 const deleting = deletingStageId === row.id
                 return (
-                  <TableRow key={row.id} className="border-border hover:bg-muted/50">
+                  <TableRow key={row.id} className="border-border hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50">
                     <TableCell>
-                      <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
+                      <GripVertical className="h-4 w-4 cursor-grab text-neutral-500 dark:text-neutral-400" />
                     </TableCell>
                     <TableCell>
                       <Checkbox
@@ -96,7 +96,7 @@ export function PipelinesStagesTable({
                       />
                     </TableCell>
                     <TableCell>
-                      <span className="font-medium text-foreground">{row.name}</span>
+                      <span className="font-medium text-neutral-950 dark:text-neutral-50">{row.name}</span>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -104,7 +104,7 @@ export function PipelinesStagesTable({
                           className="h-4 w-4 rounded-full border border-border"
                           style={{ backgroundColor: row.color || DEFAULT_STAGE_COLOR }}
                         />
-                        <span className="text-xs text-muted-foreground font-mono">
+                        <span className="text-xs text-neutral-500 dark:text-neutral-400 font-mono">
                           {row.color || DEFAULT_STAGE_COLOR}
                         </span>
                       </div>
@@ -112,7 +112,7 @@ export function PipelinesStagesTable({
                     <TableCell>
                       <StageTypeBadge stageType={row.stageType || 'normal'} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{row.order}</TableCell>
+                    <TableCell className="text-neutral-500 dark:text-neutral-400">{row.order}</TableCell>
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -142,13 +142,13 @@ export function PipelinesStagesTable({
       </div>
 
       {showPagination && (
-        <div className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3">
-          <span className="text-sm text-muted-foreground">
+        <div className="flex items-center justify-between rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-3">
+          <span className="text-sm text-neutral-500 dark:text-neutral-400">
             {selectedStageIds.length} ta tanlangan. Jami {totalCount} ta bosqich.
           </span>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Sahifa</span>
+              <span className="text-sm text-neutral-500 dark:text-neutral-400">Sahifa</span>
               <Select
                 value={String(rowsPerPage)}
                 onValueChange={(v) => {
@@ -166,7 +166,7 @@ export function PipelinesStagesTable({
                 </SelectContent>
               </Select>
             </div>
-            <span className="text-sm text-foreground">
+            <span className="text-sm text-neutral-950 dark:text-neutral-50">
               {stagePage + 1} / {totalPages}
             </span>
             <div className="flex items-center gap-1">

@@ -7,7 +7,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground flex flex-col gap-4 rounded-lg border py-4 shadow-sm",
+        "bg-neutral-50 dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50 flex flex-col gap-4 rounded-lg border py-4 shadow-sm",
         className
       )}
       {...props}
@@ -42,7 +42,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-muted-foreground text-xs", className)}
+      className={cn("text-neutral-500 dark:text-neutral-400 text-xs", className)}
       {...props}
     />
   )

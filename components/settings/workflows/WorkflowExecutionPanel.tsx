@@ -52,17 +52,17 @@ export function WorkflowExecutionPanel() {
           <CardDescription>Oxirgi ishga tushgan workflow instance’lar.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {isLoading ? <p className="text-sm text-muted-foreground">Yuklanmoqda...</p> : null}
+          {isLoading ? <p className="text-sm text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</p> : null}
           {error ? <p className="text-sm text-destructive">{error.message}</p> : null}
           {!isLoading && !error && executions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Executionlar hali mavjud emas.</p>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">Executionlar hali mavjud emas.</p>
           ) : null}
           {executions.slice(0, 8).map((execution) => (
             <div key={execution.id} className="rounded-xl border border-border/60 px-3 py-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="font-medium">{execution.workflowName}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
                     {execution.entityType || "entity"} • {new Date(execution.startedAt).toLocaleString()}
                   </p>
                 </div>
@@ -83,14 +83,14 @@ export function WorkflowExecutionPanel() {
         </CardHeader>
         <CardContent className="space-y-3">
           {pendingItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Pending item yo&apos;q.</p>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">Pending item yo&apos;q.</p>
           ) : null}
           {pendingItems.map((execution) => (
             <div key={execution.id} className="rounded-xl border border-border/60 px-3 py-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-1">
                   <p className="font-medium">{execution.workflowName}</p>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                     {execution.waitingFor === "approval" ? <GitBranch className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />}
                     <span>{execution.waitingFor || "waiting"}</span>
                   </div>

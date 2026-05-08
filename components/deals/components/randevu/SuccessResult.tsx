@@ -21,7 +21,7 @@ export function SuccessResult({ result }: SuccessResultProps) {
             Muvaffaqiyatli!
           </p>
           {result.randevuStatus && (
-            <div className="mt-2 space-y-1 text-xs text-foreground">
+            <div className="mt-2 space-y-1 text-xs text-neutral-950 dark:text-neutral-50">
               {result.randevuStatus.status && (
                 <p>
                   <span className="font-medium">Holat:</span> {result.randevuStatus.status}
@@ -49,11 +49,11 @@ export function SuccessResult({ result }: SuccessResultProps) {
       </div>
 
       {/* Extracted Data */}
-      <div className="p-3 bg-muted rounded-lg border border-border">
-        <p className="text-xs font-semibold text-foreground mb-2">
+      <div className="p-3 bg-neutral-200 dark:bg-neutral-800 rounded-lg border border-border">
+        <p className="text-xs font-semibold text-neutral-950 dark:text-neutral-50 mb-2">
           Randevu faylidan olingan ma&apos;lumotlar:
         </p>
-        <div className="space-y-1 text-xs text-muted-foreground">
+        <div className="space-y-1 text-xs text-neutral-500 dark:text-neutral-400">
           <p>
             <span className="font-medium">Ro&apos;yxat raqami:</span>{' '}
             {result.extractedData.registrationNumber}

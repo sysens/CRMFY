@@ -41,11 +41,11 @@ async function fetchDeadlines(url: string): Promise<DeadlineTrackerResponse> {
 }
 
 const TYPE_CONFIG: Record<DeadlineType, { label: string; color: string }> = {
-  APPLICATION_DEADLINE: { label: 'Ariza muddati', color: 'bg-blue-500' },
+  APPLICATION_DEADLINE: { label: 'Ariza muddati', color: 'bg-orange-500' },
   DOCUMENT_DEADLINE: { label: 'Hujjat muddati', color: 'bg-yellow-500' },
-  VISA_APPOINTMENT: { label: 'Viza uchrashvi', color: 'bg-purple-500' },
+  VISA_APPOINTMENT: { label: 'Viza uchrashvi', color: 'bg-orange-500' },
   PAYMENT_DUE: { label: 'To\'lov muddati', color: 'bg-green-500' },
-  ENROLLMENT_DEADLINE: { label: 'Ro\'yxatdan o\'tish', color: 'bg-indigo-500' },
+  ENROLLMENT_DEADLINE: { label: 'Ro\'yxatdan o\'tish', color: 'bg-orange-500' },
   OTHER: { label: 'Boshqa', color: 'bg-gray-500' },
 }
 
@@ -167,7 +167,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
           <AlertTriangle className="h-10 w-10 text-destructive" />
           <div className="space-y-1">
             <h3 className="font-medium">Muddatlar yuklanmadi</h3>
-            <p className="text-sm text-muted-foreground">{error.message}</p>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">{error.message}</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void refreshDeadlines()}>
             Qayta urinish
@@ -183,7 +183,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
     
     return (
       <div className={`flex items-center gap-3 p-3 border rounded-lg ${
-        deadline.isCompleted ? 'bg-muted/50' : isOverdue ? 'border-red-300 bg-red-50 dark:bg-red-900/20' : ''
+        deadline.isCompleted ? 'bg-neutral-200/50 dark:bg-neutral-800/50' : isOverdue ? 'border-red-300 bg-red-50 dark:bg-red-900/20' : ''
       }`}>
         <Checkbox
           checked={deadline.isCompleted}
@@ -191,7 +191,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <p className={`font-medium text-sm ${deadline.isCompleted ? 'line-through text-muted-foreground' : ''}`}>
+            <p className={`font-medium text-sm ${deadline.isCompleted ? 'line-through text-neutral-500 dark:text-neutral-400' : ''}`}>
               {deadline.title}
             </p>
             <Badge variant="outline" className="text-xs">
@@ -199,11 +199,11 @@ export default function DeadlineTracker({ applicationId }: Props) {
             </Badge>
           </div>
           {deadline.description && (
-            <p className="text-xs text-muted-foreground truncate">{deadline.description}</p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{deadline.description}</p>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className={`text-xs ${isOverdue ? 'text-red-600 font-medium' : 'text-muted-foreground'}`}>
+          <span className={`text-xs ${isOverdue ? 'text-red-600 font-medium' : 'text-neutral-500 dark:text-neutral-400'}`}>
             {formatDate(deadline.dueDate)}
           </span>
           <Button 
@@ -227,7 +227,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
             <Calendar className="w-5 h-5" />
             Muhim muddatlar
           </CardTitle>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
             {upcomingDeadlines.length} ta kutilmoqda, {completedDeadlines.length} ta bajarilgan
           </p>
         </div>
@@ -251,7 +251,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
 
         {upcomingDeadlines.length > 0 && (
           <div>
-            <div className="flex items-center gap-2 mb-2 text-blue-600">
+            <div className="mb-2 flex items-center gap-2 text-orange-500">
               <Clock className="w-4 h-4" />
               <span className="text-sm font-medium">Kelayotgan muddatlar ({upcomingDeadlines.length})</span>
             </div>
@@ -274,7 +274,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
         )}
 
         {deadlines.length === 0 && (
-          <div className="text-center py-8 text-muted-foreground">
+          <div className="text-center py-8 text-neutral-500 dark:text-neutral-400">
             Muddatlar yo'q
           </div>
         )}

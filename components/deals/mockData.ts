@@ -4,8 +4,8 @@ export const initialDealColumnsData: DealColumn[] = process.env.NODE_ENV === 'pr
   {
     id: 'col1',
     title: 'HAMMA HUJJATLAR QABUL QILINDI',
-    color: '#3b82f6',
-    borderClass: 'border-t-blue-400 border-dashed',
+    color: '#FF7A3F',
+    borderClass: 'border-t-primary border-dashed',
     deals: [
       {
         id: '1',
@@ -177,8 +177,8 @@ export const initialDealColumnsData: DealColumn[] = process.env.NODE_ENV === 'pr
   {
     id: 'col4',
     title: "ATLAS O'N QAYD",
-    color: '#3b82f6',
-    borderClass: 'border-t-blue-500',
+    color: '#FF7A3F',
+    borderClass: 'border-t-primary',
     deals: [
       {
         id: '11',

@@ -74,12 +74,12 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
   };
 
   const getEventIcon = (type: string) => {
-    if (type.includes('note_created')) return <MessageSquare size={14} className="text-blue-500" />;
+    if (type.includes('note_created')) return <MessageSquare size={14} className="text-orange-500" />;
     if (type.includes('created')) return <PlusCircle size={14} className="text-green-500" />;
-    if (type.includes('message.received')) return <MessageSquare size={14} className="text-sky-500" />;
+    if (type.includes('message.received')) return <MessageSquare size={14} className="text-orange-500" />;
     if (type.includes('stage_changed')) return <ArrowRight size={14} className="text-purple-500" />;
     if (type.includes('task')) return <CheckCircle2 size={14} className="text-amber-500" />;
-    return <History size={14} className="text-muted-foreground" />;
+    return <History size={14} className="text-neutral-500 dark:text-neutral-400" />;
   };
 
   const getEventText = (event: TimelineEvent) => {
@@ -136,10 +136,10 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
       <div className="relative min-w-0 space-y-6 pl-4 before:absolute before:bottom-2 before:left-6 before:top-2 before:w-px before:bg-border">
         {loading && events.length === 0 ? (
           <div className="flex justify-center p-4">
-            <Loader2 size={24} className="animate-spin text-muted-foreground" />
+            <Loader2 size={24} className="animate-spin text-neutral-500 dark:text-neutral-400" />
           </div>
         ) : events.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground">
+          <div className="text-center py-8 text-neutral-500 dark:text-neutral-400">
             <History size={32} className="mx-auto mb-2 opacity-20" />
             <p className="text-sm">No activity recorded</p>
           </div>
@@ -149,28 +149,28 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
             const payloadEntries = description ? [] : getPayloadEntries(event.payloadJson);
             return (
               <div key={event.id} className="relative min-w-0 pl-8">
-                <div className="absolute left-[-1.15rem] top-1 w-6 h-6 rounded-full bg-card border border-border flex items-center justify-center z-10 shadow-sm">
+                <div className="absolute left-[-1.15rem] top-1 w-6 h-6 rounded-full bg-neutral-50 dark:bg-neutral-900 border border-border flex items-center justify-center z-10 shadow-sm">
                   {getEventIcon(event.type)}
                 </div>
                 <div className="min-w-0">
                   <div className="mb-1 flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-                    <p className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
+                    <p className="min-w-0 flex-1 break-words text-sm font-medium text-neutral-950 dark:text-neutral-50">
                       {getEventText(event)}
                     </p>
-                    <span className="shrink-0 text-[10px] text-muted-foreground flex items-center gap-1">
+                    <span className="shrink-0 text-[10px] text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
                       <Clock size={10} />
                       {formatDate(event.createdAt)}
                     </span>
                   </div>
                   {description ? (
-                    <div className="mt-1 break-words rounded border border-border bg-muted p-2 text-xs leading-relaxed text-muted-foreground">
+                    <div className="mt-1 break-words rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
                       {description}
                     </div>
                   ) : payloadEntries.length > 0 && (
-                    <div className="mt-1 space-y-1 rounded border border-border/50 bg-muted/50 p-3 text-xs text-muted-foreground">
+                    <div className="mt-1 space-y-1 rounded border border-border/50 bg-neutral-200/50 dark:bg-neutral-800/50 p-3 text-xs text-neutral-500 dark:text-neutral-400">
                       {payloadEntries.map((entry) => (
                         <div key={`${event.id}-${entry.key}`} className="min-w-0 break-words">
-                          <span className="font-medium text-foreground/90">{entry.label}:</span>{' '}
+                          <span className="font-medium text-neutral-950 dark:text-neutral-50/90">{entry.label}:</span>{' '}
                           <span>{entry.value}</span>
                         </div>
                       ))}

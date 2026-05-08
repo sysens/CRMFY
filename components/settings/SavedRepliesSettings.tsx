@@ -157,7 +157,7 @@ const SavedRepliesSettings = () => {
           <CardDescription>Kiruvchi xabarlar uchun qayta ishlatiladigan shablonlar.</CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+          {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
           <Button variant="outline" size="sm" onClick={() => void loadTemplates()}>
             <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
           </Button>
@@ -170,7 +170,7 @@ const SavedRepliesSettings = () => {
           </div>
         )}
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="border-border/70 bg-muted/20 shadow-none">
+          <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
               <div>
@@ -214,10 +214,10 @@ const SavedRepliesSettings = () => {
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground">Saqlangan javoblar</h3>
+              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Saqlangan javoblar</h3>
               <Badge variant="secondary">jami {templates.length} ta</Badge>
             </div>
-            <div className="overflow-hidden rounded-lg border border-border/70 bg-card/95">
+            <div className="overflow-hidden rounded-lg border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -229,7 +229,7 @@ const SavedRepliesSettings = () => {
                 <TableBody>
                   {loading ? (
                     <TableRow>
-                      <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={3} className="text-center text-sm text-neutral-500 dark:text-neutral-400">
                         <div className="flex items-center justify-center gap-2">
                           <Loader2 className="h-4 w-4 animate-spin" /> Yuklanmoqda...
                         </div>
@@ -237,14 +237,14 @@ const SavedRepliesSettings = () => {
                     </TableRow>
                   ) : templates.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={3} className="text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={3} className="text-center text-sm text-neutral-500 dark:text-neutral-400">
                         Hozircha shablonlar yo'q.
                       </TableCell>
                     </TableRow>
                   ) : (
                     templates.map((tpl) => (
                       <TableRow key={tpl.id}>
-                        <TableCell className="text-sm font-medium text-foreground">
+                        <TableCell className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
                           {editingId === tpl.id ? (
                             <Input
                               value={edits[tpl.id]?.name || ""}
@@ -256,7 +256,7 @@ const SavedRepliesSettings = () => {
                             tpl.name
                           )}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                           {editingId === tpl.id ? (
                             <Input
                               value={edits[tpl.id]?.shortcut || ""}
@@ -268,7 +268,7 @@ const SavedRepliesSettings = () => {
                           ) : tpl.shortcut ? (
                             tpl.shortcut
                           ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
+                            <span className="text-xs text-neutral-500 dark:text-neutral-400">—</span>
                           )}
                         </TableCell>
                         <TableCell className="text-right text-sm">
@@ -318,7 +318,7 @@ const SavedRepliesSettings = () => {
               </Table>
             </div>
             {editingId && (
-              <Card className="border-border/70 bg-muted/20 shadow-none">
+              <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">Matn</CardTitle>
                   <CardDescription>Tanlangan javobning asosiy matnini shu yerdan tahrirlang.</CardDescription>

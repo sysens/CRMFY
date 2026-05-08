@@ -161,7 +161,7 @@ export default function ForgotPasswordPage() {
               )}
             </Button>
 
-            <Link href="/login" className="text-sm text-muted-foreground hover:underline">
+            <Link href="/login" className="text-sm text-neutral-500 dark:text-neutral-400 hover:underline">
               Kirish sahifasiga qaytish
             </Link>
           </CardFooter>

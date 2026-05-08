@@ -90,16 +90,16 @@ export function UniversityPdfUploadField({
         onChange={(event) => void handleFileChange(event)}
       />
 
-      <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-h-20 flex-col gap-3 rounded-lg border border-dashed border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex items-center gap-3">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border/70 bg-background text-muted-foreground">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed border-border/70 bg-neutral-50 dark:bg-neutral-950 text-neutral-500 dark:text-neutral-400">
             <FileText className="h-5 w-5" />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">
               {value?.fileName || "PDF fayl biriktirilmagan"}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {value ? `${formatFileSize(value.sizeBytes)} · preview va download uchun ishlatiladi` : "Prospekt, shartnoma yoki universitet ma'lumotnomasi"}
             </p>
           </div>
@@ -126,7 +126,7 @@ export function UniversityPdfUploadField({
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-muted-foreground"
+              className="h-8 w-8 text-neutral-500 dark:text-neutral-400"
               disabled={disabled || uploading}
               onClick={() => onChange(null)}
               aria-label="PDF faylni olib tashlash"

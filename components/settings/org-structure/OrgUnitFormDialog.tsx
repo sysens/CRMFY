@@ -181,7 +181,7 @@ export function OrgUnitFormDialog({
           <div className="flex items-center justify-between rounded-lg border px-3 py-2 sm:col-span-2">
             <div className="space-y-0.5">
               <Label>Faol holat</Label>
-              <p className="text-xs text-muted-foreground">O'chirilsa, ro'yxatda ko'rinadi, lekin faol hisoblanmaydi.</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">O'chirilsa, ro'yxatda ko'rinadi, lekin faol hisoblanmaydi.</p>
             </div>
             <Switch checked={values.isActive} onCheckedChange={(isActive) => onChange({ ...values, isActive })} />
           </div>

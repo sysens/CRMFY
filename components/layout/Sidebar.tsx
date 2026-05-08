@@ -174,12 +174,12 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   })
 
   const menuItems = useMemo<MenuItem[]>(() => {
-    const items: MenuItem[] = [{ icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' }]
+    const items: MenuItem[] = [{ icon: LayoutDashboard, label: 'Dashboard', id: 'desktop' }]
 
-    if (can('deals')) items.push({ icon: DollarSign, label: 'Bitimlar', id: 'deals' })
     if (can('leads')) items.push({ icon: Zap, label: 'Lidlar', id: 'leads' })
-    if (can('contacts')) items.push({ icon: Users, label: 'Mijozlar', id: 'contacts' })
+    if (can('deals')) items.push({ icon: DollarSign, label: 'Bitim', id: 'deals' })
     if (can('applications')) items.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
+    if (can('contacts')) items.push({ icon: Users, label: 'Mijozlar', id: 'contacts' })
     if (can('inbox')) items.push({ icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread })
     if (can('tasks')) items.push({ icon: ListTodo, label: 'Vazifalar', id: 'tasks' })
     if (can('analytics')) items.push({ icon: PieChart, label: 'Analitika', id: 'analytics' })
@@ -259,7 +259,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" tooltip={userLabel}>
-              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-orange-500 text-xs font-semibold text-white">
                 {userLabel.charAt(0).toUpperCase()}
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">

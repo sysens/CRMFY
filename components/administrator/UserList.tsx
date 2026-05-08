@@ -83,11 +83,11 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
 
   if (users.length === 0) {
     return (
-      <Card className="border-border/70 bg-card/95">
+      <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
         <CardHeader>
           <CardTitle>Kompaniyalar</CardTitle>
         </CardHeader>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
+        <CardContent className="py-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Hech qanday foydalanuvchi topilmadi
         </CardContent>
       </Card>
@@ -95,7 +95,7 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
   }
 
   return (
-    <Card className="border-border/70 bg-card/95">
+    <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Kompaniyalar</CardTitle>
         <Badge variant="secondary">{workspaceGroups.length} ta workspace</Badge>
@@ -108,14 +108,14 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
                 <AccordionTrigger className="px-4 py-3 hover:no-underline">
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="rounded-lg border border-border/70 bg-muted/30 p-2">
-                        <Building2 className="h-4 w-4 text-muted-foreground" />
+                      <div className="rounded-lg border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 p-2">
+                        <Building2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                       </div>
                       <div className="min-w-0 text-left">
-                        <div className="truncate text-sm font-medium text-foreground">
+                        <div className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">
                           {workspace.name}
                         </div>
-                        <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                           <span className="inline-flex items-center gap-1">
                             <Users className="h-3.5 w-3.5" />
                             {workspace.users.length} foydalanuvchi
@@ -167,22 +167,22 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
                                   </AvatarFallback>
                                 </Avatar>
                                 <div className="min-w-0">
-                                  <div className="truncate font-medium text-foreground">
+                                  <div className="truncate font-medium text-neutral-950 dark:text-neutral-50">
                                     {user.name || 'Ismsiz'}
                                   </div>
-                                  <div className="text-xs text-muted-foreground">
+                                  <div className="text-xs text-neutral-500 dark:text-neutral-400">
                                     ID: {user.id.slice(0, 8)}...
                                   </div>
                                 </div>
                               </div>
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="text-neutral-500 dark:text-neutral-400">
                               <div className="inline-flex items-center gap-2">
                                 <Mail className="h-3.5 w-3.5" />
                                 <span>{user.email}</span>
                               </div>
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="text-neutral-500 dark:text-neutral-400">
                               {formatCreatedAt(user.createdAt)}
                             </TableCell>
                             <TableCell className="text-right">

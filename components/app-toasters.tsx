@@ -25,11 +25,11 @@ export function AppToasters() {
         theme={theme}
         toastOptions={{
           classNames: {
-            toast: 'border-border bg-card text-card-foreground',
-            title: 'text-card-foreground',
-            description: 'text-muted-foreground',
-            actionButton: 'bg-primary text-primary-foreground',
-            cancelButton: 'bg-muted text-muted-foreground',
+            toast: 'border-border bg-neutral-50 dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50',
+            title: 'text-neutral-950 dark:text-neutral-50',
+            description: 'text-neutral-500 dark:text-neutral-400',
+            actionButton: 'bg-orange-500 text-white',
+            cancelButton: 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400',
           },
         }}
       />

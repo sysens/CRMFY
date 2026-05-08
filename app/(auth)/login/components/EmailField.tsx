@@ -1,6 +1,6 @@
 /**
  * Email Field Component
- * 
+ *
  * Email input maydoni
  */
 
@@ -53,17 +53,17 @@ export function EmailField({
     const detectAutofill = () => {
       // Check if component is still mounted and ref exists
       if (!emailInputRef.current) return
-      
+
       // Check webkit autofill (Chrome, Safari)
       const isWebkitAutofill = emailInputRef.current.matches(':-webkit-autofill')
       // Check if input has value (fallback for Firefox and other browsers)
       const hasValue = emailInputRef.current.value.length > 0
-      
+
       if (isWebkitAutofill || hasValue) {
         onSetEmailTouched(true)
       }
     }
-    
+
     const timer = setTimeout(detectAutofill, AUTOFILL_DETECTION_DELAY_MS)
     return () => clearTimeout(timer)
   }, [onSetEmailTouched])
@@ -79,8 +79,8 @@ export function EmailField({
     <div className="space-y-2">
       <Label htmlFor="email" className="font-semibold ml-1">Email</Label>
       <div className="relative group">
-        <Mail 
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" 
+        <Mail
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors"
           size={18}
           aria-hidden="true"
         />
@@ -110,8 +110,8 @@ export function EmailField({
         />
       </div>
       {errorMessage && (
-        <p 
-          id="email-error" 
+        <p
+          id="email-error"
           className="text-xs font-medium text-destructive ml-1"
           role="alert"
         >

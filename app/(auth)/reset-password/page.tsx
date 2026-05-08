@@ -124,7 +124,7 @@ function ResetPasswordForm() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+          <Link href="/forgot-password" className="text-sm text-orange-500 hover:underline">
             Yangi havola so&#39;rash
           </Link>
         </CardFooter>
@@ -201,12 +201,12 @@ function ResetPasswordForm() {
           </Button>
 
           {isSuccess ? (
-            <Link href={redirectTarget} className="text-sm text-primary hover:underline">
+            <Link href={redirectTarget} className="text-sm text-orange-500 hover:underline">
               Agar yo&#39;naltirilmasa, qo&#39;lda kirish sahifasiga o&#39;ting
             </Link>
           ) : null}
 
-          <Link href="/login" className="text-sm text-muted-foreground hover:underline">
+          <Link href="/login" className="text-sm text-neutral-500 dark:text-neutral-400 hover:underline">
             Kirish sahifasiga qaytish
           </Link>
         </CardFooter>

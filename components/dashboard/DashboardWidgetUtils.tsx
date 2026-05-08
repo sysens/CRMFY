@@ -180,7 +180,7 @@ export function useDashboardStats(filters: {
 
   const fetchStats = useCallback(async (): Promise<DashboardStatsResponse | null> => {
     const currentRequestId = ++requestIdRef.current;
-    
+
     const params = new URLSearchParams();
     if (filters.pipelineId !== 'all') params.append('pipelineId', filters.pipelineId);
     if (filters.branchId !== 'all') params.append('branchId', filters.branchId);
@@ -214,12 +214,12 @@ export function BottomStatsWidget({ stats }: { stats: DashboardStatsResponse | n
 export function AutomationHealthWidget({ stats }: { stats: DashboardStatsResponse | null }) {
   const errorCount = stats?.errorStats?.count ?? 0;
   const recentErrors = stats?.errorStats?.recentErrors ?? [];
-  
+
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm hover:shadow-md transition-all duration-200">
       <CardContent className="p-6">
         <div className="flex justify-between items-center mb-4">
-          <div className="flex items-center gap-2 text-muted-foreground">
+          <div className="flex items-center gap-2 text-neutral-500 dark:text-neutral-400">
             <AlertCircle size={18} />
             <h3 className="font-bold text-xs uppercase tracking-wider">Avtomatizatsiya holati</h3>
           </div>
@@ -236,12 +236,12 @@ export function AutomationHealthWidget({ stats }: { stats: DashboardStatsRespons
         <div className="space-y-2">
           {recentErrors.map((error, index) => (
             <div key={error?.id ?? `automation-error-${index}`} className="flex items-start gap-2 p-2 rounded-lg bg-secondary/30 text-[11px]">
-              <span className="font-bold uppercase text-primary min-w-[60px]">{error?.provider ?? 'Noma\'lum'}</span>
-              <span className="text-muted-foreground line-clamp-1 flex-1">{error?.message ?? ''}</span>
+              <span className="font-bold uppercase text-orange-500 min-w-[60px]">{error?.provider ?? 'Noma\'lum'}</span>
+              <span className="text-neutral-500 dark:text-neutral-400 line-clamp-1 flex-1">{error?.message ?? ''}</span>
             </div>
           ))}
           {recentErrors.length === 0 && (
-            <div className="text-sm text-muted-foreground text-center py-4 italic">Yaqinda avtomatizatsiya xatoliklari kuzatilmadi</div>
+            <div className="text-sm text-neutral-500 dark:text-neutral-400 text-center py-4 italic">Yaqinda avtomatizatsiya xatoliklari kuzatilmadi</div>
           )}
         </div>
       </CardContent>
@@ -249,20 +249,20 @@ export function AutomationHealthWidget({ stats }: { stats: DashboardStatsRespons
   );
 }
 
-export function BranchPerformanceWidget({ 
-  stats, 
-  navigateToDeals: _navigateToDeals 
-}: { 
+export function BranchPerformanceWidget({
+  stats,
+  navigateToDeals: _navigateToDeals
+}: {
   stats: DashboardStatsResponse | null;
   navigateToDeals: (filters: Record<string, string>) => void;
 }) {
   const branchWonValues = (stats?.branches ?? []).map(b => b?.wonValueCents ?? 0);
   const maxBranchWonValue = branchWonValues.length > 0 ? Math.max(...branchWonValues) : 1;
-  
+
   return (
-    <Card className="h-full border-border bg-card shadow-sm hover:shadow-md transition-all duration-200">
+    <Card className="h-full border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm hover:shadow-md transition-all duration-200">
       <CardContent className="p-6">
-        <div className="flex items-center gap-2 mb-4 text-muted-foreground">
+        <div className="flex items-center gap-2 mb-4 text-neutral-500 dark:text-neutral-400">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
           <h3 className="font-bold text-xs uppercase tracking-wider">Filiallar samaradorligi</h3>
         </div>
@@ -274,11 +274,11 @@ export function BranchPerformanceWidget({
               <div key={branch?.id ?? `branch-performance-${index}`} className="space-y-1">
                 <div className="flex justify-between text-xs font-bold">
                   <span>{branch?.name ?? 'Noma\'lum'}</span>
-                  <span className="text-primary">${(wonValueCents / 100).toLocaleString()} yutildi</span>
+                  <span className="text-orange-500">${(wonValueCents / 100).toLocaleString()} yutildi</span>
                 </div>
                 <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
-                  <div 
-                    className="bg-primary h-full transition-all duration-500" 
+                  <div
+                    className="bg-orange-500 h-full transition-all duration-500"
                     style={{ width: `${Math.min(100, percentage)}%` }}
                   />
                 </div>
@@ -286,7 +286,7 @@ export function BranchPerformanceWidget({
             );
           })}
           {(!stats?.branches || stats.branches.length === 0) && (
-            <div className="text-sm text-muted-foreground text-center py-4 italic">Filiallar topilmadi</div>
+            <div className="text-sm text-neutral-500 dark:text-neutral-400 text-center py-4 italic">Filiallar topilmadi</div>
           )}
         </div>
       </CardContent>

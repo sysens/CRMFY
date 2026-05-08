@@ -58,16 +58,16 @@ function SortableItem({ widget, onToggle }: SortableItemProps) {
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="flex items-center gap-3 p-3 bg-card border rounded-lg mb-2 group">
-      <div {...attributes} {...listeners} className="cursor-grab hover:text-primary transition-colors">
-        <GripVertical size={18} className="text-muted-foreground" />
+    <div ref={setNodeRef} style={style} className="flex items-center gap-3 p-3 bg-neutral-50 dark:bg-neutral-900 border rounded-lg mb-2 group">
+      <div {...attributes} {...listeners} className="cursor-grab hover:text-orange-500 transition-colors">
+        <GripVertical size={18} className="text-neutral-500 dark:text-neutral-400" />
       </div>
       <div className="flex-1 font-bold text-sm">{widget.label}</div>
       <Button 
         variant="ghost" 
         size="icon" 
         onClick={() => onToggle(widget.id)}
-        className={widget.visible ? "text-primary" : "text-muted-foreground"}
+        className={widget.visible ? "text-orange-500" : "text-neutral-500 dark:text-neutral-400"}
       >
         {widget.visible ? <Eye size={18} /> : <EyeOff size={18} />}
       </Button>
@@ -124,7 +124,7 @@ export function DashboardPersonalization({ config, onSave }: Props) {
         <Button
           variant="outline"
           size="sm"
-          className="h-9 rounded-xl border-border/70 bg-card/65 font-bold shadow-sm backdrop-blur-xl hover:bg-card/80"
+          className="h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-bold shadow-sm backdrop-blur-xl hover:bg-neutral-50/75 dark:bg-neutral-900/60"
         >
           <Settings className="w-4 h-4 mr-2" />
           Moslashtirish

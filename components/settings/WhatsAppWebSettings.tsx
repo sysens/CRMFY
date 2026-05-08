@@ -173,7 +173,7 @@ export function WhatsAppWebSettings() {
                 height={180}
               />
             ) : (
-              <div className="flex h-[180px] w-[180px] items-center justify-center rounded-lg border border-border bg-muted/30">
+              <div className="flex h-[180px] w-[180px] items-center justify-center rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30">
                 <Loader2 className="h-8 w-8 animate-spin text-green-500" />
               </div>
             )}

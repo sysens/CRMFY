@@ -142,7 +142,7 @@ const LeadSourcesSettings = () => {
           <CardTitle>Lid manbalari</CardTitle>
           <CardDescription>Bitimlar va mijozlar uchun ishlatiladigan lid manbalari ierarxiyasini boshqaring.</CardDescription>
         </div>
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+        <div className="flex items-center gap-3 text-sm text-neutral-500 dark:text-neutral-400">
           <div className="flex items-center gap-1">
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
             <span>{activeCount} ta faol</span>
@@ -156,7 +156,7 @@ const LeadSourcesSettings = () => {
       <CardContent className="space-y-6">
         {error && <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
-        <Card className="border-border/70 bg-muted/20 shadow-none">
+        <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
           <CardHeader className="pb-4">
             <div className="flex items-center justify-between gap-3">
               <div className="space-y-1">
@@ -179,7 +179,7 @@ const LeadSourcesSettings = () => {
                   placeholder="LinkedIn Ads"
                 />
               </div>
-              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-3 py-2 md:mt-6">
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2 md:mt-6">
                 <Checkbox
                   id="new-source-active"
                   checked={newSource.active}
@@ -193,19 +193,19 @@ const LeadSourcesSettings = () => {
           </CardContent>
         </Card>
 
-        <Card className="border-border/70 bg-card/95 shadow-none">
+        <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <CardTitle className="text-base">Mavjud manbalar</CardTitle>
                 <CardDescription>Lid, mijoz va bitimlarda ishlatiladigan manbalarni shu yerdan yangilang.</CardDescription>
               </div>
-              {loading ? <span className="text-xs text-muted-foreground">Yuklanmoqda…</span> : null}
+              {loading ? <span className="text-xs text-neutral-500 dark:text-neutral-400">Yuklanmoqda…</span> : null}
             </div>
           </CardHeader>
           <CardContent>
             {sources.length === 0 && !loading ? (
-              <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+              <div className="rounded-md border border-dashed border-border px-4 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
                 Hozircha lid manbalari yo&apos;q.
               </div>
             ) : (
@@ -235,7 +235,7 @@ const LeadSourcesSettings = () => {
                             }
                           />
                         </TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">
+                        <TableCell className="font-mono text-xs text-neutral-500 dark:text-neutral-400">
                           {source.slug}
                         </TableCell>
                         <TableCell>
@@ -249,13 +249,13 @@ const LeadSourcesSettings = () => {
                                 }))
                               }
                             />
-                            <span className="text-sm text-foreground">{(edits[source.id]?.active ?? source.active) ? 'Faol' : 'Faol emas'}</span>
+                            <span className="text-sm text-neutral-950 dark:text-neutral-50">{(edits[source.id]?.active ?? source.active) ? 'Faol' : 'Faol emas'}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                           {source._count?.contacts ?? '—'}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
+                        <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                           {source._count?.deals ?? '—'}
                         </TableCell>
                         <TableCell className="text-right space-x-2">

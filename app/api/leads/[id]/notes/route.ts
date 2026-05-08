@@ -4,6 +4,7 @@ import { z } from "zod"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { createMentionNotifications } from "@/lib/server/mention-notifications"
 import { leadService } from "@/lib/server/services/lead.service"
 import { noteService } from "@/lib/server/services/note"
 
@@ -57,6 +58,17 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
     leadId: lead.id,
     authorId: auth.user.id,
     body: parsed.data.body,
+  })
+
+  await createMentionNotifications({
+    authorId: auth.user.id,
+    authorName: auth.user.name,
+    authorRole: auth.member.role,
+    body: parsed.data.body,
+    entityId: lead.id,
+    entityTitle: lead.title || lead.name || "Lid",
+    entityType: "lead",
+    workspaceId: auth.workspace.id,
   })
 
   return NextResponse.json({ note })

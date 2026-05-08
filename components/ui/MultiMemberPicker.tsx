@@ -86,7 +86,7 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
   return (
     <div className={`relative ${className}`} ref={containerRef}>
       <div 
-        className="min-h-[40px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background flex flex-wrap gap-1 cursor-text"
+        className="min-h-[40px] w-full rounded-md border border-input bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm ring-offset-background flex flex-wrap gap-1 cursor-text"
         onClick={() => setIsOpen(true)}
       >
         {value.map(m => (
@@ -95,7 +95,7 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
             <button
               type="button"
               onClick={(e) => handleRemove(m.id, e)}
-              className="hover:bg-muted rounded-full"
+              className="hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-full"
             >
               <X size={12} />
             </button>
@@ -108,13 +108,13 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
           onChange={(e) => setSearchText(e.target.value)}
           onFocus={() => setIsOpen(true)}
         />
-        <Users size={16} className="text-muted-foreground absolute right-3 top-3" />
+        <Users size={16} className="text-neutral-500 dark:text-neutral-400 absolute right-3 top-3" />
       </div>
 
       {isOpen && (
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
           {loading ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Yuklanmoqda...</div>
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
           ) : filteredMembers.length > 0 ? (
             <div>
               {filteredMembers.map((m) => {
@@ -123,20 +123,20 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
                   <button
                     key={m.id}
                     type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-accent flex items-center justify-between"
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:bg-neutral-800 flex items-center justify-between"
                     onClick={() => handleToggle(m)}
                   >
                     <div>
-                      <div className="font-medium text-foreground">{displayName(m)}</div>
-                      <div className="text-xs text-muted-foreground">{m.email}</div>
+                      <div className="font-medium text-neutral-950 dark:text-neutral-50">{displayName(m)}</div>
+                      <div className="text-xs text-neutral-500 dark:text-neutral-400">{m.email}</div>
                     </div>
-                    {isSelected ? <Check size={16} className="text-primary" /> : null}
+                    {isSelected ? <Check size={16} className="text-orange-500" /> : null}
                   </button>
                 )
               })}
             </div>
           ) : (
-            <div className="px-3 py-2 text-xs text-muted-foreground">No members found</div>
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">No members found</div>
           )}
         </div>
       )}

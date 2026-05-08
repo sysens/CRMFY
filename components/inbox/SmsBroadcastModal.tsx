@@ -241,7 +241,7 @@ export function SmsBroadcastModal({
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <MessageSquareText className="h-5 w-5 text-primary" />
+            <MessageSquareText className="h-5 w-5 text-orange-500" />
             SMS yuborish
           </DialogTitle>
           <DialogDescription>
@@ -259,7 +259,7 @@ export function SmsBroadcastModal({
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
                   placeholder="Kontakt qidirish..."
                   className="pl-9"
@@ -272,32 +272,32 @@ export function SmsBroadcastModal({
               </Button>
             </div>
 
-            <div className="flex items-center justify-between rounded-md border border-border bg-muted/30 px-3 py-2">
+            <div className="flex items-center justify-between rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2">
               <div className="flex items-center gap-2 text-sm">
-                <Users className="h-4 w-4 text-muted-foreground" />
+                <Users className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <span>Jami: {totalContacts}</span>
                 {!sendToAll && (
                   <Badge variant="secondary">{selectedCount} tanlandi</Badge>
                 )}
               </div>
               <div className="flex items-center gap-2 text-sm">
-                <span className={cn("text-muted-foreground", sendToAll && "text-foreground")}>Barchaga</span>
+                <span className={cn("text-neutral-500 dark:text-neutral-400", sendToAll && "text-neutral-950 dark:text-neutral-50")}>Barchaga</span>
                 <Switch checked={sendToAll} onCheckedChange={setSendToAll} />
               </div>
             </div>
 
             <ScrollArea className="h-64 rounded-md border border-border">
               {loading ? (
-                <div className="p-4 text-sm text-muted-foreground">Yuklanmoqda...</div>
+                <div className="p-4 text-sm text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
               ) : contacts.length === 0 ? (
-                <div className="p-4 text-sm text-muted-foreground">Telefon raqamli kontakt topilmadi</div>
+                <div className="p-4 text-sm text-neutral-500 dark:text-neutral-400">Telefon raqamli kontakt topilmadi</div>
               ) : (
                 <div className="divide-y divide-border/60">
                   {contacts.map((contact) => (
                     <label
                       key={contact.id}
                       className={cn(
-                        "flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/40",
+                        "flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40",
                         sendToAll && "opacity-50 pointer-events-none"
                       )}
                     >
@@ -309,7 +309,7 @@ export function SmsBroadcastModal({
                         <span className="truncate font-medium">
                           {contact.name || "Nomsiz kontakt"}
                         </span>
-                        <span className="text-xs text-muted-foreground">{contact.phone}</span>
+                        <span className="text-xs text-neutral-500 dark:text-neutral-400">{contact.phone}</span>
                       </div>
                     </label>
                   ))}

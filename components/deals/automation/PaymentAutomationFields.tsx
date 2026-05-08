@@ -117,14 +117,14 @@ export function PaymentActionFields({
             checked={readBoolean(config, "autoCreatePaymentLink", true)}
             onCheckedChange={(checked) => setActionConfig("autoCreatePaymentLink", checked)}
           />
-          <span className="text-sm text-muted-foreground">Havolani avtomatik yaratish</span>
+          <span className="text-sm text-neutral-500 dark:text-neutral-400">Havolani avtomatik yaratish</span>
         </div>
         <div className="flex items-center gap-2 pt-2">
           <Switch
             checked={readBoolean(config, "createPublicLink", true)}
             onCheckedChange={(checked) => setActionConfig("createPublicLink", checked)}
           />
-          <span className="text-sm text-muted-foreground">Public to‘lov havolasi</span>
+          <span className="text-sm text-neutral-500 dark:text-neutral-400">Public to‘lov havolasi</span>
         </div>
       </>
     )
@@ -200,7 +200,7 @@ export function PaymentActionFields({
             checked={readBoolean(config, "writeToTimeline", true)}
             onCheckedChange={(checked) => setActionConfig("writeToTimeline", checked)}
           />
-          <span className="text-sm text-muted-foreground">Timeline’ga yozish</span>
+          <span className="text-sm text-neutral-500 dark:text-neutral-400">Timeline’ga yozish</span>
         </div>
       </>
     )

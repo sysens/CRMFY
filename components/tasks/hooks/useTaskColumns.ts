@@ -13,8 +13,8 @@ import { NETWORK_TIMEOUT_MS } from '../constants'
 const DEFAULT_DAY_COLUMNS: Omit<TaskColumn, 'tasks'>[] = [
   { id: 'overdue', title: 'MUDDATI O\'TGAN VAZIFALAR', accentColor: 'bg-red-400/75', headerTextColor: 'text-red-600' },
   { id: 'today', title: 'BUGUNGI VAZIFALAR', accentColor: 'bg-green-400/75', headerTextColor: 'text-green-600' },
-  { id: 'tomorrow', title: 'ERTAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-muted-foreground' },
-  { id: 'next_week', title: 'KELGUSI HAFTADAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-muted-foreground' },
+  { id: 'tomorrow', title: 'ERTAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-neutral-500 dark:text-neutral-400' },
+  { id: 'next_week', title: 'KELGUSI HAFTADAGI VAZIFALAR', accentColor: 'bg-gray-400/75', headerTextColor: 'text-neutral-500 dark:text-neutral-400' },
 ]
 
 function startOfTodayLocal() {
@@ -195,8 +195,8 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           return {
             id: stage.id,
             title: stage.title.toUpperCase(),
-            accentColor: 'border-cyan-500',
-            headerTextColor: 'text-cyan-600',
+            accentColor: 'border-[#FF7A3F]',
+            headerTextColor: 'text-[#FF7A3F]',
             tasks: stageTasks,
           }
         })
@@ -239,8 +239,8 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           weekCols.push({
             id: formatDateBucketId(d),
             title: dateStr,
-            accentColor: i === 0 ? 'border-blue-500' : 'border-border',
-            headerTextColor: i === 0 ? 'text-blue-600' : 'text-muted-foreground',
+            accentColor: i === 0 ? 'border-[#FF7A3F]' : 'border-border',
+            headerTextColor: i === 0 ? 'text-[#FF7A3F]' : 'text-neutral-500 dark:text-neutral-400',
             tasks: dayTasks
           })
         }
@@ -278,8 +278,8 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           monthColumns.push({
             id: formatDateBucketId(currentDate),
             title: createColumnTitle(currentDate),
-            accentColor: isToday ? 'border-blue-500' : 'border-border',
-            headerTextColor: isToday ? 'text-blue-600' : 'text-muted-foreground',
+            accentColor: isToday ? 'border-[#FF7A3F]' : 'border-border',
+            headerTextColor: isToday ? 'text-[#FF7A3F]' : 'text-neutral-500 dark:text-neutral-400',
             tasks: dayTasks,
           })
         }

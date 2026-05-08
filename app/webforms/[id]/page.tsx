@@ -213,7 +213,7 @@ export default function PublicWebformPage() {
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-8 text-foreground">
+    <main className="min-h-screen bg-neutral-50 dark:bg-neutral-950 px-4 py-8 text-neutral-950 dark:text-neutral-50">
       {turnstileRequired && turnstileSiteKey ? (
         <Script
           src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -222,12 +222,12 @@ export default function PublicWebformPage() {
         />
       ) : null}
       <div className="mx-auto w-full max-w-xl">
-        <section className="rounded-xl border bg-card shadow-sm">
+        <section className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 shadow-sm">
           <header className="border-b px-6 py-5">
             <h1 className="text-xl font-semibold">
               {loading ? 'Forma yuklanmoqda...' : webform?.name ?? 'Webform'}
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
               Ma&apos;lumotlarni to&apos;ldiring va yuboring.
             </p>
           </header>
@@ -247,9 +247,9 @@ export default function PublicWebformPage() {
 
             {loading ? (
               <div className="space-y-3">
-                <div className="h-10 rounded-md bg-muted" />
-                <div className="h-10 rounded-md bg-muted" />
-                <div className="h-24 rounded-md bg-muted" />
+                <div className="h-10 rounded-md bg-neutral-200 dark:bg-neutral-800" />
+                <div className="h-10 rounded-md bg-neutral-200 dark:bg-neutral-800" />
+                <div className="h-24 rounded-md bg-neutral-200 dark:bg-neutral-800" />
               </div>
             ) : webform ? (
               <form className="space-y-4" onSubmit={handleSubmit}>
@@ -275,7 +275,7 @@ export default function PublicWebformPage() {
 
                   return (
                     <div key={field.key} className="space-y-2">
-                      <label htmlFor={field.key} className="text-sm font-medium text-foreground">
+                      <label htmlFor={field.key} className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
                         {field.label}
                         {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                       </label>
@@ -283,7 +283,7 @@ export default function PublicWebformPage() {
                         <textarea
                           id={field.key}
                           required={field.required}
-                          className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                          className="min-h-24 w-full rounded-md border bg-neutral-50 dark:bg-neutral-950 px-3 py-2 text-sm"
                           value={values[field.key] ?? ''}
                           onChange={(event) =>
                             setValues((current) => ({
@@ -297,7 +297,7 @@ export default function PublicWebformPage() {
                           id={field.key}
                           type={inputType}
                           required={field.required}
-                          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                          className="h-10 w-full rounded-md border bg-neutral-50 dark:bg-neutral-950 px-3 text-sm"
                           value={values[field.key] ?? ''}
                           onChange={(event) =>
                             setValues((current) => ({
@@ -313,11 +313,11 @@ export default function PublicWebformPage() {
 
                 {turnstileRequired ? (
                   <div className="space-y-2">
-                    <label className="text-sm font-medium text-foreground">
+                    <label className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
                       Human verification
                     </label>
                     {turnstileSiteKey ? (
-                      <div id="webform-turnstile" className="min-h-16 rounded-md border bg-background p-2" />
+                      <div id="webform-turnstile" className="min-h-16 rounded-md border bg-neutral-50 dark:bg-neutral-950 p-2" />
                     ) : (
                       <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                         Human verification sozlanmagan
@@ -329,7 +329,7 @@ export default function PublicWebformPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                  className="inline-flex h-10 items-center justify-center rounded-md bg-orange-500 px-4 text-sm font-medium text-white disabled:opacity-60"
                 >
                   {submitting ? 'Yuborilmoqda...' : 'Yuborish'}
                 </button>

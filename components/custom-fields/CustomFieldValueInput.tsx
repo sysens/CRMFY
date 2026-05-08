@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { downloadFile, printFile } from '@/lib/client/file-actions'
 import { cn } from '@/lib/utils'
@@ -121,18 +122,17 @@ export function CustomFieldValueInput({
   if (field.type === 'boolean') {
     return (
       <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={booleanValue}
-          onChange={(event) => {
-            const nextValue = event.target.checked
+          onCheckedChange={(checked) => {
+            const nextValue = checked === true
             onChange(nextValue)
             void onCommit?.(nextValue)
           }}
           disabled={disabled}
           className="h-4 w-4 rounded border-border"
         />
-        <span className="text-sm text-muted-foreground">{booleanValue ? 'Ha' : "Yo'q"}</span>
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">{booleanValue ? 'Ha' : "Yo'q"}</span>
       </label>
     )
   }
@@ -181,8 +181,8 @@ export function CustomFieldValueInput({
               className={cn(
                 'rounded-full border px-3 py-1 text-xs transition-colors',
                 isSelected
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-muted text-foreground'
+                  ? 'border-orange-500 bg-orange-500 text-white'
+                  : 'border-border bg-neutral-200 dark:bg-neutral-800 text-neutral-950 dark:text-neutral-50'
               )}
             >
               {option}
@@ -197,13 +197,13 @@ export function CustomFieldValueInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="rounded-lg border border-border bg-muted p-2">
+          <div className="rounded-lg border border-border bg-neutral-200 dark:bg-neutral-800 p-2">
             <div className="flex items-start justify-between gap-2">
               <a
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="truncate text-sm text-primary hover:underline"
+                className="truncate text-sm text-orange-500 hover:underline"
               >
                 {fileValue.text || fileValue.url.split('/').pop()}
               </a>
@@ -214,7 +214,7 @@ export function CustomFieldValueInput({
                   onChange(null)
                   void onCommit?.(null)
                 }}
-                className="text-muted-foreground hover:text-destructive"
+                className="text-neutral-500 dark:text-neutral-400 hover:text-destructive"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -222,7 +222,7 @@ export function CustomFieldValueInput({
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                 onClick={() => downloadFile(fileValue.url, fileValue.text)}
               >
                 <Download className="h-3.5 w-3.5" />
@@ -230,7 +230,7 @@ export function CustomFieldValueInput({
               </button>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                 onClick={() => printFile(fileValue.url, fileValue.text)}
               >
                 <Printer className="h-3.5 w-3.5" />
@@ -282,7 +282,7 @@ export function CustomFieldValueInput({
             <label
               htmlFor={`custom-field-file-${field.id}`}
               className={cn(
-                'flex h-10 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground transition-colors hover:bg-muted/50',
+                'flex h-10 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-sm text-neutral-500 dark:text-neutral-400 transition-colors hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50',
                 (disabled || uploading) && 'cursor-not-allowed opacity-50'
               )}
             >

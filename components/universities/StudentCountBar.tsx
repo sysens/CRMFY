@@ -13,8 +13,8 @@ const TIER_LABELS: Record<StudentCountTier, string> = {
 }
 
 const TIER_COLORS: Record<StudentCountTier, string> = {
-  trivial: 'bg-cyan-500',
-  easy: 'bg-blue-500',
+  trivial: 'bg-orange-500',
+  easy: 'bg-orange-500',
   moderate: 'bg-orange-500',
   complex: 'bg-red-500',
 }
@@ -41,10 +41,10 @@ export function StudentCountBar({ count, maxCount, className }: StudentCountBarP
   return (
     <div className={cn('flex flex-col gap-1 min-w-[120px]', className)}>
       <div className="flex justify-between items-baseline text-xs">
-        <span className="text-muted-foreground">{label}</span>
+        <span className="text-neutral-500 dark:text-neutral-400">{label}</span>
         <span className="font-medium tabular-nums">{count}</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
         <div
           className={cn('h-full rounded-full transition-all', barColor)}
           style={{ width: `${percent}%` }}

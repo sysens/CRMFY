@@ -63,12 +63,15 @@ export interface ContactRef {
   name: string | null
   email: string | null
   phone: string | null
+  avatarUrl?: string | null
 }
 
 export interface OwnerRef {
   id?: string
   name: string | null
   email: string | null
+  avatarUrl?: string | null
+  roleLabel?: string | null
 }
 
 /**
@@ -94,6 +97,10 @@ export interface Deal {
   value: number // Formatted value
   date: string // Formatted date
   overdueTaskCount?: number
+  completedTaskCount?: number
+  totalTaskCount?: number
+  crmDocumentsCount?: number
+  mentionCount?: number
   pipeline?: PipelineRef
   stage?: Stage
   contact?: ContactRef | null
@@ -101,7 +108,7 @@ export interface Deal {
   serviceType?: { id: string; key: string; name: string } | null
   university?: { id: string; name: string } | null
   faculty?: { id: string; name: string } | null
-  program?: { id: string; name: string; degree?: string } | null
+  program?: { id: string; name: string; degree?: string | null } | null
   leadSource?: string | null
   leadSourceId?: string | null
   customFields: CustomFieldValue[]

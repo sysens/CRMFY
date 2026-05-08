@@ -3,6 +3,7 @@
 import React from 'react'
 import { X, Loader2, Plus } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
@@ -82,10 +83,9 @@ export function CreateCustomFieldInput({
       case 'boolean':
         return (
           <label className="flex items-center gap-2 cursor-pointer h-9">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={boolValue}
-              onChange={(e) => onChange(field.id, e.target.checked)}
+              onCheckedChange={(checked) => onChange(field.id, checked === true)}
               className="w-4 h-4 rounded border-border"
             />
             <span className="text-sm">{boolValue ? LABEL_YES : LABEL_NO}</span>
@@ -115,19 +115,19 @@ export function CreateCustomFieldInput({
         return (
           <div className="space-y-2">
             {fileValue?.url ? (
-              <div className="flex items-center justify-between p-2 bg-muted rounded border border-border group">
+              <div className="flex items-center justify-between p-2 bg-neutral-200 dark:bg-neutral-800 rounded border border-border group">
                 <a
                   href={fileValue.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-primary hover:underline truncate max-w-[150px] font-medium"
+                  className="text-xs text-orange-500 hover:underline truncate max-w-[150px] font-medium"
                 >
                   {fileValue.url.split('/').pop()}
                 </a>
                 <button
                   type="button"
                   onClick={() => onChange(field.id, null)}
-                  className="text-muted-foreground hover:text-red-500 transition-colors"
+                  className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 transition-colors"
                 >
                   <X size={14} />
                 </button>
@@ -145,7 +145,7 @@ export function CreateCustomFieldInput({
                 <label
                   htmlFor={`file-deal-${field.id}`}
                   className={cn(
-                    "flex items-center justify-center w-full h-9 border border-dashed border-border rounded-md cursor-pointer hover:bg-muted/50 transition-colors text-xs text-muted-foreground font-medium",
+                    "flex items-center justify-center w-full h-9 border border-dashed border-border rounded-md cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium",
                     isUploading && "opacity-50 cursor-not-allowed"
                   )}
                 >
@@ -168,7 +168,7 @@ export function CreateCustomFieldInput({
 
   return (
     <div className="space-y-1">
-      <label className="text-xs text-muted-foreground">{field.label}</label>
+      <label className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
       {renderInput()}
     </div>
   )

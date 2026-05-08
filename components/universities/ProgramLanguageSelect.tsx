@@ -119,7 +119,7 @@ export function ProgramLanguageSelect({
           disabled={disabled}
           className={cn(
             'h-9 w-full justify-between px-3 text-sm font-normal shadow-none',
-            selectedValues.length === 0 && 'text-muted-foreground',
+            selectedValues.length === 0 && 'text-neutral-500 dark:text-neutral-400',
             className
           )}
         >

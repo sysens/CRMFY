@@ -40,7 +40,7 @@ const statusLabel: Record<EmployeePresenceHeatmapEmployee['status'], string> = {
 const statusClassName: Record<EmployeePresenceHeatmapEmployee['status'], string> = {
   ONLINE: 'bg-emerald-400',
   AWAY: 'bg-yellow-400',
-  OFFLINE: 'bg-muted-foreground/40',
+  OFFLINE: 'bg-neutral-500/40',
 }
 
 export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapWidgetProps) {
@@ -91,21 +91,21 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   )
 
   return (
-    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 bg-card/70 font-mono text-card-foreground shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-[#171717]/65">
+    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-neutral-900/65">
       <CardHeader className="border-b border-border/70 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <CardTitle className="truncate text-sm font-semibold text-foreground">Hodim ish vaqti</CardTitle>
-            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+            <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Hodim ish vaqti</CardTitle>
+            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
               Ish vaqti / {data?.year ?? new Date().getFullYear()}
             </p>
           </div>
           {selectedEmployee ? (
             <div className="shrink-0 text-right">
-              <div className="text-lg font-semibold leading-none text-foreground">
+              <div className="text-lg font-semibold leading-none text-neutral-950 dark:text-neutral-50">
                 {formatMinutes(selectedEmployee.totalMinutes)}
               </div>
-              <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground">
+              <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-neutral-500 dark:text-neutral-400">
                 <span className={cn('h-1.5 w-1.5 rounded-full', statusClassName[selectedEmployee.status])} />
                 {statusLabel[selectedEmployee.status]}
               </div>
@@ -122,8 +122,8 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                 className={cn(
                   'shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition',
                   selectedEmployee?.userId === employee.userId
-                    ? 'border-emerald-400/70 bg-emerald-400/15 text-foreground'
-                    : 'border-border/70 bg-muted/50 text-muted-foreground hover:text-foreground dark:bg-black/50'
+                    ? 'border-emerald-400/70 bg-emerald-400/15 text-neutral-950 dark:text-neutral-50'
+                    : 'border-border/70 bg-neutral-200/50 dark:bg-neutral-800/50 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 dark:bg-neutral-950/50'
                 )}
                 type="button"
               >
@@ -140,7 +140,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             blockMargin={3}
             blockRadius={2}
             blockSize={8}
-            className="w-full h-full justify-between max-w-full text-[11px] text-muted-foreground"
+            className="w-full h-full justify-between max-w-full text-[11px] text-neutral-500 dark:text-neutral-400"
             data={selectedEmployee.activities}
             fontSize={11}
             labels={{
@@ -151,7 +151,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             maxLevel={4}
             weekStart={1}
           >
-            <ContributionGraphCalendar className="h-full rounded-lg border border-border/50 bg-white/45 p-3 shadow-inner backdrop-blur-xl dark:bg-black/35">
+            <ContributionGraphCalendar className="h-full rounded-lg border border-border/50 bg-neutral-50/45 p-3 shadow-inner backdrop-blur-xl dark:bg-neutral-950/35">
               {({ activity, dayIndex, weekIndex }) => (
                 <ContributionGraphBlock
                   activity={activity}
@@ -164,7 +164,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                 />
               )}
             </ContributionGraphCalendar>
-            <ContributionGraphFooter className="mt-2 items-center text-[11px] text-muted-foreground">
+            <ContributionGraphFooter className="mt-2 items-center text-[11px] text-neutral-500 dark:text-neutral-400">
               <ContributionGraphTotalCount />
               <ContributionGraphLegend>
                 {({ level }) => (
@@ -184,7 +184,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             </ContributionGraphFooter>
           </ContributionGraph>
         ) : (
-          <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/30 text-center text-sm text-muted-foreground dark:bg-black/30">
+          <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 text-center text-sm text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Hodimlar presence loglari topilmadi.
           </div>
         )}
@@ -195,12 +195,12 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
           style={{ left: tooltip.x + 12, top: tooltip.y + 12 }}
         >
           <p className="font-semibold">{formatTooltipDate(tooltip.date)}</p>
-          <p className="mt-1 text-muted-foreground">
-            Ishlagan: <span className="text-foreground">{formatMinutes(tooltip.workMinutes)}</span>
+          <p className="mt-1 text-neutral-500 dark:text-neutral-400">
+            Ishlagan: <span className="text-neutral-950 dark:text-neutral-50">{formatMinutes(tooltip.workMinutes)}</span>
           </p>
-          <p className="mt-1 text-muted-foreground">
+          <p className="mt-1 text-neutral-500 dark:text-neutral-400">
             Pauzalar:{' '}
-            <span className="text-foreground">
+            <span className="text-neutral-950 dark:text-neutral-50">
               {tooltip.pauses.length > 0 ? tooltip.pauses.join(', ') : "yo'q"}
             </span>
           </p>

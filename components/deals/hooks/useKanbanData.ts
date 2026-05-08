@@ -20,12 +20,18 @@ interface KanbanDealContact {
   name: string | null
   email: string | null
   phone: string | null
+  avatarUrl?: string | null
 }
 
 interface KanbanDealOwner {
   id: string
   name: string | null
   email: string | null
+  avatarUrl?: string | null
+  memberships?: Array<{
+    role: string
+    customRole?: { name: string } | null
+  }>
 }
 
 interface KanbanDeal {
@@ -37,7 +43,13 @@ interface KanbanDeal {
   tags?: string[]
   contact?: KanbanDealContact | null
   owner?: KanbanDealOwner | null
-  _count?: { tasks: number }
+  serviceType?: { id: string; key: string; name: string } | null
+  university?: { id: string; name: string } | null
+  faculty?: { id: string; name: string } | null
+  program?: { id: string; name: string; degree?: string | null } | null
+  tasks?: Array<{ dueAt: string; isDone: boolean }>
+  internalMessages?: Array<{ mentions: string[] }>
+  _count?: { crmDocuments: number }
 }
 
 interface UseKanbanDataOptions {
@@ -54,6 +66,16 @@ interface UseKanbanDataReturn {
 
 type StageType = 'normal' | 'won' | 'lost'
 
+function resolveOwnerRole(owner?: KanbanDealOwner | null): string {
+  const membership = owner?.memberships?.[0]
+  return membership?.customRole?.name || (membership?.role === 'admin' ? 'Admin' : 'Xodim')
+}
+
+function countOverdueTasks(tasks: Array<{ dueAt: string; isDone: boolean }> | undefined): number {
+  const now = Date.now()
+  return tasks?.filter((task) => !task.isDone && new Date(task.dueAt).getTime() < now).length ?? 0
+}
+
 function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: string): DealColumn[] {
   if (!data.columns || !Array.isArray(data.columns)) return []
   return data.columns.map((col: KanbanColumn) => ({
@@ -63,6 +85,10 @@ function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: st
     stageType: (col.stageType === 'normal' || col.stageType === 'won' || col.stageType === 'lost' ? col.stageType : undefined) as StageType | undefined,
     borderClass: 'border-t-border',
     deals: (col.deals || []).map((d: KanbanDeal) => ({
+      completedTaskCount: d.tasks?.filter((task) => task.isDone).length ?? 0,
+      totalTaskCount: d.tasks?.length ?? 0,
+      crmDocumentsCount: d._count?.crmDocuments ?? 0,
+      mentionCount: d.internalMessages?.reduce((sum, message) => sum + message.mentions.length, 0) ?? 0,
       id: d.id,
       dealId: d.title,
       title: d.title,
@@ -74,11 +100,15 @@ function mapResponseToColumns(data: { columns?: KanbanColumn[] }, pipelineId: st
       pipelineId,
       stageId: col.id,
       status: { label: col.name, color: col.color || 'hsl(var(--muted-foreground))' },
-      tags: (d.tags || []).map((t: string) => ({ label: t, color: 'bg-muted text-muted-foreground' })),
-      overdueTaskCount: d._count?.tasks || 0,
+      tags: (d.tags || []).map((t: string) => ({ label: t, color: 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400' })),
+      overdueTaskCount: countOverdueTasks(d.tasks),
       customFields: [],
-      contact: d.contact ? { id: d.contact.id, name: d.contact.name, email: d.contact.email, phone: d.contact.phone } : null,
-      owner: d.owner ? { id: d.owner.id, name: d.owner.name, email: d.owner.email } : null,
+      contact: d.contact ? { id: d.contact.id, name: d.contact.name, email: d.contact.email, phone: d.contact.phone, avatarUrl: d.contact.avatarUrl } : null,
+      owner: d.owner ? { id: d.owner.id, name: d.owner.name, email: d.owner.email, avatarUrl: d.owner.avatarUrl, roleLabel: resolveOwnerRole(d.owner) } : null,
+      serviceType: d.serviceType,
+      university: d.university,
+      faculty: d.faculty,
+      program: d.program,
     })),
   }))
 }

@@ -42,7 +42,7 @@ export function RoiMetrics() {
     return (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {[1, 2, 3, 4, 5, 6].map(i => (
-          <div key={i} className="h-28 animate-pulse rounded-xl border border-border bg-muted" />
+          <div key={i} className="h-28 animate-pulse rounded-xl border border-border bg-neutral-200 dark:bg-neutral-800" />
         ))}
       </div>
     )
@@ -70,7 +70,7 @@ export function RoiMetrics() {
       label: 'ROAS',
       value: `${m.roas.toFixed(2)}x`,
       icon: BarChart3,
-      color: m.roas >= 1 ? 'text-blue-500 bg-blue-500/10' : 'text-amber-500 bg-amber-500/10',
+      color: m.roas >= 1 ? 'text-orange-500 bg-orange-500/10' : 'text-amber-500 bg-amber-500/10',
       subtitle: 'Reklama samarasi',
     },
     {
@@ -99,15 +99,15 @@ export function RoiMetrics() {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
       {cards.map(({ label, value, icon: Icon, color, subtitle }) => (
-        <div key={label} className="rounded-xl border border-border bg-card p-4 transition-shadow hover:shadow-sm">
+        <div key={label} className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 transition-shadow hover:shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
+            <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
             <div className={cn('flex h-7 w-7 items-center justify-center rounded-md', color)}>
               <Icon className="h-3.5 w-3.5" />
             </div>
           </div>
           <p className="mt-2 text-lg font-bold">{value}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">{subtitle}</p>
+          <p className="mt-0.5 text-[10px] text-neutral-500 dark:text-neutral-400">{subtitle}</p>
         </div>
       ))}
     </div>

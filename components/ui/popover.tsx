@@ -72,7 +72,7 @@ function PopoverDescription({
   return (
     <p
       data-slot="popover-description"
-      className={cn("text-muted-foreground", className)}
+      className={cn("text-neutral-500 dark:text-neutral-400", className)}
       {...props}
     />
   )

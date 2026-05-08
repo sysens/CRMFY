@@ -18,7 +18,7 @@ export function LoadingSpinner({ size = "md", className }: LoadingSpinnerProps) 
   }
 
   return (
-    <Loader2 className={cn("animate-spin text-muted-foreground", sizeClasses[size], className)} />
+    <Loader2 className={cn("animate-spin text-neutral-500 dark:text-neutral-400", sizeClasses[size], className)} />
   )
 }
 
@@ -28,10 +28,10 @@ interface LoadingOverlayProps {
 
 export function LoadingOverlay({ message }: LoadingOverlayProps) {
   return (
-    <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50">
+    <div className="absolute inset-0 bg-neutral-50/80 dark:bg-neutral-950/80 backdrop-blur-sm flex items-center justify-center z-50">
       <div className="flex flex-col items-center gap-3">
         <LoadingSpinner size="lg" />
-        {message && <p className="text-sm text-muted-foreground">{message}</p>}
+        {message && <p className="text-sm text-neutral-500 dark:text-neutral-400">{message}</p>}
       </div>
     </div>
   )
@@ -43,7 +43,7 @@ interface SkeletonProps {
 
 export function Skeleton({ className }: SkeletonProps) {
   return (
-    <div className={cn("animate-pulse rounded-md bg-muted", className)} />
+    <div className={cn("animate-pulse rounded-md bg-neutral-200 dark:bg-neutral-800", className)} />
   )
 }
 
@@ -119,7 +119,7 @@ export function ErrorState({ error, onRetry, className }: ErrorStateProps) {
         <AlertCircle className="h-6 w-6 text-destructive" />
       </div>
       <h3 className="font-medium mb-1">{t("common.error")}</h3>
-      <p className="text-sm text-muted-foreground mb-4 max-w-sm">{error}</p>
+      <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4 max-w-sm">{error}</p>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           <RefreshCcw className="h-4 w-4 mr-2" />
@@ -144,10 +144,10 @@ interface EmptyStateProps {
 export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
   return (
     <div className={cn("flex flex-col items-center justify-center p-8 text-center", className)}>
-      {icon && <div className="mb-4 text-muted-foreground">{icon}</div>}
+      {icon && <div className="mb-4 text-neutral-500 dark:text-neutral-400">{icon}</div>}
       <h3 className="font-medium mb-1">{title}</h3>
       {description && (
-        <p className="text-sm text-muted-foreground mb-4 max-w-sm">{description}</p>
+        <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4 max-w-sm">{description}</p>
       )}
       {action && (
         <Button onClick={action.onClick}>

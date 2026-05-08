@@ -35,8 +35,8 @@ export function UniversityCard({
     <Card className={!uni.isActive ? 'opacity-60' : ''}>
       <CardHeader className="flex flex-row items-start justify-between pb-2">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 rounded-lg">
-            <Building2 className="w-5 h-5 text-primary" />
+          <div className="p-2 bg-orange-500/10 rounded-lg">
+            <Building2 className="w-5 h-5 text-orange-500" />
           </div>
           <CardTitle className="text-lg">{uni.name}</CardTitle>
         </div>
@@ -58,7 +58,7 @@ export function UniversityCard({
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-2 mb-3">
-          <BookOpen className="w-4 h-4 text-muted-foreground" />
+          <BookOpen className="w-4 h-4 text-neutral-500 dark:text-neutral-400" />
           <span className="text-sm font-medium">Fakultetlar</span>
           <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onAddFaculty(uni)}>
             <Plus className="w-3 h-3 mr-1" />Qo&apos;shish
@@ -66,7 +66,7 @@ export function UniversityCard({
         </div>
         <div className="flex flex-wrap gap-1 mb-3">
           {(uni.faculties || []).length === 0 ? (
-            <span className="text-xs text-muted-foreground">Fakultet yo&apos;q</span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">Fakultet yo&apos;q</span>
           ) : (
             (uni.faculties || []).map((f) => (
               <Badge key={f.id} variant="secondary" className="text-xs flex items-center gap-1">
@@ -74,7 +74,7 @@ export function UniversityCard({
                 <button
                   type="button"
                   onClick={() => onEditFaculty(uni, f)}
-                  className="hover:text-foreground rounded"
+                  className="hover:text-neutral-950 dark:hover:text-neutral-50 rounded"
                 >
                   <Pencil className="w-3 h-3" />
                 </button>
@@ -83,7 +83,7 @@ export function UniversityCard({
           )}
         </div>
         <div className="flex items-center gap-2 mb-3">
-          <GraduationCap className="w-4 h-4 text-muted-foreground" />
+          <GraduationCap className="w-4 h-4 text-neutral-500 dark:text-neutral-400" />
           <span className="text-sm font-medium">Dasturlar</span>
           <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => onAddProgram(uni)}>
             <Plus className="w-3 h-3 mr-1" />Qo&apos;shish
@@ -94,7 +94,7 @@ export function UniversityCard({
         </div>
         <div className="flex flex-wrap gap-1">
           {uni.programs.length === 0 ? (
-            <span className="text-xs text-muted-foreground">Dastur yo&apos;q</span>
+            <span className="text-xs text-neutral-500 dark:text-neutral-400">Dastur yo&apos;q</span>
           ) : (
             uni.programs.map((p) => (
               <Badge

@@ -52,9 +52,9 @@ function getSliderStep(range: TuitionRange): number {
 function SelectFilter({ allLabel, label, onChange, options, value }: SelectFilterProps) {
   return (
     <div className="space-y-2">
-      <Label className="text-sm font-semibold text-foreground">{label}</Label>
+      <Label className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{label}</Label>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-10 w-full rounded-xl bg-background/80 px-3">
+        <SelectTrigger className="h-10 w-full rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80 px-3">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -84,15 +84,15 @@ export function UniversitiesFilterPanel({
   }
 
   return (
-    <aside className="flex max-h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-5 shadow-sm lg:sticky lg:top-0">
+    <aside className="flex max-h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-2xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm lg:sticky lg:top-0">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500">
             <SlidersHorizontal className="size-5" />
           </span>
           <div>
             <h2 className="text-lg font-semibold">Filtrlar</h2>
-            <p className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
               {resultLabel ?? `${options.matchedProgramCount} ta dastur topildi`}
             </p>
           </div>
@@ -101,7 +101,7 @@ export function UniversitiesFilterPanel({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:text-destructive"
+          className="text-neutral-500 dark:text-neutral-400 hover:text-destructive"
           onClick={onReset}
           aria-label="Filtrlarni tozalash"
         >
@@ -114,12 +114,12 @@ export function UniversitiesFilterPanel({
       <ScrollArea className="min-h-0 flex-1 pr-3">
         <div className="space-y-5 pr-1">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
             <Input
               value={filters.search}
               onChange={(event) => updateFilters({ search: event.target.value })}
               placeholder="Universitet yoki dastur qidirish"
-              className="h-10 rounded-xl bg-background/80 pl-9"
+              className="h-10 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80 pl-9"
             />
           </div>
 
@@ -127,7 +127,7 @@ export function UniversitiesFilterPanel({
 
           <div className="space-y-4">
             <div>
-              <Label className="text-sm font-semibold text-foreground">To‘lov oralig‘i</Label>
+              <Label className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">To‘lov oralig‘i</Label>
               <Slider
                 aria-label="To‘lov oralig‘i"
                 className="mt-4"
@@ -141,14 +141,14 @@ export function UniversitiesFilterPanel({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground">Min</Label>
-                <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
+                <Label className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Min</Label>
+                <div className="rounded-xl border border-input bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2 text-sm tabular-nums">
                   {formatCurrency(filters.tuitionRange[0])}
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground">Maks</Label>
-                <div className="rounded-xl border border-input bg-background/80 px-3 py-2 text-sm tabular-nums">
+                <Label className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Maks</Label>
+                <div className="rounded-xl border border-input bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2 text-sm tabular-nums">
                   {formatCurrency(filters.tuitionRange[1])}
                 </div>
               </div>
@@ -160,7 +160,7 @@ export function UniversitiesFilterPanel({
                 onCheckedChange={(checked) => updateFilters({ onlyActivePrograms: checked })}
                 aria-label="Faqat faol dasturlar"
               />
-              <Label className="text-sm font-medium text-muted-foreground">Faqat faol dasturlar</Label>
+              <Label className="text-sm font-medium text-neutral-500 dark:text-neutral-400">Faqat faol dasturlar</Label>
             </div>
           </div>
 

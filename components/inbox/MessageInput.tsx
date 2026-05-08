@@ -12,6 +12,9 @@ import {
   Image as ImageIcon,
   Video,
   Music4,
+  MapPin,
+  Mic,
+  Plus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -33,6 +36,7 @@ import type { Conversation, Template } from '@/lib/types/inbox';
 import { PlatformIcon } from './shared';
 import { cn } from '@/lib/utils';
 import type { MessageAttachmentDraft } from './ChatArea';
+import { VoiceNote } from '@/components/ui/voice-note';
 
 interface MessageInputProps {
   conversation: Conversation;
@@ -63,6 +67,8 @@ export function MessageInput({
   onRemoveAttachment,
 }: MessageInputProps) {
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showAttachActions, setShowAttachActions] = useState(false);
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -80,7 +86,28 @@ export function MessageInput({
   const hasComposerContent = replyText.trim().length > 0 || attachments.length > 0;
 
   const handleOpenFilePicker = () => {
+    setShowAttachActions(false);
     fileInputRef.current?.click();
+  };
+
+  const handleAttachLocation = () => {
+    setShowAttachActions(false);
+    if (!navigator.geolocation) {
+      onReplyChange(replyText ? `${replyText}\nJoylashuv: brauzer qo'llab-quvvatlamaydi` : "Joylashuv: brauzer qo'llab-quvvatlamaydi");
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        const mapUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
+        onReplyChange(replyText ? `${replyText}\nJoylashuv: ${mapUrl}` : `Joylashuv: ${mapUrl}`);
+      },
+      () => {
+        onReplyChange(replyText ? `${replyText}\nJoylashuv yuborilmadi` : "Joylashuv yuborilmadi");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   const formatFileSize = (size: number) => {
@@ -97,15 +124,15 @@ export function MessageInput({
   };
 
   return (
-    <div className="p-4 px-6 bg-background/80 backdrop-blur-md border-t shrink-0 relative">
+    <div className="relative shrink-0 border-t border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 p-4 px-6 backdrop-blur-xl">
       <div className="flex items-center justify-between gap-3 mb-3 text-[10px] px-1">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-primary/5 text-primary px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-primary/10">
+          <div className="flex items-center gap-1.5 bg-orange-500/5 text-orange-500 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-orange-500/10">
             <PlatformIcon provider={conversation.channel?.provider || 'default'} className="w-3.5 h-3.5" />
             <span>{conversation.channel?.provider || 'Xabar'}</span>
           </div>
           {conversation.deal && (
-            <div className="flex items-center gap-1.5 bg-blue-500/10 text-blue-600 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-blue-500/20">
+            <div className="flex items-center gap-1.5 rounded-full border border-orange-500/20 bg-orange-500/10 px-3 py-1 font-bold uppercase tracking-widest text-orange-500">
               <Hash size={12} />
               <span>{conversation.deal.title}</span>
             </div>
@@ -142,16 +169,16 @@ export function MessageInput({
           {attachments.map((attachment) => (
             <div
               key={attachment.id}
-              className="flex items-center gap-2 rounded-2xl border border-border bg-muted/40 px-3 py-2 text-xs"
+              className="flex items-center gap-2 rounded-2xl border border-border bg-neutral-200/40 dark:bg-neutral-800/40 px-3 py-2 text-xs"
             >
-              <span className="text-muted-foreground">
+              <span className="text-neutral-500 dark:text-neutral-400">
                 {getAttachmentIcon(attachment.file)}
               </span>
               <div className="min-w-0">
-                <div className="max-w-[180px] truncate font-medium text-foreground">
+                <div className="max-w-[180px] truncate font-medium text-neutral-950 dark:text-neutral-50">
                   {attachment.file.name}
                 </div>
-                <div className="text-[10px] text-muted-foreground">
+                <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
                   {formatFileSize(attachment.file.size)}
                 </div>
               </div>
@@ -169,21 +196,21 @@ export function MessageInput({
         </div>
       )}
 
-      <div className="relative flex items-end gap-3 bg-muted/40 rounded-2xl border border-transparent focus-within:border-primary/20 focus-within:bg-background focus-within:ring-4 focus-within:ring-primary/5 transition-all shadow-sm">
+      <div className="relative flex items-end gap-3 rounded-2xl border border-border/70 bg-neutral-50/48 dark:bg-neutral-950/48 shadow-sm backdrop-blur transition-all focus-within:border-orange-500/25 focus-within:bg-neutral-50/72 dark:bg-neutral-950/72 focus-within:ring-4 focus-within:ring-primary/8">
         <div className="flex flex-col">
           <Popover open={showTemplates} onOpenChange={setShowTemplates}>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className={cn("h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80", showTemplates && "bg-primary text-primary-foreground hover:bg-primary/90")}
+                className={cn("h-10 w-10 rounded-xl text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80", showTemplates && "bg-orange-500 text-white hover:bg-orange-500/90")}
               >
                 <Zap size={20} />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" side="top" className="w-80 rounded-3xl border-border/70 p-0 shadow-xl">
-              <div className="flex items-center justify-between border-b border-border/70 bg-muted/30 px-5 py-4">
-                <span className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground">Tezkor javoblar</span>
+              <div className="flex items-center justify-between border-b border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-5 py-4">
+                <span className="text-[11px] font-black uppercase tracking-[0.2em] text-neutral-500 dark:text-neutral-400">Tezkor javoblar</span>
                 <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full" onClick={() => setShowTemplates(false)}>
                   <X size={14} />
                 </Button>
@@ -192,17 +219,17 @@ export function MessageInput({
                 {templates.length === 0 ? (
                   <div className="px-6 py-10 text-center">
                     <FileText size={32} className="mx-auto mb-3 opacity-10" />
-                    <p className="text-xs font-medium text-muted-foreground">Shablonlar saqlanmagan</p>
+                    <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Shablonlar saqlanmagan</p>
                   </div>
                 ) : (
                   templates.map((template) => (
                     <button
                       key={template.id}
-                      className="group w-full rounded-2xl border-b border-border/10 px-5 py-4 text-left transition-all last:border-0 hover:bg-accent"
+                      className="group w-full rounded-2xl border-b border-border/10 px-5 py-4 text-left transition-all last:border-0 hover:bg-neutral-200 dark:bg-neutral-800"
                       onClick={() => handleTemplateSelect(template.body)}
                     >
-                      <div className="mb-1 text-sm font-black transition-colors group-hover:text-primary">{template.name}</div>
-                      <div className="line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{template.body}</div>
+                      <div className="mb-1 text-sm font-black transition-colors group-hover:text-orange-500">{template.name}</div>
+                      <div className="line-clamp-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">{template.body}</div>
                     </button>
                   ))
                 )}
@@ -223,8 +250,8 @@ export function MessageInput({
 
         {filteredTemplates.length > 0 && (
           <Card className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border-border/70 bg-popover shadow-lg animate-in fade-in slide-in-from-bottom-2">
-            <div className="flex items-center justify-between border-b border-border/70 bg-muted/30 px-4 py-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Shablonlar</span>
+            <div className="flex items-center justify-between border-b border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Shablonlar</span>
             </div>
             <Command className="bg-transparent">
               <CommandList className="max-h-[250px] p-1">
@@ -240,8 +267,8 @@ export function MessageInput({
                       }}
                     >
                       <div className="min-w-0">
-                        <div className="mb-0.5 text-xs font-bold transition-colors group-hover:text-primary">{t.name}</div>
-                        <div className="line-clamp-1 text-[10px] text-muted-foreground">{t.body}</div>
+                        <div className="mb-0.5 text-xs font-bold transition-colors group-hover:text-orange-500">{t.name}</div>
+                        <div className="line-clamp-1 text-[10px] text-neutral-500 dark:text-neutral-400">{t.body}</div>
                       </div>
                     </CommandItem>
                   ))}
@@ -252,15 +279,44 @@ export function MessageInput({
         )}
 
         <div className="flex items-center gap-1.5 pr-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-10 w-10 rounded-xl text-muted-foreground hover:bg-muted/80"
-            onClick={handleOpenFilePicker}
-          >
-            <Paperclip size={20} />
-          </Button>
+          <Popover open={showAttachActions} onOpenChange={setShowAttachActions}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10 rounded-xl text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80"
+              >
+                <Plus size={20} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="top" className="w-56 rounded-2xl border-neutral-200/70 bg-neutral-50/95 p-1 shadow-xl backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                onClick={handleOpenFilePicker}
+              >
+                <Paperclip size={16} /> Media yoki fayl
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                onClick={handleAttachLocation}
+              >
+                <MapPin size={16} /> Joylashuv
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
+                onClick={() => {
+                  setShowAttachActions(false);
+                  setShowVoiceRecorder(true);
+                }}
+              >
+                <Mic size={16} /> Ovozli xabar
+              </button>
+            </PopoverContent>
+          </Popover>
           <Button 
             onClick={onSend} 
             disabled={!hasComposerContent || sending}
@@ -270,6 +326,20 @@ export function MessageInput({
           </Button>
         </div>
       </div>
+
+      {showVoiceRecorder && (
+        <div className="absolute bottom-full right-6 z-50 mb-3 rounded-3xl border border-neutral-200/70 bg-neutral-50/95 shadow-2xl backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+          <VoiceNote
+            maxDuration={30}
+            onCancel={() => setShowVoiceRecorder(false)}
+            onSend={({ duration }) => {
+              setShowVoiceRecorder(false);
+              const text = `[Ovozli xabar: ${duration}s]`;
+              onReplyChange(replyText ? `${replyText}\n${text}` : text);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

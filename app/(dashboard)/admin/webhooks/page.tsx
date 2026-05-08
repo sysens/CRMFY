@@ -110,7 +110,7 @@ export default function WebhookLogsPage() {
       <div className="flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Webhook Jurnallari</h1>
-            <p className="text-muted-foreground">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
+            <p className="text-neutral-500 dark:text-neutral-400">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
           </div>
           <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
             <RefreshCcw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -127,7 +127,7 @@ export default function WebhookLogsPage() {
           <div className="flex flex-wrap gap-4">
             <div className="min-w-[240px] flex-1">
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
                   placeholder="Event ID yoki xabar bo'yicha qidirish..."
                   className="pl-8"
@@ -202,7 +202,7 @@ export default function WebhookLogsPage() {
                     ))
                   ) : logs.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                      <TableCell colSpan={6} className="h-24 text-center text-neutral-500 dark:text-neutral-400">
                         Webhook jurnallari topilmadi.
                       </TableCell>
                     </TableRow>
@@ -223,10 +223,10 @@ export default function WebhookLogsPage() {
                       <TableCell>
                         {getStatusBadge(log.status)}
                         {log.deduped && (
-                          <Badge variant="outline" className="ml-1 text-[10px] bg-blue-500/5 text-blue-500 border-blue-500/10">DEDUPED</Badge>
+                          <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-500">DEDUPED</Badge>
                         )}
                       </TableCell>
-                      <TableCell className="max-w-[250px] truncate text-xs text-muted-foreground">
+                      <TableCell className="max-w-[250px] truncate text-xs text-neutral-500 dark:text-neutral-400">
                         {log.message || '-'}
                       </TableCell>
                       <TableCell className="text-right">
@@ -248,7 +248,7 @@ export default function WebhookLogsPage() {
           </div>
 
             <div className="flex items-center justify-between space-x-2 py-4">
-              <div className="text-sm text-muted-foreground">
+              <div className="text-sm text-neutral-500 dark:text-neutral-400">
                 {total} ta jurnaldan {logs.length} tasi ko'rsatilmoqda
               </div>
               <div className="flex space-x-2">
@@ -282,31 +282,31 @@ export default function WebhookLogsPage() {
             <div className="space-y-4 text-sm">
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <div className="text-muted-foreground">Provayder</div>
+                  <div className="text-neutral-500 dark:text-neutral-400">Provayder</div>
                   <div className="font-medium uppercase">{selectedLog.provider}</div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Holat</div>
+                  <div className="text-neutral-500 dark:text-neutral-400">Holat</div>
                   <div>{getStatusBadge(selectedLog.status)}</div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Event ID</div>
+                  <div className="text-neutral-500 dark:text-neutral-400">Event ID</div>
                   <div className="font-mono text-xs break-all">{selectedLog.externalEventId}</div>
                 </div>
                 <div>
-                  <div className="text-muted-foreground">Vaqt</div>
+                  <div className="text-neutral-500 dark:text-neutral-400">Vaqt</div>
                   <div>{format(new Date(selectedLog.createdAt), 'yyyy-MM-dd HH:mm:ss')}</div>
                 </div>
               </div>
               <div>
-                <div className="text-muted-foreground">Xabar</div>
-                <div className="mt-1 rounded-md border border-border/70 bg-muted/20 px-3 py-2">
+                <div className="text-neutral-500 dark:text-neutral-400">Xabar</div>
+                <div className="mt-1 rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2">
                   {selectedLog.message || '-'}
                 </div>
               </div>
               <div>
-                <div className="text-muted-foreground">Metadata</div>
-                <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-muted/20 p-3 text-xs">
+                <div className="text-neutral-500 dark:text-neutral-400">Metadata</div>
+                <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 text-xs">
                   {selectedLogMetadata || '{}'}
                 </pre>
               </div>

@@ -61,8 +61,8 @@ export function SalesScriptNodeEditor({
     <div className="space-y-4 rounded-lg border border-border p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground">{node.title.trim() || 'Yangi qadam'}</p>
-          <p className="text-xs text-muted-foreground">ID: {node.id}</p>
+          <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{node.title.trim() || 'Yangi qadam'}</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">ID: {node.id}</p>
         </div>
         <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={onRemove} disabled={disabled}>
           <Trash2 className="h-4 w-4" />
@@ -149,8 +149,8 @@ export function SalesScriptNodeEditor({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium text-foreground">Javob variantlari</p>
-            <p className="text-xs text-muted-foreground">Tanlovli savollar uchun keyingi yo'nalishlar.</p>
+            <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Javob variantlari</p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">Tanlovli savollar uchun keyingi yo'nalishlar.</p>
           </div>
           <Button
             type="button"
@@ -173,7 +173,7 @@ export function SalesScriptNodeEditor({
 
         <div className="space-y-3">
           {node.options.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+            <div className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-neutral-500 dark:text-neutral-400">
               Variantlar yo'q. Kerak bo'lsa qo'shing.
             </div>
           ) : (
