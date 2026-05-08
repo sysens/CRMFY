@@ -713,7 +713,7 @@ function SelectOptionsPopover<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on search/open change
+    setHighlightedIndex(-1)
   }, [searchInput, open])
 
   useEffect(() => {
@@ -1011,7 +1011,7 @@ function FilterValueSelector<T = unknown>({
 
   if (field.customRenderer) {
     return (
-      <ButtonGroupText className="hover:bg-neutral-200 dark:bg-neutral-800 aria-expanded:bg-neutral-200 dark:bg-neutral-800 bg-neutral-50 dark:bg-neutral-950 dark:bg-input/30 text-start whitespace-nowrap outline-hidden">
+      <ButtonGroupText className="hover:bg-neutral-200 dark:bg-neutral-800 aria-expanded:bg-neutral-200  bg-neutral-50 text-start whitespace-nowrap outline-hidden">
         {field.customRenderer({ field, values, onChange, operator })}
       </ButtonGroupText>
     )
@@ -1190,7 +1190,7 @@ function FilterSubmenuContent<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on search change
+    setHighlightedIndex(-1) 
   }, [searchInput])
 
   useEffect(() => {
@@ -1215,7 +1215,7 @@ function FilterSubmenuContent<T = unknown>({
 
   useEffect(() => {
     if (isActive && filteredOptions.length > 0) {
-      setHighlightedIndex(0) // eslint-disable-line react-hooks/set-state-in-effect -- set initial index when submenu activates
+      setHighlightedIndex(0)
     }
   }, [isActive, filteredOptions.length])
 
@@ -1424,7 +1424,7 @@ export function Filters<T = unknown>({
   }, [enableShortcut, shortcutKey, addFilterOpen])
 
   useEffect(() => {
-    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on menu search change
+    setHighlightedIndex(-1) 
   }, [menuSearchInput])
 
   useEffect(() => {
@@ -1438,7 +1438,7 @@ export function Filters<T = unknown>({
 
   useEffect(() => {
     if (!addFilterOpen) {
-      setOpenSubMenu(null) // eslint-disable-line react-hooks/set-state-in-effect -- reset submenu on close
+      setOpenSubMenu(null) 
     }
   }, [addFilterOpen])
 
@@ -1536,7 +1536,7 @@ export function Filters<T = unknown>({
 
   useEffect(() => {
     if (addFilterOpen && filteredFields.length > 0) {
-      setHighlightedIndex(0) // eslint-disable-line react-hooks/set-state-in-effect -- set initial index when filter menu opens
+      setHighlightedIndex(0)
     }
   }, [addFilterOpen, filteredFields.length])
 
@@ -1730,7 +1730,7 @@ export function Filters<T = unknown>({
                                 aria-selected={isHighlighted}
                                 data-highlighted={isHighlighted || undefined}
                                 onMouseEnter={() => setHighlightedIndex(index)}
-                                className="data-[state=open]:bg-neutral-200 dark:bg-neutral-800 data-[state=open]:text-accent-foreground data-highlighted:bg-neutral-200 dark:bg-neutral-800 data-highlighted:text-accent-foreground"
+                                className="data-[state=open]:bg-neutral-200 data-[state=open]:text-accent-foreground data-highlighted:bg-neutral-200 dark:bg-neutral-800 data-highlighted:text-accent-foreground"
                               >
                                 {field.icon}
                                 <span>{field.label}</span>

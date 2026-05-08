@@ -3,7 +3,7 @@
 import { Images, Loader2 } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 import { toast } from "sonner"
-import useSWR from "swr"
+import useSWR, { useSWRConfig } from "swr"
 
 import { DashboardGalleryUpload } from "@/components/dashboard/DashboardGalleryUpload"
 import { KineticBackgroundGallery } from "@/components/dashboard/KineticBackgroundGallery"
@@ -76,6 +76,7 @@ export function DashboardBackgroundGalleryModal() {
   const [uploading, setUploading] = useState(false)
   const [savingImageId, setSavingImageId] = useState<string | null>(null)
   const [resetUploadToken, setResetUploadToken] = useState(0)
+  const { mutate: globalMutate } = useSWRConfig()
 
   const { data, error, mutate } = useSWR<DashboardGalleryMeResponse, Error>(
     "/api/me",
@@ -117,10 +118,12 @@ export function DashboardBackgroundGalleryModal() {
         },
         { revalidate: false }
       )
+      // Global SWR cache ni ham yangilash — AuthenticatedShapeGridBackground uchun
+      await globalMutate("/api/me")
       window.dispatchEvent(new CustomEvent("crm:profile-updated"))
       return responseConfig
     },
-    [mutate]
+    [globalMutate, mutate]
   )
 
   const handleFilesAdded = useCallback(

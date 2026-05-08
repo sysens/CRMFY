@@ -296,6 +296,12 @@ export class PipelineService {
   async getNextStageOrder(workspaceId: string, pipelineId: string) {
     return repo.getNextStageOrder(workspaceId, pipelineId)
   }
+
+  async buildScopeLookup(workspaceId: string, pipelines: { departmentId: string | null; orgUnitId: string | null }[]) {
+    const departmentIds = [...new Set(pipelines.map((p) => p.departmentId).filter((id): id is string => Boolean(id)))]
+    const orgUnitIds = [...new Set(pipelines.map((p) => p.orgUnitId).filter((id): id is string => Boolean(id)))]
+    return repo.buildScopeLookup(workspaceId, departmentIds, orgUnitIds)
+  }
 }
 
 export const pipelineService = new PipelineService()

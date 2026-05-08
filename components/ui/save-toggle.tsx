@@ -39,7 +39,7 @@ export function SaveToggle({
   const isCircle = status === "loading" || status === "success"
 
   useEffect(() => {
-    setStatus(loading ? "loading" : "idle") // eslint-disable-line react-hooks/set-state-in-effect -- intentional prop sync
+    setStatus(loading ? "loading" : "idle")
   }, [loading])
 
   const handleClick = async () => {

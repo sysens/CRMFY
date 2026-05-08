@@ -195,3 +195,35 @@ export async function getNextStageOrder(workspaceId: string, pipelineId: string)
 
   return (aggregate._max.order ?? -1) + 1
 }
+
+export interface PipelineScopeLookup {
+  departmentNames: Map<string, string>
+  orgUnitNames: Map<string, string>
+}
+
+export async function buildScopeLookup(
+  workspaceId: string,
+  departmentIds: string[],
+  orgUnitIds: string[]
+): Promise<PipelineScopeLookup> {
+  const [departments, orgUnits] = await Promise.all([
+    departmentIds.length > 0
+      ? prisma.department.findMany({
+          where: { workspaceId, id: { in: departmentIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+    orgUnitIds.length > 0
+      ? prisma.orgUnit.findMany({
+          where: { workspaceId, id: { in: orgUnitIds } },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([]),
+  ])
+
+  return {
+    departmentNames: new Map(departments.map((d) => [d.id, d.name])),
+    orgUnitNames: new Map(orgUnits.map((o) => [o.id, o.name])),
+  }
+}
+

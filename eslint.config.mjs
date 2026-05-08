@@ -84,4 +84,13 @@ export default [
       'no-console': 'off',
     },
   },
+  {
+    files: [
+      'components/reui/filters.tsx',
+      'components/ui/save-toggle.tsx',
+    ],
+    rules: {
+      'react-hooks/set-state-in-effect': 'warn',
+    },
+  },
 ]

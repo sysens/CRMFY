@@ -5,9 +5,9 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
-import { prisma } from "@/lib/server/db"
 import { pipelineService } from "@/lib/server/services"
 import { canAccessPipelineScope } from "@/lib/server/pipeline-scope"
+import type { PipelineScopeLookup } from "@/lib/server/services/pipeline/pipeline.repository"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -17,11 +17,6 @@ const createSchema = z.object({
 
 type PipelinePurpose = "deals" | "applications" | "leads" | null
 type PipelineItem = Awaited<ReturnType<typeof pipelineService.listWithDefault>>[number]
-
-interface PipelineScopeLookup {
-  departmentNames: Map<string, string>
-  orgUnitNames: Map<string, string>
-}
 
 function normalizeScopeName(value: string | null | undefined): string {
   return (value ?? "").trim().toLocaleLowerCase("uz-UZ")
@@ -55,31 +50,6 @@ function pipelineMatchesPurpose(
   return matchesScope(scope, ["sotuv", "sales", "bitim", "deal"]) || !matchesScope(scope, ["hujjat", "document", "call center", "callcenter"])
 }
 
-async function buildPipelineScopeLookup(workspaceId: string, pipelines: PipelineItem[]): Promise<PipelineScopeLookup> {
-  const departmentIds = [...new Set(pipelines.map((pipeline) => pipeline.departmentId).filter((id): id is string => Boolean(id)))]
-  const orgUnitIds = [...new Set(pipelines.map((pipeline) => pipeline.orgUnitId).filter((id): id is string => Boolean(id)))]
-
-  const [departments, orgUnits] = await Promise.all([
-    departmentIds.length > 0
-      ? prisma.department.findMany({
-          where: { workspaceId, id: { in: departmentIds } },
-          select: { id: true, name: true },
-        })
-      : Promise.resolve([]),
-    orgUnitIds.length > 0
-      ? prisma.orgUnit.findMany({
-          where: { workspaceId, id: { in: orgUnitIds } },
-          select: { id: true, name: true },
-        })
-      : Promise.resolve([]),
-  ])
-
-  return {
-    departmentNames: new Map(departments.map((department) => [department.id, department.name])),
-    orgUnitNames: new Map(orgUnits.map((orgUnit) => [orgUnit.id, orgUnit.name])),
-  }
-}
-
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "pipelines", "view"))) {
     return forbidden("Missing permission: pipelines:view")
@@ -106,7 +76,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         )).filter((pipeline): pipeline is (typeof pipelines)[number] => pipeline !== null)
 
   const purpose = z.enum(["deals", "applications", "leads"]).nullable().catch(null).parse(req.nextUrl.searchParams.get("purpose"))
-  const scopeLookup = await buildPipelineScopeLookup(auth.workspace.id, visiblePipelines)
+  const scopeLookup = await pipelineService.buildScopeLookup(auth.workspace.id, visiblePipelines)
   const scopedPipelines = visiblePipelines.filter((pipeline) => pipelineMatchesPurpose(pipeline, purpose, scopeLookup))
 
   return jsonSuccess({ pipelines: scopedPipelines })
