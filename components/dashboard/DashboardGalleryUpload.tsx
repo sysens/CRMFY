@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import Image from "next/image"
 import { CircleAlertIcon, FileIcon, ImagePlus, Loader2, XIcon } from "lucide-react"
 
 import {
@@ -99,9 +100,12 @@ export function DashboardGalleryUpload({
             files.map((fileItem) => (
               <div key={fileItem.id} className="group/item relative shrink-0">
                 {isImageFile(fileItem.file) && fileItem.preview ? (
-                  <img
+                  <Image
                     src={fileItem.preview}
                     alt={fileItem.file.name}
+                    width={48}
+                    height={48}
+                    unoptimized
                     className="h-12 w-12 rounded-lg border object-cover"
                     title={`${fileItem.file.name} (${formatBytes(fileItem.file.size)})`}
                   />

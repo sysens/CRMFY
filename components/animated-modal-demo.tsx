@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import Image from "next/image";
 import {
   Modal,
   ModalBody,
@@ -58,11 +59,12 @@ export default function AnimatedModalDemo() {
                   }}
                   className="rounded-xl -mr-4 mt-4 p-1 bg-neutral-50 dark:bg-neutral-800 dark:border-neutral-700 border border-neutral-100 shrink-0 overflow-hidden"
                 >
-                  <img
+                  <Image
                     src={image}
                     alt="bali images"
-                    width="500"
-                    height="500"
+                    width={500}
+                    height={500}
+                    unoptimized
                     className="rounded-lg h-20 w-20 md:h-40 md:w-40 object-cover shrink-0"
                   />
                 </motion.div>

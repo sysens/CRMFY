@@ -713,7 +713,7 @@ function SelectOptionsPopover<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1)
+    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on search/open change
   }, [searchInput, open])
 
   useEffect(() => {
@@ -1190,7 +1190,7 @@ function FilterSubmenuContent<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1)
+    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on search change
   }, [searchInput])
 
   useEffect(() => {
@@ -1215,7 +1215,7 @@ function FilterSubmenuContent<T = unknown>({
 
   useEffect(() => {
     if (isActive && filteredOptions.length > 0) {
-      setHighlightedIndex(0)
+      setHighlightedIndex(0) // eslint-disable-line react-hooks/set-state-in-effect -- set initial index when submenu activates
     }
   }, [isActive, filteredOptions.length])
 
@@ -1424,7 +1424,7 @@ export function Filters<T = unknown>({
   }, [enableShortcut, shortcutKey, addFilterOpen])
 
   useEffect(() => {
-    setHighlightedIndex(-1)
+    setHighlightedIndex(-1) // eslint-disable-line react-hooks/set-state-in-effect -- reset index on menu search change
   }, [menuSearchInput])
 
   useEffect(() => {
@@ -1438,7 +1438,7 @@ export function Filters<T = unknown>({
 
   useEffect(() => {
     if (!addFilterOpen) {
-      setOpenSubMenu(null)
+      setOpenSubMenu(null) // eslint-disable-line react-hooks/set-state-in-effect -- reset submenu on close
     }
   }, [addFilterOpen])
 
@@ -1536,7 +1536,7 @@ export function Filters<T = unknown>({
 
   useEffect(() => {
     if (addFilterOpen && filteredFields.length > 0) {
-      setHighlightedIndex(0)
+      setHighlightedIndex(0) // eslint-disable-line react-hooks/set-state-in-effect -- set initial index when filter menu opens
     }
   }, [addFilterOpen, filteredFields.length])
 

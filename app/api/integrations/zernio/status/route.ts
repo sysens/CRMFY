@@ -1,0 +1,185 @@
+import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/server/db"
+import { getAuth } from "@/lib/server/auth"
+import { validateCsrfToken } from "@/lib/server/csrf"
+import { Provider } from "@/lib/shared/prisma-enums"
+import { decryptSecret } from "@/lib/server/crypto"
+import { logger } from "@/lib/server/logger"
+import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import {
+  listAccounts,
+  deleteAccount,
+  type ZernioPlatform,
+} from "@/lib/server/zernio-client"
+import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+
+const PLATFORM_MAP: Record<string, Provider> = {
+  instagram: Provider.instagram,
+  facebook: Provider.facebook,
+  tiktok: Provider.tiktok,
+}
+
+/**
+ * Zernio orqali ulangan platformalar statusi.
+ * ?platform=instagram|facebook|tiktok parametri bilan chaqiriladi.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const auth = await getAuth(req)
+    if (!auth || !auth.workspace) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (
+      !auth.membership ||
+      !(await hasIntegrationSettingsAccessForAuth(auth, "view"))
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+
+    const platform = req.nextUrl.searchParams.get("platform") as ZernioPlatform | null
+    if (!platform || !PLATFORM_MAP[platform]) {
+      return NextResponse.json(
+        { error: "Platform parametri kerak (instagram|facebook|tiktok)" },
+        { status: 400 }
+      )
+    }
+
+    const account = await prisma.channelAccount.findFirst({
+      where: {
+        workspaceId: auth.workspace.id,
+        provider: PLATFORM_MAP[platform],
+      },
+      orderBy: { createdAt: "desc" },
+    })
+
+    if (!account) {
+      return NextResponse.json({ account: null, hasApiKey: false })
+    }
+
+    const credentials = account.credentials as Record<string, unknown> | null
+    const hasApiKey = Boolean(credentials?.zernioApiKey)
+
+    // Agar ulangan bo'lsa, Zernio dan akkaunt ma'lumotlarini olish
+    let zernioAccount = null
+    if (account.status === "connected" && hasApiKey) {
+      try {
+        const apiKey = decryptSecret(account.accessTokenEncrypted)
+        const { accounts } = await listAccounts(apiKey, platform)
+        zernioAccount = accounts[0] || null
+      } catch {
+        // Agar Zernio ga ulanishda xatolik bo'lsa, lokal ma'lumotni qaytaramiz
+      }
+    }
+
+    return NextResponse.json({
+      account: {
+        id: account.id,
+        name: account.name,
+        status: account.status,
+        externalId: account.externalId,
+        username: credentials?.zernioUsername,
+        displayName: credentials?.zernioDisplayName,
+        createdAt: account.createdAt.toISOString(),
+        zernioAccountId: credentials?.zernioAccountId,
+      },
+      hasApiKey,
+      zernioAccount,
+    })
+  } catch (err) {
+    logger.error({ err }, "Zernio status error")
+    return NextResponse.json(
+      { error: "Serverda xatolik" },
+      { status: 500 }
+    )
+  }
+}
+
+/**
+ * Zernio orqali ulangan platformani uzish.
+ * ?platform=instagram|facebook|tiktok parametri bilan chaqiriladi.
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const auth = await getAuth(req)
+    if (!auth || !auth.workspace) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+    if (
+      !auth.membership ||
+      !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) {
+      return NextResponse.json(
+        { error: "Invalid CSRF token" },
+        { status: 403 }
+      )
+    }
+
+    const platform = req.nextUrl.searchParams.get("platform") as ZernioPlatform | null
+    if (!platform || !PLATFORM_MAP[platform]) {
+      return NextResponse.json(
+        { error: "Platform parametri kerak" },
+        { status: 400 }
+      )
+    }
+
+    const account = await prisma.channelAccount.findFirst({
+      where: {
+        workspaceId: auth.workspace.id,
+        provider: PLATFORM_MAP[platform],
+      },
+    })
+
+    if (!account) {
+      return NextResponse.json(
+        { error: `${platform} akkaunt topilmadi` },
+        { status: 404 }
+      )
+    }
+
+    // Zernio dan ham uzish
+    const credentials = account.credentials as Record<string, unknown> | null
+    if (credentials?.zernioApiKey && credentials?.zernioAccountId) {
+      try {
+        const apiKey = decryptSecret(account.accessTokenEncrypted)
+        await deleteAccount(apiKey, credentials.zernioAccountId as string)
+      } catch (error) {
+        logger.warn(
+          { err: error },
+          `Zernio ${platform} account delete warning`
+        )
+        // Davom etamiz — lokal uzishni bajaramiz
+      }
+    }
+
+    await prisma.channelAccount.delete({
+      where: { id: account.id },
+    })
+
+    void notifyIntegrationActivity({
+      event: "disconnected",
+      provider: platform,
+      channelAccountId: account.id,
+      workspaceId: auth.workspace.id,
+      actorUserId: auth.user.id,
+      status: "disconnected",
+      reason: `${platform}_zernio_disconnected`,
+    }).catch((error: unknown) => {
+      logger.warn(
+        { err: error, channelAccountId: account.id },
+        `[monitoring-bot] failed to report Zernio ${platform} disconnect`
+      )
+    })
+
+    return NextResponse.json({ success: true })
+  } catch (err) {
+    logger.error({ err }, "Zernio disconnect error")
+    return NextResponse.json(
+      { error: "Serverda xatolik" },
+      { status: 500 }
+    )
+  }
+}

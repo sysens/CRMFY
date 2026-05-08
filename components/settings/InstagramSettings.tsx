@@ -1,11 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ExternalLink } from "lucide-react"
+import { ExternalLink, Key } from "lucide-react"
 import { AiFillInstagram } from "react-icons/ai"
 
 import { InstagramCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import {
   Dialog,
@@ -16,108 +17,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-interface InstagramAccount {
-  id: string
-  username: string
-  pageId?: string
-  pageName?: string
+interface ZernioStatusResponse {
+  account: {
+    id: string
+    name: string
+    status: string
+    externalId?: string
+    username?: string
+    displayName?: string
+    createdAt: string
+    zernioAccountId?: string
+  } | null
+  hasApiKey: boolean
 }
 
-interface ConnectedInstagramAccount {
-  id: string
-  name: string
-  status: string
-  externalId: string
-  username?: string
-  createdAt: string
-}
-
-interface InstagramStatusResponse {
-  account: ConnectedInstagramAccount | null
-}
-
-type ConnectResponse =
-  | {
-      success?: boolean
-      step?: string
-      error?: string
-      oauthUrl?: string
-      instagramAccounts?: InstagramAccount[]
-    }
-  | Record<string, unknown>
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
-}
-
-function getResponseError(payload: unknown): string | null {
-  if (!isObjectRecord(payload)) return null
-  const error = payload.error
-  return typeof error === "string" ? error : null
-}
-
-function getResponseStep(payload: unknown): string | null {
-  if (!isObjectRecord(payload)) return null
-  const step = payload.step
-  return typeof step === "string" ? step : null
-}
-
-function getResponseOauthUrl(payload: unknown): string | null {
-  if (!isObjectRecord(payload)) return null
-  const oauthUrl = payload.oauthUrl
-  return typeof oauthUrl === "string" ? oauthUrl : null
-}
-
-function getResponseSelectionTicket(payload: unknown): string | null {
-  if (!isObjectRecord(payload)) return null
-  const selectionTicket = payload.selectionTicket
-  return typeof selectionTicket === "string" ? selectionTicket : null
-}
-
-function getResponseInstagramAccounts(payload: unknown): InstagramAccount[] {
-  if (!isObjectRecord(payload)) return []
-  const raw = payload.instagramAccounts
-  if (!Array.isArray(raw)) return []
-
-  return raw
-    .filter((item) => isObjectRecord(item))
-    .map((item) => ({
-      id: typeof item.id === "string" ? item.id : "",
-      username: typeof item.username === "string" ? item.username : "",
-      pageId: typeof item.pageId === "string" ? item.pageId : undefined,
-      pageName: typeof item.pageName === "string" ? item.pageName : undefined,
-    }))
-    .filter((item) => item.id.length > 0 && item.username.length > 0)
-}
-
-function cleanInstagramOAuthParams() {
+function cleanZernioOAuthParams() {
   if (typeof window === "undefined") return
-
   const url = new URL(window.location.href)
-  const keys = ["instagram_code", "instagram_state", "instagram_error"]
+  const keys = ["zernio", "platform", "message"]
   let changed = false
-  const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
   for (const key of keys) {
     if (url.searchParams.has(key)) {
       url.searchParams.delete(key)
       changed = true
     }
-    if (hashParams.has(key)) {
-      hashParams.delete(key)
-      changed = true
-    }
-  }
-  if (changed) {
-    url.hash = hashParams.toString()
-  } else if (url.hash) {
-    const nextHashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
-    for (const key of keys) {
-      if (nextHashParams.has(key)) {
-        nextHashParams.delete(key)
-        changed = true
-      }
-    }
-    url.hash = nextHashParams.toString()
   }
   if (changed) {
     window.history.replaceState({}, "", url.toString())
@@ -131,22 +54,20 @@ function openZernioPricing() {
 }
 
 export function InstagramSettings() {
-  const [statusData, setStatusData] = useState<InstagramStatusResponse | null>(null)
+  const [statusData, setStatusData] = useState<ZernioStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
-  const [callbackLoading, setCallbackLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  const [accountOptions, setAccountOptions] = useState<InstagramAccount[]>([])
-  const [accountPickerOpen, setAccountPickerOpen] = useState(false)
-  const [selectionTicket, setSelectionTicket] = useState<string | null>(null)
+  const [apiKeyDialogOpen, setApiKeyDialogOpen] = useState(false)
+  const [apiKeyInput, setApiKeyInput] = useState("")
+  const [savingApiKey, setSavingApiKey] = useState(false)
 
   const fetchStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/integrations/instagram/status")
+      const res = await fetch("/api/integrations/zernio/status?platform=instagram")
       if (!res.ok) return
-      const data = (await res.json()) as InstagramStatusResponse
+      const data = (await res.json()) as ZernioStatusResponse
       setStatusData(data)
     } catch {
       console.error("Failed to fetch Instagram status")
@@ -155,150 +76,86 @@ export function InstagramSettings() {
     }
   }, [])
 
-  const finalizeAccountSelection = useCallback(
-    async (account: InstagramAccount, ticketOverride?: string) => {
-      const ticket = ticketOverride ?? selectionTicket
-      if (!ticket || !account.id || !account.username) {
-        setErrorMessage("Instagram akkaunt ma'lumotlari to'liq emas")
-        return
-      }
-
-      setConnecting(true)
-      setErrorMessage(null)
-      try {
-        const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            step: "select_account",
-            selectionTicket: ticket,
-            instagramAccountId: account.id,
-          }),
-        })
-        const data = (await res.json().catch(() => null)) as ConnectResponse | null
-        const errorMessage = getResponseError(data)
-        if (!res.ok || errorMessage) {
-          setErrorMessage(errorMessage || "Instagram ulashda xatolik")
-          return
-        }
-
-        setAccountPickerOpen(false)
-        setAccountOptions([])
-        setSelectionTicket(null)
-        cleanInstagramOAuthParams()
-        await fetchStatus()
-      } catch {
-        setErrorMessage("Instagram ulashda xatolik")
-      } finally {
-        setConnecting(false)
-      }
-    },
-    [fetchStatus, selectionTicket]
-  )
-
-  const handleOAuthCallback = useCallback(
-    async (code: string, state: string) => {
-      setCallbackLoading(true)
-      setErrorMessage(null)
-      try {
-        const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            step: "callback",
-            code,
-            state,
-          }),
-        })
-        const data = (await res.json().catch(() => null)) as ConnectResponse | null
-        const errorMessage = getResponseError(data)
-        if (!res.ok || errorMessage) {
-          setErrorMessage(errorMessage || "Instagram callback xatoligi")
-          cleanInstagramOAuthParams()
-          return
-        }
-
-        const step = getResponseStep(data)
-        if (step === "connected") {
-          cleanInstagramOAuthParams()
-          await fetchStatus()
-          return
-        }
-
-        if (step === "select_account") {
-          const accounts = getResponseInstagramAccounts(data)
-          const ticket = getResponseSelectionTicket(data)
-          if (!ticket) {
-            setErrorMessage("Instagram tanlov holati topilmadi")
-            cleanInstagramOAuthParams()
-            return
-          }
-          if (accounts.length === 0) {
-            setErrorMessage("Instagram Business akkaunt topilmadi")
-            cleanInstagramOAuthParams()
-            return
-          }
-
-          if (accounts.length === 1) {
-            await finalizeAccountSelection(accounts[0], ticket)
-            return
-          }
-
-          setSelectionTicket(ticket)
-          setAccountOptions(accounts)
-          setAccountPickerOpen(true)
-        }
-      } catch {
-        setErrorMessage("Instagram callback xatoligi")
-        cleanInstagramOAuthParams()
-      } finally {
-        setCallbackLoading(false)
-      }
-    },
-    [fetchStatus, finalizeAccountSelection]
-  )
-
   useEffect(() => {
     void fetchStatus()
 
     if (typeof window === "undefined") return
-    const url = new URL(window.location.href)
-    const params = url.searchParams
-    const hashParams = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash)
-    const oauthError = params.get("instagram_error") ?? hashParams.get("instagram_error")
-    if (oauthError) {
-      setErrorMessage(oauthError)
-      cleanInstagramOAuthParams()
-      return
-    }
+    const params = new URLSearchParams(window.location.search)
+    const zernioStatus = params.get("zernio")
+    const platform = params.get("platform")
+    const message = params.get("message")
 
-    const code = params.get("instagram_code") ?? hashParams.get("instagram_code")
-    const state = params.get("instagram_state") ?? hashParams.get("instagram_state")
-    if (code && state) {
-      void handleOAuthCallback(code, state)
+    if (platform === "instagram") {
+      if (zernioStatus === "error") {
+        setErrorMessage(message || "Instagram ulashda xatolik")
+        cleanZernioOAuthParams()
+      } else if (zernioStatus === "success") {
+        cleanZernioOAuthParams()
+        void fetchStatus()
+      }
     }
-  }, [fetchStatus, handleOAuthCallback])
+  }, [fetchStatus])
 
-  const handleConnect = async () => {
-    setConnecting(true)
+  const handleSaveApiKey = async () => {
+    if (!apiKeyInput.trim()) return
+
+    setSavingApiKey(true)
     setErrorMessage(null)
     try {
-      const res = await fetchWithCsrf("/api/integrations/instagram/connect", {
+      const res = await fetchWithCsrf("/api/integrations/zernio/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ step: "initiate" }),
+        body: JSON.stringify({
+          step: "save_api_key",
+          apiKey: apiKeyInput.trim(),
+          platform: "instagram",
+        }),
       })
-      const data = (await res.json().catch(() => null)) as ConnectResponse | null
-      const errorMessage = getResponseError(data)
-      if (!res.ok || errorMessage) {
-        setErrorMessage(errorMessage || "Instagram ulashni boshlashda xatolik")
+      const data = (await res.json().catch(() => ({}))) as { error?: string; success?: boolean }
+      if (!res.ok || data.error) {
+        setErrorMessage(data.error || "API kalit saqlashda xatolik")
         return
       }
 
-      const step = getResponseStep(data)
-      const oauthUrl = getResponseOauthUrl(data)
-      if (step === "redirect" && oauthUrl) {
-        window.location.href = oauthUrl
+      setApiKeyDialogOpen(false)
+      setApiKeyInput("")
+      await fetchStatus()
+    } catch {
+      setErrorMessage("API kalit saqlashda xatolik")
+    } finally {
+      setSavingApiKey(false)
+    }
+  }
+
+  const handleConnect = async () => {
+    if (!statusData?.hasApiKey) {
+      setApiKeyDialogOpen(true)
+      return
+    }
+
+    setConnecting(true)
+    setErrorMessage(null)
+    try {
+      const res = await fetchWithCsrf("/api/integrations/zernio/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "connect",
+          platform: "instagram",
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string
+        step?: string
+        oauthUrl?: string
+      }
+      if (!res.ok || data.error) {
+        setErrorMessage(data.error || "Instagram ulashni boshlashda xatolik")
+        return
+      }
+
+      if (data.step === "redirect" && data.oauthUrl) {
+        window.location.href = data.oauthUrl
         return
       }
 
@@ -314,7 +171,7 @@ export function InstagramSettings() {
     setDisconnecting(true)
     setErrorMessage(null)
     try {
-      const res = await fetchWithCsrf("/api/integrations/instagram/status", {
+      const res = await fetchWithCsrf("/api/integrations/zernio/status?platform=instagram", {
         method: "DELETE",
       })
       if (!res.ok) {
@@ -322,7 +179,8 @@ export function InstagramSettings() {
         setErrorMessage(data.error || "Instagram uzishda xatolik")
         return
       }
-      setStatusData({ account: null })
+      setStatusData(null)
+      await fetchStatus()
     } catch {
       setErrorMessage("Instagram uzishda xatolik")
     } finally {
@@ -330,15 +188,18 @@ export function InstagramSettings() {
     }
   }
 
-  const isConnected = Boolean(statusData?.account)
+  const isConnected = statusData?.account?.status === "connected"
+  const hasApiKey = statusData?.hasApiKey ?? false
+
   const description = useMemo(() => {
     if (!isConnected) {
       return errorMessage || "Instagram Direct"
     }
-
-    const username = statusData?.account?.username
+    const username = statusData?.account?.username || statusData?.account?.displayName
     return username ? `@${username}` : "Instagram ulangan"
-  }, [errorMessage, isConnected, statusData?.account?.username])
+  }, [errorMessage, isConnected, statusData?.account?.username, statusData?.account?.displayName])
+
+  const actionLabel = hasApiKey ? "Ulash" : "API Kalit"
 
   return (
     <>
@@ -347,15 +208,15 @@ export function InstagramSettings() {
         title="Instagram"
         description={description}
         status={isConnected ? "online" : "offline"}
-        loading={loading || callbackLoading}
+        loading={loading}
         onDisconnect={isConnected ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
-        actionLabel="Meta OAuth"
+        actionLabel={actionLabel}
         onManage={!isConnected ? openZernioPricing : undefined}
         manageLabel="Zernio"
-        actionDisabled={connecting || callbackLoading}
-        disconnectDisabled={disconnecting || callbackLoading}
-        footerNote={!isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
+        actionDisabled={connecting}
+        disconnectDisabled={disconnecting}
+        footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
       >
         {!isConnected ? (
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
@@ -367,41 +228,56 @@ export function InstagramSettings() {
         ) : null}
       </InstagramCard>
 
-      <Dialog open={accountPickerOpen} onOpenChange={setAccountPickerOpen}>
+      <Dialog open={apiKeyDialogOpen} onOpenChange={setApiKeyDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Instagram akkauntni tanlang</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <Key className="h-5 w-5 text-orange-500" />
+              Instagram — Zernio API Kalit
+            </DialogTitle>
             <DialogDescription>
-              Ulanadigan Instagram Business akkauntni tanlang.
+              Zernio API kalitingizni kiriting. Kalitni{" "}
+              <a
+                href="https://zernio.com/signup"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-orange-500 hover:underline"
+              >
+                zernio.com/signup
+              </a>{" "}
+              dan olishingiz mumkin.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-2">
-            {accountOptions.map((account) => (
-              <button
-                key={account.id}
-                type="button"
-                className="w-full rounded-lg border p-3 text-left hover:bg-neutral-200 dark:bg-neutral-800"
-                onClick={() => void finalizeAccountSelection(account)}
-                disabled={connecting}
-              >
-                <div className="font-medium">@{account.username}</div>
-                <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {account.pageName ? `Sahifa: ${account.pageName}` : `Page ID: ${account.pageId ?? "-"}`}
-                </div>
-              </button>
-            ))}
-          </div>
+          <Input
+            placeholder="zrn_..."
+            value={apiKeyInput}
+            onChange={(e) => setApiKeyInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void handleSaveApiKey()
+            }}
+            autoFocus
+          />
+
+          {errorMessage ? (
+            <p className="text-xs text-destructive">{errorMessage}</p>
+          ) : null}
 
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => {
-                setAccountPickerOpen(false)
-                cleanInstagramOAuthParams()
+                setApiKeyDialogOpen(false)
+                setErrorMessage(null)
               }}
             >
               Bekor qilish
+            </Button>
+            <Button
+              onClick={() => void handleSaveApiKey()}
+              disabled={savingApiKey || !apiKeyInput.trim()}
+            >
+              {savingApiKey ? "Saqlanmoqda..." : "Saqlash"}
             </Button>
           </DialogFooter>
         </DialogContent>
