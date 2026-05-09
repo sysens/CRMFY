@@ -2,7 +2,7 @@
 
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { AnimatePresence, motion, MotionConfig } from "motion/react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -33,25 +33,22 @@ export function SaveToggle({
   savedText = "Saqlandi",
   size = "sm",
 }: SaveToggleProps) {
-  const [status, setStatus] = useState<ButtonStatus>("idle")
+  const [localStatus, setLocalStatus] = useState<ButtonStatus>("idle")
+  const status: ButtonStatus = loading ? "loading" : localStatus
   const cfg = SIZE_CONFIG[size]
   const stableWidth = Math.max(cfg.idle, cfg.saved)
   const isCircle = status === "loading" || status === "success"
 
-  useEffect(() => {
-    setStatus(loading ? "loading" : "idle")
-  }, [loading])
-
   const handleClick = async () => {
-    if (disabled || status === "loading") return
-    setStatus("loading")
+    if (disabled || loading || localStatus === "loading") return
+    setLocalStatus("loading")
     try {
       await onClick?.()
-      setStatus("success")
-      window.setTimeout(() => setStatus("saved"), 650)
-      window.setTimeout(() => setStatus("idle"), 2200)
+      setLocalStatus("success")
+      window.setTimeout(() => setLocalStatus("saved"), 650)
+      window.setTimeout(() => setLocalStatus("idle"), 2200)
     } catch {
-      setStatus("idle")
+      setLocalStatus("idle")
     }
   }
 

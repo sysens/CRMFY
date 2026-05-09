@@ -183,7 +183,7 @@ export function WorkflowKanbanColumnShell({
           className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border px-2.5 py-2 shadow-inner backdrop-blur-md", toneClass.chip, accentClassName)}
           style={accentStyle}
         >
-          <span className={cn("h-2 w-2 shrink-0 rounded-full", toneClass.dot, accentTextClassName ? "bg-[var(--workflow-kanban-accent)]" : undefined)} />
+          <span className={cn("h-2 w-2 shrink-0 rounded-full", toneClass.dot, accentTextClassName ? "bg-(--workflow-kanban-accent)" : undefined)} />
           <Icon className={cn("h-3.5 w-3.5 shrink-0", toneClass.icon, accentTextClassName)} />
           <button
             type="button"

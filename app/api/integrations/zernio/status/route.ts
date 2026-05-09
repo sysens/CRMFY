@@ -12,6 +12,7 @@ import {
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+import { readZernioCredentials } from "@/lib/server/zernio-inbox-config"
 
 const PLATFORM_MAP: Record<string, Provider> = {
   instagram: Provider.instagram,
@@ -56,8 +57,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ account: null, hasApiKey: false })
     }
 
-    const credentials = account.credentials as Record<string, unknown> | null
-    const hasApiKey = Boolean(credentials?.zernioApiKey)
+    const credentials = readZernioCredentials(account.credentials)
+    const hasApiKey = credentials.zernioApiKey
 
     // Agar ulangan bo'lsa, Zernio dan akkaunt ma'lumotlarini olish
     let zernioAccount = null
@@ -65,7 +66,14 @@ export async function GET(req: NextRequest) {
       try {
         const apiKey = decryptSecret(account.accessTokenEncrypted)
         const { accounts } = await listAccounts(apiKey, platform)
-        zernioAccount = accounts[0] || null
+        const zernioAccountId =
+          credentials.zernioAccountId
+        const zernioSocialAccountId =
+          credentials.zernioSocialAccountId
+        zernioAccount =
+          accounts.find((item) => item._id === zernioAccountId || item.accountId === zernioSocialAccountId || item.accountId === account.externalId) ||
+          accounts[0] ||
+          null
       } catch {
         // Agar Zernio ga ulanishda xatolik bo'lsa, lokal ma'lumotni qaytaramiz
       }
@@ -77,10 +85,10 @@ export async function GET(req: NextRequest) {
         name: account.name,
         status: account.status,
         externalId: account.externalId,
-        username: credentials?.zernioUsername,
-        displayName: credentials?.zernioDisplayName,
+        username: credentials.zernioUsername,
+        displayName: credentials.zernioDisplayName,
         createdAt: account.createdAt.toISOString(),
-        zernioAccountId: credentials?.zernioAccountId,
+        zernioAccountId: credentials.zernioAccountId,
       },
       hasApiKey,
       zernioAccount,
@@ -141,11 +149,11 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Zernio dan ham uzish
-    const credentials = account.credentials as Record<string, unknown> | null
-    if (credentials?.zernioApiKey && credentials?.zernioAccountId) {
+    const credentials = readZernioCredentials(account.credentials)
+    if (credentials.zernioApiKey && credentials.zernioAccountId) {
       try {
         const apiKey = decryptSecret(account.accessTokenEncrypted)
-        await deleteAccount(apiKey, credentials.zernioAccountId as string)
+        await deleteAccount(apiKey, credentials.zernioAccountId)
       } catch (error) {
         logger.warn(
           { err: error },
@@ -167,7 +175,7 @@ export async function DELETE(req: NextRequest) {
       actorUserId: auth.user.id,
       status: "disconnected",
       reason: `${platform}_zernio_disconnected`,
-    }).catch((error: unknown) => {
+    }).catch((error) => {
       logger.warn(
         { err: error, channelAccountId: account.id },
         `[monitoring-bot] failed to report Zernio ${platform} disconnect`

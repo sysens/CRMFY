@@ -5,6 +5,7 @@ import {
   type TelegramMonitoringBotConfig,
 } from "./telegram-bot-config"
 import { sendTelegramBotMessage } from "./telegram-bot-api"
+import { resolveRuntimeLogContext } from "./runtime-context"
 
 type AuthActivityEvent =
   | "login"
@@ -158,9 +159,12 @@ export async function notifyAuthActivity(input: AuthActivityInput): Promise<void
     return
   }
 
+  const runtimeContext = resolveRuntimeLogContext()
   const text = [
     "[CRMFY AUTH]",
     `Vaqt: ${new Date().toISOString()}`,
+    `Servis: ${runtimeContext.serviceName}`,
+    `Manba: ${runtimeContext.runtimeOrigin} (${runtimeContext.hostHint})`,
     `Hodisa: ${input.event}`,
     `Workspace: ${workspace?.name ?? "Workspace yo'q"}${workspace ? ` (${workspace.id})` : ""}`,
     `Akkaunt: ${resolveUserLabel(user)}`,
@@ -196,9 +200,12 @@ export async function notifyIntegrationActivity(input: IntegrationActivityInput)
     return
   }
 
+  const runtimeContext = resolveRuntimeLogContext()
   const text = [
     "[CRMFY INTEGRATION]",
     `Vaqt: ${new Date().toISOString()}`,
+    `Servis: ${runtimeContext.serviceName}`,
+    `Manba: ${runtimeContext.runtimeOrigin} (${runtimeContext.hostHint})`,
     `Provider: ${input.provider}`,
     `Hodisa: ${input.event}`,
     `Workspace: ${workspaceName} (${input.workspaceId})`,

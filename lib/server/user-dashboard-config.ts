@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client'
 
+import { normalizeAccentColor } from '@/lib/theme/accent-colors'
+
 export interface DashboardLayoutConfigItem {
   id: string
   label: string
@@ -16,6 +18,7 @@ export interface DashboardBackgroundImage {
 }
 
 export interface UserDashboardConfig {
+  accentColor?: string | null
   backgroundImageUrl?: string | null
   backgroundGalleryImages?: DashboardBackgroundImage[]
   layout?: DashboardLayoutConfigItem[]
@@ -26,6 +29,7 @@ export function readUserDashboardConfig(value: Prisma.JsonValue | null | undefin
     return {}
   }
 
+  const accentColor = typeof value.accentColor === 'string' ? normalizeAccentColor(value.accentColor) : null
   const backgroundImageUrl = typeof value.backgroundImageUrl === 'string' ? value.backgroundImageUrl : null
   const rawBackgroundGalleryImages = value.backgroundGalleryImages
   const backgroundGalleryImages = Array.isArray(rawBackgroundGalleryImages)
@@ -41,6 +45,7 @@ export function readUserDashboardConfig(value: Prisma.JsonValue | null | undefin
     : undefined
 
   return {
+    ...(accentColor ? { accentColor } : {}),
     ...(backgroundImageUrl ? { backgroundImageUrl } : {}),
     ...(backgroundGalleryImages ? { backgroundGalleryImages } : {}),
     ...(layout ? { layout } : {}),
@@ -49,6 +54,7 @@ export function readUserDashboardConfig(value: Prisma.JsonValue | null | undefin
 
 export function toUserDashboardConfigJson(config: UserDashboardConfig): Prisma.InputJsonObject {
   return {
+    ...(config.accentColor !== undefined ? { accentColor: config.accentColor } : {}),
     ...(config.backgroundImageUrl !== undefined ? { backgroundImageUrl: config.backgroundImageUrl } : {}),
     ...(config.backgroundGalleryImages !== undefined
       ? {

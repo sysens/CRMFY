@@ -10,6 +10,7 @@
  */
 
 import { logger } from "@/lib/server/logger"
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
 
 const ZERNIO_BASE_URL = "https://zernio.com/api/v1"
 
@@ -59,27 +60,33 @@ async function zernioFetch<T>(
   options?: RequestInit
 ): Promise<T> {
   const url = `${ZERNIO_BASE_URL}${path}`
+  const headers = new Headers(options?.headers)
+  headers.set("Authorization", `Bearer ${apiKey}`)
+  if (!(options?.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+
   const res = await fetch(url, {
     ...options,
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
+    headers,
   })
 
+  const bodyText = await res.text().catch(() => "")
   if (!res.ok) {
-    const body = await res.text().catch(() => "")
     logger.error(
-      { status: res.status, body, path },
+      { status: res.status, body: bodyText, path },
       "Zernio API error"
     )
     throw new Error(
-      `Zernio API error (${res.status}): ${body || res.statusText}`
+      `Zernio API error (${res.status}): ${bodyText || res.statusText}`
     )
   }
 
-  return res.json() as Promise<T>
+  if (!bodyText) {
+    return {} as T
+  }
+
+  return JSON.parse(bodyText) as T
 }
 
 // ─── Profiles ────────────────────────────────────────────────────────────────
@@ -131,6 +138,17 @@ export async function getConnectUrl(
   )
 }
 
+export async function getPendingOAuthData(
+  apiKey: string,
+  token: string
+): Promise<JsonValue> {
+  const params = new URLSearchParams({ token })
+  return zernioFetch<JsonValue>(
+    apiKey,
+    `/connect/pending-data?${params.toString()}`
+  )
+}
+
 // ─── Facebook Page Selection (Headless mode) ────────────────────────────────
 
 export async function listFacebookPages(
@@ -151,7 +169,7 @@ export async function selectFacebookPage(
     profileId: string
     pageId: string
     tempToken: string
-    userProfile: Record<string, unknown>
+    userProfile: JsonObject
     redirectUrl: string
   }
 ): Promise<{
@@ -187,7 +205,7 @@ export async function deleteAccount(
   apiKey: string,
   accountId: string
 ): Promise<void> {
-  await zernioFetch<unknown>(apiKey, `/accounts/${accountId}`, {
+  await zernioFetch<JsonObject>(apiKey, `/accounts/${accountId}`, {
     method: "DELETE",
   })
 }

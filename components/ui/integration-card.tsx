@@ -54,7 +54,7 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
   ) => {
     const hasChildren = !!children
     return (
-      <Card ref={ref} className={cn('w-full', compact && 'max-w-[280px] py-0 p-1.5', className)}>
+      <Card ref={ref} className={cn('w-full', compact && 'max-w-70 py-0 p-1.5', className)}>
         <CardContent className={cn(compact ? 'p-3' : 'p-5')}>
           <div className={cn('flex justify-between', compact ? 'gap-2 mb-2' : 'mb-4 gap-3')}>
             <div className={cn('flex items-center min-w-0', compact ? 'gap-2' : 'gap-3')}>
@@ -92,7 +92,7 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
                     </span>
                   </div>
                   {statusSubtitle ? (
-                    <span className={cn('text-neutral-500 dark:text-neutral-400 truncate max-w-[120px] text-right', compact ? 'text-[10px]' : 'text-xs')}>
+                    <span className={cn('text-neutral-500 dark:text-neutral-400 truncate max-w-30! text-right', compact ? 'text-[10px]' : 'text-xs')}>
                       {statusSubtitle}
                     </span>
                   ) : null}

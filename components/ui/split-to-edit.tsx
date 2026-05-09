@@ -11,6 +11,7 @@ import { Check, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface SplitToEditProps {
+  compact?: boolean;
   initialHours?: number;
   initialMinutes?: number;
   onSave?: (hours: number, minutes: number) => void;
@@ -31,6 +32,7 @@ const collapsedConfig: Transition = {
 };
 
 export const SplitToEdit: FC<SplitToEditProps> = ({
+  compact = false,
   initialHours = 2,
   initialMinutes = 30,
   onSave,
@@ -46,14 +48,6 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
   );
 
   const hoursInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setHours(initialHours);
-    setMinutes(initialMinutes);
-    setTempHours(String(initialHours));
-    setTempMinutes(String(initialMinutes));
-  }, [initialHours, initialMinutes]);
 
   useEffect(() => {
     if (isExpanded) {
@@ -95,7 +89,7 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
     <MotionConfig transition={isExpanded ? layoutConfig : collapsedConfig}>
       <motion.div
         layout
-        className={cn("flex items-center font-mono ", isExpanded && "gap-4")}
+        className={cn("flex max-w-full items-center font-mono", isExpanded && (compact ? "gap-1" : "gap-4"))}
       >
         <motion.div
           layout
@@ -106,8 +100,9 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
             borderBottomRightRadius: isExpanded ? 8 : 0,
           }}
           className={cn(
-            "flex cursor-pointer items-center justify-end gap-1 bg-zinc-100 px-1 pl-2 dark:bg-zinc-800",
-            isExpanded && "gap-5 px-3"
+            "flex cursor-pointer items-center justify-end gap-1 bg-neutral-100 px-1 pl-2 dark:bg-neutral-800",
+            compact && "pl-1.5",
+            isExpanded && (compact ? "gap-2 px-2" : "gap-5 px-3")
           )}
           onClick={!isExpanded ? handleEdit : undefined}
         >
@@ -120,12 +115,15 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
             }
             readOnly={!isExpanded}
             onKeyDown={handleKeyPress}
-            className="h-10 w-[2ch] bg-transparent text-center font-mono text-xl font-semibold text-neutral-900 dark:text-zinc-200 outline-none"
+            className={cn(
+              "w-[2ch] bg-transparent text-center font-mono font-semibold text-neutral-900 outline-none dark:text-neutral-200",
+              compact ? "h-8 text-base" : "h-10 text-xl"
+            )}
           />
 
           <motion.span
             layout
-            className="text-lg font-medium text-zinc-500 dark:text-zinc-400"
+            className={cn("font-medium text-neutral-500 dark:text-neutral-400", compact ? "text-sm" : "text-lg")}
           >
             Hr.
           </motion.span>
@@ -140,8 +138,8 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
             borderBottomRightRadius: isExpanded ? 8 : 0,
           }}
           className={cn(
-            "flex cursor-pointer items-center justify-end gap-1 bg-zinc-100 px-1 dark:bg-zinc-800 will-change-transform",
-            isExpanded && "gap-5 px-3"
+            "flex cursor-pointer items-center justify-end gap-1 bg-neutral-100 px-1 will-change-transform dark:bg-neutral-800",
+            isExpanded && (compact ? "gap-2 px-2" : "gap-5 px-3")
           )}
           onClick={!isExpanded ? handleEdit : undefined}
         >
@@ -153,12 +151,15 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
             }
             readOnly={!isExpanded}
             onKeyDown={handleKeyPress}
-            className="h-10 w-[2ch] bg-transparent text-center font-mono text-xl font-semibold text-zinc-900 dark:text-zinc-200 outline-none"
+            className={cn(
+              "w-[2ch] bg-transparent text-center font-mono font-semibold text-neutral-900 outline-none dark:text-neutral-200",
+              compact ? "h-8 text-base" : "h-10 text-xl"
+            )}
           />
 
           <motion.span
             layout
-            className="text-lg font-medium text-zinc-500 dark:text-zinc-400"
+            className={cn("font-medium text-neutral-500 dark:text-neutral-400", compact ? "text-sm" : "text-lg")}
           >
             Min.
           </motion.span>
@@ -172,7 +173,10 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
             borderTopRightRadius: 8,
             borderBottomRightRadius: 8,
           }}
-          className="flex h-10 w-10 items-center justify-center bg-zinc-100 dark:bg-zinc-800 will-change-transform"
+          className={cn(
+            "flex items-center justify-center bg-neutral-100 will-change-transform dark:bg-neutral-800",
+            compact ? "h-8 w-8" : "h-10 w-10"
+          )}
         >
           <button
             onClick={isExpanded ? handleSave : handleEdit}
@@ -203,9 +207,9 @@ export const SplitToEdit: FC<SplitToEditProps> = ({
                 }}
               >
                 {isExpanded ? (
-                  <Check className="size-5 text-zinc-500" />
+                  <Check className={cn("text-neutral-500", compact ? "size-4" : "size-5")} />
                 ) : (
-                  <Pencil className="size-5 text-zinc-500 " />
+                  <Pencil className={cn("text-neutral-500", compact ? "size-4" : "size-5")} />
                 )}
               </motion.div>
             </AnimatePresence>

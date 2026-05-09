@@ -216,23 +216,15 @@ export function FacebookSettings() {
         manageLabel="Zernio"
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
-        footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
+        footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "" : undefined}
       >
-        {!isConnected ? (
-          <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" />
-            <span>
-              Zernio orqali Facebook Pages uchun DMs, comments, analytics va scheduling ulash mumkin.
-            </span>
-          </div>
-        ) : null}
       </FacebookCard>
 
       <Dialog open={apiKeyDialogOpen} onOpenChange={setApiKeyDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Key className="h-5 w-5 text-blue-500" />
+              <Key className="h-5 w-5 text-primary" />
               Facebook — Zernio API Kalit
             </DialogTitle>
             <DialogDescription>
@@ -241,7 +233,7 @@ export function FacebookSettings() {
                 href="https://zernio.com/signup"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-500 hover:underline"
+                className="text-primary hover:underline"
               >
                 zernio.com/signup
               </a>{" "}

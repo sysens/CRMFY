@@ -31,6 +31,8 @@ export interface WorkflowKanbanCardProps {
   customer?: WorkflowKanbanPerson | null
   metrics: WorkflowKanbanMetrics
   owner: WorkflowKanbanPerson
+  showFallbackBadge?: boolean
+  titleBadges?: WorkflowKanbanBadge[]
   titleContent?: ReactNode
   title: string
   valueIcon?: boolean
@@ -103,41 +105,58 @@ export function WorkflowKanbanCard({
   customer,
   metrics,
   owner,
+  showFallbackBadge = true,
+  titleBadges,
   titleContent,
   title,
   valueIcon = false,
   valueLabel,
 }: WorkflowKanbanCardProps) {
-  const badgesNode = (
+  const renderBadges = (items: WorkflowKanbanBadge[]) => (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {badges.length > 0 ? (
-        badges.slice(0, 3).map((badge, index) => (
-          <div key={`${badge.label}-${index}`} className={BADGE_CLASS}>
-            <span className={cn("h-1.5 w-1.5 rounded-full bg-neutral-500", badge.toneClassName)} />
+      {items.length > 0 ? (
+        items.slice(0, 3).map((badge, index) => (
+          <div
+            key={`${badge.label}-${index}`}
+            className={cn(
+              BADGE_CLASS,
+              badge.toneClassName &&
+                "border-transparent text-white shadow-none dark:border-transparent dark:text-white",
+              badge.toneClassName
+            )}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-white/85" />
             <span className="max-w-[9.5rem] truncate">{badge.label}</span>
           </div>
         ))
-      ) : (
+      ) : showFallbackBadge ? (
         <div className={BADGE_CLASS}>
           <span className="h-1.5 w-1.5 rounded-full bg-neutral-500" />
           <span>Umumiy</span>
         </div>
-      )}
+      ) : null}
     </div>
   )
+  const badgesNode = renderBadges(badges)
+  const titleBadgesNode = titleBadges?.length ? renderBadges(titleBadges) : null
 
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/78 p-3.5 text-neutral-950 shadow-[0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-2xl transition-all hover:border-orange-400/25 hover:bg-neutral-50/92 hover:shadow-[0_16px_36px_rgba(15,23,42,0.12)] dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-50 dark:shadow-black/25 dark:hover:bg-neutral-900/75",
+        "group relative flex flex-col gap-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/78 p-2.5 text-neutral-950 shadow-[0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-2xl transition-all hover:border-orange-400/25 hover:bg-neutral-50/92 hover:shadow-[0_16px_36px_rgba(15,23,42,0.12)] dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-50 dark:shadow-black/25 dark:hover:bg-neutral-900/75",
         className
       )}
     >
       {corner ? <div className="absolute right-3.5 top-3.5 z-10">{corner}</div> : null}
       {badgesPlacement === "top" ? badgesNode : null}
-      <h4 className={cn("pr-2 text-sm font-semibold leading-snug text-neutral-950 dark:text-neutral-50", corner && "pr-8")}>
-        {titleContent ?? title}
-      </h4>
+      <div className={cn("flex min-w-0 items-start justify-between gap-2", corner && "pr-8")}>
+        <div className="flex">
+          <h4 className="min-w-0 truncate flex-1 pr-2 text-sm font-semibold leading-snug text-neutral-950 dark:text-neutral-50">
+          {titleContent ?? title}
+          </h4>
+          {titleBadgesNode ? <div className="max-w-[45%] shrink-0">{titleBadgesNode}</div> : null}
+        </div>
+      </div>
 
       {badgesPlacement === "after-title" ? badgesNode : null}
 
@@ -146,7 +165,7 @@ export function WorkflowKanbanCard({
         {customer ? <AvatarBubble person={customer} reverse /> : null}
       </div>
 
-      <div className="flex items-end justify-between gap-3 border-t border-neutral-200/55 pt-3 dark:border-neutral-800/80">
+      <div className="flex items-end justify-between gap-3 border-t border-neutral-200/55 pt-2 dark:border-neutral-800/80">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <MetricItem icon="documents" label={String(metrics.documents)} />
           <MetricItem icon="mentions" label={String(metrics.mentions)} />

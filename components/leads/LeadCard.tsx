@@ -74,15 +74,22 @@ function renderLeadTitle(title: string) {
               : 'text-orange-500'
 
   return (
-    <>
+    <span className="flex min-w-0 items-center gap-1.5">
       <span className={providerClassName}>{provider}</span>
-      <span>: {rest.join(':').trim()}</span>
-    </>
+      <span className="shrink-0">:</span>
+      <span className="min-w-0 truncate">{rest.join(':').trim()}</span>
+    </span>
   )
 }
 
 export const LeadCard = ({ lead }: LeadCardProps) => {
   const title = lead.title || lead.name || 'Nomsiz lid'
+  const preferenceBadges = buildPreferenceBadges({
+    faculty: lead.faculty,
+    program: lead.program,
+    serviceType: lead.serviceType,
+    university: lead.university,
+  })
   const customer = toWorkflowCustomer(
     lead.contact ?? {
       avatarUrl: null,
@@ -101,13 +108,7 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
         </Badge>
       ) : null}
       <WorkflowKanbanCard
-        badgesPlacement="top"
-        badges={buildPreferenceBadges({
-          faculty: lead.faculty,
-          program: lead.program,
-          serviceType: lead.serviceType,
-          university: lead.university,
-        })}
+        badges={[]}
         className={lead.overdueTaskCount > 0 ? 'pt-8' : undefined}
         customer={customer}
         metrics={{
@@ -116,6 +117,8 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
           tasksLabel: formatTaskRatio(lead.completedTaskCount ?? 0, lead.totalTaskCount ?? 0),
         }}
         owner={toWorkflowPerson(lead.owner ?? {}, "Mas'ul belgilanmagan", 'Xodim')}
+        showFallbackBadge={false}
+        titleBadges={preferenceBadges}
         title={title}
         titleContent={renderLeadTitle(title)}
         valueLabel={formatLeadDate(lead.createdAt)}

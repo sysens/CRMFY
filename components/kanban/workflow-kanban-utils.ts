@@ -29,7 +29,7 @@ export interface WorkflowKanbanAccentStyle extends CSSProperties {
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
 export const WORKFLOW_KANBAN_ACCENT_GLASS_CLASS =
-  "border-[color-mix(in_oklab,var(--workflow-kanban-accent)_42%,transparent)] bg-[color-mix(in_oklab,var(--workflow-kanban-accent)_12%,transparent)] text-[var(--workflow-kanban-accent)]"
+  "border-[color-mix(in_oklab,var(--workflow-kanban-accent)_58%,transparent)] bg-[color-mix(in_oklab,var(--workflow-kanban-accent)_24%,transparent)] text-[var(--workflow-kanban-accent)]"
 
 export const WORKFLOW_KANBAN_ACCENT_TEXT_CLASS = "text-[var(--workflow-kanban-accent)]"
 

@@ -18,6 +18,15 @@ const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|password|api[_-]?key)=([^&\s]+
 
 const lastSentBySignature = new Map<string, number>()
 const sentTimestamps: number[] = []
+const SERVICE_ENV_KEYS = [
+  'DOKPLOY_SERVICE_NAME',
+  'DOKPLOY_APP_NAME',
+  'DOKPLOY_PROJECT_NAME',
+  'SERVICE_NAME',
+  'APP_NAME',
+  'HOSTNAME',
+] as const
+const HOST_ENV_KEYS = ['APP_URL', 'NEXT_PUBLIC_APP_URL', 'PUBLIC_APP_URL', 'HOSTNAME'] as const
 
 function readPositiveIntegerEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim()
@@ -89,6 +98,8 @@ function shouldSend(message: string, config: TelegramAlertConfig): boolean {
 }
 
 function formatTelegramMessage(message: string, args: readonly AlertArg[]): string {
+  const serviceName = readFirstEnv(SERVICE_ENV_KEYS) || 'crm-telegram'
+  const hostHint = readFirstEnv(HOST_ENV_KEYS) || 'unknown-host'
   const context = args
     .map((value) => sanitizeText(inspect(value, { depth: 5, colors: false, breakLength: Infinity })))
     .join(' ')
@@ -97,7 +108,8 @@ function formatTelegramMessage(message: string, args: readonly AlertArg[]): stri
       '[CRMFY ERROR]',
       `Vaqt: ${new Date().toISOString()}`,
       `Env: ${process.env.NODE_ENV || 'unknown'}`,
-      `Service: ${process.env.SERVICE_NAME || 'crm-telegram'}`,
+      `Service: ${serviceName}`,
+      `Manba: ${isLocalRuntime(hostHint) ? 'localhost' : 'server'} (${hostHint})`,
       'Level: error',
       `Sabab: ${sanitizeText(message)}`,
       '',
@@ -105,6 +117,24 @@ function formatTelegramMessage(message: string, args: readonly AlertArg[]): stri
       context || '-',
     ].join('\n'),
     3900
+  )
+}
+
+function readFirstEnv(keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = process.env[key]?.trim()
+    if (value) return value
+  }
+  return null
+}
+
+function isLocalRuntime(value: string): boolean {
+  const normalizedValue = value.toLowerCase()
+  return (
+    process.env.NODE_ENV === 'development' ||
+    normalizedValue.includes('localhost') ||
+    normalizedValue.includes('127.0.0.1') ||
+    normalizedValue.includes('::1')
   )
 }
 

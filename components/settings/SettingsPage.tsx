@@ -282,7 +282,7 @@ const SettingsPage = () => {
             <button
               type="button"
               onClick={() => void loadBootstrap()}
-              className="inline-flex items-center rounded-md bg-orange-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-orange-500/90"
+              className="inline-flex items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Qayta urinish
             </button>

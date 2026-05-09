@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState, useCallback, Suspense, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { Download, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Bot, Download, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -37,7 +37,6 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { RunActionButton } from '@/components/ui/run-action-button'
 import { SplitActionButton } from '@/components/ui/split-action-button'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from 'sonner'
@@ -612,7 +611,7 @@ const LeadsBoardInner = () => {
   
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-100/45 shadow-sm backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/45">
-      <CardHeader className="gap-3 border-b border-neutral-200/70 px-4 !py-2 dark:border-neutral-800/80">
+      <CardHeader className="gap-2 border-b border-neutral-200/70 px-3 dark:border-neutral-800/80">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative">
@@ -623,7 +622,7 @@ const LeadsBoardInner = () => {
             </div>
           </div>
 
-          <div className="relative ml-auto w-full max-w-xs flex-1 xl:max-w-sm">
+          <div className="relative ml-auto w-full max-w-[280px] flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400"
               size={16}
@@ -633,31 +632,24 @@ const LeadsBoardInner = () => {
               placeholder="Lidlar bo‘yicha qidiruv"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
+              className="h-8 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
             />
           </div>
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <SplitActionButton
               className="w-32"
               mainLabel="Amallar"
               items={[
                 { label: "Bosqich qo'shish", icon: <Plus className="h-4 w-4" />, onClick: () => void handleCreateLeadStage() },
+                { label: 'Robotlar', icon: <Bot className="h-4 w-4" />, onClick: () => router.push('/settings?tab=automations') },
+                { label: 'Eksport qilish', icon: <Download className="h-4 w-4" />, onClick: handleExportLeads },
               ]}
             />
-            <div onClick={handleExportLeads} className="scale-[0.58] origin-center">
-              <RunActionButton
-                steps={[
-                  { id: 1, label: 'Lidlar tayyorlanmoqda', icon: Download },
-                  { id: 2, label: 'CSV yigʻilmoqda', icon: Download },
-                  { id: 3, label: 'Fayl yuborilmoqda', icon: Download },
-                ]}
-              />
-            </div>
             <Button
               size="sm"
               onClick={() => setIsCreateModalOpen(true)}
-              className="h-9 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
+              className="h-8 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
             >
               <Plus size={16} className="mr-2" />
               Yangi lid

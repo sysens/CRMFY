@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
+import { WORKFLOW_BOARD_COLORS } from "@/lib/theme/accent-colors"
 
 export interface WorkflowBoardEditValue {
   color: string
@@ -29,18 +30,6 @@ interface WorkflowBoardEditDialogProps {
   onSave: (value: WorkflowBoardEditValue) => void | Promise<void>
   open: boolean
 }
-
-const BASE_COLORS = ["#FF7A3F", "#F97316", "#F59E0B", "#10B981", "#22C55E", "#EF4444", "#737373"]
-
-const SHADE_COLORS = [
-  "#FF7A3F", "#F97316", "#EA580C", "#F59E0B", "#D97706", "#EAB308", "#CA8A04", "#A16207",
-  "#EF4444", "#DC2626", "#F97316", "#EA580C", "#F59E0B", "#D97706", "#EAB308", "#CA8A04",
-  "#84CC16", "#65A30D", "#22C55E", "#16A34A", "#10B981", "#059669", "#14B8A6", "#0D9488",
-  "#737373", "#525252", "#78716C", "#57534E", "#71717A", "#52525B", "#64748B", "#475569",
-  "#6B7280", "#4B5563", "#8E8C89", "#77736E", "#6F766F", "#59645B", "#8A8580", "#6F6963",
-]
-
-const BOARD_COLORS = Array.from(new Set([...BASE_COLORS, ...SHADE_COLORS]))
 
 export function WorkflowBoardEditDialog({
   initialColor,
@@ -80,7 +69,7 @@ function WorkflowBoardEditForm({
 }: Omit<WorkflowBoardEditDialogProps, "open">) {
   const [title, setTitle] = useState(initialTitle)
   const [order, setOrder] = useState(String(initialOrder))
-  const [color, setColor] = useState(initialColor || BOARD_COLORS[0])
+  const [color, setColor] = useState(initialColor || WORKFLOW_BOARD_COLORS[0])
 
   const parsedOrder = useMemo(() => {
     const value = Number.parseInt(order, 10)
@@ -122,7 +111,7 @@ function WorkflowBoardEditForm({
           <div className="grid gap-2">
             <Label>Rangi</Label>
             <div className="grid max-h-52 grid-cols-9 gap-2 overflow-y-auto rounded-2xl border border-border/70 bg-neutral-50/45 dark:bg-neutral-950/45 p-3">
-              {BOARD_COLORS.map((item) => (
+              {WORKFLOW_BOARD_COLORS.map((item) => (
                 <button
                   key={item}
                   type="button"

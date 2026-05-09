@@ -138,21 +138,8 @@ export function ContactsList() {
               </Badge>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="gap-2" onClick={actions.handleExport}>
-              <Download size={16} />
-              Eksport qilish
-            </Button>
-            <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
-              <Plus size={16} />
-              Mijoz qo&apos;shish
-            </Button>
-          </div>
-        </div>
-
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <div className="relative min-w-[220px]">
+          <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" size={18} />
             <Input
               type="text"
@@ -186,6 +173,18 @@ export function ContactsList() {
             </SelectContent>
           </Select>
         </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" className="gap-2" onClick={actions.handleExport}>
+              <Download size={16} />
+              Eksport qilish
+            </Button>
+            <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
+              <Plus size={16} />
+              Mijoz qo&apos;shish
+            </Button>
+          </div>
+        </div>
+
       </CardHeader>
 
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">

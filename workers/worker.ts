@@ -36,6 +36,7 @@ import { startTelegramBridge, stopTelegramBridge } from "../lib/server/telegram-
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
 import { isDatabasePoolPressureError, recoverPrismaAfterPoolPressure } from "../lib/server/db"
+import { syncConnectedZernioInboxes } from "../lib/server/zernio-inbox-sync"
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
@@ -141,6 +142,10 @@ let taskReminderBackoffUntilMs = 0
 let taskReminderBackoffMs = 0
 const TASK_REMINDER_MAX_BACKOFF_MS = 10 * 60 * 1000
 let trashPurgeRunning = false
+let zernioInboxSyncRunning = false
+let zernioInboxBackoffUntilMs = 0
+let zernioInboxBackoffMs = 0
+const ZERNIO_INBOX_MAX_BACKOFF_MS = 10 * 60 * 1000
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -150,6 +155,35 @@ let trashPurgeRunning = false
 //     console.log("[telegram] Health check started (60s interval)")
 //   })
 //   .catch((err: Error) => console.error("[telegram] Failed to initialize clients:", err))
+
+setInterval(async () => {
+  const now = Date.now()
+  if (zernioInboxSyncRunning || zernioInboxBackoffUntilMs > now) {
+    return
+  }
+
+  zernioInboxSyncRunning = true
+  try {
+    const result = await syncConnectedZernioInboxes({
+      limitAccounts: 20,
+      conversationLimit: 50,
+      messageLimit: 100,
+    })
+    zernioInboxBackoffMs = 0
+    if (result.accounts > 0 || result.errors.length > 0) {
+      logger.info(result, "[zernio] inbox sync completed")
+    }
+  } catch (err) {
+    zernioInboxBackoffMs = Math.min(
+      zernioInboxBackoffMs > 0 ? zernioInboxBackoffMs * 2 : 60_000,
+      ZERNIO_INBOX_MAX_BACKOFF_MS
+    )
+    zernioInboxBackoffUntilMs = Date.now() + zernioInboxBackoffMs
+    logger.warn({ err, backoffMs: zernioInboxBackoffMs }, "[zernio] inbox sync skipped after failure")
+  } finally {
+    zernioInboxSyncRunning = false
+  }
+}, 60 * 1000)
 
 setInterval(async () => {
   const now = Date.now()

@@ -16,6 +16,7 @@ interface MemberPickerProps {
   onChange: (member: { id: string; name: string | null } | null) => void
   placeholder?: string
   className?: string
+  purpose?: 'mentions'
   roleNames?: string[]
   orgUnitId?: string | null
 }
@@ -29,6 +30,7 @@ export function MemberPicker({
   onChange,
   placeholder = 'Select owner',
   className,
+  purpose,
   roleNames = [],
   orgUnitId = null,
 }: MemberPickerProps) {
@@ -49,6 +51,9 @@ export function MemberPicker({
       if (orgUnitId) {
         params.set('orgUnitId', orgUnitId)
       }
+      if (purpose) {
+        params.set('purpose', purpose)
+      }
 
       const url = `/api/settings/workspace/members${params.toString() ? `?${params.toString()}` : ''}`
       const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
@@ -61,7 +66,7 @@ export function MemberPicker({
     } finally {
       setLoading(false)
     }
-  }, [orgUnitId, roleNamesParam])
+  }, [orgUnitId, purpose, roleNamesParam])
 
   useEffect(() => {
     setMembers([])

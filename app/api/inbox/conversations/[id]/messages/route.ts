@@ -1,12 +1,9 @@
-import { randomUUID } from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
-
-type RouteParams = { params: Promise<{ id: string }> }
 
 interface RouteParamsResolved {
   id: string

@@ -17,6 +17,9 @@ import {
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+import { createZernioConnectToken } from "@/lib/server/zernio-connect-token"
+import { readZernioCredentials } from "@/lib/server/zernio-inbox-config"
+import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 
 const saveApiKeySchema = z.object({
   step: z.literal("save_api_key"),
@@ -109,8 +112,8 @@ export async function POST(req: NextRequest) {
         tiktok: Provider.tiktok,
       }
 
-      if (existingAccount) {
-        await prisma.channelAccount.update({
+      const savedAccount = existingAccount
+        ? await prisma.channelAccount.update({
           where: { id: existingAccount.id },
           data: {
             accessTokenEncrypted: encryptSecret(apiKey),
@@ -124,8 +127,7 @@ export async function POST(req: NextRequest) {
             },
           },
         })
-      } else {
-        await prisma.channelAccount.create({
+        : await prisma.channelAccount.create({
           data: {
             workspaceId,
             userId,
@@ -139,7 +141,25 @@ export async function POST(req: NextRequest) {
             },
           },
         })
-      }
+
+      await prisma.channelAccountMember.upsert({
+        where: {
+          workspaceId_channelAccountId_userId: {
+            workspaceId,
+            channelAccountId: savedAccount.id,
+            userId,
+          },
+        },
+        create: {
+          workspaceId,
+          channelAccountId: savedAccount.id,
+          userId,
+          linkedByUserId: userId,
+        },
+        update: {
+          linkedByUserId: userId,
+        },
+      })
 
       return NextResponse.json({
         success: true,
@@ -182,11 +202,8 @@ export async function POST(req: NextRequest) {
       }
 
       const apiKey = decryptSecret(channelAccount.accessTokenEncrypted)
-      const credentials = channelAccount.credentials as Record<
-        string,
-        unknown
-      > | null
-      const profileId = credentials?.zernioProfileId as string | undefined
+      const credentials = readZernioCredentials(channelAccount.credentials)
+      const profileId = credentials.zernioProfileId ?? undefined
 
       if (!profileId) {
         return NextResponse.json(
@@ -207,7 +224,13 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      const redirectUrl = `${appUrl}/api/integrations/zernio/callback?platform=${platform}`
+      const connectToken = await createZernioConnectToken({
+        channelAccountId: channelAccount.id,
+        platform: provider,
+        userId,
+        workspaceId,
+      })
+      const redirectUrl = `${appUrl}/api/integrations/zernio/callback?platform=${platform}&crmfy_connect_token=${connectToken}`
 
       const result = await getConnectUrl(
         apiKey,
@@ -261,7 +284,12 @@ export async function POST(req: NextRequest) {
 
       // List accounts from Zernio to verify connection
       const { accounts } = await listAccounts(apiKey, provider)
-      const connectedAccount = accounts[0]
+      const accountIdFromCallback = callbackParams.accountId?.trim()
+      const usernameFromCallback = callbackParams.username?.trim()
+      const connectedAccount =
+        accounts.find((account) => accountIdFromCallback && (account._id === accountIdFromCallback || account.accountId === accountIdFromCallback)) ??
+        accounts.find((account) => usernameFromCallback && account.username === usernameFromCallback) ??
+        accounts[0]
 
       if (!connectedAccount) {
         return NextResponse.json(
@@ -275,7 +303,7 @@ export async function POST(req: NextRequest) {
         where: { id: channelAccount.id },
         data: {
           status: "connected",
-          externalId: connectedAccount._id,
+          externalId: connectedAccount.accountId || connectedAccount._id,
           name: `${platform.charAt(0).toUpperCase() + platform.slice(1)}: ${connectedAccount.username || connectedAccount.displayName || "Connected"}`,
           credentials: {
             ...(typeof channelAccount.credentials === "object" &&
@@ -283,9 +311,29 @@ export async function POST(req: NextRequest) {
               ? channelAccount.credentials
               : {}),
             zernioAccountId: connectedAccount._id,
+            zernioSocialAccountId: connectedAccount.accountId ?? null,
             zernioUsername: connectedAccount.username,
             zernioDisplayName: connectedAccount.displayName,
           },
+        },
+      })
+
+      await prisma.channelAccountMember.upsert({
+        where: {
+          workspaceId_channelAccountId_userId: {
+            workspaceId,
+            channelAccountId: channelAccount.id,
+            userId,
+          },
+        },
+        create: {
+          workspaceId,
+          channelAccountId: channelAccount.id,
+          userId,
+          linkedByUserId: userId,
+        },
+        update: {
+          linkedByUserId: userId,
         },
       })
 
@@ -297,10 +345,22 @@ export async function POST(req: NextRequest) {
         actorUserId: userId,
         status: "connected",
         reason: `${platform}_zernio_connected`,
-      }).catch((error: unknown) => {
+      }).catch((error) => {
         logger.warn(
           { err: error, channelAccountId: channelAccount.id },
           `[monitoring-bot] failed to report Zernio ${platform} connect`
+        )
+      })
+
+      void syncConnectedZernioInboxes({
+        workspaceId,
+        limitAccounts: 20,
+        conversationLimit: 100,
+        messageLimit: 100,
+      }).catch((error) => {
+        logger.warn(
+          { err: error, channelAccountId: channelAccount.id },
+          `[zernio] failed to run initial ${platform} inbox sync`
         )
       })
 

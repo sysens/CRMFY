@@ -713,10 +713,6 @@ function SelectOptionsPopover<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1)
-  }, [searchInput, open])
-
-  useEffect(() => {
     if (highlightedIndex >= 0 && open) {
       const element = document.getElementById(
         `${baseId}-item-${highlightedIndex}`
@@ -745,8 +741,21 @@ function SelectOptionsPopover<T = unknown>({
     [filteredSelectedOptions, filteredUnselectedOptions]
   )
 
+  const handleSearchInputChange = (value: string) => {
+    setSearchInput(value)
+    setHighlightedIndex(-1)
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    setHighlightedIndex(-1)
+    if (!nextOpen) {
+      setSearchInput("")
+    }
+  }
+
   const handleClose = () => {
-    setOpen(false)
+    handleOpenChange(false)
     onClose?.()
   }
 
@@ -774,7 +783,7 @@ function SelectOptionsPopover<T = unknown>({
               "focus-visible:border-border focus-visible:ring-0 focus-visible:ring-offset-0"
             )}
             value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
+            onChange={(e) => handleSearchInputChange(e.target.value)}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
@@ -953,15 +962,7 @@ function SelectOptionsPopover<T = unknown>({
   }
 
   return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={(open) => {
-        setOpen(open)
-        if (!open) {
-          setTimeout(() => setSearchInput(""), 200)
-        }
-      }}
-    >
+    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size={context.size}>
           <div className="flex items-center gap-1.5">
@@ -1190,10 +1191,6 @@ function FilterSubmenuContent<T = unknown>({
   const baseId = useId()
 
   useEffect(() => {
-    setHighlightedIndex(-1) 
-  }, [searchInput])
-
-  useEffect(() => {
     if (highlightedIndex >= 0 && isActive) {
       const element = document.getElementById(
         `${baseId}-item-${highlightedIndex}`
@@ -1213,14 +1210,22 @@ function FilterSubmenuContent<T = unknown>({
     )
   }, [field.options, searchInput, currentValues])
 
-  useEffect(() => {
-    if (isActive && filteredOptions.length > 0) {
-      setHighlightedIndex(0)
+  const handleSearchInputChange = (value: string) => {
+    setSearchInput(value)
+    setHighlightedIndex(-1)
+  }
+
+  const handleMouseEnter = () => {
+    onActive?.()
+    if (filteredOptions.length > 0) {
+      setHighlightedIndex((current) =>
+        current >= 0 && current < filteredOptions.length ? current : 0
+      )
     }
-  }, [isActive, filteredOptions.length])
+  }
 
   return (
-    <div className="flex flex-col" onMouseEnter={onActive}>
+    <div className="flex flex-col" onMouseEnter={handleMouseEnter}>
       {field.searchable !== false && (
         <>
           <Input
@@ -1241,7 +1246,7 @@ function FilterSubmenuContent<T = unknown>({
               "focus-visible:border-border focus-visible:ring-0 focus-visible:ring-offset-0"
             )}
             value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
+            onChange={(e) => handleSearchInputChange(e.target.value)}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
@@ -1416,16 +1421,13 @@ export function Filters<T = unknown>({
       ) {
         e.preventDefault()
         setAddFilterOpen(true)
+        setHighlightedIndex(0)
       }
     }
 
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [enableShortcut, shortcutKey, addFilterOpen])
-
-  useEffect(() => {
-    setHighlightedIndex(-1) 
-  }, [menuSearchInput])
 
   useEffect(() => {
     if (highlightedIndex >= 0 && addFilterOpen) {
@@ -1435,12 +1437,6 @@ export function Filters<T = unknown>({
       element?.scrollIntoView({ block: "nearest" })
     }
   }, [highlightedIndex, addFilterOpen, rootId])
-
-  useEffect(() => {
-    if (!addFilterOpen) {
-      setOpenSubMenu(null) 
-    }
-  }, [addFilterOpen])
 
   // Track which filter instance is being built in the current Add Filter menu session
   // Maps fieldKey -> unique filterId created during this open session
@@ -1534,11 +1530,23 @@ export function Filters<T = unknown>({
     )
   }, [selectableFields, menuSearchInput])
 
-  useEffect(() => {
-    if (addFilterOpen && filteredFields.length > 0) {
-      setHighlightedIndex(0)
+  const handleMenuSearchInputChange = (value: string) => {
+    setMenuSearchInput(value)
+    setHighlightedIndex(-1)
+  }
+
+  const handleAddFilterOpenChange = (open: boolean) => {
+    setAddFilterOpen(open)
+    setHighlightedIndex(open && filteredFields.length > 0 ? 0 : -1)
+    if (!open) {
+      setMenuSearchInput("")
+      setSessionFilterIds({})
+      setOpenSubMenu(null)
+      setActiveMenu("root")
+    } else {
+      setActiveMenu("root")
     }
-  }, [addFilterOpen, filteredFields.length])
+  }
 
   return (
     <FilterContext.Provider
@@ -1558,15 +1566,7 @@ export function Filters<T = unknown>({
         {selectableFields.length > 0 && (
           <DropdownMenu
             open={addFilterOpen}
-            onOpenChange={(open) => {
-              setAddFilterOpen(open)
-              if (!open) {
-                setMenuSearchInput("")
-                setSessionFilterIds({})
-              } else {
-                setActiveMenu("root")
-              }
-            }}
+            onOpenChange={handleAddFilterOpenChange}
           >
             <DropdownMenuTrigger asChild>
               {trigger || (
@@ -1599,7 +1599,7 @@ export function Filters<T = unknown>({
                         "focus-visible:border-border focus-visible:ring-0 focus-visible:ring-offset-0"
                       )}
                       value={menuSearchInput}
-                      onChange={(e) => setMenuSearchInput(e.target.value)}
+                      onChange={(e) => handleMenuSearchInputChange(e.target.value)}
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => {
                         if (e.key === "ArrowDown") {

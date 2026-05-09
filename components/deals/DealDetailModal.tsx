@@ -157,7 +157,7 @@ export function DealDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[92vh] max-h-[92vh] w-[calc(100vw-1.25rem)] max-w-6xl flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90"
+        className="flex h-[calc(100vh-1rem)] max-h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90 sm:!max-w-[calc(100vw-1rem)]"
       >
         {/* Header */}
         <DealDetailHeader

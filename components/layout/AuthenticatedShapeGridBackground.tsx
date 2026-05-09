@@ -5,6 +5,7 @@ import useSWR from 'swr'
 
 import ShapeGrid from '@/components/react-bits/ShapeGrid'
 import { api } from '@/lib/client/api'
+import { resolveCssUrl } from '@/lib/client/css-url'
 
 interface MeBackgroundResponse {
   user?: {
@@ -37,7 +38,7 @@ export function AuthenticatedShapeGridBackground() {
       {backgroundImageUrl ? (
         <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-          style={{ backgroundImage: `url(${JSON.stringify(backgroundImageUrl)})` }}
+          style={{ backgroundImage: resolveCssUrl(backgroundImageUrl) }}
         />
       ) : (
         <ShapeGrid
@@ -45,7 +46,7 @@ export function AuthenticatedShapeGridBackground() {
           className="opacity-70 dark:opacity-35"
           direction="diagonal"
           fadeColor="rgba(0, 0, 0, 0)"
-          hoverFillColor="rgba(255, 122, 63, 0.22)"
+          hoverFillColor="var(--primary)"
           hoverTrailAmount={5}
           shape="square"
           speed={0.35}
@@ -56,4 +57,3 @@ export function AuthenticatedShapeGridBackground() {
     </div>
   )
 }
-

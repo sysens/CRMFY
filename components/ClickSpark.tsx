@@ -19,6 +19,16 @@ interface Spark {
   startTime: number;
 }
 
+function resolveCanvasColor(color: string): string {
+  const trimmedColor = color.trim();
+  const cssVariableMatch = /^var\((--[a-zA-Z0-9-_]+)\)$/.exec(trimmedColor);
+  if (!cssVariableMatch) {
+    return trimmedColor;
+  }
+
+  return getComputedStyle(document.documentElement).getPropertyValue(cssVariableMatch[1]).trim() || '#fff';
+}
+
 const ClickSpark: React.FC<ClickSparkProps> = ({
   sparkColor = '#fff',
   sparkSize = 10,
@@ -92,6 +102,7 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
         startTimeRef.current = timestamp;
       }
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      const resolvedSparkColor = resolveCanvasColor(sparkColor);
 
       sparksRef.current = sparksRef.current.filter((spark: Spark) => {
         const elapsed = timestamp - spark.startTime;
@@ -110,7 +121,7 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
         const x2 = spark.x + (distance + lineLength) * Math.cos(spark.angle);
         const y2 = spark.y + (distance + lineLength) * Math.sin(spark.angle);
 
-        ctx.strokeStyle = sparkColor;
+        ctx.strokeStyle = resolvedSparkColor;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x1, y1);

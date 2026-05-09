@@ -28,6 +28,7 @@ export interface User {
   isAdmin: boolean
   createdAt: string
   dashboardConfig?: {
+    accentColor?: string | null
     backgroundImageUrl?: string | null
     backgroundGalleryImages?: DashboardBackgroundImage[]
   }

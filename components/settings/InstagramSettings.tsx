@@ -220,7 +220,7 @@ export function InstagramSettings() {
       >
         {!isConnected ? (
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" />
+            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             <span>
               Zernio orqali Instagram DMs, comments, analytics va scheduling ulash mumkin.
             </span>
@@ -232,7 +232,7 @@ export function InstagramSettings() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Key className="h-5 w-5 text-orange-500" />
+              <Key className="h-5 w-5 text-primary" />
               Instagram — Zernio API Kalit
             </DialogTitle>
             <DialogDescription>
@@ -241,7 +241,7 @@ export function InstagramSettings() {
                 href="https://zernio.com/signup"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-orange-500 hover:underline"
+                className="text-primary hover:underline"
               >
                 zernio.com/signup
               </a>{" "}

@@ -4,6 +4,8 @@ import { logger } from "@/lib/server/logger"
 import { sendEmail } from "@/lib/server/email"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { processOutboundMessage } from "@/lib/server/outbound"
+import { processInboundMessage } from "@/lib/server/inbound"
+import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob } from "@/lib/server/pdf-processing"
 import { deliverWebhook, type WebhookDeliveryPayload } from "@/lib/server/webhooks"
 import {
@@ -78,8 +80,15 @@ export async function GET(req: NextRequest) {
     telegramMedia: 0,
     pdf: 0,
     outbound: 0,
+    inbound: 0,
+    zernioInbox: {
+      accounts: 0,
+      conversations: 0,
+      messages: 0,
+    },
     recovered: {
       outbound: 0,
+      inbound: 0,
       email: 0,
       webhook: 0,
       automation: 0,
@@ -101,6 +110,41 @@ export async function GET(req: NextRequest) {
     const msg = err instanceof Error ? err.message : "Unknown error"
     results.errors.push(`outbound: ${msg}`)
     logger.error({ err }, "Failed to process outbound-messages queue")
+  }
+
+  try {
+    results.recovered.inbound = await requeueTimedOutProcessingJobs("inbound-messages")
+    results.inbound = await processQueueOnce(
+      "inbound-messages",
+      async (job) => {
+        await processInboundMessage(job)
+      },
+      10
+    )
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`inbound: ${msg}`)
+    logger.error({ err }, "Failed to process inbound-messages queue")
+  }
+
+  try {
+    const syncResult = await syncConnectedZernioInboxes({
+      limitAccounts: 20,
+      conversationLimit: 50,
+      messageLimit: 100,
+    })
+    results.zernioInbox = {
+      accounts: syncResult.accounts,
+      conversations: syncResult.conversations,
+      messages: syncResult.messages,
+    }
+    for (const error of syncResult.errors) {
+      results.errors.push(`zernio-inbox: ${error}`)
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`zernio-inbox: ${msg}`)
+    logger.error({ err }, "Failed to sync Zernio inboxes")
   }
 
   try {
@@ -166,7 +210,9 @@ export async function GET(req: NextRequest) {
     results.automation +
     results.telegramMedia +
     results.pdf +
-    results.outbound
+    results.outbound +
+    results.inbound +
+    results.zernioInbox.messages
   
   logger.info({ results }, "Queue processing completed")
 

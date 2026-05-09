@@ -7,6 +7,7 @@ import { NewRelicBrowserAgent } from '@/components/NewRelicBrowserAgent'
 import { AppToasters } from '@/components/app-toasters'
 import ClickSpark from '@/components/ClickSpark'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { ThemeAccentProvider } from '@/components/theme-accent-provider'
 
 export const metadata: Metadata = {
   title: {
@@ -60,14 +61,16 @@ export default async function RootLayout({
           enableSystem
           nonce={nonce}
         >
-          <TooltipProvider delayDuration={150}>
-            <ClickSpark sparkColor="#f97316" sparkSize={8} sparkRadius={18}>
-              <ErrorBoundary>
-                <AppToasters />
-                {children}
-              </ErrorBoundary>
-            </ClickSpark>
-          </TooltipProvider>
+          <ThemeAccentProvider>
+            <TooltipProvider delayDuration={150}>
+              <ClickSpark sparkColor="var(--primary)" sparkSize={8} sparkRadius={18}>
+                <ErrorBoundary>
+                  <AppToasters />
+                  {children}
+                </ErrorBoundary>
+              </ClickSpark>
+            </TooltipProvider>
+          </ThemeAccentProvider>
         </ThemeProvider>
       </body>
     </html>

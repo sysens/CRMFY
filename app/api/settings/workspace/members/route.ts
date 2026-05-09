@@ -112,6 +112,7 @@ const updateMemberSchema = z.object({
 })
 
 const memberQuerySchema = z.object({
+  purpose: z.enum(["mentions"]).optional(),
   roleNames: z.string().trim().optional(),
   orgUnitId: z.string().trim().optional(),
 })
@@ -250,9 +251,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           .filter(Boolean)
       : []
     const orgUnitId = parsedQuery.data.orgUnitId || null
+    const isMentionLookup = parsedQuery.data.purpose === "mentions"
     const canViewMembers = await hasResourceActionForAuth(auth, "members", "view")
 
-    if (!canViewMembers && roleNames.length === 0 && !orgUnitId) {
+    if (!canViewMembers && roleNames.length === 0 && !orgUnitId && !isMentionLookup) {
       return NextResponse.json({ error: "Missing permission: members:view" }, { status: 403 })
     }
 

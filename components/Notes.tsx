@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { MemberPicker } from '@/components/ui/MemberPicker';
 import { Textarea } from './ui/textarea';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 
@@ -25,6 +26,7 @@ interface NotesProps {
 export function Notes({ entityType, entityId }: NotesProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [body, setBody] = useState('');
+  const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
 
@@ -70,6 +72,17 @@ export function Notes({ entityType, entityId }: NotesProps) {
     }
   };
 
+  const handleMentionMember = (member: { id: string; name: string | null } | null) => {
+    setMentionMember(null);
+    if (!member) return;
+
+    const label = member.name?.trim() || 'Xodim';
+    setBody((current) => {
+      const separator = current.length > 0 && !current.endsWith(' ') ? ' ' : '';
+      return `${current}${separator}@[${label}](${member.id}) `;
+    });
+  };
+
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleString('en-US', {
       month: 'short',
@@ -81,6 +94,15 @@ export function Notes({ entityType, entityId }: NotesProps) {
 
   return (
     <div className="space-y-4">
+      <div className="space-y-2">
+          <MemberPicker
+            value={mentionMember}
+            onChange={handleMentionMember}
+            placeholder="@ xodimni belgilang"
+            purpose="mentions"
+            className="max-w-xs"
+          />
+      </div>
       <div className="relative">
           <Textarea
             placeholder="Eslatma yozing... Mention uchun @email yoki @[Ism](userId)"

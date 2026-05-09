@@ -288,7 +288,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                               onClick={() => handleResultClick('contact', contact.id)}
                               className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                             >
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500/10 text-[11px] font-bold text-orange-500">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
                                 {contact.name?.charAt(0).toUpperCase() || '?'}
                               </div>
                               <div className="flex-1 min-w-0">
@@ -344,7 +344,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             >
                               <div className={cn(
                                 "flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-bold",
-                                task.isDone ? "bg-green-500/10 text-green-600" : "bg-orange-500/10 text-orange-600"
+                                task.isDone ? "bg-green-500/10 text-green-600" : "bg-primary/10 text-primary"
                               )}>
                                 {task.isDone ? <CheckCircle2 size={16} /> : <div className="w-2 h-2 rounded-full bg-current" />}
                               </div>
@@ -394,7 +394,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                   variant="ghost"
                   className="h-9 rounded-xl border border-border/60 bg-neutral-50 dark:bg-neutral-900/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:bg-neutral-800/80"
                 >
-                  <div className="flex size-7 items-center justify-center rounded-lg bg-orange-500 text-xs font-semibold text-white shadow-none">
+                  <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none">
                     {userName.charAt(0).toUpperCase()}
                   </div>
                   <span className="hidden max-w-[140px] truncate px-1 text-sm font-medium md:block">

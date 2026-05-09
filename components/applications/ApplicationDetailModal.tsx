@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { MemberPicker } from '@/components/ui/MemberPicker'
 import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/RandevuPdfUpload'
 import { SaveToggle } from '@/components/ui/save-toggle'
 import { StackingTabs } from '@/components/ui/stacking-tabs'
@@ -43,6 +44,7 @@ export function ApplicationDetailModal({
 }: ApplicationDetailModalProps) {
   const [status, setStatus] = useState<ApplicationStatus>(application.status)
   const [notes, setNotes] = useState(application.notes ?? '')
+  const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
   const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'documents'>('info')
   const [isSaving, setIsSaving] = useState(false)
   const selectedStatus = statusOptions.find((option) => option.status === status)
@@ -95,11 +97,22 @@ export function ApplicationDetailModal({
     }
   }
 
+  const handleMentionMember = (member: { id: string; name: string | null } | null) => {
+    setMentionMember(null)
+    if (!member) return
+
+    const label = member.name?.trim() || 'Xodim'
+    setNotes((current) => {
+      const separator = current.length > 0 && !current.endsWith(' ') ? ' ' : ''
+      return `${current}${separator}@[${label}](${member.id}) `
+    })
+  }
+
   return (
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[92vh] max-h-[92vh] w-[calc(100vw-1.25rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90"
+        className="flex h-[calc(100vh-1rem)] max-h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90 sm:!max-w-[calc(100vw-1rem)]"
       >
         <DialogTitle className="sr-only">{application.contact.name || 'Ariza tafsilotlari'}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -190,6 +203,13 @@ export function ApplicationDetailModal({
           {activeTab === 'notes' ? (
           <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
             <label className="mb-2 block text-sm font-bold text-neutral-950 dark:text-neutral-50">Izoh</label>
+            <MemberPicker
+              value={mentionMember}
+              onChange={handleMentionMember}
+              placeholder="@ xodimni belgilang"
+              purpose="mentions"
+              className="mb-3 max-w-xs"
+            />
             <Textarea
               value={notes}
               onChange={(event) => setNotes(event.target.value)}

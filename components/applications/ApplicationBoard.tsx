@@ -15,7 +15,7 @@ import {
   horizontalListSortingStrategy,
   SortableContext,
 } from '@dnd-kit/sortable'
-import { GitFork, Loader2, RefreshCcw, Settings2 } from 'lucide-react'
+import { GitFork, Loader2, Search, Settings2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
@@ -263,40 +263,37 @@ export function ApplicationBoard() {
 
   return (
     <div className="space-y-4">
-      <Card className="rounded-2xl border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 shadow-sm backdrop-blur-xl">
-        <CardHeader className="gap-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <CardTitle>Hujjatlar bo&apos;limi</CardTitle>
-              <CardDescription>
-                {pipelineName
-                  ? `${pipelineName} asosida arizalar bosqichma-bosqich boshqariladi.`
-                  : "Arizalar bo'lim bo'yicha bosqichlarda ko'rsatiladi."}
+      <Card className="rounded-2xl border-border/70 bg-neutral-50/60 shadow-sm backdrop-blur-xl dark:bg-neutral-900/60 py-2">
+        <CardHeader className="gap-2 px-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-44">
+              <CardTitle className="text-base">Hujjatlar bo&apos;limi</CardTitle>
+              <CardDescription className="line-clamp-1 text-xs">
+                {pipelineName ? `${pipelineName} varonkasi` : "Arizalar bosqichlarda ko'rsatiladi."}
               </CardDescription>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" onClick={() => void loadBoard()}>
-                <RefreshCcw className="mr-2 h-4 w-4" />
-                Yangilash
-              </Button>
-              <Button variant="outline" onClick={() => router.push('/settings?tab=pipelines')}>
-                <Settings2 className="mr-2 h-4 w-4" />
-                Bosqichlarni tahrirlash
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
+            <div className="inline-flex h-8 items-center gap-2 rounded-full border border-neutral-200/70 bg-neutral-50/70 px-2.5 text-xs text-neutral-500 shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-400">
               <GitFork className="h-4 w-4" />
               <span>{columns.length} ta bosqich</span>
             </div>
-            <Input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Talaba, telefon, universitet yoki dastur bo'yicha qidirish"
-              className="max-w-xl"
-            />
+            <div className="relative ml-auto w-full max-w-[420px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
+              <Input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Talaba, telefon, universitet yoki dastur bo'yicha qidirish"
+                className="h-8 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-xl"
+              onClick={() => router.push('/settings?tab=pipelines')}
+            >
+              <Settings2 className="mr-2 h-4 w-4" />
+              Bosqichlar
+            </Button>
           </div>
         </CardHeader>
       </Card>

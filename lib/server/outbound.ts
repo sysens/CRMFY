@@ -21,6 +21,10 @@ import {
 import { decryptSecret } from "./crypto"
 import { sendHttpsmsMessage } from "./httpsms-client"
 import { redis } from "./redis"
+import {
+  isZernioInboxAccount,
+  sendZernioConversationMessage,
+} from "./zernio-inbox-actions"
 
 export const OUTBOUND_MESSAGE_QUEUE = "outbound-messages"
 const OUTBOUND_MESSAGE_LOCK_TTL_SECONDS = 300
@@ -122,7 +126,82 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
     const conversation = message.conversation
     const provider = conversation.channelAccount.provider
 
-    if (provider === Provider.telegram) {
+    if (
+      (provider === Provider.instagram || provider === Provider.facebook) &&
+      isZernioInboxAccount(conversation.channelAccount)
+    ) {
+    try {
+      const result = await sendZernioConversationMessage({
+        account: conversation.channelAccount,
+        conversationId: conversation.externalChatId,
+        text: message.text,
+        mediaUrl: message.mediaUrl,
+        mediaType: message.mediaType,
+      })
+      const externalMessageId = result?.data?.messageId ?? message.id
+
+      await prisma.message.update({
+        where: { id: message.id },
+        data: {
+          status: "sent",
+          externalMessageId,
+        },
+      })
+
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { lastMessageAt: message.createdAt },
+      })
+
+      await recordTimelineEvent({
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        type: "conversation.message_sent",
+        payload: {
+          provider,
+          messageId: message.id,
+          externalMessageId,
+          text: message.text,
+        },
+      })
+
+      await emitEvent({
+        name: "message.sent",
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          channel: provider,
+        },
+      })
+
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "sent",
+        },
+      })
+
+      return
+    } catch (err) {
+      logger.error({ job, err }, "[outbound] zernio inbox send failed")
+      await prisma.message.update({ where: { id: message.id }, data: { status: "failed" } })
+      broadcastRealtime(job.workspaceId, {
+        type: "message.sent",
+        payload: {
+          conversationId: conversation.id,
+          messageId: message.id,
+          status: "failed",
+        },
+      })
+      throw err
+    }
+    } else if (provider === Provider.telegram) {
       try {
       const MAX_TELEGRAM_MESSAGE_LENGTH = 4096
       const textToSend = message.text.length > MAX_TELEGRAM_MESSAGE_LENGTH 

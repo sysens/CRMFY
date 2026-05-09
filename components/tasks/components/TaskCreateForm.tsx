@@ -94,12 +94,14 @@ function TimePicker({ label, value, onChange, error, onErrorClear }: TimePickerP
       <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
       <div
         className={cn(
-          'flex min-h-10 items-center rounded-xl border border-neutral-200 bg-neutral-50/80 px-2 dark:border-neutral-800 dark:bg-neutral-900/70',
+          'flex min-h-9 min-w-0 items-center overflow-visible rounded-xl border border-neutral-200 bg-neutral-50/80 px-1.5 dark:border-neutral-800 dark:bg-neutral-900/70',
           error && 'border-red-500'
         )}
         aria-invalid={!!error}
       >
         <SplitToEdit
+          key={`${safeHours}:${safeMinutes}`}
+          compact
           initialHours={safeHours}
           initialMinutes={safeMinutes}
           onSave={(hours, minutes) => {

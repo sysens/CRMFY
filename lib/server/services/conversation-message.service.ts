@@ -15,6 +15,7 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.telegram,
   Provider.whatsapp,
   Provider.instagram,
+  Provider.facebook,
   Provider.tiktok,
   Provider.httpsms,
 ])

@@ -13,6 +13,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ProfileAccountFields } from '@/components/settings/ProfileAccountFields'
 import { ProfileAvatarSettings } from '@/components/settings/ProfileAvatarSettings'
 import { ProfileBackgroundSettings } from '@/components/settings/ProfileBackgroundSettings'
+import { AppearanceAccentSettings } from '@/components/settings/AppearanceAccentSettings'
+import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/lib/theme/accent-colors'
 
 interface GeneralSettingsProps {
   userRole: string | null
@@ -28,6 +30,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const [password, setPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [backgroundImageUrl, setBackgroundImageUrl] = useState('')
+  const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR)
   const [uploading, setUploading] = useState(false)
   const [backgroundUploading, setBackgroundUploading] = useState(false)
   
@@ -65,6 +68,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setUserEmail(meData.user.email || '')
       setAvatarUrl(meData.user.avatarUrl || '')
       setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
+      setAccentColor(normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
     } finally {
@@ -131,6 +135,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         password: password || undefined,
         avatarUrl: avatarUrl.trim() || null,
         dashboardConfig: {
+          accentColor,
           backgroundImageUrl: backgroundImageUrl.trim() || null,
         },
       }
@@ -141,7 +146,10 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           email: string
           name: string | null
           avatarUrl: string | null
-          dashboardConfig?: { backgroundImageUrl?: string | null }
+          dashboardConfig?: {
+            accentColor?: string | null
+            backgroundImageUrl?: string | null
+          }
         }
         emailVerificationSent?: boolean
       }>('/api/me', {
@@ -168,6 +176,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         setUserEmail(profileData.user.email ?? '')
         setAvatarUrl(profileData.user.avatarUrl ?? '')
         setBackgroundImageUrl(profileData.user.dashboardConfig?.backgroundImageUrl ?? '')
+        setAccentColor(normalizeAccentColor(profileData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
       }
       window.dispatchEvent(new CustomEvent('crm:profile-updated'))
     } catch (err) {
@@ -243,6 +252,11 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           />
         </CardContent>
       </Card>
+
+      <AppearanceAccentSettings
+        accentColor={accentColor}
+        onAccentColorChange={setAccentColor}
+      />
 
       {/* Workspace Settings - Only editable by Admin */}
       <Card>

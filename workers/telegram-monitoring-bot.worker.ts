@@ -23,6 +23,7 @@ import {
   readTelegramMonitoringBotConfig,
   type TelegramMonitoringBotConfig,
 } from "@/lib/server/monitoring/telegram-bot-config"
+import { resolveRuntimeLogContext } from "@/lib/server/monitoring/runtime-context"
 
 const CALLBACK_PREFIX = "mb"
 const HOME_CALLBACK = `${CALLBACK_PREFIX}|home`
@@ -71,8 +72,11 @@ function buildWorkspaceKeyboard(provider: MonitoredProvider): TelegramInlineKeyb
 }
 
 function buildHomeText(): string {
+  const runtimeContext = resolveRuntimeLogContext()
   return [
     "CRMFY monitoring boti.",
+    `Servis: ${runtimeContext.serviceName}`,
+    `Manba: ${runtimeContext.runtimeOrigin} (${runtimeContext.hostHint})`,
     "",
     "Quyidagi tugmalardan birini bosing:",
     "- Telegram",
@@ -262,7 +266,7 @@ async function pollingLoop(config: TelegramMonitoringBotConfig): Promise<void> {
         continue
       }
 
-      logger.warn({ err: error }, "[monitoring-bot] polling failed")
+      logger.warn({ err: error, runtime: resolveRuntimeLogContext() }, "[monitoring-bot] polling failed")
       await new Promise((resolve) => setTimeout(resolve, 5000))
     }
   }
@@ -273,13 +277,16 @@ export function startTelegramMonitoringBot(): void {
 
   const config = readTelegramMonitoringBotConfig()
   if (!config) {
-    logger.info("[monitoring-bot] disabled")
+    logger.info({ runtime: resolveRuntimeLogContext() }, "[monitoring-bot] disabled")
     return
   }
 
   pollingStarted = true
   pollingStopped = false
-  logger.info({ chats: config.authorizedChatIds.length }, "[monitoring-bot] started")
+  logger.info(
+    { chats: config.authorizedChatIds.length, runtime: resolveRuntimeLogContext() },
+    "[monitoring-bot] started"
+  )
   void pollingLoop(config)
 }
 

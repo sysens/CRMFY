@@ -6,6 +6,8 @@ import * as repository from "@/lib/server/services/conversation.repository"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { normalizePublicFileUrl } from "@/lib/server/storage"
+import { setZernioConversationStatus } from "@/lib/server/zernio-inbox-actions"
+import { logger } from "@/lib/server/logger"
 import type { Prisma } from "@prisma/client"
 
 interface ConversationWhereOptions {
@@ -278,6 +280,23 @@ export class ConversationService {
     if (action === "unblock") updateData.blockedAt = null
 
     const updatedConversation = await repository.updateConversationStateRecord(id, updateData)
+
+    if (
+      conversation.channelAccount &&
+      (action === "archive" || action === "unarchive")
+    ) {
+      const zernioStatus = action === "archive" ? "archived" : "active"
+      setZernioConversationStatus({
+        account: conversation.channelAccount,
+        conversationId: conversation.externalChatId,
+        status: zernioStatus,
+      }).catch((error) => {
+        logger.warn(
+          { err: error, conversationId: conversation.id },
+          "[zernio] failed to mirror conversation status"
+        )
+      })
+    }
 
     await Promise.all([
       invalidateConversationsCache(auth.workspace.id),

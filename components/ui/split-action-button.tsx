@@ -34,13 +34,13 @@ export function SplitActionButton({
   const [open, setOpen] = useState(false)
 
   return (
-    <div className={cn("relative flex min-h-10 min-w-28 items-center justify-center font-semibold", className)}>
+    <div className={cn("relative flex min-h-8 min-w-28 items-center justify-center font-semibold", className)}>
       <motion.button
         type="button"
         layout
         transition={SPRING}
         onClick={() => setOpen(true)}
-        className="absolute z-10 inline-flex h-10 items-center gap-2 rounded-full bg-neutral-200 px-4 text-xs font-semibold tracking-tight text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-200"
+        className="absolute z-10 inline-flex h-8 items-center gap-2 rounded-full bg-neutral-200 px-3 text-xs font-semibold tracking-tight text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-200"
         initial={false}
         animate={{
           scaleX: open ? 1.35 : 1,
@@ -67,7 +67,7 @@ export function SplitActionButton({
             <motion.button
               type="button"
               onClick={() => setOpen(false)}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
               whileTap={{ scale: 0.92 }}
             >
               <ArrowLeft className="h-4 w-4" />
@@ -81,7 +81,7 @@ export function SplitActionButton({
                   setOpen(false)
                   item.onClick()
                 }}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-neutral-200 px-4 text-xs font-semibold tracking-tight text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200"
+                className="inline-flex h-8 items-center gap-2 rounded-full bg-neutral-200 px-3 text-xs font-semibold tracking-tight text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200"
                 whileTap={{ scale: 0.94 }}
               >
                 {item.icon}

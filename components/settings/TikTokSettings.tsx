@@ -219,7 +219,7 @@ export function TikTokSettings() {
       >
         {!isConnected ? (
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-orange-500" />
+            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             <span>
               Zernio orqali TikTok scheduling, analytics va video post qilish mumkin.
             </span>
@@ -240,7 +240,7 @@ export function TikTokSettings() {
                 href="https://zernio.com/signup"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-orange-500 hover:underline"
+                className="text-primary hover:underline"
               >
                 zernio.com/signup
               </a>{" "}

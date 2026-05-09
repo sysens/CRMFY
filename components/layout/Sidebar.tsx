@@ -259,7 +259,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" tooltip={userLabel}>
-              <div className="flex size-8 items-center justify-center rounded-lg bg-orange-500 text-xs font-semibold text-white">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
                 {userLabel.charAt(0).toUpperCase()}
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">

@@ -8,6 +8,8 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { readUserDashboardConfig, toUserDashboardConfigJson } from "@/lib/server/user-dashboard-config"
+import { normalizePublicFileUrl } from "@/lib/server/storage"
+import { normalizeAccentColor } from "@/lib/theme/accent-colors"
 import { isAllowedEmailDomain } from "@/lib/email-validation"
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
@@ -23,12 +25,13 @@ const dashboardBackgroundImageSchema = z.object({
   name: z.string().min(1).max(255),
   size: z.number().int().nonnegative().max(10 * 1024 * 1024),
   type: z.enum(["image/jpeg", "image/png"]),
-  url: z.string().url().max(500),
+  url: z.string().min(1).max(500),
   uploadedAt: z.string().datetime(),
 })
 
 const userDashboardConfigPatchSchema = z.object({
-  backgroundImageUrl: z.string().url().max(500).nullable().optional(),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  backgroundImageUrl: z.string().min(1).max(500).nullable().optional(),
   backgroundGalleryImages: z.array(dashboardBackgroundImageSchema).max(60).optional(),
   layout: z.array(dashboardLayoutItemSchema).max(50).optional(),
 })
@@ -83,7 +86,26 @@ export async function PATCH(req: NextRequest) {
       return badRequest("Invalid body")
     }
 
-    const { name, email, password, avatarUrl, kanbanSettings, dashboardConfig } = parsed.data
+    const { name, email, password, avatarUrl, kanbanSettings } = parsed.data
+    const dashboardConfig = parsed.data.dashboardConfig
+      ? {
+          ...parsed.data.dashboardConfig,
+          ...(parsed.data.dashboardConfig.accentColor !== undefined
+            ? { accentColor: parsed.data.dashboardConfig.accentColor ? normalizeAccentColor(parsed.data.dashboardConfig.accentColor) : null }
+            : {}),
+          ...(parsed.data.dashboardConfig.backgroundImageUrl !== undefined
+            ? { backgroundImageUrl: normalizePublicFileUrl(parsed.data.dashboardConfig.backgroundImageUrl) }
+            : {}),
+          ...(parsed.data.dashboardConfig.backgroundGalleryImages
+            ? {
+                backgroundGalleryImages: parsed.data.dashboardConfig.backgroundGalleryImages.map((image) => ({
+                  ...image,
+                  url: normalizePublicFileUrl(image.url) ?? image.url,
+                })),
+              }
+            : {}),
+        }
+      : undefined
 
     const data: Record<string, string | object | null | undefined> = {}
     if (name !== undefined) data.name = name

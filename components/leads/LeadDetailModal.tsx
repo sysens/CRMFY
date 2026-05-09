@@ -162,6 +162,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [selectedStageId, setSelectedStageId] = useState('')
   const [selectedDealOwnerId, setSelectedDealOwnerId] = useState('')
   const [newNote, setNewNote] = useState('')
+  const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
@@ -437,6 +438,17 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     } catch {
       toast.error('Eslatma qoʻshishda xatolik')
     }
+  }
+
+  const handleMentionMember = (member: { id: string; name: string | null } | null) => {
+    setMentionMember(null)
+    if (!member) return
+
+    const label = member.name?.trim() || 'Xodim'
+    setNewNote((current) => {
+      const separator = current.length > 0 && !current.endsWith(' ') ? ' ' : ''
+      return `${current}${separator}@[${label}](${member.id}) `
+    })
   }
 
   const handleDeleteLead = async () => {
@@ -812,6 +824,13 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">Eslatmalar</h3>
             </div>
             <div className="p-4 space-y-4">
+              <MemberPicker
+                value={mentionMember}
+                onChange={handleMentionMember}
+                placeholder="@ xodimni belgilang"
+                purpose="mentions"
+                className="max-w-xs"
+              />
               <div className="flex gap-2">
                 <Textarea 
                   placeholder="Yangi eslatma yozing... Mention uchun @email yoki @[Ism](userId)"

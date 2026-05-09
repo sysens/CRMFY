@@ -7,7 +7,6 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { RunActionButton } from '@/components/ui/run-action-button'
 import { SplitActionButton } from '@/components/ui/split-action-button'
 import { formatCurrencyValue } from '@/lib/currency'
 import {
@@ -87,11 +86,11 @@ export function BoardToolbar({
   }
 
   return (
-    <div className="border-b border-neutral-200/70 bg-neutral-100/42 px-3 py-2.5 backdrop-blur-2xl md:px-4 dark:border-neutral-800/80 dark:bg-neutral-900/42">
+    <div className="border-b border-neutral-200/70 bg-neutral-100/42 px-3 py-2 backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/42">
       <div className="flex flex-wrap items-center gap-2">
         {pipelines.length > 0 && (
           <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-            <SelectTrigger className="h-9 min-w-48 rounded-xl border-neutral-200/70 bg-neutral-50/78 shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+            <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
               <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
             </SelectTrigger>
             <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
@@ -130,14 +129,13 @@ export function BoardToolbar({
               placeholder={PLACEHOLDER_SEARCH}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
+              className="h-8 rounded-xl border-neutral-200/70 bg-neutral-50/75 pl-9 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70"
             />
           </div>
 
           <SplitActionButton
             className="w-28"
-            mainLabel="Ko'rsatish"
-            mainIcon={showClosedDeals ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            mainLabel="Amallar"
             items={[
               {
                 icon: showClosedDeals ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />,
@@ -151,22 +149,17 @@ export function BoardToolbar({
                   if (activePipelineId) onOpenAutomation?.()
                 },
               },
+              {
+                icon: <Download className="h-4 w-4" />,
+                label: LABEL_EXPORT,
+                onClick: handleExport,
+              },
             ]}
           />
 
-          <div onClick={handleExport} className="scale-[0.58] origin-center">
-            <RunActionButton
-              steps={[
-                { id: 1, label: 'Bitimlar tayyorlanmoqda', icon: Download },
-                { id: 2, label: 'CSV yigʻilmoqda', icon: Download },
-                { id: 3, label: 'Fayl yuborilmoqda', icon: Download },
-              ]}
-            />
-          </div>
-
           <Button
             size="sm"
-            className="h-9 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
+            className="h-8 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
             onClick={handleCreateDeal}
           >
             <Plus size={16} className="mr-2" /> {LABEL_NEW_DEAL}

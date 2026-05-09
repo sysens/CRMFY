@@ -26,6 +26,19 @@ interface ShapeGridProps {
 
 const getCellKey = (cell: GridOffset) => `${cell.x},${cell.y}`
 
+const resolveCanvasStyle = (style: CanvasStrokeStyle): CanvasStrokeStyle => {
+  if (typeof style !== 'string') {
+    return style
+  }
+
+  const cssVariableMatch = /^var\((--[a-zA-Z0-9-_]+)\)$/.exec(style.trim())
+  if (!cssVariableMatch) {
+    return style
+  }
+
+  return getComputedStyle(document.documentElement).getPropertyValue(cssVariableMatch[1]).trim() || style
+}
+
 const drawHex = (ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) => {
   ctx.beginPath()
   for (let index = 0; index < 6; index++) {
@@ -151,12 +164,12 @@ export default function ShapeGrid({
       })
     }
 
-    const fillCell = (cellKey: string, drawShape: () => void) => {
+    const fillCell = (cellKey: string, drawShape: () => void, fillStyle: CanvasStrokeStyle) => {
       const alpha = cellOpacities.current.get(cellKey)
       if (!alpha) return
 
       ctx.globalAlpha = alpha
-      ctx.fillStyle = hoverFillColor
+      ctx.fillStyle = fillStyle
       drawShape()
       ctx.fill()
       ctx.globalAlpha = 1
@@ -164,6 +177,8 @@ export default function ShapeGrid({
 
     const drawGrid = () => {
       ctx.clearRect(0, 0, canvasWidth, canvasHeight)
+      const resolvedBorderColor = resolveCanvasStyle(borderColor)
+      const resolvedHoverFillColor = resolveCanvasStyle(hoverFillColor)
 
       if (isHex) {
         const colShift = Math.floor(gridOffset.current.x / hexHoriz)
@@ -176,9 +191,9 @@ export default function ShapeGrid({
           for (let row = -2; row < rows; row++) {
             const cx = col * hexHoriz + offsetX
             const cy = row * hexVert + ((col + colShift) % 2 !== 0 ? hexVert / 2 : 0) + offsetY
-            fillCell(`${col},${row}`, () => drawHex(ctx, cx, cy, squareSize))
+            fillCell(`${col},${row}`, () => drawHex(ctx, cx, cy, squareSize), resolvedHoverFillColor)
             drawHex(ctx, cx, cy, squareSize)
-            ctx.strokeStyle = borderColor
+            ctx.strokeStyle = resolvedBorderColor
             ctx.stroke()
           }
         }
@@ -196,9 +211,9 @@ export default function ShapeGrid({
             const cx = col * halfW + offsetX
             const cy = row * squareSize + squareSize / 2 + offsetY
             const flip = ((col + colShift + row + rowShift) % 2 + 2) % 2 !== 0
-            fillCell(`${col},${row}`, () => drawTriangle(ctx, cx, cy, squareSize, flip))
+            fillCell(`${col},${row}`, () => drawTriangle(ctx, cx, cy, squareSize, flip), resolvedHoverFillColor)
             drawTriangle(ctx, cx, cy, squareSize, flip)
-            ctx.strokeStyle = borderColor
+            ctx.strokeStyle = resolvedBorderColor
             ctx.stroke()
           }
         }
@@ -216,19 +231,19 @@ export default function ShapeGrid({
             if (isCircle) {
               const cx = x + squareSize / 2
               const cy = y + squareSize / 2
-              fillCell(cellKey, () => drawCircle(ctx, cx, cy, squareSize))
+              fillCell(cellKey, () => drawCircle(ctx, cx, cy, squareSize), resolvedHoverFillColor)
               drawCircle(ctx, cx, cy, squareSize)
-              ctx.strokeStyle = borderColor
+              ctx.strokeStyle = resolvedBorderColor
               ctx.stroke()
             } else {
               const alpha = cellOpacities.current.get(cellKey)
               if (alpha) {
                 ctx.globalAlpha = alpha
-                ctx.fillStyle = hoverFillColor
+                ctx.fillStyle = resolvedHoverFillColor
                 ctx.fillRect(x, y, squareSize, squareSize)
                 ctx.globalAlpha = 1
               }
-              ctx.strokeStyle = borderColor
+              ctx.strokeStyle = resolvedBorderColor
               ctx.strokeRect(x, y, squareSize, squareSize)
             }
           }
