@@ -34,6 +34,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@/components/animate-ui/components/radix/sidebar'
 import { cn } from '@/lib/utils'
 import { usePusher } from '@/lib/client/use-pusher'
@@ -121,6 +122,7 @@ export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boole
 }
 
 export function Sidebar({ currentView, onNavigate }: SidebarProps) {
+  const { setOpenMobile, isMobile } = useSidebar()
   const { data: meData } = useSWR<SidebarMeResponse>(ME_KEY, meFetcher, { revalidateOnFocus: false })
   const { data: unreadData, mutate: mutateUnread } = useSWR<{ totalUnread?: number }>(
     UNREAD_KEY,
@@ -212,7 +214,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" tooltip="CRMFY">
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground ring-1 ring-sidebar-border/80">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground ring-1 ring-sidebar-border/80">
                 <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
               </div>
               <div className="grid flex-1 text-left text-sm leading-tight">
@@ -237,7 +239,10 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
                 <SidebarMenuItem key={item.id}>
                   <SidebarMenuButton
                     isActive={isActive}
-                    onClick={() => onNavigate(item.id)}
+                    onClick={() => {
+                      onNavigate(item.id)
+                      if (isMobile) setOpenMobile(false)
+                    }}
                     tooltip={item.label}
                   >
                     <Icon />

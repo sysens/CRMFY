@@ -62,7 +62,7 @@ export function startInboundWorker() {
   return worker
 }
 
-export async function processInboundMessage(job: InboundMessageJob) {
+export async function processInboundMessage(job: InboundMessageJob): Promise<void> {
   const { workspaceId, channelAccountId, provider, externalChatId, mediaGroupId, text, mediaUrl, mediaType, contactName, firstName, lastName, username, avatarUrl, timestamp } = job
 
   // Telegram uchun contactName ni firstName va lastName dan yasash
@@ -84,7 +84,7 @@ export async function processInboundMessage(job: InboundMessageJob) {
   }
 
   try {
-    return await prisma.$transaction(async (tx: TransactionClient) => {
+    await prisma.$transaction(async (tx: TransactionClient): Promise<void> => {
       let existingIdentity = await tx.contactIdentity.findUnique({
         where: {
           workspaceId_provider_externalId: {
@@ -238,13 +238,14 @@ export async function processInboundMessage(job: InboundMessageJob) {
             error.code === "P2002" &&
             job.externalMessageId
           ) {
-            return tx.message.findFirstOrThrow({
+            await tx.message.findFirstOrThrow({
               where: {
                 workspaceId,
                 conversationId: conversation.id,
                 externalMessageId: job.externalMessageId,
               },
             })
+            return
           }
           throw error
         }
@@ -299,8 +300,6 @@ broadcastToWorkspace(workspaceId, {
         })
 
         invalidateConversationsCache(workspaceId).catch(() => {})
-
-        return savedMessage
     })
   } finally {
     await redis.del(lockKey)

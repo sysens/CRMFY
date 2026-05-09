@@ -5,7 +5,7 @@ import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { emitEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
-import { enqueueOutboundMessage, processOutboundMessage } from "@/lib/server/outbound"
+import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import * as repository from "@/lib/server/services/conversation.repository"
@@ -198,24 +198,6 @@ export class ConversationMessageService {
         conversationId: conversation.id,
         messageId: createdMessage.id,
       })
-    }
-
-    try {
-      for (const createdMessage of createdMessages) {
-        await processOutboundMessage({
-          workspaceId: auth.workspace.id,
-          conversationId: conversation.id,
-          messageId: createdMessage.id,
-        })
-      }
-    } catch (error) {
-      logger.warn(
-        {
-          err: error instanceof Error ? error.message : String(error),
-          messageIds: createdMessages.map((item) => item.id),
-        },
-        "[inbox/messages] immediate queue processing failed; background worker/cron will continue"
-      )
     }
 
     const shouldSelfTriggerQueue = process.env.ENABLE_OUTBOUND_QUEUE_SELF_TRIGGER === "true"

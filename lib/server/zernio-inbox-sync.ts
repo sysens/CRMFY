@@ -23,6 +23,11 @@ export interface ZernioInboxSyncResult {
   errors: string[]
 }
 
+const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
+  maxWait: 10_000,
+  timeout: 20_000,
+} as const
+
 async function syncAccountConversations(
   account: ZernioSyncChannelAccount,
   result: ZernioInboxSyncResult,
@@ -56,23 +61,26 @@ async function syncAccountConversations(
       }
     )
 
-    const createdIncomingMessages = await prisma.$transaction(async (tx) => {
-      const contactId = await ensureZernioContact(
-        tx,
-        account,
-        zernioConversation,
-        leadSource.id
-      )
-      const conversation = await upsertZernioConversation(tx, account, zernioConversation, contactId)
-      let createdIncomingCount = 0
-      for (const message of messagesResponse.messages) {
-        const createdIncoming = await syncZernioMessage(tx, account, conversation.id, message)
-        if (createdIncoming) {
-          createdIncomingCount += 1
+    const createdIncomingMessages = await prisma.$transaction(
+      async (tx) => {
+        const contactId = await ensureZernioContact(
+          tx,
+          account,
+          zernioConversation,
+          leadSource.id
+        )
+        const conversation = await upsertZernioConversation(tx, account, zernioConversation, contactId)
+        let createdIncomingCount = 0
+        for (const message of messagesResponse.messages) {
+          const createdIncoming = await syncZernioMessage(tx, account, conversation.id, message)
+          if (createdIncoming) {
+            createdIncomingCount += 1
+          }
         }
-      }
-      return { conversationId: conversation.id, createdIncomingCount }
-    })
+        return { conversationId: conversation.id, createdIncomingCount }
+      },
+      ZERNIO_SYNC_TRANSACTION_OPTIONS
+    )
 
     result.conversations += 1
     result.messages += messagesResponse.messages.length

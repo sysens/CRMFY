@@ -13,7 +13,6 @@ const {
   invalidateConversationsCache,
   broadcastRealtime,
   enqueueOutboundMessage,
-  processOutboundMessage,
   getAppUrlBaseForInternalFetch,
   txMessageCreate,
   transactionMock,
@@ -30,7 +29,6 @@ const {
   invalidateConversationsCache: vi.fn(),
   broadcastRealtime: vi.fn(),
   enqueueOutboundMessage: vi.fn(),
-  processOutboundMessage: vi.fn(),
   getAppUrlBaseForInternalFetch: vi.fn(),
   txMessageCreate: vi.fn(),
   transactionMock: vi.fn(),
@@ -68,7 +66,6 @@ vi.mock("@/lib/server/realtime", () => ({
 
 vi.mock("@/lib/server/outbound", () => ({
   enqueueOutboundMessage,
-  processOutboundMessage,
 }))
 
 vi.mock("@/lib/server/app-url", () => ({
@@ -146,7 +143,6 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
     invalidateConversationsCache.mockResolvedValue(undefined)
     broadcastRealtime.mockResolvedValue(undefined)
     enqueueOutboundMessage.mockResolvedValue(undefined)
-    processOutboundMessage.mockResolvedValue(undefined)
     getAppUrlBaseForInternalFetch.mockReturnValue(null)
 
     conversationFindFirst.mockResolvedValue({
@@ -260,6 +256,5 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
       },
     })
     expect(enqueueOutboundMessage).toHaveBeenCalledTimes(2)
-    expect(processOutboundMessage).toHaveBeenCalledTimes(2)
   })
 })

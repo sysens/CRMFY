@@ -34,6 +34,11 @@ function zernioDate(value: string | null | undefined): Date {
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed
 }
 
+function isSameOptionalDate(left: Date | null, right: Date | null): boolean {
+  if (left === null || right === null) return left === right
+  return left.getTime() === right.getTime()
+}
+
 function attachmentMimeType(attachment: ZernioInboxAttachment | null): string | null {
   if (!attachment?.type) return null
   const type = attachment.type.toLowerCase()
@@ -178,7 +183,16 @@ export async function syncZernioMessage(
         externalMessageId,
       },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      direction: true,
+      text: true,
+      mediaUrl: true,
+      mediaType: true,
+      status: true,
+      createdAt: true,
+      deletedAt: true,
+    },
   })
 
   const data = {
@@ -192,7 +206,18 @@ export async function syncZernioMessage(
   }
 
   if (existing) {
-    await tx.message.update({ where: { id: existing.id }, data })
+    const hasChanges =
+      existing.direction !== data.direction ||
+      existing.text !== data.text ||
+      existing.mediaUrl !== data.mediaUrl ||
+      existing.mediaType !== data.mediaType ||
+      existing.status !== data.status ||
+      !isSameOptionalDate(existing.createdAt, data.createdAt) ||
+      !isSameOptionalDate(existing.deletedAt, data.deletedAt)
+
+    if (hasChanges) {
+      await tx.message.update({ where: { id: existing.id }, data })
+    }
     return false
   }
 
