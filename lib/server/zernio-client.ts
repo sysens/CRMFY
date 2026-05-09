@@ -25,6 +25,18 @@ export interface ZernioProfile {
   isDefault?: boolean
 }
 
+export class ZernioApiError extends Error {
+  constructor(
+    public status: number,
+    public data: Record<string, any>,
+    message: string
+  ) {
+    super(message)
+    this.name = "ZernioApiError"
+  }
+}
+
+
 export interface ZernioAccount {
   _id: string
   platform: ZernioPlatform
@@ -77,7 +89,15 @@ async function zernioFetch<T>(
       { status: res.status, body: bodyText, path },
       "Zernio API error"
     )
-    throw new Error(
+    
+    let errorData: Record<string, any> = {}
+    try {
+      if (bodyText) errorData = JSON.parse(bodyText)
+    } catch {}
+
+    throw new ZernioApiError(
+      res.status,
+      errorData,
       `Zernio API error (${res.status}): ${bodyText || res.statusText}`
     )
   }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ExternalLink, Key } from "lucide-react"
 import { AiFillInstagram } from "react-icons/ai"
+import { sileo } from "sileo"
 
 import { InstagramCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
@@ -150,7 +151,9 @@ export function InstagramSettings() {
         oauthUrl?: string
       }
       if (!res.ok || data.error) {
-        setErrorMessage(data.error || "Instagram ulashni boshlashda xatolik")
+        const errorMsg = data.error || "Instagram ulashni boshlashda xatolik"
+        setErrorMessage(errorMsg)
+        sileo.error({ title: errorMsg })
         return
       }
 
@@ -160,8 +163,10 @@ export function InstagramSettings() {
       }
 
       setErrorMessage("Instagram ulashni boshlashda xatolik")
+      sileo.error({ title: "Instagram ulashni boshlashda xatolik" })
     } catch {
       setErrorMessage("Instagram ulashni boshlashda xatolik")
+      sileo.error({ title: "Instagram ulashni boshlashda xatolik" })
     } finally {
       setConnecting(false)
     }

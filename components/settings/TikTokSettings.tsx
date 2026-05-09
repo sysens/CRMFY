@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ExternalLink, Key, Music2 } from "lucide-react"
+import { sileo } from "sileo"
 
 import { TikTokCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
@@ -150,7 +151,9 @@ export function TikTokSettings() {
         oauthUrl?: string
       }
       if (!res.ok || data.error) {
-        setErrorMessage(data.error || "TikTok ulashni boshlashda xatolik")
+        const errorMsg = data.error || "TikTok ulashni boshlashda xatolik"
+        setErrorMessage(errorMsg)
+        sileo.error({ title: errorMsg })
         return
       }
 
@@ -160,8 +163,10 @@ export function TikTokSettings() {
       }
 
       setErrorMessage("TikTok ulashni boshlashda xatolik")
+      sileo.error({ title: "TikTok ulashni boshlashda xatolik" })
     } catch {
       setErrorMessage("TikTok ulashni boshlashda xatolik")
+      sileo.error({ title: "TikTok ulashni boshlashda xatolik" })
     } finally {
       setConnecting(false)
     }

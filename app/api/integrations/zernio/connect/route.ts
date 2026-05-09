@@ -14,6 +14,7 @@ import {
   listAccounts,
   deleteAccount,
   validateApiKey,
+  ZernioApiError,
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
@@ -247,10 +248,18 @@ export async function POST(req: NextRequest) {
       })
     } catch (error) {
       logger.error({ err: error }, `Zernio ${platform} connect error`)
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Ulash boshlashda xatolik"
+      let message = "Ulash boshlashda xatolik"
+      if (error instanceof ZernioApiError) {
+        if (error.status === 402 && error.data?.code === "PAYMENT_REQUIRED") {
+          message = "2 tadan ortiq akkaunt ulash uchun Zernio'da to'lov usulini qo'shishingiz kerak (bepul limit tugagan)."
+        } else if (error.data?.error) {
+          message = typeof error.data.error === 'string' ? error.data.error : error.message
+        } else {
+          message = error.message
+        }
+      } else if (error instanceof Error) {
+        message = error.message
+      }
       return NextResponse.json({ error: message }, { status: 400 })
     }
   }

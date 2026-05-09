@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { ExternalLink, Key } from "lucide-react"
 import { SiFacebook } from "react-icons/si"
+import { sileo } from "sileo"
 
 import { FacebookCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
@@ -151,7 +152,9 @@ export function FacebookSettings() {
         oauthUrl?: string
       }
       if (!res.ok || data.error) {
-        setErrorMessage(data.error || "Facebook ulashni boshlashda xatolik")
+        const errorMsg = data.error || "Facebook ulashni boshlashda xatolik"
+        setErrorMessage(errorMsg)
+        sileo.error({ title: errorMsg })
         return
       }
 
@@ -161,8 +164,10 @@ export function FacebookSettings() {
       }
 
       setErrorMessage("Facebook ulashni boshlashda xatolik")
+      sileo.error({ title: "Facebook ulashni boshlashda xatolik" })
     } catch {
       setErrorMessage("Facebook ulashni boshlashda xatolik")
+      sileo.error({ title: "Facebook ulashni boshlashda xatolik" })
     } finally {
       setConnecting(false)
     }
