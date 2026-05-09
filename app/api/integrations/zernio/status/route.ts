@@ -64,13 +64,14 @@ export async function GET(req: NextRequest) {
 
     let zernioAccount = null
     if (account.status === "connected" && hasApiKey) {
+      const channelAccount = account
       try {
-        const apiKey = decryptSecret(account.accessTokenEncrypted)
+        const apiKey = decryptSecret(channelAccount.accessTokenEncrypted)
         const { accounts } = await listAccounts(apiKey, platform)
         const matchByStored =
           typeof credentials.zernioAccountId === "string" ||
           typeof credentials.zernioSocialAccountId === "string" ||
-          Boolean(account.externalId?.trim())
+          Boolean(channelAccount.externalId?.trim())
 
         zernioAccount =
           accounts.find(
@@ -81,13 +82,14 @@ export async function GET(req: NextRequest) {
                   item.accountId === credentials.zernioSocialAccountId
               ) ||
               Boolean(
-                account.externalId?.trim() &&
-                  (item.accountId === account.externalId || item._id === account.externalId)
+                channelAccount.externalId?.trim() &&
+                  (item.accountId === channelAccount.externalId ||
+                    item._id === channelAccount.externalId)
               )
           ) ?? null
 
         if (accounts.length > 0 && matchByStored && !zernioAccount) {
-          const prevCreds = account.credentials
+          const prevCreds = channelAccount.credentials
           const merged: Prisma.JsonObject =
             typeof prevCreds === "object" && prevCreds !== null && !Array.isArray(prevCreds)
               ? { ...(prevCreds as Prisma.JsonObject) }
@@ -99,7 +101,7 @@ export async function GET(req: NextRequest) {
           merged.zernioDisplayName = null
 
           await prisma.channelAccount.update({
-            where: { id: account.id },
+            where: { id: channelAccount.id },
             data: {
               status: "api_key_saved",
               externalId: null,
@@ -108,7 +110,10 @@ export async function GET(req: NextRequest) {
             },
           })
 
-          account = (await prisma.channelAccount.findUnique({ where: { id: account.id } })) ?? account
+          account =
+            (await prisma.channelAccount.findUnique({
+              where: { id: channelAccount.id },
+            })) ?? channelAccount
           credentials = readZernioCredentials(account.credentials)
           zernioAccount = null
         }
