@@ -3,6 +3,7 @@ import type { ChannelAccount } from "@prisma/client"
 
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
+  getInboxConversation,
   type ZernioInboxAttachment,
   type ZernioInboxConversation,
   type ZernioInboxMessage,
@@ -68,31 +69,143 @@ function buildContactName(conversation: ZernioInboxConversation): string {
   )
 }
 
-/** Zernio list-conversations javobidagi rasm (FAQat URL). */
+function avatarFromProfileLikeObject(value: Record<string, unknown>): string | null {
+  return firstNonEmpty(
+    typeof value.profilePicUrl === "string" ? value.profilePicUrl : null,
+    typeof value.profile_picture_url === "string" ? value.profile_picture_url : null,
+    typeof value.profilePicture === "string" ? value.profilePicture : null,
+    typeof value.profile_picture === "string" ? value.profile_picture : null,
+    typeof value.profile_pic === "string" ? value.profile_pic : null,
+    typeof value.profile_pic_hd === "string" ? value.profile_pic_hd : null,
+    typeof value.picture === "string" ? value.picture : null,
+    typeof value.profilePhoto === "string" ? value.profilePhoto : null
+  )
+}
+
+function avatarFromParticipantRecord(p: Record<string, unknown>): string | null {
+  const direct = firstNonEmpty(
+    typeof p.profilePicture === "string" ? p.profilePicture : null,
+    typeof p.participantPicture === "string" ? p.participantPicture : null,
+    typeof p.profile_pic === "string" ? p.profile_pic : null,
+    typeof p.picture === "string" ? p.picture : null
+  )
+  if (direct) return direct
+
+  if (p.instagramProfile && typeof p.instagramProfile === "object" && !Array.isArray(p.instagramProfile)) {
+    const u = avatarFromProfileLikeObject(p.instagramProfile as Record<string, unknown>)
+    if (u) return u
+  }
+  if (p.facebookProfile && typeof p.facebookProfile === "object" && !Array.isArray(p.facebookProfile)) {
+    const u = avatarFromProfileLikeObject(p.facebookProfile as Record<string, unknown>)
+    if (u) return u
+  }
+  return null
+}
+
+/** Zernio list- yoki detail-conversation javobidagi rasm (URL). */
 export function participantAvatarUrlFromConversation(
   conversation: ZernioInboxConversation
 ): string | null {
   const raw = conversation as unknown as Record<string, unknown>
 
+  const nestedParticipant =
+    raw.participant && typeof raw.participant === "object" && !Array.isArray(raw.participant) ?
+      avatarFromParticipantRecord(raw.participant as Record<string, unknown>)
+    : null
+
+  let fromParticipants: string | null = null
+  if (Array.isArray(raw.participants)) {
+    for (const p of raw.participants) {
+      if (p && typeof p === "object" && !Array.isArray(p)) {
+        fromParticipants = avatarFromParticipantRecord(p as Record<string, unknown>)
+        if (fromParticipants) break
+      }
+    }
+  }
+
   let instagramPicture: string | null = null
   const igRaw = conversation.instagramProfile
   if (igRaw && typeof igRaw === "object" && !Array.isArray(igRaw)) {
-    const ig = igRaw as Record<string, unknown>
-    instagramPicture = firstNonEmpty(
-      typeof ig.profilePicUrl === "string" ? ig.profilePicUrl : null,
-      typeof ig.profile_picture_url === "string" ? ig.profile_picture_url : null,
-      typeof ig.profile_picture === "string" ? ig.profile_picture : null,
-      typeof ig.profile_pic === "string" ? ig.profile_pic : null,
-      typeof ig.profile_pic_hd === "string" ? ig.profile_pic_hd : null
-    )
+    instagramPicture = avatarFromProfileLikeObject(igRaw as Record<string, unknown>)
+  }
+
+  let facebookPicture: string | null = null
+  const rawFb = raw.facebookProfile
+  if (rawFb && typeof rawFb === "object" && !Array.isArray(rawFb)) {
+    facebookPicture = avatarFromProfileLikeObject(rawFb as Record<string, unknown>)
   }
 
   const topLevel = firstNonEmpty(
     conversation.participantPicture,
-    typeof raw.participant_picture === "string" ? raw.participant_picture : null
+    typeof raw.participant_picture === "string" ? raw.participant_picture : null,
+    typeof raw.participantProfilePicture === "string" ? raw.participantProfilePicture : null
   )
 
-  return firstNonEmpty(topLevel, instagramPicture)
+  return firstNonEmpty(
+    topLevel,
+    nestedParticipant,
+    fromParticipants,
+    instagramPicture,
+    facebookPicture
+  )
+}
+
+/** Ayrim platformalarda rasm faqat xabar qatorida keladi. */
+export function participantAvatarUrlFromMessages(messages: ZernioInboxMessage[]): string | null {
+  for (const m of messages) {
+    const raw = m as unknown as Record<string, unknown>
+    const fromMessage = firstNonEmpty(
+      typeof raw.senderPicture === "string" ? raw.senderPicture : null,
+      typeof raw.sender_profile_pic === "string" ? raw.sender_profile_pic : null,
+      typeof raw.senderProfilePicture === "string" ? raw.senderProfilePicture : null,
+      typeof raw.profilePicture === "string" ? raw.profilePicture : null
+    )
+    if (fromMessage) return fromMessage
+
+    if (raw.sender && typeof raw.sender === "object" && !Array.isArray(raw.sender)) {
+      const s = raw.sender as Record<string, unknown>
+      const fromSender = avatarFromParticipantRecord(s)
+      if (fromSender) return fromSender
+    }
+  }
+  return null
+}
+
+/**
+ * List qatorida rasm bo‘lmasa, xabarlardan yoki GET /inbox/conversations/:id orqali boyitish.
+ */
+export async function resolveZernioConversationForSync(input: {
+  apiKey: string
+  accountId: string
+  listRow: ZernioInboxConversation
+  messages: ZernioInboxMessage[]
+}): Promise<ZernioInboxConversation> {
+  if (participantAvatarUrlFromConversation(input.listRow)) {
+    return input.listRow
+  }
+
+  const fromMessages = participantAvatarUrlFromMessages(input.messages)
+  if (fromMessages) {
+    return { ...input.listRow, participantPicture: fromMessages }
+  }
+
+  try {
+    const full = await getInboxConversation(
+      input.apiKey,
+      input.listRow.id,
+      input.accountId
+    )
+    if (full.data) {
+      const fromDetail = participantAvatarUrlFromConversation(full.data)
+      if (fromDetail) {
+        return { ...input.listRow, ...full.data }
+      }
+    }
+  } catch {
+    // Throttling yoki tarmoq — list qatori bilan davom etamiz
+  }
+
+  return input.listRow
 }
 
 export async function ensureZernioContact(

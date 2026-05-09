@@ -30,6 +30,8 @@ export interface ZernioInboxConversation {
   unreadCount?: number
   url?: string
   instagramProfile?: JsonObject
+  /** Baʼzan FB Messenger ishtirokchisi rasmi shu yerda keladi. */
+  facebookProfile?: JsonObject
 }
 
 export interface ZernioInboxAttachment {

@@ -15,6 +15,7 @@ import {
 } from "@/lib/server/zernio-inbox-client"
 import {
   ensureZernioContact,
+  resolveZernioConversationForSync,
   syncZernioMessage,
   upsertZernioConversation,
   type SyncZernioMessageOutcome,
@@ -148,18 +149,25 @@ async function syncAccountConversations(
       }
     )
 
+    const conversationRow = await resolveZernioConversationForSync({
+      apiKey: config.apiKey,
+      accountId: inboxSocialAccountId,
+      listRow: zernioConversation,
+      messages: messagesResponse.messages,
+    })
+
     const txResult = await prisma.$transaction(
       async (tx) => {
         const contactId = await ensureZernioContact(
           tx,
           account,
-          zernioConversation,
+          conversationRow,
           leadSource.id
         )
         const conversation = await upsertZernioConversation(
           tx,
           account,
-          zernioConversation,
+          conversationRow,
           contactId
         )
         const realtimeOutcomes: SyncZernioMessageOutcome[] = []
