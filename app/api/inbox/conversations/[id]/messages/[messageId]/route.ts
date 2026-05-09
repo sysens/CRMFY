@@ -2,8 +2,8 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
-import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
 import {
   deleteZernioMessage,
   editZernioMessage,
@@ -55,10 +55,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     })
 
     if (edited) {
-      await prisma.message.update({
-        where: { id: params!.messageId },
-        data: { text: parsed.data.text },
-      })
+      await conversationMessageService.updateMessageText(params!.messageId, parsed.data.text)
     }
 
     return NextResponse.json({ success: edited })
@@ -95,10 +92,7 @@ export const DELETE = withAuth<RouteParams>(async (_req, auth, params) => {
     })
 
     if (deleted) {
-      await prisma.message.update({
-        where: { id: params!.messageId },
-        data: { deletedAt: new Date() },
-      })
+      await conversationMessageService.softDeleteMessage(params!.messageId)
     }
 
     return NextResponse.json({ success: deleted })

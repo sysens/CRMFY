@@ -263,6 +263,14 @@ export class ConversationMessageService {
           : latestCreatedMessage,
     }
   }
+
+  async updateMessageText(messageId: string, text: string) {
+    return repository.updateMessageText(messageId, text)
+  }
+
+  async softDeleteMessage(messageId: string) {
+    return repository.softDeleteMessage(messageId)
+  }
 }
 
 export const conversationMessageService = new ConversationMessageService()
