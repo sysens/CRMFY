@@ -121,7 +121,7 @@ export async function resolveZernioMessageWebhookChannelAccount(
       credentials: true,
       accessTokenEncrypted: true,
     },
-    orderBy: { updatedAt: "desc" },
+    orderBy: { createdAt: "desc" },
     take: 100,
   })
 
