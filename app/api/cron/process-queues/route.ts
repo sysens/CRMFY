@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
     results.recovered.inbound = await requeueTimedOutProcessingJobs("inbound-messages")
     results.inbound = await processQueueOnce(
       "inbound-messages",
-      async (job) => {
+      async (job: Parameters<typeof processInboundMessage>[0]) => {
         await processInboundMessage(job)
       },
       10
