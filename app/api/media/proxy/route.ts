@@ -36,6 +36,12 @@ const ALLOWED_HOST_PATTERNS = [
   /^[a-z0-9-]+\.r2\.dev$/,
   /^pub-[a-z0-9]+\.r2\.dev$/,
   /^cdn\d*\.cdn-telegram\.org$/,
+  // Meta (Facebook Messenger / Instagram) avatar va media CDN — referrer blokidan qochish uchun proxy
+  /\.fbcdn\.net$/i,
+  /\.cdninstagram\.com$/i,
+  /\.instagram\.com$/i,
+  /\.fbsbx\.com$/i,
+  /\.facebook\.com$/i,
 ]
 
 const ALLOWED_CONTENT_TYPES = [

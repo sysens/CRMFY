@@ -3,15 +3,21 @@ import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
-import { getZernioChannelConfig } from "@/lib/server/zernio-inbox-config"
+import {
+  getZernioChannelConfig,
+  readZernioCredentials,
+} from "@/lib/server/zernio-inbox-config"
 import {
   listInboxConversationMessages,
   listInboxConversations,
+  type ZernioInboxConversation,
+  type ZernioInboxPlatform,
 } from "@/lib/server/zernio-inbox-client"
 import {
   ensureZernioContact,
   syncZernioMessage,
   upsertZernioConversation,
+  type SyncZernioMessageOutcome,
   type ZernioSyncChannelAccount,
 } from "@/lib/server/zernio-inbox-persistence"
 import { Provider } from "@/lib/shared/prisma-enums"
@@ -28,6 +34,82 @@ const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
   timeout: 20_000,
 } as const
 
+function uniqueSocialAccountAttempts(account: ZernioSyncChannelAccount): string[] {
+  const credentials = readZernioCredentials(account.credentials)
+  return [
+    ...new Set(
+      [
+        credentials.zernioSocialAccountId ?? undefined,
+        account.externalId ?? undefined,
+        credentials.zernioAccountId ?? undefined,
+      ].filter(
+        (value): value is string =>
+          typeof value === "string" && value.trim().length > 0
+      )
+    ),
+  ].map((item) => item.trim())
+}
+
+async function listInboxConversationsWithAccountFallback(params: {
+  apiKey: string
+  platform: ZernioInboxPlatform
+  conversationLimit: number
+  attempts: string[]
+  profileId: string | null | undefined
+}): Promise<{ data: ZernioInboxConversation[]; inboxSocialAccountId: string }> {
+  const attempts = params.attempts
+  let inboxSocialAccountId = attempts[0]
+  let conversations = await listInboxConversations(params.apiKey, {
+    platform: params.platform,
+    accountId: inboxSocialAccountId,
+    limit: params.conversationLimit,
+    sortOrder: "desc",
+    ...(params.profileId ? { profileId: params.profileId } : {}),
+  })
+
+  for (let i = 1; i < attempts.length && conversations.data.length === 0; i += 1) {
+    inboxSocialAccountId = attempts[i]
+    conversations = await listInboxConversations(params.apiKey, {
+      platform: params.platform,
+      accountId: inboxSocialAccountId,
+      limit: params.conversationLimit,
+      sortOrder: "desc",
+      ...(params.profileId ? { profileId: params.profileId } : {}),
+    })
+  }
+
+  return { data: conversations.data, inboxSocialAccountId }
+}
+
+function emitMessageReceivedRealtime(workspaceId: string, conversationId: string, outcome: SyncZernioMessageOutcome) {
+  const row = outcome.newRealtimeMessage
+  if (!row) return
+
+  void broadcastRealtime(workspaceId, {
+    type: "message.received",
+    payload: {
+      conversationId,
+      messageId: row.id,
+      message: {
+        id: row.id,
+        text: row.text ?? undefined,
+        direction: row.direction,
+        mediaUrl: row.mediaUrl,
+        mediaType: row.mediaType,
+        mediaGroupId: row.mediaGroupId ?? undefined,
+        hasMedia: row.hasMedia,
+        createdAt: row.createdAt.toISOString(),
+      },
+      sourceTs: row.createdAt.getTime(),
+    },
+  }).catch((err: unknown) => {
+    logger.warn(
+      { err, workspaceId, conversationId },
+      "[zernio] message.received broadcast failed"
+    )
+  })
+}
+
 async function syncAccountConversations(
   account: ZernioSyncChannelAccount,
   result: ZernioInboxSyncResult,
@@ -36,14 +118,19 @@ async function syncAccountConversations(
   const config = getZernioChannelConfig(account)
   if (!config) return
 
-  const conversationsResponse = await listInboxConversations(config.apiKey, {
-    platform: config.platform,
-    accountId: config.accountId,
-    limit: input.conversationLimit,
-    sortOrder: "desc",
-  })
+  const attempts = uniqueSocialAccountAttempts(account)
+  if (attempts.length === 0) return
 
-  for (const zernioConversation of conversationsResponse.data) {
+  const { data: conversationRows, inboxSocialAccountId } =
+    await listInboxConversationsWithAccountFallback({
+      apiKey: config.apiKey,
+      platform: config.platform,
+      conversationLimit: input.conversationLimit,
+      attempts,
+      profileId: config.profileId ?? undefined,
+    })
+
+  for (const zernioConversation of conversationRows) {
     const providerName =
       account.provider.charAt(0).toUpperCase() + account.provider.slice(1)
     const leadSource = await ensureLeadSource(
@@ -55,13 +142,13 @@ async function syncAccountConversations(
       config.apiKey,
       zernioConversation.id,
       {
-        accountId: config.accountId,
+        accountId: inboxSocialAccountId,
         limit: input.messageLimit,
         sortOrder: "asc",
       }
     )
 
-    const createdIncomingMessages = await prisma.$transaction(
+    const txResult = await prisma.$transaction(
       async (tx) => {
         const contactId = await ensureZernioContact(
           tx,
@@ -69,15 +156,26 @@ async function syncAccountConversations(
           zernioConversation,
           leadSource.id
         )
-        const conversation = await upsertZernioConversation(tx, account, zernioConversation, contactId)
-        let createdIncomingCount = 0
+        const conversation = await upsertZernioConversation(
+          tx,
+          account,
+          zernioConversation,
+          contactId
+        )
+        const realtimeOutcomes: SyncZernioMessageOutcome[] = []
+
         for (const message of messagesResponse.messages) {
-          const createdIncoming = await syncZernioMessage(tx, account, conversation.id, message)
-          if (createdIncoming) {
-            createdIncomingCount += 1
+          const outcome = await syncZernioMessage(
+            tx,
+            account,
+            conversation.id,
+            message
+          )
+          if (outcome.newRealtimeMessage) {
+            realtimeOutcomes.push(outcome)
           }
         }
-        return { conversationId: conversation.id, createdIncomingCount }
+        return { conversationId: conversation.id, realtimeOutcomes }
       },
       ZERNIO_SYNC_TRANSACTION_OPTIONS
     )
@@ -85,19 +183,19 @@ async function syncAccountConversations(
     result.conversations += 1
     result.messages += messagesResponse.messages.length
 
-    if (createdIncomingMessages.createdIncomingCount > 0) {
-      broadcastRealtime(account.workspaceId, {
-        type: "conversation_updated",
-        payload: {
-          conversationId: createdIncomingMessages.conversationId,
-        },
-      })
+    for (const outcome of txResult.realtimeOutcomes) {
+      emitMessageReceivedRealtime(
+        account.workspaceId,
+        txResult.conversationId,
+        outcome
+      )
     }
   }
 }
 
 export async function syncConnectedZernioInboxes(input: {
   workspaceId?: string
+  channelAccountId?: string
   limitAccounts?: number
   conversationLimit?: number
   messageLimit?: number
@@ -109,17 +207,31 @@ export async function syncConnectedZernioInboxes(input: {
     errors: [],
   }
 
-  const accounts = await prisma.channelAccount.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      provider: { in: [Provider.instagram, Provider.facebook] },
-      status: { in: ["connected", "active"] },
-    },
-    orderBy: { createdAt: "desc" },
-    take: input.limitAccounts ?? 25,
-  })
+  let rows
 
-  for (const account of accounts) {
+  if (input.channelAccountId) {
+    const one = await prisma.channelAccount.findFirst({
+      where: {
+        id: input.channelAccountId,
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+        provider: { in: [Provider.instagram, Provider.facebook] },
+        status: { in: ["connected", "active"] },
+      },
+    })
+    rows = one ? [one] : []
+  } else {
+    rows = await prisma.channelAccount.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        provider: { in: [Provider.instagram, Provider.facebook] },
+        status: { in: ["connected", "active"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: input.limitAccounts ?? 25,
+    })
+  }
+
+  for (const account of rows) {
     if (!getZernioChannelConfig(account)) continue
     result.accounts += 1
     try {

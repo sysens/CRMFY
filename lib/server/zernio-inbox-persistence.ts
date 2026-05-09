@@ -68,12 +68,41 @@ function buildContactName(conversation: ZernioInboxConversation): string {
   )
 }
 
+/** Zernio list-conversations javobidagi rasm (FAQat URL). */
+export function participantAvatarUrlFromConversation(
+  conversation: ZernioInboxConversation
+): string | null {
+  const raw = conversation as unknown as Record<string, unknown>
+
+  let instagramPicture: string | null = null
+  const igRaw = conversation.instagramProfile
+  if (igRaw && typeof igRaw === "object" && !Array.isArray(igRaw)) {
+    const ig = igRaw as Record<string, unknown>
+    instagramPicture = firstNonEmpty(
+      typeof ig.profilePicUrl === "string" ? ig.profilePicUrl : null,
+      typeof ig.profile_picture_url === "string" ? ig.profile_picture_url : null,
+      typeof ig.profile_picture === "string" ? ig.profile_picture : null,
+      typeof ig.profile_pic === "string" ? ig.profile_pic : null,
+      typeof ig.profile_pic_hd === "string" ? ig.profile_pic_hd : null
+    )
+  }
+
+  const topLevel = firstNonEmpty(
+    conversation.participantPicture,
+    typeof raw.participant_picture === "string" ? raw.participant_picture : null
+  )
+
+  return firstNonEmpty(topLevel, instagramPicture)
+}
+
 export async function ensureZernioContact(
   tx: TransactionClient,
   account: ZernioSyncChannelAccount,
   conversation: ZernioInboxConversation,
   leadSourceId: string
 ): Promise<string> {
+  const avatarUrlResolved = participantAvatarUrlFromConversation(conversation)
+
   const identityId = firstNonEmpty(conversation.participantId, conversation.id) ?? conversation.id
   const existingIdentity = await tx.contactIdentity.findUnique({
     where: {
@@ -86,14 +115,10 @@ export async function ensureZernioContact(
     select: { contactId: true },
   })
   if (existingIdentity?.contactId) {
-    if (conversation.participantPicture) {
-      await tx.contact.updateMany({
-        where: {
-          id: existingIdentity.contactId,
-          workspaceId: account.workspaceId,
-          avatarUrl: null,
-        },
-        data: { avatarUrl: conversation.participantPicture },
+    if (avatarUrlResolved) {
+      await tx.contact.update({
+        where: { id: existingIdentity.contactId },
+        data: { avatarUrl: avatarUrlResolved },
       })
     }
     return existingIdentity.contactId
@@ -104,7 +129,7 @@ export async function ensureZernioContact(
       workspaceId: account.workspaceId,
       ownerId: account.userId ?? undefined,
       name: buildContactName(conversation),
-      avatarUrl: conversation.participantPicture,
+      avatarUrl: avatarUrlResolved ?? undefined,
       leadSourceId,
     },
     select: { id: true },
@@ -160,14 +185,30 @@ export async function upsertZernioConversation(
   })
 }
 
+export interface SyncZernioMessageOutcome {
+  /** True yangi kiruvchi xabar yozilgan bo‘lsa (read receipt KPI). */
+  createdIncoming: boolean
+  /** Yangi CRM Message yozilganda real-time uchun (kiruvchi yoki ketuvchi). */
+  newRealtimeMessage?: {
+    id: string
+    direction: "in" | "out"
+    text: string | null
+    mediaUrl: string | null
+    mediaType: string | null
+    mediaGroupId: string | null
+    createdAt: Date
+    hasMedia: boolean
+  }
+}
+
 export async function syncZernioMessage(
   tx: TransactionClient,
   account: ZernioSyncChannelAccount,
   conversationId: string,
   message: ZernioInboxMessage
-): Promise<boolean> {
+): Promise<SyncZernioMessageOutcome> {
   const externalMessageId = message.id.trim()
-  if (!externalMessageId) return false
+  if (!externalMessageId) return { createdIncoming: false }
 
   const firstAttachment = message.attachments?.find((item) => item.url || item.previewUrl) ?? null
   const mediaUrl = firstNonEmpty(firstAttachment?.url, firstAttachment?.previewUrl)
@@ -218,22 +259,45 @@ export async function syncZernioMessage(
     if (hasChanges) {
       await tx.message.update({ where: { id: existing.id }, data })
     }
-    return false
+    return { createdIncoming: false }
   }
 
   try {
-    await tx.message.create({
+    const saved = await tx.message.create({
       data: {
         workspaceId: account.workspaceId,
         conversationId,
         externalMessageId,
         ...data,
       },
+      select: {
+        id: true,
+        direction: true,
+        text: true,
+        mediaUrl: true,
+        mediaType: true,
+        mediaGroupId: true,
+        createdAt: true,
+      },
     })
-    return data.direction === Direction.in
+    const directionUi: "in" | "out" = saved.direction === Direction.out ? "out" : "in"
+    const hasMedia = Boolean(saved.mediaUrl || saved.mediaType || saved.mediaGroupId)
+    return {
+      createdIncoming: saved.direction === Direction.in,
+      newRealtimeMessage: {
+        id: saved.id,
+        direction: directionUi,
+        text: saved.text ?? null,
+        mediaUrl: saved.mediaUrl ?? null,
+        mediaType: saved.mediaType ?? null,
+        mediaGroupId: saved.mediaGroupId ?? null,
+        createdAt: saved.createdAt,
+        hasMedia,
+      },
+    }
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return false
+      return { createdIncoming: false }
     }
     throw error
   }

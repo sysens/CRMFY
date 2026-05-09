@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ExternalLink, Key } from "lucide-react"
+import { Key } from "lucide-react"
 import { SiFacebook } from "react-icons/si"
 import { sileo } from "sileo"
 
@@ -47,12 +47,6 @@ function cleanZernioOAuthParams() {
   if (changed) {
     window.history.replaceState({}, "", url.toString())
   }
-}
-
-const ZERNIO_PRICING_URL = "https://zernio.com/pricing"
-
-function openZernioPricing() {
-  window.open(ZERNIO_PRICING_URL, "_blank", "noopener,noreferrer")
 }
 
 export function FacebookSettings() {
@@ -217,8 +211,6 @@ export function FacebookSettings() {
         onDisconnect={isConnected ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
-        onManage={!isConnected ? openZernioPricing : undefined}
-        manageLabel="Zernio"
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
         footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "" : undefined}

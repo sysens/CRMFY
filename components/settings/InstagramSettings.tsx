@@ -48,12 +48,6 @@ function cleanZernioOAuthParams() {
   }
 }
 
-const ZERNIO_PRICING_URL = "https://zernio.com/pricing"
-
-function openZernioPricing() {
-  window.open(ZERNIO_PRICING_URL, "_blank", "noopener,noreferrer")
-}
-
 export function InstagramSettings() {
   const [statusData, setStatusData] = useState<ZernioStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -217,8 +211,6 @@ export function InstagramSettings() {
         onDisconnect={isConnected ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
-        onManage={!isConnected ? openZernioPricing : undefined}
-        manageLabel="Zernio"
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
         footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}

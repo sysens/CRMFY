@@ -358,7 +358,9 @@ export function useInboxMessages() {
 
   const appendRealtimeMessage = useCallback(
     (conversationId: string, incoming: RealtimeMessageInput) => {
-      if (!activeConvId || activeConvId !== conversationId) return false
+      // State (activeConvId) bir render kechikishi mumkin; ref fetchMessages() da bir vaqtning o'zida yangilanadi.
+      const openId = activeConvIdRef.current
+      if (!openId || openId !== conversationId) return false
 
       const normalized: Message = {
         id: incoming.id,
@@ -393,7 +395,7 @@ export function useInboxMessages() {
       })
       return true
     },
-    [activeConvId, syncMessages]
+    [syncMessages]
   )
 
   const clearMessages = useCallback(() => {

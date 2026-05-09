@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
+import type { Prisma } from "@prisma/client"
+
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -45,7 +47,7 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const account = await prisma.channelAccount.findFirst({
+    let account = await prisma.channelAccount.findFirst({
       where: {
         workspaceId: auth.workspace.id,
         provider: PLATFORM_MAP[platform],
@@ -57,25 +59,60 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ account: null, hasApiKey: false })
     }
 
-    const credentials = readZernioCredentials(account.credentials)
+    let credentials = readZernioCredentials(account.credentials)
     const hasApiKey = credentials.zernioApiKey
 
-    // Agar ulangan bo'lsa, Zernio dan akkaunt ma'lumotlarini olish
     let zernioAccount = null
     if (account.status === "connected" && hasApiKey) {
       try {
         const apiKey = decryptSecret(account.accessTokenEncrypted)
         const { accounts } = await listAccounts(apiKey, platform)
-        const zernioAccountId =
-          credentials.zernioAccountId
-        const zernioSocialAccountId =
-          credentials.zernioSocialAccountId
+        const matchByStored =
+          typeof credentials.zernioAccountId === "string" ||
+          typeof credentials.zernioSocialAccountId === "string" ||
+          Boolean(account.externalId?.trim())
+
         zernioAccount =
-          accounts.find((item) => item._id === zernioAccountId || item.accountId === zernioSocialAccountId || item.accountId === account.externalId) ||
-          accounts[0] ||
-          null
+          accounts.find(
+            (item) =>
+              Boolean(credentials.zernioAccountId && item._id === credentials.zernioAccountId) ||
+              Boolean(
+                credentials.zernioSocialAccountId &&
+                  item.accountId === credentials.zernioSocialAccountId
+              ) ||
+              Boolean(
+                account.externalId?.trim() &&
+                  (item.accountId === account.externalId || item._id === account.externalId)
+              )
+          ) ?? null
+
+        if (accounts.length > 0 && matchByStored && !zernioAccount) {
+          const prevCreds = account.credentials
+          const merged: Prisma.JsonObject =
+            typeof prevCreds === "object" && prevCreds !== null && !Array.isArray(prevCreds)
+              ? { ...(prevCreds as Prisma.JsonObject) }
+              : {}
+
+          merged.zernioAccountId = null
+          merged.zernioSocialAccountId = null
+          merged.zernioUsername = null
+          merged.zernioDisplayName = null
+
+          await prisma.channelAccount.update({
+            where: { id: account.id },
+            data: {
+              status: "api_key_saved",
+              externalId: null,
+              name: `${platform.charAt(0).toUpperCase() + platform.slice(1)} (Zernio)`,
+              credentials: merged,
+            },
+          })
+
+          account = (await prisma.channelAccount.findUnique({ where: { id: account.id } })) ?? account
+          credentials = readZernioCredentials(account.credentials)
+          zernioAccount = null
+        }
       } catch {
-        // Agar Zernio ga ulanishda xatolik bo'lsa, lokal ma'lumotni qaytaramiz
       }
     }
 

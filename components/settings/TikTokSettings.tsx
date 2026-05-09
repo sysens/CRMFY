@@ -47,12 +47,6 @@ function cleanZernioOAuthParams() {
   }
 }
 
-const ZERNIO_PRICING_URL = "https://zernio.com/pricing"
-
-function openZernioPricing() {
-  window.open(ZERNIO_PRICING_URL, "_blank", "noopener,noreferrer")
-}
-
 export function TikTokSettings() {
   const [statusData, setStatusData] = useState<ZernioStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -216,8 +210,6 @@ export function TikTokSettings() {
         onDisconnect={isConnected ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
-        onManage={!isConnected ? openZernioPricing : undefined}
-        manageLabel="Zernio"
         actionDisabled={connecting || loading}
         disconnectDisabled={disconnecting || loading}
         footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? errorMessage || "Zernio: ilk 2 akkaunt bepul" : undefined}

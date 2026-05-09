@@ -183,7 +183,7 @@ setInterval(async () => {
   } finally {
     zernioInboxSyncRunning = false
   }
-}, 60 * 1000)
+}, 30 * 1000)
 
 setInterval(async () => {
   const now = Date.now()

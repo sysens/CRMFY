@@ -50,6 +50,18 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
     void loadData()
   }, [])
 
+  const persistDashboardBackground = async (nextUrl: string | null) => {
+    await api.request("/api/me", {
+      method: "PATCH",
+      body: JSON.stringify({
+        dashboardConfig: {
+          backgroundImageUrl: nextUrl?.trim() ? nextUrl.trim() : null,
+        },
+      }),
+    })
+    window.dispatchEvent(new CustomEvent("crm:profile-updated"))
+  }
+
   const loadData = async () => {
     try {
       const [workspaceRes, meRes] = await Promise.all([
@@ -91,6 +103,8 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
     try {
       const { url } = await api.upload.file(file)
       setBackgroundImageUrl(url)
+      await persistDashboardBackground(url)
+      toast.success("Fon rasmi saqlandi va dashboard uchun qo‘llandi")
       e.target.value = ''
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
@@ -98,6 +112,17 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       toast.error(msg)
     } finally {
       setBackgroundUploading(false)
+    }
+  }
+
+  const handleRemoveBackground = async () => {
+    setBackgroundImageUrl("")
+    try {
+      await persistDashboardBackground(null)
+      toast.success("Fon rasmi olib tashlandi")
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Xatolik yuz berdi"
+      toast.error(msg)
     }
   }
 
@@ -237,7 +262,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           <ProfileBackgroundSettings
             backgroundImageUrl={backgroundImageUrl}
             uploading={backgroundUploading}
-            onRemove={() => setBackgroundImageUrl('')}
+            onRemove={() => void handleRemoveBackground()}
             onUpload={(e) => void handleBackgroundUpload(e)}
           />
 

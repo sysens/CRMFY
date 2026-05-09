@@ -176,8 +176,22 @@ export const getMediaUrl = (url: string | undefined | null) => {
                      trimmedUrl.includes('telegram.org/file');
   const isR2 = trimmedUrl.includes('.r2.dev/');
   const isWhatsAppAvatar = trimmedUrl.includes('pps.whatsapp.net/');
+
+  let metaHost = ''
+  try {
+    metaHost = new URL(trimmedUrl).hostname.toLowerCase()
+  } catch {
+    metaHost = ''
+  }
+
+  const isMetaAvatar =
+    metaHost.endsWith('fbcdn.net') ||
+    metaHost.endsWith('cdninstagram.com') ||
+    /\.instagram\.com$/i.test(metaHost) ||
+    metaHost.endsWith('fbsbx.com') ||
+    /\.facebook\.com$/i.test(metaHost);
   
-  if (isTelegram || isR2 || isWhatsAppAvatar) {
+  if (isTelegram || isR2 || isWhatsAppAvatar || isMetaAvatar) {
     return `/api/media/proxy?url=${encodeURIComponent(trimmedUrl)}`;
   }
 
