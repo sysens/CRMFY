@@ -3,21 +3,11 @@ import type { ChannelAccount } from "@prisma/client"
 
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
-  getInboxConversation,
   type ZernioInboxAttachment,
   type ZernioInboxConversation,
   type ZernioInboxMessage,
 } from "@/lib/server/zernio-inbox-client"
-import {
-  participantAvatarUrlFromConversation,
-  participantAvatarUrlFromMessages,
-} from "@/lib/server/zernio-avatar"
 import { Direction, MessageStatus } from "@/lib/shared/prisma-enums"
-
-export {
-  participantAvatarUrlFromConversation,
-  participantAvatarUrlFromMessages,
-} from "@/lib/server/zernio-avatar"
 
 export type ZernioSyncChannelAccount = Pick<
   ChannelAccount,
@@ -78,41 +68,11 @@ function buildContactName(conversation: ZernioInboxConversation): string {
   )
 }
 
-/**
- * List qatorida rasm bo‘lmasa, xabarlardan yoki GET /inbox/conversations/:id orqali boyitish.
- */
-export async function resolveZernioConversationForSync(input: {
-  apiKey: string
-  accountId: string
-  listRow: ZernioInboxConversation
-  messages: ZernioInboxMessage[]
-}): Promise<ZernioInboxConversation> {
-  if (participantAvatarUrlFromConversation(input.listRow)) {
-    return input.listRow
-  }
-
-  const fromMessages = participantAvatarUrlFromMessages(input.messages)
-  if (fromMessages) {
-    return { ...input.listRow, participantPicture: fromMessages }
-  }
-
-  try {
-    const full = await getInboxConversation(
-      input.apiKey,
-      input.listRow.id,
-      input.accountId
-    )
-    if (full.data) {
-      const fromDetail = participantAvatarUrlFromConversation(full.data)
-      if (fromDetail) {
-        return { ...input.listRow, ...full.data }
-      }
-    }
-  } catch {
-    // Throttling yoki tarmoq — list qatori bilan davom etamiz
-  }
-
-  return input.listRow
+/** Zernio docs bo'yicha conversation avatarining source-of-truth field'i. */
+export function participantAvatarUrlFromConversation(
+  conversation: ZernioInboxConversation
+): string | null {
+  return firstNonEmpty(conversation.participantPicture)
 }
 
 export async function ensureZernioContact(

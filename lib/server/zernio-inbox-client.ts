@@ -21,7 +21,7 @@ export interface ZernioInboxConversation {
   accountUsername?: string
   participantId?: string
   participantName?: string
-  participantPicture?: string
+  participantPicture?: string | null
   participantVerifiedType?: string
   lastMessage?: string
   lastMessageAt?: string
@@ -30,8 +30,6 @@ export interface ZernioInboxConversation {
   unreadCount?: number
   url?: string
   instagramProfile?: JsonObject
-  /** Baʼzan FB Messenger ishtirokchisi rasmi shu yerda keladi. */
-  facebookProfile?: JsonObject
 }
 
 export interface ZernioInboxAttachment {
