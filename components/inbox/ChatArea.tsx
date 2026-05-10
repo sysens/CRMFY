@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react'
 import { ImageIcon, MessageCircle, X } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
 import type { Message, Conversation, Template } from '@/lib/types/inbox'
+import { cn } from '@/lib/utils'
 
 export interface MessageAttachmentDraft {
   id: string
@@ -113,18 +114,28 @@ export function ChatArea({
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-neutral-50/72 dark:bg-neutral-950/72"
+          className={cn(
+            "relative flex min-h-0 min-w-0 flex-1 flex-col",
+            wallpaper ? "bg-transparent" : "bg-neutral-50/72 dark:bg-neutral-950/72"
+          )}
           style={
             wallpaper
               ? {
-                  backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 18%, transparent), color-mix(in oklab, var(--background) 18%, transparent)), url(${wallpaper})`,
+                  backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 10%, transparent), color-mix(in oklab, var(--background) 10%, transparent)), url(${JSON.stringify(wallpaper)})`,
                   backgroundPosition: 'center',
                   backgroundSize: 'cover',
                 }
               : undefined
           }
         >
-          <div className="pointer-events-none absolute inset-0 bg-neutral-50/18 dark:bg-neutral-950/18 backdrop-blur-[1px]" />
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0",
+              wallpaper
+                ? "bg-neutral-50/[0.08] dark:bg-neutral-950/[0.14]"
+                : "bg-neutral-50/18 dark:bg-neutral-950/18 backdrop-blur-[1px]"
+            )}
+          />
           <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
             <input
               ref={wallpaperInputRef}

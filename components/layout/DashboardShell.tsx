@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import useSWR from 'swr'
 import { Sidebar, View } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { useRouter, usePathname } from 'next/navigation'
@@ -13,6 +14,7 @@ import {
   SidebarInset,
   SidebarProvider,
 } from '@/components/animate-ui/components/radix/sidebar'
+import { cn } from '@/lib/utils'
 
 interface AuthUser {
   id: string
@@ -31,11 +33,35 @@ interface DashboardShellProps {
   workspace: AuthWorkspace
 }
 
+interface DashboardAppearanceResponse {
+  user?: {
+    dashboardConfig?: {
+      backgroundImageUrl?: string | null
+    } | null
+  }
+}
+
+async function dashboardAppearanceFetcher(url: string): Promise<DashboardAppearanceResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error('Dashboard appearance not loaded')
+  }
+
+  return (await res.json()) as DashboardAppearanceResponse
+}
+
 export function DashboardShell({ children, user, workspace }: DashboardShellProps) {
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
   const currentPath = pathname ?? '/'
+  const { data: appearanceData, mutate: mutateAppearance } = useSWR<DashboardAppearanceResponse>(
+    '/api/me',
+    dashboardAppearanceFetcher,
+    { revalidateOnFocus: false }
+  )
+  const hasDashboardBackground =
+    Boolean(appearanceData?.user?.dashboardConfig?.backgroundImageUrl?.trim())
 
   useEffect(() => {
     setDisplayUser(user)
@@ -43,6 +69,8 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
 
   useEffect(() => {
     const onProfileUpdated = async () => {
+      void mutateAppearance(undefined, { revalidate: true })
+
       try {
         const res = await fetch('/api/me', { cache: 'no-store', credentials: 'include' })
         if (res.ok) {
@@ -55,7 +83,7 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
     }
     window.addEventListener('crm:profile-updated', onProfileUpdated)
     return () => window.removeEventListener('crm:profile-updated', onProfileUpdated)
-  }, [])
+  }, [mutateAppearance])
 
   const getCurrentView = (): View => {
     const routePrefixes: Array<{ prefix: string; view: View }> = [
@@ -140,7 +168,14 @@ return (
                 onNavigate={handleNavigate}
               />
 
-              <SidebarInset className="relative z-10 h-full min-w-0 bg-transparent">
+              <SidebarInset
+                className={cn(
+                  "relative z-10 h-full min-w-0",
+                  hasDashboardBackground
+                    ? "bg-transparent dark:bg-transparent"
+                    : "bg-neutral-50 dark:bg-neutral-950"
+                )}
+              >
               <Header 
                 title={getPageTitle(currentView)}
                 userName={displayUser.name || displayUser.email}

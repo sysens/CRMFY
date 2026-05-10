@@ -33,7 +33,9 @@ export function ProfileBackgroundSettings({
             <ImageIcon className="h-7 w-7" />
           </div>
         )}
-        <div className="absolute inset-0 bg-neutral-50 dark:bg-neutral-950/15" />
+        {backgroundImageUrl ? (
+          <div className="absolute inset-0 bg-neutral-50/10 dark:bg-neutral-950/15" />
+        ) : null}
       </div>
 
       <div className="min-w-0 space-y-2">

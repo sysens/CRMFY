@@ -6,6 +6,7 @@ import useSWR from 'swr'
 import ShapeGrid from '@/components/react-bits/ShapeGrid'
 import { api } from '@/lib/client/api'
 import { resolveCssUrl } from '@/lib/client/css-url'
+import { cn } from '@/lib/utils'
 
 interface MeBackgroundResponse {
   user?: {
@@ -34,7 +35,13 @@ export function AuthenticatedShapeGridBackground() {
   }, [mutate])
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-neutral-50 dark:bg-neutral-950">
+    <div
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none fixed inset-0 z-0 overflow-hidden",
+        backgroundImageUrl ? "bg-transparent" : "bg-neutral-50 dark:bg-neutral-950"
+      )}
+    >
       {backgroundImageUrl ? (
         <div
           className="absolute inset-0 bg-cover bg-center bg-no-repeat"

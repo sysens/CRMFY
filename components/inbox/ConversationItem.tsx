@@ -79,7 +79,12 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     >
       <div className="relative shrink-0">
         <Avatar className="h-12 w-12 border border-border shadow-sm">
-          <AvatarImage src={getConversationAvatarUrl(conversation)} />
+          <AvatarImage
+            src={getConversationAvatarUrl(conversation)}
+            alt={displayName}
+            className="object-cover"
+            referrerPolicy="no-referrer"
+          />
           <AvatarFallback className="bg-orange-500/5 text-orange-500 text-xs font-bold">
             {displayName.substring(0, 2).toUpperCase()}
           </AvatarFallback>

@@ -58,7 +58,12 @@ export function ChatDetailsPanel({
               <div className="flex flex-col items-center space-y-4 text-center">
                 <div className="relative">
                   <Avatar className="h-24 w-24 border border-border/60 ring-4 ring-background shadow-xl">
-                    <AvatarImage src={getConversationAvatarUrl(conversation)} className="rounded-full object-cover" />
+                    <AvatarImage
+                      src={getConversationAvatarUrl(conversation)}
+                      alt={displayName}
+                      className="rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
                     <AvatarFallback className="text-2xl font-semibold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
                   </Avatar>
                   <div className="absolute -bottom-1 -right-1 h-6 w-6 rounded-full border-4 border-background bg-emerald-500 shadow-sm" />

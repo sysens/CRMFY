@@ -254,7 +254,12 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
     <div className="relative z-20 flex h-14 items-center justify-between border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 px-4 backdrop-blur-xl">
       <div className="flex items-center gap-3">
         <Avatar className="h-8 w-8 border border-border shadow-sm">
-          <AvatarImage src={getConversationAvatarUrl(conversation)} />
+          <AvatarImage
+            src={getConversationAvatarUrl(conversation)}
+            alt={displayName}
+            className="object-cover"
+            referrerPolicy="no-referrer"
+          />
           <AvatarFallback className="font-bold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
         <div className="flex flex-col">
