@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useSyncExternalStore } from 'react';
+import React, { useCallback, useSyncExternalStore } from 'react';
 import {
   Phone,
   Video,
@@ -86,16 +86,11 @@ export function ConversationListHeader({
 }: ConversationHeaderProps) {
   const muted = useSyncExternalStore(subscribeToGlobalMute, isGloballyMuted, () => false);
   const [searchExpanded, setSearchExpanded] = React.useState(false);
+  const isSearchExpanded = searchExpanded || searchValue.trim().length > 0;
 
   const handleToggleMute = useCallback(() => {
     toggleGlobalMute();
   }, []);
-
-  useEffect(() => {
-    if (searchValue.trim().length > 0) {
-      setSearchExpanded(true);
-    }
-  }, [searchValue]);
 
   return (
     <div className="flex h-14 items-center justify-between border-b border-border/70 px-4">
@@ -106,7 +101,7 @@ export function ConversationListHeader({
         <div
           className={cn(
             "overflow-hidden transition-all duration-300 ease-out",
-            searchExpanded ? "mr-1 max-w-[15rem] opacity-100" : "mr-0 max-w-0 opacity-0"
+            isSearchExpanded ? "mr-1 max-w-[15rem] opacity-100" : "mr-0 max-w-0 opacity-0"
           )}
         >
           <div className="relative w-60">
@@ -129,7 +124,7 @@ export function ConversationListHeader({
         <Button
           variant="ghost"
           size="icon"
-          className={cn("h-8 w-8 rounded-md transition-colors", searchExpanded && "bg-orange-500/10 text-orange-500")}
+          className={cn("h-8 w-8 rounded-md transition-colors", isSearchExpanded && "bg-orange-500/10 text-orange-500")}
           onClick={() => setSearchExpanded((prev) => !prev)}
         >
           <Search size={16} />
@@ -137,7 +132,7 @@ export function ConversationListHeader({
         <div
           className={cn(
             "flex items-center gap-1 overflow-hidden transition-all duration-300 ease-out",
-            searchExpanded ? "pointer-events-none max-w-0 translate-x-2 opacity-0" : "max-w-[16rem] translate-x-0 opacity-100"
+            isSearchExpanded ? "pointer-events-none max-w-0 translate-x-2 opacity-0" : "max-w-[16rem] translate-x-0 opacity-100"
           )}
         >
         <Tooltip>
