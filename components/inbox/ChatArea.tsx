@@ -76,6 +76,13 @@ export function ChatArea({
     conversation?.id && typeof window !== 'undefined'
       ? window.localStorage.getItem(`inbox-wallpaper:${conversation.id}`)
       : null
+  const provider = conversation?.channel?.provider?.toLowerCase()
+  const providerWallpaper =
+    provider === 'telegram'
+      ? '/chat-background.png'
+      : provider === 'whatsapp'
+        ? '/ws-bg.jpg'
+        : null
 
   const handleWallpaperChange = (files: FileList | null) => {
     const file = files?.[0]
@@ -116,7 +123,7 @@ export function ChatArea({
         <div
           className={cn(
             "relative flex min-h-0 min-w-0 flex-1 flex-col",
-            wallpaper ? "bg-transparent" : "bg-neutral-50/72 dark:bg-neutral-950/72"
+            wallpaper || providerWallpaper ? "bg-transparent" : "bg-neutral-50/72 dark:bg-neutral-950/72"
           )}
           style={
             wallpaper
@@ -125,6 +132,12 @@ export function ChatArea({
                   backgroundPosition: 'center',
                   backgroundSize: 'cover',
                 }
+              : providerWallpaper
+                ? {
+                    backgroundImage: `linear-gradient(color-mix(in oklab, var(--background) 18%, transparent), color-mix(in oklab, var(--background) 18%, transparent)), url("${providerWallpaper}")`,
+                    backgroundPosition: 'center',
+                    backgroundSize: 'cover',
+                  }
               : undefined
           }
         >

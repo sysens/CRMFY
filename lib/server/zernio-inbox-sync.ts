@@ -28,7 +28,7 @@ export interface ZernioInboxSyncResult {
   messages: number
   errors: string[]
 }
-
+console.log("Zernio inbox sync module loaded")
 const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
 
 const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
@@ -94,7 +94,7 @@ function logZernioInboxConversationsSnapshot(params: {
 }): void {
   if (!ZERNIO_DEBUG_INBOX) return
   if (params.provider !== Provider.instagram && params.provider !== Provider.facebook) return
-
+  console.log('kirdi')
   const data = params.conversations.slice(0, params.limit).map((item) => ({
     id: item.id,
     platform: item.platform,
@@ -112,7 +112,16 @@ function logZernioInboxConversationsSnapshot(params: {
     instagramProfile: item.instagramProfile ?? undefined,
     facebookProfile: (item as unknown as { facebookProfile?: unknown }).facebookProfile ?? undefined,
   }))
-
+  console.log(
+    {workspaceId: params.workspaceId,
+      channelAccountId: params.channelAccountId,
+      provider: params.provider,
+      platform: params.platform,
+      inboxSocialAccountId: params.inboxSocialAccountId,
+      total: params.conversations.length,
+      snapshot: {
+        data,
+      }})
   logger.info(
     {
       workspaceId: params.workspaceId,

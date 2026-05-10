@@ -72,8 +72,8 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
       className={cn(
         "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-1.5 py-1.5 text-left shadow-sm backdrop-blur transition-all ",
         isActive
-          ? "border-orange-500/30 bg-[rgb(118, 106, 200, 1)] shadow-primary/10"
-          : "border-border/0 hover:bg-neutral-50 dark:bg-transparent",
+          ? "bg-[rgb(118,106,200,1)] shadow-primary/10"
+          : "border-border/0 hover:bg-neutral-50 dark:bg-transparent dark:hover:bg-[rgb(118,106,200,1)]/90]",
         conversation.archivedAt && "opacity-75 dark:bg-transparent"
       )}
     >
@@ -85,7 +85,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
             className="object-cover"
             referrerPolicy="no-referrer"
           />
-          <AvatarFallback className="bg-orange-500/5 text-orange-500 text-xs font-bold">
+          <AvatarFallback className={`bg-white ${isActive && 'dark:bg-neutral-900'} text-orange-500 text-xs font-bold`}>
             {displayName.substring(0, 2).toUpperCase()}
           </AvatarFallback>
         </Avatar>
@@ -107,7 +107,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           <span className="font-bold truncate text-neutral-950 dark:text-neutral-50 text-[15px] leading-tight">
             {displayName}
           </span>
-          <span className={cn("text-[11px] shrink-0", isActive ? "text-neutral-950 dark:text-neutral-50/70" : "text-neutral-500 dark:text-neutral-400")}>
+          <span className={cn("text-[11px] shrink-0", isActive ? "text-neutral-950 dark:text-white" : "text-neutral-500 dark:text-white")}>
             {lastMsgTime}
           </span>
         </div>
@@ -123,7 +123,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
           </div>
         )}
         <div className="flex items-center gap-2">
-          <div className="text-[13px] text-neutral-500 dark:text-neutral-400 truncate line-clamp-1 flex-1">
+          <div className="text-[13px] text-neutral-500 dark:text-white truncate line-clamp-1 flex-1">
             {conversation.lastMessage ? (
               <>
                 {conversation.lastMessage.direction === 'out' && <Check size={14} className="inline mr-1 text-orange-500" />}

@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { Loader2, MessageCircle } from 'lucide-react'
-import { ConversationItem, ConversationListHeader, ConversationSearchBar, ConversationFilterTabs } from '@/components/inbox'
+import { ConversationItem, ConversationListHeader, ConversationFilterTabs } from '@/components/inbox'
 import type { Conversation } from '@/lib/types/inbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -68,17 +68,18 @@ export function ConversationsSidebar({
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
-    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border/70 bg-neutral-50 dark:bg-neutral-900/62 backdrop-blur-2xl xl:w-[19rem] xl:max-w-[19rem]">
-      <div className="shrink-0 border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 backdrop-blur-2xl">
+    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border/70 bg-neutral-50 dark:bg-transparent backdrop-blur-2xl xl:w-76 xl:max-w-76">
+      <div className="shrink-0 border-b border-border/70 bg-neutral-50/58 dark:bg-transparent backdrop-blur-2xl">
         <ConversationListHeader
           onRefresh={onRefresh}
           loading={loading}
           showArchived={showArchived}
           onShowArchived={onShowArchived}
+          searchValue={searchQuery}
+          onSearchChange={onSearchChange}
           onOpenSms={onOpenSms}
           showSms={showSms}
         />
-        <ConversationSearchBar value={searchQuery} onChange={onSearchChange} />
         <div className="border-b border-border/70">
           <ConversationFilterTabs
             unreadOnly={unreadOnly}

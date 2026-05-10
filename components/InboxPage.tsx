@@ -756,7 +756,7 @@ export function InboxPage() {
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_34%),radial-gradient(circle_at_bottom_right,color-mix(in_oklab,var(--foreground)_8%,transparent),transparent_32%)]" />
       <TooltipProvider delayDuration={0}>
         <div className="relative flex h-full w-full">
-          <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/62 shadow-lg backdrop-blur-2xl">
+          <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-backdrop-filter:bg-neutral-50 dark:bg-neutral-900/55">
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}

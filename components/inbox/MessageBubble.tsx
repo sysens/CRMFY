@@ -68,7 +68,7 @@ function CallMessageBubble({
   return (
     <div
       className={cn(
-        'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[200px] max-w-[280px] shadow-sm',
+        'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-50 max-w-70 shadow-sm',
         isOutgoing
           ? 'border border-orange-500/25 bg-orange-500 text-white'
           : 'border border-border/70 bg-neutral-50/82 dark:bg-neutral-900/65 text-neutral-950 dark:text-neutral-50 backdrop-blur-xl'
@@ -163,7 +163,7 @@ function ImageWithExpiredFallbackBody({
       onClick={onClick}
       className={cn(
         "relative block overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40 text-left outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2",
-        buttonClassName ? "mb-0.5 h-full w-full min-h-[140px]" : "mb-0.5 w-[240px] max-w-full min-h-[180px] aspect-[4/5]",
+        buttonClassName ? "mb-0.5 h-full w-full" : "mb-0.5 w-60 max-w-full",
         buttonClassName
       )}
     >
@@ -210,7 +210,7 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-[220px] max-w-[300px] shadow-sm bg-neutral-200/70 dark:bg-neutral-800/70 mb-1 border border-border/40",
+          "flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-55 max-w-75 shadow-sm bg-neutral-200/70 dark:bg-neutral-800/70 mb-1 border border-border/40",
           className
         )}
       >
@@ -229,7 +229,7 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-[200px] border border-border/40",
+          "flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-50 border border-border/40",
           className
         )}
       >
@@ -248,12 +248,12 @@ function PendingMediaPlaceholder({
     return (
       <div
         className={cn(
-          "relative mb-1 w-[320px] max-w-full min-h-[200px] overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
+          "relative mb-1 w-[320px] max-w-full min-h-50 overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
           className
         )}
       >
         <div className="aspect-video w-full" />
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
+        <div className="absolute inset-0 bg-linear-to-br from-primary/15 via-muted/35 to-background/40" />
         <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
           <Skeleton className="h-10 w-10 rounded-full bg-neutral-50/10" />
           <Skeleton className="h-3 w-1/2 bg-neutral-50/10" />
@@ -266,12 +266,12 @@ function PendingMediaPlaceholder({
   return (
     <div
       className={cn(
-        "relative mb-1 w-[240px] max-w-full min-h-[180px] overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
+        "relative mb-1 w-60 max-w-full min-h-45 overflow-hidden rounded-2xl border border-border/40 bg-neutral-200/40 dark:bg-neutral-800/40",
         className
       )}
     >
-      <div className="aspect-[4/5] w-full" />
-      <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
+      <div className="aspect-4/5 w-full" />
+      <div className="absolute inset-0 bg-lienar-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
       <div className="absolute inset-0 bg-neutral-50/5" />
       <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
         <Skeleton className="h-[55%] w-full rounded-xl bg-neutral-50/10" />
@@ -381,7 +381,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
   const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
   return (
-    <div className="min-w-[220px] max-w-[320px] rounded-2xl bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:bg-transparent">
+    <div className="min-w-55 max-w-[320px] rounded-2xl bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:bg-transparent">
       <TranscribeVoiceMessage audioSrc={src} duration={0} transcription="" showTranscriptionToggle={false} className="p-2" />
     </div>
   );
@@ -591,8 +591,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         );
       }
       return (
-        <div key={msg.id} className="flex flex-col gap-1 min-w-[240px] max-w-full mb-1 rounded-2xl overflow-hidden bg-neutral-950/5 shadow-md border border-border/50">
-          <div className="relative w-full aspect-video max-h-80 min-h-[200px] [&_video]:rounded-2xl">
+        <div key={msg.id} className="flex flex-col gap-1 min-w-60 max-w-full mb-1 rounded-2xl overflow-hidden bg-neutral-950/5 shadow-md border border-border/50">
+          <div className="relative w-full aspect-video max-h-80 min-h-50 [&_video]:rounded-2xl">
             <div className="absolute inset-0">
               <ReactPlayer
                 src={videoSrc}
@@ -610,7 +610,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     if (isAudio && resolvedMediaUrl) {
       return (
-        <div key={msg.id} className="mb-1">
+        <div key={msg.id}>
           <AudioMessagePlayer msg={{ ...msg, mediaUrl: resolvedMediaUrl }} isOutgoing={isOutgoing} />
         </div>
       );
@@ -618,7 +618,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     if (isFile && resolvedMediaUrl) {
       return (
-        <div key={msg.id} className="flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-[200px]">
+        <div key={msg.id} className="flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-50">
           <div className="p-2 bg-orange-500/20 rounded-lg">
             <FileText size={24} className="text-orange-500" />
           </div>
@@ -650,18 +650,19 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const hasMedia = hasItems || Boolean(message.mediaUrl);
 
   return (
-    <div className={cn("flex flex-col gap-2 p-4", isOutgoing ? "items-end" : "items-start")}>
+    <div className={cn("flex flex-col px-4 py-2", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
-        "flex flex-col max-w-[75%] gap-0.5 rounded-2xl text-[14px] shadow-sm overflow-hidden",
-        hasMedia ? "px-0.5 py-0.5" : "px-3 py-2",
-        isVideo && "rounded-full shadow-none bg-transparent! px-0 py-0",
+        "flex flex-col max-w-116 text-[14px] shadow-sm overflow-hidden",
+        hasMedia ? "px-0.5 pb-2" : "px-3 py-2",
+        isVideo && "rounded-full shadow-none bg-[rgb(118,106,200,1)] px-0 py-0",
         isCallMessage
           ? "bg-transparent shadow-none p-0"
           : isSticker && !groupText
             ? "bg-transparent shadow-none px-0 py-0"
             : isOutgoing
-              ? "border border-orange-500/25 bg-orange-500 text-white rounded-br-none"
-              : "border border-border/70 bg-transparent dark:bg-transparent text-neutral-950 dark:text-neutral-50 backdrop-blur-xl rounded-bl-none"
+              ? "bg-[rgb(118,106,200,1)] rounded-full text-white rounded-br-none flex-row"
+              : "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50 rounded-full rounded-bl-none",isVideo && "dark:bg-transparent",
+              hasMedia && "flex-col rounded"
       )}>
         {locationAddress ? (
           <ViewOnMap address={locationAddress} className="my-1" />
@@ -722,7 +723,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         )}
 
         {!isCallMessage && visibleText && (
-          <p className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+          <p className="min-w-0 max-w-full whitespace-pre-wrap wrap-break-words wrap-anywhere">
             <FormattedMessageText
               text={visibleText}
               linkClassName={isOutgoing ? 'text-white underline' : 'text-neutral-950 dark:text-neutral-50 underline'}
@@ -734,7 +735,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           <p className="italic text-xs opacity-50">Media xabar keldi</p>
         )}
         {!isCallMessage && (
-          <div className={cn(
+          <sub className={cn(
             "text-[10px] ml-2 flex items-center gap-1.5",
             isOutgoing ? "text-white/70" : "text-neutral-500 dark:text-neutral-400",
             isSticker && !groupText && "bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
@@ -746,7 +747,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               <span title="O'qildi"><CheckCheck size={14} /></span>
             )}
             {isOutgoing && message.status === 'failed' && <X size={12} className="text-red-300" />}
-          </div>
+          </sub>
         )}
       </div>
       {imageSlides.length > 0 && (

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   Phone,
   Video,
@@ -68,6 +68,8 @@ interface ConversationHeaderProps {
   loading: boolean;
   showArchived: boolean;
   onShowArchived: () => void;
+  searchValue: string;
+  onSearchChange: (value: string) => void;
   onOpenSms?: () => void;
   showSms?: boolean;
 }
@@ -77,14 +79,23 @@ export function ConversationListHeader({
   loading,
   showArchived,
   onShowArchived,
+  searchValue,
+  onSearchChange,
   onOpenSms,
   showSms,
 }: ConversationHeaderProps) {
   const muted = useSyncExternalStore(subscribeToGlobalMute, isGloballyMuted, () => false);
+  const [searchExpanded, setSearchExpanded] = React.useState(false);
 
   const handleToggleMute = useCallback(() => {
     toggleGlobalMute();
   }, []);
+
+  useEffect(() => {
+    if (searchValue.trim().length > 0) {
+      setSearchExpanded(true);
+    }
+  }, [searchValue]);
 
   return (
     <div className="flex h-14 items-center justify-between border-b border-border/70 px-4">
@@ -92,6 +103,43 @@ export function ConversationListHeader({
         <h1 className="text-sm font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">Inbox</h1>
       </div>
       <div className="flex items-center gap-1">
+        <div
+          className={cn(
+            "overflow-hidden transition-all duration-300 ease-out",
+            searchExpanded ? "mr-1 max-w-[15rem] opacity-100" : "mr-0 max-w-0 opacity-0"
+          )}
+        >
+          <div className="relative w-60">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
+            <Input
+              type="search"
+              autoFocus={searchExpanded}
+              placeholder="Chatlarni qidirish..."
+              className="h-8 rounded-md border-border/70 bg-neutral-50 dark:bg-neutral-950/55 pl-9 shadow-none"
+              value={searchValue}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onBlur={() => {
+                if (searchValue.trim().length === 0) {
+                  setSearchExpanded(false);
+                }
+              }}
+            />
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("h-8 w-8 rounded-md transition-colors", searchExpanded && "bg-orange-500/10 text-orange-500")}
+          onClick={() => setSearchExpanded((prev) => !prev)}
+        >
+          <Search size={16} />
+        </Button>
+        <div
+          className={cn(
+            "flex items-center gap-1 overflow-hidden transition-all duration-300 ease-out",
+            searchExpanded ? "pointer-events-none max-w-0 translate-x-2 opacity-0" : "max-w-[16rem] translate-x-0 opacity-100"
+          )}
+        >
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -126,6 +174,7 @@ export function ConversationListHeader({
         >
           <Archive size={16} />
         </Button>
+        </div>
       </div>
     </div>
   );
