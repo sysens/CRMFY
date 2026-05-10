@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Send,
   Zap,
@@ -14,7 +14,10 @@ import {
   Music4,
   MapPin,
   Mic,
-  Plus,
+  Smile,
+  ArrowDown,
+  Trash2,
+  Timer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -36,7 +39,6 @@ import type { Conversation, Template } from '@/lib/types/inbox';
 import { PlatformIcon } from './shared';
 import { cn } from '@/lib/utils';
 import type { MessageAttachmentDraft } from './ChatArea';
-import { VoiceNote } from '@/components/ui/voice-note';
 
 interface MessageInputProps {
   conversation: Conversation;
@@ -68,7 +70,8 @@ export function MessageInput({
 }: MessageInputProps) {
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAttachActions, setShowAttachActions] = useState(false);
-  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingMs, setRecordingMs] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -84,6 +87,14 @@ export function MessageInput({
   };
 
   const hasComposerContent = replyText.trim().length > 0 || attachments.length > 0;
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const intervalId: ReturnType<typeof setInterval> = setInterval(() => {
+      setRecordingMs((prev) => prev + 10);
+    }, 10);
+    return () => clearInterval(intervalId);
+  }, [isRecording]);
 
   const handleOpenFilePicker = () => {
     setShowAttachActions(false);
@@ -123,14 +134,36 @@ export function MessageInput({
     return <FileText size={14} />;
   };
 
+  const formatRecordingTime = (ms: number): string => {
+    const seconds = Math.floor((ms / 1000) % 60);
+    const centiseconds = Math.floor((ms % 1000) / 10);
+    return `0:${seconds < 10 ? '0' : ''}${seconds},${centiseconds < 10 ? '0' : ''}${centiseconds}`;
+  };
+
+  const startRecording = () => {
+    setShowAttachActions(false);
+    setShowTemplates(false);
+    setRecordingMs(0);
+    setIsRecording(true);
+  };
+
+  const cancelRecording = () => {
+    setIsRecording(false);
+    setRecordingMs(0);
+  };
+
+  const sendRecordingPlaceholder = () => {
+    const seconds = Math.max(1, Math.floor(recordingMs / 1000));
+    const text = `[Ovozli xabar: ${seconds}s]`;
+    onReplyChange(replyText ? `${replyText}\n${text}` : text);
+    setIsRecording(false);
+    setRecordingMs(0);
+  };
+
   return (
-    <div className="relative shrink-0 border-t border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 p-4 px-6 backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-3 mb-3 text-[10px] px-1">
+    <div className="mb-3 px-1 text-[10px]">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-orange-500/5 text-orange-500 px-3 py-1 rounded-full font-bold uppercase tracking-widest border border-orange-500/10">
-            <PlatformIcon provider={conversation.channel?.provider || 'default'} className="w-3.5 h-3.5" />
-            <span>{conversation.channel?.provider || 'Xabar'}</span>
-          </div>
           {conversation.deal && (
             <div className="flex items-center gap-1.5 rounded-full border border-orange-500/20 bg-orange-500/10 px-3 py-1 font-bold uppercase tracking-widest text-orange-500">
               <Hash size={12} />
@@ -196,7 +229,172 @@ export function MessageInput({
         </div>
       )}
 
-      <div className="relative flex items-end gap-3 rounded-2xl border border-border/70 bg-neutral-50/48 dark:bg-neutral-950/48 shadow-sm backdrop-blur transition-all focus-within:border-orange-500/25 focus-within:bg-neutral-50/72 dark:bg-neutral-950/72 focus-within:ring-4 focus-within:ring-primary/8">
+      <div className="relative">
+        {showAttachActions && !isRecording ? (
+          <div className="absolute bottom-[calc(100%+12px)] right-12 z-40 w-64 rounded-2xl border border-white/10 bg-neutral-900/95 p-1 shadow-2xl backdrop-blur-xl">
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-neutral-100 transition-colors hover:bg-white/10"
+              onClick={handleOpenFilePicker}
+            >
+              <ImageIcon size={17} /> Photo or Video
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-neutral-100 transition-colors hover:bg-white/10"
+              onClick={handleOpenFilePicker}
+            >
+              <FileText size={17} /> File
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-neutral-100 transition-colors hover:bg-white/10"
+              onClick={() => {
+                setShowAttachActions(false);
+                onReplyChange(replyText ? `${replyText}\nChecklist` : "Checklist");
+              }}
+            >
+              <FileText size={17} /> Checklist
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-neutral-100 transition-colors hover:bg-white/10"
+              onClick={() => {
+                setShowAttachActions(false);
+                onReplyChange(replyText ? `${replyText}\nSana: ` : "Sana: ");
+              }}
+            >
+              <MapPin size={17} /> Date
+            </button>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-neutral-100 transition-colors hover:bg-white/10"
+              onClick={handleAttachLocation}
+            >
+              <MapPin size={17} /> Wallet
+            </button>
+          </div>
+        ) : null}
+
+      {!isRecording ? (
+      <div className="relative flex items-end gap-2">
+        <div className="relative flex flex-1 items-center rounded-[24px] border border-border/70 bg-neutral-50/48 px-2 py-1.5 shadow-sm backdrop-blur transition-all focus-within:border-orange-500/25 focus-within:bg-neutral-50/72 dark:bg-neutral-950/72 focus-within:ring-4 focus-within:ring-primary/8">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 rounded-full text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/70 dark:hover:bg-neutral-800/80"
+          >
+            <Smile size={18} />
+          </Button>
+
+          <Textarea
+            value={replyText}
+            onChange={(e) => onReplyChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Message"
+            className="min-h-0 flex-1 resize-none border-0 bg-transparent p-2 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
+            rows={1}
+            style={{ height: 'auto' }}
+          />
+
+          {filteredTemplates.length > 0 && (
+            <Card className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border-border/70 bg-popover shadow-lg animate-in fade-in slide-in-from-bottom-2">
+              <div className="flex items-center justify-between border-b border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Shablonlar</span>
+              </div>
+              <Command className="bg-transparent">
+                <CommandList className="max-h-[250px] p-1">
+                  <CommandEmpty>Shablon topilmadi</CommandEmpty>
+                  <CommandGroup>
+                    {filteredTemplates.map((t) => (
+                      <CommandItem
+                        key={`shortcut-${t.id}`}
+                        value={`${t.name} ${t.body}`}
+                        className="group rounded-xl px-4 py-3"
+                        onSelect={() => {
+                          onReplyChange(t.body);
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="mb-0.5 text-xs font-bold transition-colors group-hover:text-orange-500">{t.name}</div>
+                          <div className="line-clamp-1 text-[10px] text-neutral-500 dark:text-neutral-400">{t.body}</div>
+                        </div>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </Card>
+          )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "h-9 w-9 rounded-full text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80",
+              showAttachActions && "text-violet-400"
+            )}
+            onClick={() => setShowAttachActions((prev) => !prev)}
+          >
+            <Paperclip size={18} />
+          </Button>
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 rounded-full border border-border/70 bg-neutral-50/48 text-neutral-500 dark:bg-neutral-950/48 dark:text-neutral-400"
+        >
+          <ArrowDown size={18} />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 rounded-full border border-border/70 bg-neutral-50/48 text-neutral-500 dark:bg-neutral-950/48 dark:text-neutral-300"
+          onClick={startRecording}
+        >
+          <Mic size={18} />
+        </Button>
+        <Button
+          onClick={onSend}
+          disabled={!hasComposerContent || sending}
+          className="h-11 w-11 rounded-full p-0 shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
+        >
+          {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
+        </Button>
+      </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <div className="flex h-[50px] flex-1 items-center justify-between rounded-[24px] border border-border/70 bg-neutral-50/48 px-4 dark:bg-neutral-950/48">
+            <div className="flex items-center gap-3">
+              <Smile size={18} className="text-neutral-500" />
+              <span className="text-[15px] text-neutral-400">Message</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-[15px] font-medium tabular-nums text-neutral-100">
+                {formatRecordingTime(recordingMs)}
+              </span>
+              <span className="h-2.5 w-2.5 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)] animate-pulse" />
+            </div>
+          </div>
+          <Button type="button" variant="ghost" size="icon" className="h-11 w-11 rounded-full border border-border/70 bg-neutral-50/48 text-violet-400 dark:bg-neutral-950/48">
+            <Timer size={18} />
+          </Button>
+          <Button type="button" variant="ghost" size="icon" className="h-11 w-11 rounded-full border border-border/70 bg-neutral-50/48 text-red-500 dark:bg-neutral-950/48" onClick={cancelRecording}>
+            <Trash2 size={18} />
+          </Button>
+          <Button type="button" size="icon" className="h-11 w-11 rounded-full" onClick={sendRecordingPlaceholder}>
+            <Send size={18} />
+          </Button>
+        </div>
+      )}
+      </div>
+
+      <div className="mt-2 flex items-center gap-1.5">
         <div className="flex flex-col">
           <Popover open={showTemplates} onOpenChange={setShowTemplates}>
             <PopoverTrigger asChild>
@@ -237,109 +435,7 @@ export function MessageInput({
             </PopoverContent>
           </Popover>
         </div>
-
-        <Textarea
-          value={replyText}
-          onChange={(e) => onReplyChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Xabar yozish..."
-          className="min-h-0 flex-1 resize-none border-0 bg-transparent p-2 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
-          rows={1}
-          style={{ height: 'auto' }}
-        />
-
-        {filteredTemplates.length > 0 && (
-          <Card className="absolute bottom-full left-0 z-50 mb-2 w-80 overflow-hidden rounded-2xl border-border/70 bg-popover shadow-lg animate-in fade-in slide-in-from-bottom-2">
-            <div className="flex items-center justify-between border-b border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Shablonlar</span>
-            </div>
-            <Command className="bg-transparent">
-              <CommandList className="max-h-[250px] p-1">
-                <CommandEmpty>Shablon topilmadi</CommandEmpty>
-                <CommandGroup>
-                  {filteredTemplates.map((t) => (
-                    <CommandItem
-                      key={`shortcut-${t.id}`}
-                      value={`${t.name} ${t.body}`}
-                      className="group rounded-xl px-4 py-3"
-                      onSelect={() => {
-                        onReplyChange(t.body);
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <div className="mb-0.5 text-xs font-bold transition-colors group-hover:text-orange-500">{t.name}</div>
-                        <div className="line-clamp-1 text-[10px] text-neutral-500 dark:text-neutral-400">{t.body}</div>
-                      </div>
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </CommandList>
-            </Command>
-          </Card>
-        )}
-
-        <div className="flex items-center gap-1.5 pr-1">
-          <Popover open={showAttachActions} onOpenChange={setShowAttachActions}>
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-10 w-10 rounded-xl text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80"
-              >
-                <Plus size={20} />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" side="top" className="w-56 rounded-2xl border-neutral-200/70 bg-neutral-50/95 p-1 shadow-xl backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                onClick={handleOpenFilePicker}
-              >
-                <Paperclip size={16} /> Media yoki fayl
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                onClick={handleAttachLocation}
-              >
-                <MapPin size={16} /> Joylashuv
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900"
-                onClick={() => {
-                  setShowAttachActions(false);
-                  setShowVoiceRecorder(true);
-                }}
-              >
-                <Mic size={16} /> Ovozli xabar
-              </button>
-            </PopoverContent>
-          </Popover>
-          <Button 
-            onClick={onSend} 
-            disabled={!hasComposerContent || sending}
-            className="h-10 w-10 rounded-xl p-0 shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
-          >
-            {sending ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
-          </Button>
-        </div>
       </div>
-
-      {showVoiceRecorder && (
-        <div className="absolute bottom-full right-6 z-50 mb-3 rounded-3xl border border-neutral-200/70 bg-neutral-50/95 shadow-2xl backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
-          <VoiceNote
-            maxDuration={30}
-            onCancel={() => setShowVoiceRecorder(false)}
-            onSend={({ duration }) => {
-              setShowVoiceRecorder(false);
-              const text = `[Ovozli xabar: ${duration}s]`;
-              onReplyChange(replyText ? `${replyText}\n${text}` : text);
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }

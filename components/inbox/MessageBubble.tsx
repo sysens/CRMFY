@@ -381,7 +381,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
   const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
   return (
-    <div className="min-w-[220px] max-w-[320px] rounded-2xl border border-neutral-200/70 bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-900/80">
+    <div className="min-w-[220px] max-w-[320px] rounded-2xl bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:bg-transparent">
       <TranscribeVoiceMessage audioSrc={src} duration={0} transcription="" showTranscriptionToggle={false} className="p-2" />
     </div>
   );
@@ -661,7 +661,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             ? "bg-transparent shadow-none px-0 py-0"
             : isOutgoing
               ? "border border-orange-500/25 bg-orange-500 text-white rounded-br-none"
-              : "border border-border/70 bg-neutral-50/82 dark:bg-neutral-900/65 text-neutral-950 dark:text-neutral-50 backdrop-blur-xl rounded-bl-none"
+              : "border border-border/70 bg-transparent dark:bg-transparent text-neutral-950 dark:text-neutral-50 backdrop-blur-xl rounded-bl-none"
       )}>
         {locationAddress ? (
           <ViewOnMap address={locationAddress} className="my-1" />

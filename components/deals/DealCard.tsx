@@ -74,6 +74,8 @@ export const DealCard = ({
   const owner = toWorkflowPerson(deal.owner ?? {}, "Mas'ul belgilanmagan", "Xodim")
   const customer = toWorkflowCustomer(deal.contact, "Mijoz biriktirilmagan")
 
+  const cornerBadges = badges.slice(0, 2)
+
   return (
     <div
       onMouseEnter={handleMouseEnter}
@@ -83,31 +85,55 @@ export const DealCard = ({
         isSelected && 'ring-2 ring-primary border-orange-500'
       )}
     >
-      {onSelect ? (
-        <Checkbox
-          data-deal-select="true"
-          checked={isSelected}
-          onClick={(e) => {
-            e.stopPropagation()
-          }}
-          onPointerDown={(e) => {
-            e.stopPropagation()
-          }}
-          onCheckedChange={(checked) => {
-            onSelect(deal.id, checked === true)
-          }}
-          className="absolute right-3 top-3 z-10 h-4 w-4 shrink-0 rounded border-input bg-neutral-50 dark:bg-neutral-950 text-orange-500 focus:ring-orange-500"
-          aria-label={`${deal.title} ${ARIA_SELECT_DEAL}`}
-        />
-      ) : null}
       {(deal.overdueTaskCount || 0) > 0 ? (
         <Badge variant="destructive" className="absolute left-3 top-3 z-10 h-5 px-1.5 text-[9px] shadow-sm">
           {LABEL_OVERDUE_BADGE}
         </Badge>
       ) : null}
       <WorkflowKanbanCard
-        badges={badges}
+        badges={[]}
+        showFallbackBadge={false}
         className={cn((deal.overdueTaskCount || 0) > 0 && "pt-8")}
+        corner={
+          <div className="flex items-center gap-2">
+            {cornerBadges.length > 0 ? (
+              <div className="hidden items-center gap-1.5 sm:flex">
+                {cornerBadges.map((badge) => (
+                  <span
+                    key={badge.label}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[10px] font-semibold leading-none shadow-sm backdrop-blur-md",
+                      badge.toneClassName
+                        ? "border-transparent text-white"
+                        : "border-neutral-200/65 bg-neutral-100/62 text-neutral-600 dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-300",
+                      badge.toneClassName
+                    )}
+                  >
+                    <span className={cn("h-1.5 w-1.5 rounded-full", badge.toneClassName ? "bg-white/85" : "bg-neutral-500")} />
+                    <span className="max-w-32 truncate">{badge.label}</span>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {onSelect ? (
+              <Checkbox
+                data-deal-select="true"
+                checked={isSelected}
+                onClick={(e) => {
+                  e.stopPropagation()
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                }}
+                onCheckedChange={(checked) => {
+                  onSelect(deal.id, checked === true)
+                }}
+                className="h-4 w-4 shrink-0 rounded border-input bg-neutral-50 dark:bg-neutral-950 text-orange-500 focus:ring-orange-500"
+                aria-label={`${deal.title} ${ARIA_SELECT_DEAL}`}
+              />
+            ) : null}
+          </div>
+        }
         customer={customer}
         metrics={{
           documents: deal.crmDocumentsCount ?? 0,

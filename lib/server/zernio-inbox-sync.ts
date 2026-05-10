@@ -29,6 +29,8 @@ export interface ZernioInboxSyncResult {
   errors: string[]
 }
 
+const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
+
 const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
   maxWait: 10_000,
   timeout: 20_000,
@@ -81,6 +83,52 @@ async function listInboxConversationsWithAccountFallback(params: {
   return { data: conversations.data, inboxSocialAccountId }
 }
 
+function logZernioInboxConversationsSnapshot(params: {
+  workspaceId: string
+  channelAccountId: string
+  provider: Provider
+  platform: ZernioInboxPlatform
+  inboxSocialAccountId: string
+  conversations: ZernioInboxConversation[]
+  limit: number
+}): void {
+  if (!ZERNIO_DEBUG_INBOX) return
+  if (params.provider !== Provider.instagram && params.provider !== Provider.facebook) return
+
+  const data = params.conversations.slice(0, params.limit).map((item) => ({
+    id: item.id,
+    platform: item.platform,
+    accountId: item.accountId,
+    accountUsername: item.accountUsername,
+    participantId: item.participantId,
+    participantName: item.participantName,
+    participantPicture: item.participantPicture,
+    participantVerifiedType: item.participantVerifiedType,
+    lastMessage: item.lastMessage,
+    updatedTime: item.updatedTime,
+    status: item.status,
+    unreadCount: item.unreadCount,
+    url: item.url,
+    instagramProfile: item.instagramProfile ?? undefined,
+    facebookProfile: (item as unknown as { facebookProfile?: unknown }).facebookProfile ?? undefined,
+  }))
+
+  logger.info(
+    {
+      workspaceId: params.workspaceId,
+      channelAccountId: params.channelAccountId,
+      provider: params.provider,
+      platform: params.platform,
+      inboxSocialAccountId: params.inboxSocialAccountId,
+      total: params.conversations.length,
+      snapshot: {
+        data,
+      },
+    },
+    "[zernio][debug] list-inbox-conversations snapshot"
+  )
+}
+
 function emitMessageReceivedRealtime(workspaceId: string, conversationId: string, outcome: SyncZernioMessageOutcome) {
   const row = outcome.newRealtimeMessage
   if (!row) return
@@ -129,6 +177,16 @@ async function syncAccountConversations(
       attempts,
       profileId: config.profileId ?? undefined,
     })
+
+  logZernioInboxConversationsSnapshot({
+    workspaceId: account.workspaceId,
+    channelAccountId: account.id,
+    provider: account.provider,
+    platform: config.platform,
+    inboxSocialAccountId,
+    conversations: conversationRows,
+    limit: 20,
+  })
 
   for (const zernioConversation of conversationRows) {
     const providerName =

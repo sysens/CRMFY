@@ -752,10 +752,10 @@ export function InboxPage() {
   }, [])
 
   return (
-    <div className="relative flex h-[calc(100dvh-5.5rem)] lg:h-[calc(100dvh-6.5rem)] w-full flex-col overflow-hidden">
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_34%),radial-gradient(circle_at_bottom_right,color-mix(in_oklab,var(--foreground)_8%,transparent),transparent_32%)]" />
       <TooltipProvider delayDuration={0}>
-        <div className="relative flex h-full w-full p-2 pl-0 lg:p-3 lg:pl-0">
+        <div className="relative flex h-full w-full">
           <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/62 shadow-lg backdrop-blur-2xl">
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar

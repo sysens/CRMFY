@@ -70,11 +70,11 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, co
     <div 
       onClick={onClick}
       className={cn(
-        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-3 py-3 text-left shadow-sm backdrop-blur transition-all",
+        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-1.5 py-1.5 text-left shadow-sm backdrop-blur transition-all ",
         isActive
-          ? "border-orange-500/30 bg-orange-500/10 shadow-primary/10"
-          : "border-border/0 bg-neutral-50 dark:bg-neutral-950/28 hover:border-border/70 hover:bg-neutral-50 dark:bg-neutral-950/64",
-        conversation.archivedAt && "opacity-75"
+          ? "border-orange-500/30 bg-[rgb(118, 106, 200, 1)] shadow-primary/10"
+          : "border-border/0 hover:bg-neutral-50 dark:bg-transparent",
+        conversation.archivedAt && "opacity-75 dark:bg-transparent"
       )}
     >
       <div className="relative shrink-0">

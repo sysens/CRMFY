@@ -181,7 +181,7 @@ return (
                 userName={displayUser.name || displayUser.email}
               />
               
-              <main className="flex-1 min-h-0 overflow-auto pb-4 pt-3 lg:p-4">
+              <main className="flex-1 min-h-0 overflow-auto p-1">
                 <ErrorBoundary>
                   {children}
                 </ErrorBoundary>

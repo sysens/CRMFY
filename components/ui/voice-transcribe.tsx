@@ -127,7 +127,7 @@ export const TranscribeVoiceMessage: React.FC<VoiceMessageProps> = ({
     };
 
     return (
-        <div className={`w-full flex flex-col items-center justify-center p-2 sm:p-4 antialiased select-none ${className}`}>
+        <div className={`w-full flex flex-col items-center justify-center antialiased select-none ${className}`}>
             {audioSrc ? <audio ref={audioRef} src={audioSrc} preload="metadata" className="hidden" /> : null}
             <div className="relative flex items-center gap-2 sm:gap-4 w-full max-w-fit">
 
@@ -146,7 +146,7 @@ export const TranscribeVoiceMessage: React.FC<VoiceMessageProps> = ({
                 ) : null}
 
                 {/* Main Player Pill */}
-                <div className="flex items-center gap-2 sm:gap-3 rounded-full px-3 sm:px-4 py-2 sm:py-3 shadow-sm transition-colors bg-neutral-100 dark:bg-neutral-800 border border-black/5 dark:border-white/5">
+                <div className="flex items-center gap-2 sm:gap-3 rounded-full p-1 sm:px-4 shadow-sm transition-colors bg-neutral-100 dark:bg-oraneg-800 border border-black/5 dark:border-white/5">
                     <button
                         onClick={handlePlayToggle}
                         className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center transition-all active:scale-90 text-neutral-900 dark:text-white"

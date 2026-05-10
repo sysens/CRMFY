@@ -178,7 +178,15 @@ export function WorkflowKanbanColumnShell({
         className
       )}
     >
-      <div className="group/header flex items-center justify-between gap-2 border-b border-neutral-200/55 bg-neutral-50/22 p-3 pb-2.5 dark:border-neutral-800/80 dark:bg-neutral-950/18">
+      <div
+        className={cn(
+          "group/header flex items-center justify-between gap-2 border-b border-neutral-200/55 p-3 pb-2.5 backdrop-blur-2xl dark:border-neutral-800/80",
+          // Stage rangini faqat nuqta emas, header fonida ham ko‘rsatamiz.
+          toneClass.chip,
+          accentClassName
+        )}
+        style={accentStyle}
+      >
         <div
           className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border px-2.5 py-2 shadow-inner backdrop-blur-md", toneClass.chip, accentClassName)}
           style={accentStyle}
@@ -269,13 +277,24 @@ export function WorkflowKanbanColumnShell({
       </div>
 
       <div className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-        {children}
         {count === 0 && emptyLabel ? (
-          <div className="flex min-h-20 items-start justify-center rounded-2xl border border-dashed border-neutral-300/70 bg-neutral-50/45 px-4 py-5 text-center text-xs font-medium text-neutral-500 backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-950/35 dark:text-neutral-400">
+          <div className="rounded-2xl border border-dashed border-neutral-300/70 bg-neutral-50/45 px-4 py-4 text-left text-xs font-medium text-neutral-500 backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-950/35 dark:text-neutral-400">
             {emptyLabel}
           </div>
         ) : null}
-        {onAdd ? (
+        {count === 0 && onAdd ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-10 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+            onClick={onAdd}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Qo'shish
+          </Button>
+        ) : null}
+        {children}
+        {count !== 0 && onAdd ? (
           <Button
             type="button"
             variant="ghost"

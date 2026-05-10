@@ -207,7 +207,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   return (
     <RadixSidebar
       animateOnHover
-      className="z-40 border-sidebar-border/80 bg-sidebar/82 backdrop-blur-[28px] backdrop-saturate-200 supports-[backdrop-filter]:bg-sidebar/72"
+      className="z-40 border-sidebar-border/80 backdrop-blur-[28px] backdrop-saturate-200"
       collapsible="icon"
     >
       <SidebarHeader>
