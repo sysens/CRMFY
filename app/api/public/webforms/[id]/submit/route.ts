@@ -1,4 +1,4 @@
-import { StageType, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { StageType, TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
@@ -21,6 +21,7 @@ type WebformField = {
   required?: boolean
 }
 
+import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { normalizeLeadStageId } from "@/lib/server/lead-stages"
@@ -271,6 +272,38 @@ export async function POST(
             status: deriveLeadStatusFromStage(webform.stage),
           },
         })
+
+        // Payload'dagi qo'shimcha fieldlarni custom field definition'larga map qilamiz
+        const STANDARD_KEYS = new Set(["name", "full_name", "firstName", "email", "phone", "tel",
+          "message", "turnstileToken", "_hp_"])
+        const extraKeys = Object.keys(sanitizedPayload).filter((k) => !STANDARD_KEYS.has(k))
+        if (extraKeys.length > 0) {
+          const cfDefs = await tx.customFieldDefinition.findMany({
+            where: {
+              workspaceId: webform.workspaceId,
+              entityType: CustomFieldEntityType.lead,
+              deletedAt: null,
+              key: { in: extraKeys },
+            },
+            select: { id: true, key: true },
+          })
+          const cfValues = cfDefs
+            .filter((d: { id: string; key: string }) => sanitizedPayload[d.key] !== null && sanitizedPayload[d.key] !== undefined)
+            .map((d: { id: string; key: string }) => ({ fieldId: d.id, value: sanitizedPayload[d.key] }))
+          if (cfValues.length > 0) {
+            try {
+              await upsertCustomFieldValues({
+                workspaceId: webform.workspaceId,
+                entityType: CustomFieldEntityType.lead,
+                entityId: lead.id,
+                values: cfValues,
+                db: tx,
+              })
+            } catch (cfErr) {
+              logger.warn({ err: cfErr, webformId: id, leadId: lead.id }, "Submit custom field mapping failed")
+            }
+          }
+        }
 
         const deal = await tx.deal.create({
           data: {

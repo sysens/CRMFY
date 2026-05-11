@@ -6,6 +6,13 @@ import { prisma } from "@/lib/server/db"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { createResetToken, hashPassword } from "@/lib/server/auth"
 
+const CALL_CENTER_PIPELINE_STAGES = [
+  { name: "Yangi lid",      color: "#0ea5e9", order: 1, stageType: "normal" as const },
+  { name: "Aloqa qilindi",  color: "#6366f1", order: 2, stageType: "normal" as const },
+  { name: "Bitimga o'tdi",  color: "#10b981", order: 3, stageType: "won"    as const },
+  { name: "Keraksiz",       color: "#94a3b8", order: 4, stageType: "lost"   as const },
+]
+
 export interface CreateAdminManagedUserInput {
   email: string
   companyName: string | null
@@ -63,6 +70,27 @@ export async function createAdminManagedUser(
         customRoleId: adminRole.id,
       },
       select: { id: true },
+    })
+
+    // Yangi workspace uchun Call Center voronkasini avtomatik yaratish
+    const callCenterPipeline = await tx.pipeline.create({
+      data: {
+        workspaceId: workspace.id,
+        name: "Call Center voronkasi",
+      },
+      select: { id: true },
+    })
+
+    await tx.stage.createMany({
+      data: CALL_CENTER_PIPELINE_STAGES.map((stage) => ({
+        workspaceId: workspace.id,
+        pipelineId: callCenterPipeline.id,
+        creatorId: user.id,
+        name: stage.name,
+        color: stage.color,
+        order: stage.order,
+        stageType: stage.stageType,
+      })),
     })
 
     await tx.onboardingToken.create({

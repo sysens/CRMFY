@@ -158,6 +158,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [leadStages, setLeadStages] = useState<LeadStageOption[]>([])
   const [canDeleteLead, setCanDeleteLead] = useState(false)
+  const [webformPayload, setWebformPayload] = useState<Record<string, unknown> | null>(null)
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const [selectedStageId, setSelectedStageId] = useState('')
   const [selectedDealOwnerId, setSelectedDealOwnerId] = useState('')
@@ -237,6 +238,23 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       const data = await res.json()
       const leadData = (data?.lead ?? data) as Lead
       applyLeadSnapshot(leadData)
+
+      // Webform submission payload'ni timeline event'lardan yuklaymiz
+      try {
+        const tlRes = await fetch(`/api/leads/${leadId}/timeline?limit=50`)
+        if (tlRes.ok) {
+          const tlData = await tlRes.json()
+          const events: Array<{ type: string; payloadJson: Record<string, unknown> }> = tlData.events ?? tlData ?? []
+          const webformEvent = events.find(
+            (e) => e.type === 'webform_webhook_submission' || e.type === 'webform_submission'
+          )
+          if (webformEvent?.payloadJson?.payload && typeof webformEvent.payloadJson.payload === 'object') {
+            setWebformPayload(webformEvent.payloadJson.payload as Record<string, unknown>)
+          }
+        }
+      } catch {
+        // Timeline yuklanmasa ham modal ishlayveradi
+      }
     } catch {
       toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
       onClose()
@@ -763,6 +781,41 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               </div>
             </div>
           )}
+
+          {/* Webform orqali kelgan qo'shimcha ma'lumotlar */}
+          {webformPayload && (() => {
+            const STANDARD_KEYS = new Set(["name", "fullName", "full_name", "fio", "ism",
+              "customerName", "clientName", "firstName", "first_name", "lastName", "last_name",
+              "familya", "email", "e_mail", "mail", "phone", "tel", "telefon", "mobile",
+              "whatsapp", "message", "turnstileToken", "_hp_"])
+            const knownCustomFieldKeys = new Set(customFieldDefinitions.map((f) => f.key))
+            const extraEntries = Object.entries(webformPayload).filter(
+              ([key, val]) =>
+                !STANDARD_KEYS.has(key) &&
+                !knownCustomFieldKeys.has(key) &&
+                val !== null &&
+                val !== undefined &&
+                String(val).trim() !== ""
+            )
+            if (extraEntries.length === 0) return null
+            return (
+              <div className="space-y-3 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
+                <h3 className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest border-b border-border/50 pb-2">
+                  Forma ma'lumotlari
+                </h3>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {extraEntries.map(([key, val]) => (
+                    <div key={key} className="space-y-0.5">
+                      <p className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">{key}</p>
+                      <p className="rounded-lg border border-border/60 bg-neutral-100/60 px-3 py-1.5 text-sm text-neutral-800 dark:bg-neutral-800/60 dark:text-neutral-200">
+                        {String(val)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })()}
 
           <div className="space-y-4 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
             <div className="flex items-center gap-2">

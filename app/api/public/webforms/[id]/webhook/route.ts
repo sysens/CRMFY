@@ -1,4 +1,4 @@
-import { StageType, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { StageType, TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
@@ -13,6 +13,7 @@ import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const webhookPayloadSchema = z.record(webhookValueSchema)
@@ -81,6 +82,40 @@ function deriveName(payload: WebhookPayload): string {
   const lastName = asText(payload, ["lastName", "last_name", "familya"]) ?? ""
   const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
   return fullName || "Webhook lid"
+}
+
+/** Payload'dagi fieldlarni workspace'ning lead custom field definition'lariga key bo'yicha match qiladi */
+async function resolveCustomFieldValues(
+  workspaceId: string,
+  payload: WebhookPayload,
+  tx: TransactionClient
+): Promise<Array<{ fieldId: string; value: unknown }>> {
+  // Standard fieldlarni skip qilamiz — ular allaqachon lead/contact fieldlariga map qilingan
+  const STANDARD_KEYS = new Set(["name", "fullName", "full_name", "fio", "ism", "customerName", "clientName",
+    "firstName", "first_name", "lastName", "last_name", "familya",
+    "email", "e_mail", "mail", "phone", "tel", "telefon", "mobile", "whatsapp", "_hp_"])
+
+  const extraKeys = Object.keys(payload).filter((key) => !STANDARD_KEYS.has(key))
+  if (extraKeys.length === 0) return []
+
+  // Workspace'dagi barcha lead custom field definition'larini key bo'yicha yuklaymiz
+  const definitions = await tx.customFieldDefinition.findMany({
+    where: {
+      workspaceId,
+      entityType: CustomFieldEntityType.lead,
+      deletedAt: null,
+      key: { in: extraKeys },
+    },
+    select: { id: true, key: true },
+  })
+
+  if (definitions.length === 0) return []
+
+  const keyToFieldId = new Map(definitions.map((d: { id: string; key: string }) => [d.key, d.id]))
+
+  return extraKeys
+    .filter((key) => keyToFieldId.has(key) && payload[key] !== null && payload[key] !== undefined)
+    .map((key) => ({ fieldId: keyToFieldId.get(key)!, value: payload[key] }))
 }
 
 async function parseWebhookPayload(req: NextRequest): Promise<WebhookPayload | null> {
@@ -202,6 +237,23 @@ export async function POST(
         },
         select: { id: true },
       })
+
+      // Payload'dagi qo'shimcha fieldlarni custom field definition'larga map qilamiz
+      const customFieldValues = await resolveCustomFieldValues(webform.workspaceId, payload, tx)
+      if (customFieldValues.length > 0) {
+        try {
+          await upsertCustomFieldValues({
+            workspaceId: webform.workspaceId,
+            entityType: CustomFieldEntityType.lead,
+            entityId: lead.id,
+            values: customFieldValues,
+            db: tx,
+          })
+        } catch (cfErr) {
+          // Custom field xatosi butun webhook'ni to'xtatmasin — faqat log qilamiz
+          logger.warn({ err: cfErr, webformId: id, leadId: lead.id }, "Webhook custom field mapping failed")
+        }
+      }
 
       const deal = await tx.deal.create({
         data: {
