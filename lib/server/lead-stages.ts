@@ -241,13 +241,14 @@ export async function createLeadStage(params: {
   name: string
   color?: string
   order?: number
+  pipelineId?: string | null
 }): Promise<LeadStageItem> {
   const name = params.name.trim()
   if (!name) {
     throw new Error("Bosqich nomi bo'sh bo'lmasligi kerak")
   }
 
-  const pipelineId = await ensureLeadStagePipeline(params.workspaceId)
+  const pipelineId = params.pipelineId ?? await ensureLeadStagePipeline(params.workspaceId)
 
   const duplicate = await prisma.stage.findFirst({
     where: {

@@ -11,6 +11,7 @@ const createLeadStageSchema = z.object({
   name: z.string().trim().min(1).max(64),
   color: z.string().trim().min(1).max(20).optional(),
   order: z.number().int().min(0).optional(),
+  pipelineId: z.string().trim().min(1).optional(),
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -47,6 +48,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       name: parsed.data.name,
       color: parsed.data.color,
       order: parsed.data.order,
+      pipelineId: parsed.data.pipelineId,
     })
     return jsonSuccess({ stage }, 201)
   } catch (error) {

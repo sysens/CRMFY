@@ -328,6 +328,7 @@ const LeadsBoardInner = () => {
             name: nextName.trim(),
             color: nextColor,
             order: value?.order,
+            ...(activePipelineId ? { pipelineId: activePipelineId } : {}),
           }),
         })
         toast.success("Yangi bosqich yaratildi")
