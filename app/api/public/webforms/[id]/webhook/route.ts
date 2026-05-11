@@ -182,6 +182,11 @@ export async function POST(
       return NextResponse.json({ success: true }, { status: 200, headers: CORS_HEADERS })
     }
 
+    // HTML forma redirect support: _redirect field bo'lsa muvaffaqiyatdan keyin u yerga yo'naltiramiz
+    const redirectUrl = typeof payload["_redirect"] === "string" && payload["_redirect"].trim()
+      ? payload["_redirect"].trim()
+      : null
+
     const name = deriveName(payload)
     const email = normalizeEmail(asText(payload, ["email", "e_mail", "mail"]))
     const phone = normalizePhone(asText(payload, ["phone", "tel", "telefon", "mobile", "whatsapp"]))
@@ -333,15 +338,17 @@ export async function POST(
       },
     })
 
-    return NextResponse.json(
-      {
-        success: true,
-        contactId: result.contactId,
-        dealId: result.dealId,
-        leadId: result.leadId,
-      },
-      { headers: CORS_HEADERS }
-    )
+    return redirectUrl
+      ? NextResponse.redirect(redirectUrl, { status: 303, headers: CORS_HEADERS })
+      : NextResponse.json(
+          {
+            success: true,
+            contactId: result.contactId,
+            dealId: result.dealId,
+            leadId: result.leadId,
+          },
+          { headers: CORS_HEADERS }
+        )
   } catch (error) {
     logger.error({ err: error, webformId: id }, "Webform webhook submission error")
     return NextResponse.json({ error: "Submission failed" }, { status: 500, headers: CORS_HEADERS })

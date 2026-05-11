@@ -504,6 +504,24 @@ const WebformsSettings = () => {
     message: "Men bilan bog'laning"
   })
 })`}</pre>
+
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">HTML forma (Tilda, Wix va boshqalar uchun)</p>
+                        <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`<form action="${selectedDetail.webhookUrl || "WEBHOOK_URL"}" method="POST">
+  <input name="name" placeholder="Ism" required />
+  <input name="phone" placeholder="Telefon" required />
+  <input name="email" placeholder="Email" />
+  <!-- Istalgan qo'shimcha fieldlar: -->
+  <input name="shahar" placeholder="Shahar" />
+  <input name="maktab" placeholder="Maktab" />
+  <!-- Muvaffaqiyatdan keyin qayerga yo'naltirish: -->
+  <input type="hidden" name="_redirect" value="https://sizningsayt.uz/rahmat" />
+  <button type="submit">Yuborish</button>
+</form>`}</pre>
+                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">_redirect</span> — forma yuborilgandan keyin foydalanuvchi shu sahifaga o'tkaziladi. Agar yo'q bo'lsa JSON javob qaytariladi.
+                        </p>
+                      </div>
                     </div>
 
                   </CardContent>

@@ -209,6 +209,17 @@ export class LeadService {
       repository.findKanbanLeads(workspaceId, ownerId),
     ])
 
+    // Stage ID → normalized ID mapping (masalan "NEW" → "NEW", cuid → cuid)
+    // Lead status "NEW" ni stage ID "NEW" bilan moslashtirish uchun
+    // Shuningdek stage ID cuid bo'lsa, lead status ham cuid bo'lishi kerak
+    // Ikki tomonlama map: normalized lead status → stage id
+    const stageIdByNormalized = new Map<string, string>()
+    for (const stage of leadStages) {
+      const normalized = normalizeLeadStageId(stage.id) ?? stage.id
+      stageIdByNormalized.set(normalized, stage.id)
+      stageIdByNormalized.set(stage.id, stage.id)
+    }
+
     const now = Date.now()
     const mappedLeads = leads.map((lead: (typeof leads)[number]) => {
       const completedTaskCount = lead.tasks.filter((task) => task.isDone).length
@@ -221,6 +232,13 @@ export class LeadService {
       )
       const ownerMembership = lead.owner?.memberships[0] ?? null
       const normalizedLead = mapLeadStatus(lead)
+
+      // Lead status ni board stage ID'siga moslashtir
+      const normalizedStatus = normalizeLeadStageId(normalizedLead.status) ?? normalizedLead.status
+      const mappedStatus = stageIdByNormalized.get(normalizedStatus)
+        ?? stageIdByNormalized.get(normalizedLead.status)
+        ?? normalizedLead.status
+
       const {
         tasks: _tasks,
         internalMessages: _internalMessages,
@@ -231,6 +249,7 @@ export class LeadService {
 
       return {
         ...leadPayload,
+        status: mappedStatus,
         completedTaskCount,
         totalTaskCount: lead.tasks.length,
         overdueTaskCount,

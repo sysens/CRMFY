@@ -40,12 +40,10 @@ const ALL_ENTITY_TYPES = [
   { value: 'contact', label: 'Kontakt' },
   { value: 'deal', label: 'Bitim' },
   { value: 'lead', label: 'Lid' },
-  { value: 'university', label: 'Universitet' },
+  { value: 'university', label: 'Hujjat (Ariza)' },
 ] as const
 
-const MANAGEABLE_ENTITY_TYPES = ALL_ENTITY_TYPES.filter(
-  (entityType) => entityType.value !== 'university'
-)
+const MANAGEABLE_ENTITY_TYPES = ALL_ENTITY_TYPES
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Matn' },
@@ -66,7 +64,7 @@ const ENTITY_LABELS: Record<EntityType, string> = {
   contact: 'Kontakt',
   deal: 'Bitim',
   lead: 'Lid',
-  university: 'Universitet',
+  university: 'Hujjat (Ariza)',
 }
 
 interface ServiceType {
