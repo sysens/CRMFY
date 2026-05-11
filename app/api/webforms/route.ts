@@ -29,6 +29,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const webforms = await auth.db.webform.findMany({
+    where: { workspaceId: auth.workspace.id, deletedAt: null },
     include: { pipeline: true, stage: true, _count: { select: { submissions: true } } },
     orderBy: { createdAt: "desc" },
   })

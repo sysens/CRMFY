@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Undo2 } from "lucide-react";
+import { Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
@@ -38,6 +38,7 @@ interface TimedUndoActionProps {
   icon?: ReactNode;
   initialSeconds?: number;
   onConfirm?: () => Promise<void> | void;
+  onImmediateDelete?: () => Promise<void> | void;
   undoLabel?: string;
 }
 
@@ -48,6 +49,7 @@ export function TimedUndoAction({
   icon,
   initialSeconds = 8,
   onConfirm,
+  onImmediateDelete,
   undoLabel = "Bekor qilish",
 }: TimedUndoActionProps) {
   const [isDeleting, setIsDeleting] = useState(false);
@@ -82,6 +84,14 @@ export function TimedUndoAction({
     setIsDeleting(true);
   };
 
+  const handleImmediateDelete = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (disabled) return;
+    setIsDeleting(false);
+    setCountDown(initialSeconds);
+    void onImmediateDelete?.();
+  };
+
   return (
     <MotionConfig transition={{ type: "spring", stiffness: 260, damping: 23 }}>
       <motion.button
@@ -100,12 +110,14 @@ export function TimedUndoAction({
             {isDeleting ? (
               <motion.span
                 key="undo"
-                className="rounded-full bg-red-500 p-1.5 text-neutral-50"
+                className="rounded-full bg-red-500 p-1.5 text-neutral-50 cursor-pointer"
                 initial={{ opacity: 0, filter: "blur(3px)" }}
                 animate={{ opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(3px)" }}
+                onClick={onImmediateDelete ? handleImmediateDelete : undefined}
+                title={onImmediateDelete ? "Darhol o'chirish" : undefined}
               >
-                {icon ?? <Undo2 className="h-4 w-4" />}
+                {onImmediateDelete ? <Trash2 className="h-4 w-4" /> : (icon ?? <Undo2 className="h-4 w-4" />)}
               </motion.span>
             ) : null}
           </AnimatePresence>

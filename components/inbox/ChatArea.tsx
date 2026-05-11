@@ -222,9 +222,6 @@ function EmptyChatArea() {
     <div className="relative flex flex-1 flex-col items-center justify-center bg-neutral-50/24 dark:bg-neutral-950/24">
       <div className="pointer-events-none absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'radial-gradient(circle at 2px 2px, currentColor 1px, transparent 0)', backgroundSize: '24px 24px' }} />
       <div className="relative z-10 max-w-md px-8 text-center">
-        <div className="mx-auto mb-8 flex h-24 w-24 items-center justify-center rounded-2xl border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-xl backdrop-blur-xl animate-in zoom-in-50 duration-500">
-          <MessageCircle size={48} className="text-orange-500/20" />
-        </div>
         <h2 className="mb-3 text-3xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">Sizning xabarlaringiz</h2>
         <p className="text-sm font-medium leading-relaxed text-neutral-500 dark:text-neutral-400">
           Mijozlar bilan muloqotni boshlash uchun chap tarafdan chatni tanlang.

@@ -123,7 +123,7 @@ const WebformsSettings = () => {
 
   const loadPipelines = useCallback(async () => {
     try {
-      const res = await fetch("/api/pipelines?purpose=deals")
+      const res = await fetch("/api/pipelines?purpose=leads")
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Failed to load pipelines")
       setPipelines(body.pipelines || [])
@@ -446,6 +446,7 @@ const WebformsSettings = () => {
                               disabled={deletingId === wf.id}
                               initialSeconds={6}
                               onConfirm={() => handleDelete(wf.id)}
+                              onImmediateDelete={() => handleDelete(wf.id)}
                               undoLabel="Bekor"
                             />
                           </TableCell>
