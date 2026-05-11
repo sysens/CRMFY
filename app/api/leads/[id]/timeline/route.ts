@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
-import { prisma } from "@/lib/server/db"
+import { leadManagementService } from "@/lib/server/services/lead-management.service"
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await getAuth(req)
@@ -23,15 +23,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const url = new URL(req.url)
   const limit = Math.min(Number(url.searchParams.get("limit") ?? "100"), 200)
 
-  const events = await prisma.timelineEvent.findMany({
-    where: {
-      workspaceId: auth.workspace.id,
-      entityType: "lead",
-      entityId: id,
-    },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-  })
+  const events = await leadManagementService.getTimeline(auth.workspace.id, id, limit)
 
   return NextResponse.json({ events })
 }

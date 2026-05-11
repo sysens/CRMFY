@@ -455,3 +455,15 @@ export async function markLeadConverted(
     data: { status: "CONVERTED", contactId, ownerId, orgUnitId },
   })
 }
+
+export async function findLeadTimeline(workspaceId: string, leadId: string, limit = 100) {
+  return prisma.timelineEvent.findMany({
+    where: {
+      workspaceId,
+      entityType: "lead",
+      entityId: leadId,
+    },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(limit, 200),
+  })
+}

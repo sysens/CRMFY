@@ -505,6 +505,10 @@ export class LeadManagementService {
       return deal
     })
   }
+
+  async getTimeline(workspaceId: string, leadId: string, limit = 100) {
+    return repository.findLeadTimeline(workspaceId, leadId, limit)
+  }
 }
 
 export const leadManagementService = new LeadManagementService()
