@@ -229,6 +229,14 @@ export async function POST(
       }
 
       const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
+
+      // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
+      const defaultOwner = await tx.workspaceMember.findFirst({
+        where: { workspaceId: webform.workspaceId, role: "admin" },
+        orderBy: { createdAt: "asc" },
+        select: { userId: true },
+      })
+
       const lead = await tx.lead.create({
         data: {
           workspaceId: webform.workspaceId,
@@ -239,6 +247,7 @@ export async function POST(
           phone,
           leadSourceId: leadSource.id,
           status: deriveLeadStatusFromStage(webform.stage),
+          ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
         },
         select: { id: true },
       })
