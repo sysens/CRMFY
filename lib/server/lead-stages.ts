@@ -161,8 +161,8 @@ async function ensureDefaultLeadStages(workspaceId: string, pipelineId: string):
   }
 }
 
-export async function listLeadStages(workspaceId: string): Promise<LeadStageItem[]> {
-  const pipelineId = await ensureLeadStagePipeline(workspaceId)
+export async function listLeadStages(workspaceId: string, overridePipelineId?: string | null): Promise<LeadStageItem[]> {
+  const pipelineId = overridePipelineId ?? await ensureLeadStagePipeline(workspaceId)
   const stages = (await prisma.stage.findMany({
     where: {
       workspaceId,

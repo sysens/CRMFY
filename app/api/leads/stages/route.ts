@@ -13,12 +13,15 @@ const createLeadStageSchema = z.object({
   order: z.number().int().min(0).optional(),
 })
 
-export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "lead_stages", "view"))) {
     return forbidden("Missing permission: lead_stages:view")
   }
 
-  const stages = await listLeadStages(auth.workspace.id)
+  const url = new URL(req.url)
+  const pipelineId = url.searchParams.get("pipelineId") || undefined
+
+  const stages = await listLeadStages(auth.workspace.id, pipelineId)
   return jsonSuccess({ stages })
 })
 

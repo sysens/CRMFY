@@ -20,6 +20,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const url = new URL(req.url)
   const forceMine = url.searchParams.get("mine") === "true"
+  const pipelineId = url.searchParams.get("pipelineId") || undefined
   const canViewAllLeads = await hasPermissionForAuth(auth, "leads:view_all")
 
   // If user explicitly wants "mine" or doesn't have view_all permission, filter by owner
@@ -27,7 +28,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const kanbanData = await leadService.getKanbanData(
     auth.workspace.id,
-    ownerId
+    ownerId,
+    pipelineId,
   )
   return jsonSuccess(kanbanData)
 })

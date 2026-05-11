@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState, useCallback, Suspense, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Bot, Download, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   DndContext,
   DragOverlay,
@@ -95,6 +96,11 @@ interface LeadStatus {
   order?: number
 }
 
+interface Pipeline {
+  id: string
+  name: string
+}
+
 interface KanbanResponse {
   statuses: LeadStatus[]
   leads: Lead[]
@@ -157,6 +163,8 @@ const SortableLeadItem = ({ lead }: { lead: Lead }) => {
   )
 }
 
+const LEADS_PIPELINE_STORAGE_KEY = 'leads_active_pipeline_id'
+
 const LeadsBoardInner = () => {
   const { confirmAsync } = useConfirmDialog()
   const [columns, setColumns] = useState<LeadColumn[]>([])
@@ -176,6 +184,10 @@ const LeadsBoardInner = () => {
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
+
+  // Pipeline selector state
+  const [pipelines, setPipelines] = useState<Pipeline[]>([])
+  const [activePipelineId, setActivePipelineIdState] = useState<string | null>(null)
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -201,10 +213,35 @@ const LeadsBoardInner = () => {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
-  const fetchBoard = useCallback(async () => {
+  const setActivePipelineId = useCallback((id: string) => {
+    setActivePipelineIdState(id)
+    try { localStorage.setItem(LEADS_PIPELINE_STORAGE_KEY, id) } catch { /* ignore */ }
+  }, [])
+
+  const fetchPipelines = useCallback(async () => {
+    try {
+      const res = await fetch('/api/pipelines?purpose=leads')
+      if (!res.ok) return
+      const body = await res.json().catch(() => ({}))
+      const list: Pipeline[] = body.pipelines || []
+      setPipelines(list)
+      // Restore saved pipeline or pick first
+      const saved = (() => { try { return localStorage.getItem(LEADS_PIPELINE_STORAGE_KEY) } catch { return null } })()
+      const validSaved = saved && list.some((p) => p.id === saved) ? saved : null
+      const initial = validSaved ?? list[0]?.id ?? null
+      setActivePipelineIdState(initial)
+      return initial
+    } catch {
+      return null
+    }
+  }, [])
+
+  const fetchBoard = useCallback(async (pipelineId?: string | null) => {
     setIsLoading(true)
     try {
-      const res = await fetch('/api/leads/kanban')
+      const params = new URLSearchParams()
+      if (pipelineId) params.set('pipelineId', pipelineId)
+      const res = await fetch(`/api/leads/kanban${params.toString() ? `?${params.toString()}` : ''}`)
       if (!res.ok) throw new Error('Failed to fetch leads')
         const data: KanbanResponse = await res.json()
         
@@ -226,9 +263,23 @@ const LeadsBoardInner = () => {
     }
   }, [])
 
+  // Initial load: fetch pipelines first, then board
   useEffect(() => {
-    fetchBoard()
-  }, [fetchBoard])
+    void (async () => {
+      const pipelineId = await fetchPipelines()
+      await fetchBoard(pipelineId)
+    })()
+  }, [fetchPipelines, fetchBoard])
+
+  // Reload board when active pipeline changes (skip on initial undefined)
+  const isFirstRender = useRef(true)
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    void fetchBoard(activePipelineId)
+  }, [activePipelineId, fetchBoard])
 
   useEffect(() => {
     columnsRef.current = columns
@@ -283,13 +334,13 @@ const LeadsBoardInner = () => {
       }
       setEditingStage(null)
       setIsStageDialogOpen(false)
-      await fetchBoard()
+      await fetchBoard(activePipelineId)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bosqichni yangilab bo'lmadi")
     } finally {
       setSavingStageId(null)
     }
-  }, [editingStage, editingStageColor, editingStageName, fetchBoard])
+  }, [editingStage, editingStageColor, editingStageName, fetchBoard, activePipelineId])
 
   const handleDeleteStage = useCallback(async (stage: LeadStatus) => {
     if (!stage.isCustom) return
@@ -315,13 +366,13 @@ const LeadsBoardInner = () => {
           ? `Bosqich o'chirildi, ${movedCount} ta lid "Yangi" bosqichiga ko'chirildi`
           : "Bosqich o'chirildi"
       )
-      await fetchBoard()
+      await fetchBoard(activePipelineId)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Bosqichni o'chirib bo'lmadi")
     } finally {
       setDeletingStageId(null)
     }
-  }, [confirmAsync, fetchBoard])
+  }, [confirmAsync, fetchBoard, activePipelineId])
   const toggleCollapsedStage = useCallback((stageId: string) => {
     setCollapsedStageIds((current) => {
       const next = new Set(current)
@@ -465,10 +516,10 @@ const LeadsBoardInner = () => {
             })
           )
         )
-        await fetchBoard()
+        await fetchBoard(activePipelineId)
       } catch (err) {
         console.error('[LeadsBoard] Bosqich tartibini saqlashda xatolik:', err)
-        await fetchBoard()
+        await fetchBoard(activePipelineId)
         toast.error("Bosqich tartibini saqlab bo'lmadi")
       }
       cleanupDragState()
@@ -522,7 +573,7 @@ const LeadsBoardInner = () => {
           body: JSON.stringify({ status: overColumnId })
         })
         toast.success('Lid holati yangilandi')
-        await fetchBoard()
+        await fetchBoard(activePipelineId)
         setDndKey((k) => k + 1)
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
@@ -552,10 +603,10 @@ const LeadsBoardInner = () => {
               boardOrder: index,
             }))
           )
-          await fetchBoard()
+          await fetchBoard(activePipelineId)
         } catch (err) {
           console.error('[LeadsBoard] Lid tartibini saqlashda xatolik:', err)
-          await fetchBoard()
+          await fetchBoard(activePipelineId)
           toast.error("Lid tartibini saqlab bo'lmadi")
         }
       }
@@ -621,6 +672,21 @@ const LeadsBoardInner = () => {
               </span>
             </div>
           </div>
+
+          {pipelines.length > 0 && (
+            <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
+              <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+                <SelectValue placeholder="Voronka tanlang" />
+              </SelectTrigger>
+              <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+                {pipelines.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
 
           <div className="relative ml-auto w-full max-w-[280px] flex-1">
             <Search
@@ -749,8 +815,8 @@ const LeadsBoardInner = () => {
         </DndContext>
       </CardContent>
 
-      {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={fetchBoard} />}
-      {isCreateModalOpen && <CreateLeadModal onClose={() => setIsCreateModalOpen(false)} onCreated={fetchBoard} />}
+      {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={() => void fetchBoard(activePipelineId)} />}
+      {isCreateModalOpen && <CreateLeadModal pipelineId={activePipelineId} onClose={() => setIsCreateModalOpen(false)} onCreated={() => void fetchBoard(activePipelineId)} />}
       <WorkflowBoardEditDialog
         open={isStageDialogOpen}
         initialTitle={editingStageName}

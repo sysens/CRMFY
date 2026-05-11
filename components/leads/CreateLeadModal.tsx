@@ -31,6 +31,7 @@ import { deriveProgramDegreeOptions } from '@/lib/program-degrees'
 interface CreateLeadModalProps {
   onClose: () => void
   onCreated: () => void
+  pipelineId?: string | null
 }
 
 interface LeadSource {
@@ -45,7 +46,7 @@ interface LeadStage {
   isCustom?: boolean
 }
 
-export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) => {
+export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadModalProps) => {
   const { confirmAsync } = useConfirmDialog()
   const [formData, setFormData] = useState({
     title: '',
@@ -205,7 +206,8 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
 
   const loadLeadStages = useCallback(async () => {
     try {
-      const data = await api.request<{ stages?: LeadStage[] }>('/api/leads/stages')
+      const params = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''
+      const data = await api.request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
       const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
       setLeadStages(stages)
       setFormData((prev) =>
@@ -219,7 +221,7 @@ export const CreateLeadModal = ({ onClose, onCreated }: CreateLeadModalProps) =>
       }
       setLeadStages([])
     }
-  }, [])
+  }, [pipelineId])
 
   useEffect(() => {
     void loadLeadStages()

@@ -203,9 +203,9 @@ export class LeadService {
     return mapLeadStatus(lead)
   }
 
-  async getKanbanData(workspaceId: string, ownerId?: string) {
+  async getKanbanData(workspaceId: string, ownerId?: string, pipelineId?: string | null) {
     const [leadStages, leads] = await Promise.all([
-      listLeadStages(workspaceId),
+      listLeadStages(workspaceId, pipelineId),
       repository.findKanbanLeads(workspaceId, ownerId),
     ])
 
