@@ -210,7 +210,7 @@ export async function processDailySalaryAccrual(now: Date = new Date()): Promise
     const workingDays = workingDaysInMonth(config.workDaysJson)
     const dailyCents = config.baseMonthlyCents / BigInt(workingDays)
 
-    if (dailyCents <= 0n) {
+    if (dailyCents <= BigInt(0)) {
       processed += 1
       continue
     }

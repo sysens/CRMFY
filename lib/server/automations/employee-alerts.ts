@@ -5,6 +5,7 @@ import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
 import { broadcastToWorkspace } from "@/lib/server/realtime"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 import type { DealContext } from "./types"
@@ -71,6 +72,18 @@ function buildEntityData(deal: DealContext) {
     entityType: "deal",
     entityId: deal.id,
   }
+}
+
+function readAssignedUserId(payloadJson: JsonValue | null | undefined): string | null {
+  if (!payloadJson || typeof payloadJson !== "object" || Array.isArray(payloadJson)) {
+    return null
+  }
+
+  const payload = payloadJson as JsonObject
+  const assignedUserId = payload.assignedUserId
+  return typeof assignedUserId === "string" && assignedUserId.trim().length > 0
+    ? assignedUserId
+    : null
 }
 
 async function resolveResponsibleUserId(workspaceId: string, deal: DealContext): Promise<string[]> {
@@ -213,7 +226,7 @@ async function resolveOriginalLeadOwnerUserIds(
     return resolveSpecificUserIds(workspaceId, [lead.ownerId])
   }
 
-  // Fallback: TimelineEvent.payload.assignedUserId
+  // Fallback: TimelineEvent.payloadJson.assignedUserId
   const timeline = await prisma.timelineEvent.findFirst({
     where: {
       workspaceId,
@@ -222,11 +235,11 @@ async function resolveOriginalLeadOwnerUserIds(
       type: "automation.lead_distributed",
     },
     orderBy: { createdAt: "asc" },
-    select: { payload: true },
+    select: { payloadJson: true },
   })
-  const payload = (timeline?.payload ?? null) as { assignedUserId?: string } | null
-  if (payload?.assignedUserId) {
-    return resolveSpecificUserIds(workspaceId, [payload.assignedUserId])
+  const assignedUserId = readAssignedUserId(timeline?.payloadJson as JsonValue | null)
+  if (assignedUserId) {
+    return resolveSpecificUserIds(workspaceId, [assignedUserId])
   }
   return []
 }

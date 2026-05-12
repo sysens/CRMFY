@@ -180,7 +180,7 @@ async function processSlaForWorkspace(
         entityType: "lead",
         entityId: lead.id,
         type: "automation.lead_sla_breach",
-        payload: {
+        payloadJson: {
           status: config.status,
           thresholdHours: config.thresholdHours,
           recipients: Array.from(recipientIds),
@@ -238,7 +238,7 @@ async function processAutoMoveForWorkspace(
           entityType: "lead",
           entityId: lead.id,
           type: "automation.lead_auto_closed",
-          payload: {
+          payloadJson: {
             fromStatus: config.fromStatus,
             toStatus: config.toStatus,
             thresholdHours: config.thresholdHours,
