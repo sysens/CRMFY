@@ -3,6 +3,7 @@ import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { Provider, Direction, MessageStatus, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
@@ -159,7 +160,7 @@ export async function processInstagramMessage(
         const contact = await prisma.contact.create({
           data: {
             workspaceId,
-            name: `Instagram User ${senderId.slice(-6)}`,
+            name: null,
             leadSourceId: leadSource.id,
           },
         })
@@ -210,6 +211,15 @@ export async function processInstagramMessage(
           status: MessageStatus.sent,
           createdAt: messageAt,
         },
+      })
+
+      // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
+      await ensureLeadForConversation({
+        workspaceId,
+        conversationId: conversation.id,
+        contactId,
+        provider: Provider.instagram,
+        providerLabel: "Instagram",
       })
 
       await recordTimelineEvent({
@@ -329,7 +339,7 @@ export async function processFacebookMessage(
         const contact = await prisma.contact.create({
           data: {
             workspaceId,
-            name: `Facebook User ${senderId.slice(-6)}`,
+            name: null,
             leadSourceId: leadSource.id,
           },
         })
@@ -380,6 +390,15 @@ export async function processFacebookMessage(
           status: MessageStatus.sent,
           createdAt: messageAt,
         },
+      })
+
+      // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
+      await ensureLeadForConversation({
+        workspaceId,
+        conversationId: conversation.id,
+        contactId,
+        provider: Provider.facebook,
+        providerLabel: "Facebook Messenger",
       })
 
       await recordTimelineEvent({

@@ -20,6 +20,7 @@ import {
   type SyncZernioMessageOutcome,
   type ZernioSyncChannelAccount,
 } from "@/lib/server/zernio-inbox-persistence"
+import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 export interface ZernioInboxSyncResult {
@@ -197,6 +198,23 @@ async function syncAccountConversations(
     limit: 20,
   })
 
+  // Rate limit'ni kamaytirish uchun avval qaysi conversation'lar yangilangani
+  // aniqlaymiz — agar local lastMessageAt >= zernio updatedTime bo'lsa,
+  // shu suhbat uchun message API'siga so'rov yubormaymiz.
+  const externalIds = conversationRows.map((row) => row.id)
+  const localConversations = await prisma.conversation.findMany({
+    where: {
+      workspaceId: account.workspaceId,
+      channelAccountId: account.id,
+      externalChatId: { in: externalIds },
+    },
+    select: { externalChatId: true, lastMessageAt: true },
+  })
+  const localLastMessageMap = new Map<string, Date | null>()
+  for (const row of localConversations) {
+    localLastMessageMap.set(row.externalChatId, row.lastMessageAt ?? null)
+  }
+
   for (const zernioConversation of conversationRows) {
     const providerName =
       account.provider.charAt(0).toUpperCase() + account.provider.slice(1)
@@ -205,6 +223,28 @@ async function syncAccountConversations(
       account.provider.toLowerCase(),
       providerName
     )
+
+    const remoteUpdatedAt = zernioConversation.updatedTime
+      ? new Date(zernioConversation.updatedTime)
+      : zernioConversation.lastMessageAt
+      ? new Date(zernioConversation.lastMessageAt)
+      : null
+    const localUpdatedAt = localLastMessageMap.get(zernioConversation.id) ?? null
+    const isUnchanged =
+      remoteUpdatedAt &&
+      localUpdatedAt &&
+      remoteUpdatedAt.getTime() <= localUpdatedAt.getTime()
+
+    if (isUnchanged) {
+      // Yangi xabar yo'q — message API'ga kirmaymiz, ammo contact'da
+      // mavjud bo'lishi mumkin bo'lgan participantName/avatar backfill'ini
+      // yana ham bir martalik update qilamiz (engil tx).
+      await prisma.$transaction(async (tx) => {
+        await ensureZernioContact(tx, account, zernioConversation, leadSource.id)
+      })
+      continue
+    }
+
     const messagesResponse = await listInboxConversationMessages(
       config.apiKey,
       zernioConversation.id,
@@ -242,13 +282,24 @@ async function syncAccountConversations(
             realtimeOutcomes.push(outcome)
           }
         }
-        return { conversationId: conversation.id, realtimeOutcomes }
+        return { conversationId: conversation.id, contactId, realtimeOutcomes }
       },
       ZERNIO_SYNC_TRANSACTION_OPTIONS
     )
 
     result.conversations += 1
     result.messages += messagesResponse.messages.length
+
+    // Centralized rejimda yangi suhbat uchun avtomatik UNASSIGNED Lead yaratamiz.
+    // Per-user rejimda ensureLeadForConversation hech narsa qilmaydi.
+    if (txResult.realtimeOutcomes.some((outcome) => outcome.createdIncoming)) {
+      await ensureLeadForConversation({
+        workspaceId: account.workspaceId,
+        conversationId: txResult.conversationId,
+        contactId: txResult.contactId,
+        provider: account.provider,
+      })
+    }
 
     for (const outcome of txResult.realtimeOutcomes) {
       emitMessageReceivedRealtime(

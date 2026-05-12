@@ -81,6 +81,8 @@ export interface TopDeal {
   valueCents: number
   contactName: string
   stageName: string
+  leadSourceSlug?: string | null
+  leadSourceName?: string | null
 }
 
 export interface RecentActivity {

@@ -86,6 +86,8 @@ import {
   cancelReservationActionSchema,
   generateCodeActionSchema,
   waitDelayActionSchema,
+  validateApplicationDocumentsActionSchema,
+  sendTelegramToEmployeeActionSchema,
   actionConfigSchemas,
 } from "./schemas"
 import {
@@ -160,6 +162,7 @@ import {
   sendDirectEmployeeMessage,
   sendEmployeeEmail,
   sendEmployeeSms,
+  AUTOMATION_NOTIFICATION_TYPE,
 } from "./employee-alerts"
 import type { ActionType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
@@ -598,6 +601,18 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         break
       case "wait_delay":
         await handleWaitDelayAction(parsedAction.data, context)
+        break
+      case "validate_application_documents":
+        await handleValidateApplicationDocumentsAction(
+          parsedAction.data as z.infer<typeof validateApplicationDocumentsActionSchema>,
+          context
+        )
+        break
+      case "send_telegram_to_employee":
+        await handleSendTelegramToEmployeeAction(
+          parsedAction.data as z.infer<typeof sendTelegramToEmployeeActionSchema>,
+          context
+        )
         break
       default:
         logger.warn({ type: action.type, actionId: action.id }, "[automation] unknown action type")
@@ -1863,5 +1878,222 @@ async function handleWaitDelayAction(config: z.infer<typeof waitDelayActionSchem
     entityId: deal.id,
     type: "automation.wait_delay",
     payload: { delayMinutes: config.delayMinutes, via: "automation" },
+  })
+}
+
+/**
+ * Shartnoma qilindi roboti: Application uchun talab qilingan barcha
+ * hujjatlar (passport, shartnoma, diplom va depozit to'lovi) yuklanganini
+ * tekshiradi va hammasi mavjud bo'lsa targetStage'ga ko'chiradi.
+ */
+async function handleValidateApplicationDocumentsAction(
+  config: z.infer<typeof validateApplicationDocumentsActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const dealRow = await prisma.deal.findFirst({
+    where: { id: deal.id, workspaceId: ctx.workspaceId },
+    select: { id: true, contactId: true, leadId: true, ownerId: true },
+  })
+
+  if (!dealRow) {
+    logger.warn({ dealId: deal.id }, "[automation] validate_documents: deal not found")
+    return
+  }
+
+  // Deal yoki bog'liq Lead'ga tegishli, talab qilingan templatga mos va
+  // qabul qilingan statusdagi hujjatlarni hisoblaymiz.
+  const documents = await prisma.crmDocument.findMany({
+    where: {
+      workspaceId: ctx.workspaceId,
+      OR: [{ dealId: deal.id }, ...(dealRow.leadId ? [{ leadId: dealRow.leadId }] : [])],
+      ...(config.requiredDocumentTemplateIds.length > 0
+        ? { templateId: { in: config.requiredDocumentTemplateIds } }
+        : {}),
+      status: { in: config.acceptableDocumentStatuses },
+    },
+    select: { id: true, templateId: true, status: true },
+  })
+
+  const documentCount = documents.length
+  const presentTemplateIds = new Set(
+    documents.map((doc) => doc.templateId).filter((id): id is string => Boolean(id))
+  )
+  const missingTemplateIds = config.requiredDocumentTemplateIds.filter(
+    (id) => !presentTemplateIds.has(id)
+  )
+
+  let depositMissing = false
+  if (config.requireDepositPayment) {
+    const payments = await prisma.crmPayment.findMany({
+      where: {
+        workspaceId: ctx.workspaceId,
+        OR: [{ dealId: deal.id }, ...(dealRow.leadId ? [{ leadId: dealRow.leadId }] : [])],
+        status: "paid",
+      },
+      select: { id: true },
+    })
+    depositMissing = payments.length === 0
+  }
+
+  const isComplete =
+    documentCount >= config.minimumDocumentCount &&
+    missingTemplateIds.length === 0 &&
+    !depositMissing
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: isComplete
+      ? "automation.documents_validated"
+      : "automation.documents_validation_failed",
+    payload: {
+      documentCount,
+      minimumDocumentCount: config.minimumDocumentCount,
+      missingTemplateIds,
+      depositMissing,
+      via: "automation",
+    },
+  })
+
+  if (!isComplete) {
+    if (config.notifyResponsibleOnMissing && dealRow.ownerId) {
+      const reasonBits: string[] = []
+      if (documentCount < config.minimumDocumentCount) {
+        reasonBits.push(
+          `Hujjatlar yetarli emas (${documentCount}/${config.minimumDocumentCount})`
+        )
+      }
+      if (missingTemplateIds.length > 0) {
+        reasonBits.push(`Yetishmayotgan shabloni: ${missingTemplateIds.length} ta`)
+      }
+      if (depositMissing) reasonBits.push("Depozit to'lovi qabul qilinmagan")
+
+      await prisma.notification.create({
+        data: {
+          workspaceId: ctx.workspaceId,
+          userId: dealRow.ownerId,
+          title: "Hujjatlar to'liq emas",
+          body: reasonBits.join(". "),
+          type: AUTOMATION_NOTIFICATION_TYPE,
+          link: `/deals?id=${deal.id}`,
+          dedupeKey: `validate_docs:${deal.id}:${Date.now()}`,
+        },
+      }).catch(() => undefined)
+    }
+    return
+  }
+
+  // Barcha hujjatlar mavjud — keyingi stage'ga ko'chiramiz
+  if (config.targetStageId) {
+    await prisma.deal.update({
+      where: { id: deal.id, workspaceId: ctx.workspaceId },
+      data: { stageId: config.targetStageId },
+    })
+    await emitEvent({
+      name: "deal.stage_changed",
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      payload: { stageId: config.targetStageId, via: "validate_application_documents" },
+    })
+  }
+
+  // Application Status'ni yangilash
+  if (config.createApplicationStatus) {
+    const application = await prisma.application.findFirst({
+      where: {
+        workspaceId: ctx.workspaceId,
+        OR: [{ dealId: deal.id }, ...(dealRow.contactId ? [{ contactId: dealRow.contactId }] : [])],
+      },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+    })
+    if (application) {
+      await prisma.application.update({
+        where: { id: application.id },
+        data: { status: config.createApplicationStatus as never },
+      }).catch(() => undefined)
+    }
+  }
+}
+
+/**
+ * Mas'ul xodimga Telegram bot orqali xabar yuboradi.
+ * Bot tokeni .env'da TELEGRAM_NOTIFY_BOT_TOKEN sifatida saqlanishi kerak.
+ * User.telegramChatId mavjud bo'lmasa, fallback in-app notification yuboriladi.
+ */
+async function handleSendTelegramToEmployeeAction(
+  config: z.infer<typeof sendTelegramToEmployeeActionSchema>,
+  { ctx, deal }: AutomationContext
+) {
+  const { resolveAutomationRecipients } = await import("./employee-alerts")
+  const recipients = await resolveAutomationRecipients(ctx.workspaceId, deal, config)
+
+  if (recipients.length === 0) {
+    logger.warn(
+      { workspaceId: ctx.workspaceId, dealId: deal.id, recipientType: config.recipientType },
+      "[automation] send_telegram_to_employee: no recipients"
+    )
+    return
+  }
+
+  const botToken = process.env.TELEGRAM_NOTIFY_BOT_TOKEN
+  const text = config.title ? `*${config.title}*\n\n${config.message}` : config.message
+
+  // User.telegramChatId orqali topish
+  const users = await prisma.user.findMany({
+    where: { id: { in: recipients.map((r) => r.userId) } },
+    select: { id: true, telegramChatId: true, name: true },
+  })
+
+  for (const user of users) {
+    const chatId = user.telegramChatId
+    if (botToken && chatId) {
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text,
+            parse_mode: "Markdown",
+          }),
+        })
+        if (!res.ok) {
+          logger.warn(
+            { status: res.status, userId: user.id },
+            "[automation] telegram send failed"
+          )
+        }
+      } catch (err) {
+        logger.error({ err, userId: user.id }, "[automation] telegram fetch error")
+      }
+    }
+
+    if (config.fallbackInAppNotification) {
+      await prisma.notification.create({
+        data: {
+          workspaceId: ctx.workspaceId,
+          userId: user.id,
+          title: config.title ?? "Yangi xabar",
+          body: config.message,
+          type: AUTOMATION_NOTIFICATION_TYPE,
+          link: `/deals?id=${deal.id}`,
+          dedupeKey: `tg_notify:${deal.id}:${user.id}:${Date.now()}`,
+        },
+      }).catch(() => undefined)
+    }
+  }
+
+  await recordTimelineEvent({
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    type: "automation.telegram_sent",
+    payload: {
+      recipientCount: recipients.length,
+      via: "automation",
+    },
   })
 }

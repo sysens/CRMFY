@@ -47,6 +47,7 @@ import { CreateLeadModal } from './CreateLeadModal'
 import { api } from '@/lib/client/api'
 import { resolveKanbanTone, WorkflowKanbanColumnShell } from '@/components/kanban/WorkflowKanbanColumnShell'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
+import { StageAutomationModal } from '@/components/deals/StageAutomationModal'
 import {
   getWorkflowColumnId,
   SortableWorkflowKanbanColumn,
@@ -173,6 +174,9 @@ const LeadsBoardInner = () => {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [createInitialStageId, setCreateInitialStageId] = useState<string | null>(null)
+  const [isAutomationOpen, setIsAutomationOpen] = useState(false)
+  const [automationStageId, setAutomationStageId] = useState<string | null>(null)
   const [isStageDialogOpen, setIsStageDialogOpen] = useState(false)
   const [editingStage, setEditingStage] = useState<LeadStatus | null>(null)
   const [editingStageName, setEditingStageName] = useState('')
@@ -709,13 +713,23 @@ const LeadsBoardInner = () => {
               mainLabel="Amallar"
               items={[
                 { label: "Bosqich qo'shish", icon: <Plus className="h-4 w-4" />, onClick: () => void handleCreateLeadStage() },
-                { label: 'Robotlar', icon: <Bot className="h-4 w-4" />, onClick: () => router.push('/settings?tab=automations') },
+                {
+                  label: 'Robotlar',
+                  icon: <Bot className="h-4 w-4" />,
+                  onClick: () => {
+                    setAutomationStageId(columns[0]?.id ?? null)
+                    setIsAutomationOpen(true)
+                  },
+                },
                 { label: 'Eksport qilish', icon: <Download className="h-4 w-4" />, onClick: handleExportLeads },
               ]}
             />
             <Button
               size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={() => {
+                setCreateInitialStageId(null)
+                setIsCreateModalOpen(true)
+              }}
               className="h-8 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
             >
               <Plus size={16} className="mr-2" />
@@ -752,7 +766,10 @@ const LeadsBoardInner = () => {
                     count={col.leads.length}
                     dragHandleProps={dragHandleProps}
                     emptyLabel="Bu bosqichda hozircha lid yo'q."
-                    onAdd={() => setIsCreateModalOpen(true)}
+                    onAdd={() => {
+                      setCreateInitialStageId(col.id)
+                      setIsCreateModalOpen(true)
+                    }}
                     onCollapse={() => toggleCollapsedStage(col.id)}
                     title={col.title}
                     tone={resolveKanbanTone(col.color)}
@@ -817,7 +834,27 @@ const LeadsBoardInner = () => {
       </CardContent>
 
       {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={() => void fetchBoard(activePipelineId)} />}
-      {isCreateModalOpen && <CreateLeadModal pipelineId={activePipelineId} onClose={() => setIsCreateModalOpen(false)} onCreated={() => void fetchBoard(activePipelineId)} />}
+      {isCreateModalOpen && (
+        <CreateLeadModal
+          pipelineId={activePipelineId}
+          initialStageId={createInitialStageId}
+          onClose={() => {
+            setIsCreateModalOpen(false)
+            setCreateInitialStageId(null)
+          }}
+          onCreated={() => void fetchBoard(activePipelineId)}
+        />
+      )}
+      {activePipelineId && isAutomationOpen && (
+        <StageAutomationModal
+          stageId={automationStageId}
+          pipelineId={activePipelineId}
+          pipelineName={pipelines.find((p) => p.id === activePipelineId)?.name}
+          stages={columns.map((column) => ({ id: column.id, name: column.title }))}
+          isOpen={isAutomationOpen}
+          onClose={() => setIsAutomationOpen(false)}
+        />
+      )}
       <WorkflowBoardEditDialog
         open={isStageDialogOpen}
         initialTitle={editingStageName}

@@ -2,6 +2,7 @@ import { PrismaClientKnownRequestError, type JsonObject } from "@prisma/client/r
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { telegramMediaQueue } from "@/lib/server/queue"
@@ -188,6 +189,15 @@ export async function saveIncomingMessage(params: {
       logger.error({ err: error }, "Failed to add media to queue")
     }
   }
+
+  // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
+  await ensureLeadForConversation({
+    workspaceId,
+    conversationId: conversation.id,
+    contactId,
+    provider: Provider.telegram,
+    providerLabel: "Telegram",
+  })
 
   await recordTimelineEvent({
     workspaceId,

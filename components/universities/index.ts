@@ -7,6 +7,7 @@ export { UniversityPdfPreviewDialog } from './UniversityPdfPreviewDialog'
 export { UniversityPdfUploadField } from './UniversityPdfUploadField'
 export { StudentsTable } from './StudentsTable'
 export { StudentDetailModal } from './StudentDetailModal'
+export { UniversityProgramsTable } from './UniversityProgramsTable'
 export { StudentCountBar } from './StudentCountBar'
 export { AdmissionStatusBadge } from './AdmissionStatusBadge'
 export type {

@@ -38,8 +38,28 @@ export async function handleDownloadProfilePhoto(publisher: Redis | null, data: 
       await client.connect()
     }
 
-    // GramJS downloadProfilePhoto methodi
-    const buffer = await client.downloadProfilePhoto(userId) as Buffer
+    // GramJS InputPeerni dialog/cache'dan oladi. Agar user hech qachon
+    // mijoz aloqasida ko'rilmagan bo'lsa, getInputEntity xato beradi.
+    // Bunday holatda jim o'tib ketamiz — bu xato emas, oddiy ma'lumot etishmovchiligi.
+    let buffer: Buffer | null = null
+    try {
+      buffer = (await client.downloadProfilePhoto(userId)) as Buffer
+    } catch (entityError) {
+      const message = entityError instanceof Error ? entityError.message : String(entityError)
+      if (/input entity|peer id invalid|user_id_invalid/i.test(message)) {
+        logger.info(`Profile photo skipped (entity unavailable) for user ${userId}`)
+        const responseData = { success: true, url: null, message: 'Entity unavailable' }
+        if (publisher) {
+          await publisher.setex(
+            telegramChannels.profilePhotoResponse(requestId),
+            120,
+            JSON.stringify(responseData)
+          )
+        }
+        return
+      }
+      throw entityError
+    }
 
     if (!buffer || buffer.length === 0) {
       // Profil rasmi yo'q

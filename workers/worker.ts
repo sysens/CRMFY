@@ -37,6 +37,11 @@ import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
 import { isDatabasePoolPressureError, recoverPrismaAfterPoolPressure } from "../lib/server/db"
 import { syncConnectedZernioInboxes } from "../lib/server/zernio-inbox-sync"
+import {
+  processSalaryLatePenalties,
+  processDailySalaryAccrual,
+} from "../lib/server/services/salary-tasks"
+import { processLeadSlaMonitor } from "../lib/server/services/lead-sla-monitor.service"
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
@@ -234,6 +239,67 @@ setInterval(async () => {
     trashPurgeRunning = false
   }
 }, 24 * 60 * 60 * 1000)
+
+// ============================================
+// Salary tasks: kechikish tekshiruvi + kunlik accrual
+// ============================================
+let salaryLateRunning = false
+let salaryAccrualRunning = false
+
+setInterval(async () => {
+  if (salaryLateRunning) return
+  salaryLateRunning = true
+  try {
+    await processSalaryLatePenalties()
+  } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("salary-late-check")
+      return
+    }
+    logger.error({ err }, "[salary] Late penalty check failed")
+  } finally {
+    salaryLateRunning = false
+  }
+}, 5 * 60 * 1000) // har 5 daqiqada
+
+// ============================================
+// Lead SLA monitor: Yangi lid 2h, Bog'lanib 168h, O'ylab 480h auto-close
+// ============================================
+let leadSlaMonitorRunning = false
+setInterval(async () => {
+  if (leadSlaMonitorRunning) return
+  leadSlaMonitorRunning = true
+  try {
+    await processLeadSlaMonitor()
+  } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("lead-sla-monitor")
+      return
+    }
+    logger.error({ err }, "[lead-sla] monitor failed")
+  } finally {
+    leadSlaMonitorRunning = false
+  }
+}, 5 * 60 * 1000) // har 5 daqiqada
+
+setInterval(async () => {
+  if (salaryAccrualRunning) return
+  // Faqat 22:00–23:59 UTC oralig'ida ishlatamiz — kun yakunida bir marta
+  const now = new Date()
+  if (now.getUTCHours() < 22) return
+  salaryAccrualRunning = true
+  try {
+    await processDailySalaryAccrual(now)
+  } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("salary-daily-accrual")
+      return
+    }
+    logger.error({ err }, "[salary] Daily accrual failed")
+  } finally {
+    salaryAccrualRunning = false
+  }
+}, 30 * 60 * 1000) // har 30 daqiqada (22:00 dan boshlab)
 
 async function shutdown() {
   await stopTelegramBridge().catch(() => {})

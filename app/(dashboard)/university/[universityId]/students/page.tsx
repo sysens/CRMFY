@@ -6,7 +6,8 @@ import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { StudentDetailModal, StudentsTable } from '@/components/universities'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { StudentDetailModal, StudentsTable, UniversityProgramsTable } from '@/components/universities'
 import type { ApplicationTableRow, University } from '@/components/universities'
 
 const PAGE_SIZE = 20
@@ -218,49 +219,83 @@ export default function UniversityStudentsPage() {
         </div>
       ) : null}
 
-      {applicationsError ? (
-        <div className="rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-3 text-sm text-neutral-500 dark:text-neutral-400">
-          {applicationsError}
-        </div>
-      ) : (
-        <div className="rounded-lg border bg-neutral-50 dark:bg-neutral-900">
-          <div className="p-4">
-            {applications.length === 0 ? (
-              <div className="py-12 text-center text-neutral-500 dark:text-neutral-400">
-                Bu universitet bo'yicha arizalar topilmadi.
-              </div>
-            ) : (
-              <StudentsTable applications={applications} onStudentClick={handleStudentClick} />
-            )}
-          </div>
+      <Tabs defaultValue="students" className="w-full">
+        <TabsList>
+          <TabsTrigger value="students">
+            Talabalar va arizalar
+            <span className="ml-2 rounded-md bg-neutral-200 px-1.5 text-[10px] font-bold text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">
+              {totalApplications}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="programs">
+            Dasturlar
+            {university?.programs ? (
+              <span className="ml-2 rounded-md bg-neutral-200 px-1.5 text-[10px] font-bold text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">
+                {university.programs.length}
+              </span>
+            ) : null}
+          </TabsTrigger>
+        </TabsList>
 
-          {totalPages > 1 ? (
-            <div className="flex items-center justify-between border-t px-4 py-3">
-              <div className="text-sm text-neutral-500 dark:text-neutral-400">
-                Sahifa {page} / {totalPages}
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                >
-                  Oldingi
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                >
-                  Keyingi
-                </Button>
-              </div>
+        <TabsContent value="students" className="mt-4">
+          {applicationsError ? (
+            <div className="rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-4 py-3 text-sm text-neutral-500 dark:text-neutral-400">
+              {applicationsError}
             </div>
-          ) : null}
-        </div>
-      )}
+          ) : (
+            <div className="rounded-lg border bg-neutral-50 dark:bg-neutral-900">
+              <div className="p-4">
+                {applications.length === 0 ? (
+                  <div className="py-12 text-center text-neutral-500 dark:text-neutral-400">
+                    Bu universitet bo&apos;yicha arizalar topilmadi.
+                  </div>
+                ) : (
+                  <StudentsTable applications={applications} onStudentClick={handleStudentClick} />
+                )}
+              </div>
+
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-between border-t px-4 py-3">
+                  <div className="text-sm text-neutral-500 dark:text-neutral-400">
+                    Sahifa {page} / {totalPages}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => setPage((current) => Math.max(1, current - 1))}
+                    >
+                      Oldingi
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                    >
+                      Keyingi
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="programs" className="mt-4">
+          {university ? (
+            <UniversityProgramsTable
+              university={university}
+              onApply={() => router.push(`/leads?universityId=${university.id}`)}
+            />
+          ) : (
+            <div className="rounded-lg border bg-neutral-50 px-4 py-10 text-center text-sm text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400">
+              Universitet ma&apos;lumotlari hali yuklanmoqda...
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
 
       <StudentDetailModal
         application={selectedStudent}

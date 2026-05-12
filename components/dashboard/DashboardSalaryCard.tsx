@@ -1,6 +1,9 @@
 'use client'
 
+import { useCallback, useEffect, useState } from 'react'
+import useSWR from 'swr'
 import { TiltCard } from '@/components/tilt-card'
+import { DashboardSalaryModal, type SalarySnapshot } from './DashboardSalaryModal'
 
 interface DashboardSalaryCardProps {
   userDisplayName: string
@@ -32,48 +35,102 @@ function VisaLogo() {
   )
 }
 
+const salaryFetcher = (url: string): Promise<SalarySnapshot> =>
+  fetch(url, { credentials: 'include' }).then((res) => {
+    if (!res.ok) throw new Error('Failed to load salary')
+    return res.json() as Promise<SalarySnapshot>
+  })
+
+function formatAmount(cents: number, currency: string): string {
+  const value = cents / 100
+  if (currency === 'UZS') {
+    return `${value.toLocaleString('uz-UZ', { maximumFractionDigits: 0 })} so'm`
+  }
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
 export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProps) {
+  const [open, setOpen] = useState(false)
+  const { data, isLoading, mutate } = useSWR<SalarySnapshot>('/api/salary/me', salaryFetcher, {
+    revalidateOnFocus: false,
+    refreshInterval: 60_000,
+  })
+
+  // Modal ochilganda eng oxirgi ma'lumotni qayta yuklaymiz
+  useEffect(() => {
+    if (open) void mutate()
+  }, [open, mutate])
+
+  const handleOpen = useCallback(() => setOpen(true), [])
+  const handleClose = useCallback(() => setOpen(false), [])
+
+  const currency = data?.currency ?? 'UZS'
+  const displayAmountCents = data?.netCurrentCents ?? 0
+
   return (
-    <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65 xl:w-[420px] xl:shrink-0">
-      <p className="mb-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
-      <div className="flex min-h-0 flex-1 items-center justify-start">
-        <TiltCard
-          className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
-          perspective={1200}
-          scale={1.05}
-          tiltLimit={10}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2 text-[#FF3F3F]">
-              <CrmfyMark />
-              <span className="text-lg font-black tracking-tight">CrmfyBank.</span>
-            </div>
-            <VisaLogo />
-          </div>
+    <>
+      <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65 xl:w-[420px] xl:shrink-0">
+        <p className="mb-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
+        <div className="flex min-h-0 flex-1 items-center justify-start">
+          <button
+            type="button"
+            onClick={handleOpen}
+            className="block w-full appearance-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 rounded-2xl"
+            aria-label="Oylik maosh tafsilotlarini ochish"
+          >
+            <TiltCard
+              className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+              perspective={1200}
+              scale={1.05}
+              tiltLimit={10}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2 text-[#FF3F3F]">
+                  <CrmfyMark />
+                  <span className="text-lg font-black tracking-tight">CrmfyBank.</span>
+                </div>
+                <VisaLogo />
+              </div>
 
-          <div className="flex items-center gap-4">
-            <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-gradient-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
-            <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
-              5.000.000 so&apos;m
-            </p>
-          </div>
+              <div className="flex items-center gap-4">
+                <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-gradient-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
+                <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
+                  {isLoading ? '...' : formatAmount(displayAmountCents, currency)}
+                </p>
+              </div>
 
-          <div className="flex items-end justify-between gap-4">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold uppercase text-neutral-500 dark:text-neutral-400">
-                {userDisplayName}
-              </p>
-              <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
-                0123 4567 8901 2345
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Muddat</p>
-              <p className="font-mono text-sm font-semibold tabular-nums">01/24</p>
-            </div>
-          </div>
-        </TiltCard>
-      </div>
-    </section>
+              <div className="flex items-end justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold uppercase text-neutral-500 dark:text-neutral-400">
+                    {userDisplayName}
+                  </p>
+                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
+                    {new Date().toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Asosiy</p>
+                  <p className="font-mono text-sm font-semibold tabular-nums">
+                    {data ? formatAmount(data.baseMonthlyCents, currency) : '—'}
+                  </p>
+                </div>
+              </div>
+            </TiltCard>
+          </button>
+        </div>
+      </section>
+
+      <DashboardSalaryModal
+        open={open}
+        onClose={handleClose}
+        snapshot={data ?? null}
+        loading={isLoading}
+        currency={currency}
+      />
+    </>
   )
 }

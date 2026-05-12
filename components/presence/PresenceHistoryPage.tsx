@@ -100,7 +100,7 @@ export function PresenceHistoryPage() {
   )
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 px-4 pb-8">
+    <div className="max-w-7xl space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Ish vaqti tarixi</h1>

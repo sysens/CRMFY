@@ -126,6 +126,8 @@ export type ActionType =
   | "cancel_reservation"
   | "generate_code"
   | "wait_delay"
+  | "validate_application_documents"
+  | "send_telegram_to_employee"
 
 export type AutomationRecipientType =
   | "responsible"
@@ -134,6 +136,8 @@ export type AutomationRecipientType =
   | "role"
   | "org_unit"
   | "org_manager"
+  | "workspace_admin"
+  | "original_lead_operator"
 
 export type AutomationRecipientConfig = {
   recipientType: AutomationRecipientType

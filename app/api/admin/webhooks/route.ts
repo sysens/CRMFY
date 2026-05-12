@@ -172,7 +172,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ]
   }
 
-  const [total, rawLogs] = await prisma.$transaction([
+  const includeFormSubmissions =
+    !providerParam || providerParam === "form" || providerParam === "all"
+
+  const [logTotal, rawLogs] = await Promise.all([
     prisma.webhookLog.count({ where }),
     prisma.webhookLog.findMany({
       where,
@@ -181,6 +184,29 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       skip: offset,
     }),
   ])
+
+  const formWhere = query
+    ? {
+        workspaceId,
+        OR: [
+          { id: { contains: query, mode: "insensitive" as const } },
+          { webform: { name: { contains: query, mode: "insensitive" as const } } },
+        ],
+      }
+    : { workspaceId }
+
+  const [formTotal, formRows] = includeFormSubmissions
+    ? await Promise.all([
+        prisma.webformSubmission.count({ where: formWhere }),
+        prisma.webformSubmission.findMany({
+          where: formWhere,
+          orderBy: { createdAt: "desc" },
+          take: limit,
+          skip: offset,
+          include: { webform: { select: { name: true } } },
+        }),
+      ])
+    : [0, [] as Array<never>]
 
   const logs = (rawLogs as WebhookLogRow[]).map((log: WebhookLogRow) => ({
     ...log,
@@ -192,5 +218,35 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       : null,
   }))
 
-  return jsonSuccess({ logs, total })
+  // Webform submissionlarni xuddi shu WebhookLog shaklida qaytaramiz, shunda
+  // UI bitta jadvalda chat va form webhook'larini ko'rsata oladi.
+  const formLogs = (formRows as Array<{
+    id: string
+    workspaceId: string
+    webformId: string
+    payloadJson: RedactableJsonValue | null
+    createdAt: Date
+    webform: { name: string } | null
+  }>).map((row) => ({
+    id: `webform:${row.id}`,
+    workspaceId: row.workspaceId,
+    provider: "form" as const,
+    externalEventId: row.id,
+    status: "processed",
+    deduped: false,
+    message: row.webform?.name ? `Webform: ${row.webform.name}` : "Webform submission",
+    metadata: row.payloadJson
+      ? sanitizeSensitiveJson(normalizeSensitiveValue(row.payloadJson), {
+          maxStringLength: 400,
+          maxArrayLength: 25,
+        })
+      : null,
+    createdAt: row.createdAt,
+  }))
+
+  const combined = [...logs, ...formLogs]
+    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+    .slice(0, limit)
+
+  return jsonSuccess({ logs: combined, total: logTotal + formTotal })
 })

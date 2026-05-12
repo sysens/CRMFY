@@ -147,6 +147,7 @@ export default function WebhookLogsPage() {
                 <SelectItem value="instagram">Instagram</SelectItem>
                 <SelectItem value="facebook">Facebook</SelectItem>
                 <SelectItem value="tiktok">TikTok</SelectItem>
+                <SelectItem value="form">Web forma</SelectItem>
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={setStatus}>

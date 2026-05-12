@@ -36,7 +36,15 @@ const leadCreateSchema = z.object({
   programId: z.string().trim().min(1).optional().nullable(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional().nullable(),
-  status: z.string().trim().min(1).max(128).optional(),
+  // Bo'sh string yoki null kelgan holatlarda zod xato bermasdan undefined'ga
+  // o'tkazamiz — keyinchalik server default stage'ni o'rnatadi.
+  status: z
+    .string()
+    .trim()
+    .max(128)
+    .optional()
+    .nullable()
+    .transform((value) => (value && value.length > 0 ? value : undefined)),
   customFields: z.array(customFieldValueSchema).optional(),
 })
 const leadStatusSchema = z.string().trim().min(1).max(128)

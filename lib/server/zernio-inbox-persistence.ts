@@ -58,14 +58,28 @@ function attachmentPlaceholder(attachment: ZernioInboxAttachment | null): string
   return "[File]"
 }
 
-function buildContactName(conversation: ZernioInboxConversation): string {
-  return (
-    firstNonEmpty(
-      conversation.participantName,
-      conversation.participantId,
-      conversation.accountUsername
-    ) ?? `Zernio ${conversation.id}`
-  )
+// `accountUsername` Zernio account egamizning username'i — mijoz nomi sifatida
+// hech qachon ishlatmaymiz. `participantId` raw numerical ID (masalan 1788...),
+// shuning uchun u ham UI display name uchun yaroqsiz — faqat oxirgi fallback.
+function buildContactName(conversation: ZernioInboxConversation): string | null {
+  const real = firstNonEmpty(conversation.participantName)
+  if (real) return real
+  return null
+}
+
+const PLACEHOLDER_NAME_PATTERNS: RegExp[] = [
+  /^Instagram User(\s+.+)?$/i,
+  /^Facebook User(\s+.+)?$/i,
+  /^Telegram User(\s+.+)?$/i,
+  /^Zernio\s/i,
+  /^User\s+\d+$/i,
+  /^\d{4,}$/, // raw numeric ids
+]
+
+function looksLikePlaceholderName(value: string | null | undefined): boolean {
+  const trimmed = value?.trim()
+  if (!trimmed) return true
+  return PLACEHOLDER_NAME_PATTERNS.some((re) => re.test(trimmed))
 }
 
 /** Zernio docs bo'yicha conversation avatarining source-of-truth field'i. */
@@ -82,6 +96,8 @@ export async function ensureZernioContact(
   leadSourceId: string
 ): Promise<string> {
   const avatarUrlResolved = participantAvatarUrlFromConversation(conversation)
+  const realName = buildContactName(conversation)
+  const realUsername = firstNonEmpty(conversation.participantName)
 
   const identityId = firstNonEmpty(conversation.participantId, conversation.id) ?? conversation.id
   const existingIdentity = await tx.contactIdentity.findUnique({
@@ -92,13 +108,44 @@ export async function ensureZernioContact(
         externalId: identityId,
       },
     },
-    select: { contactId: true },
+    select: { contactId: true, username: true },
   })
+
   if (existingIdentity?.contactId) {
-    if (avatarUrlResolved) {
-      await tx.contact.update({
+    // Backfill: Zernio yangi participantName/avatar qaytarsa,
+    // eski "Instagram User" placeholder bilan yaratilgan contact'larni yangilaymiz.
+    if (realName || avatarUrlResolved) {
+      const existingContact = await tx.contact.findUnique({
         where: { id: existingIdentity.contactId },
-        data: { avatarUrl: avatarUrlResolved },
+        select: { name: true, avatarUrl: true },
+      })
+
+      const shouldUpdateName =
+        realName && (!existingContact?.name || looksLikePlaceholderName(existingContact.name))
+      const shouldUpdateAvatar =
+        avatarUrlResolved && avatarUrlResolved !== existingContact?.avatarUrl
+
+      if (shouldUpdateName || shouldUpdateAvatar) {
+        await tx.contact.update({
+          where: { id: existingIdentity.contactId },
+          data: {
+            ...(shouldUpdateName ? { name: realName } : {}),
+            ...(shouldUpdateAvatar ? { avatarUrl: avatarUrlResolved } : {}),
+          },
+        })
+      }
+    }
+
+    if (realUsername && looksLikePlaceholderName(existingIdentity.username)) {
+      await tx.contactIdentity.update({
+        where: {
+          workspaceId_provider_externalId: {
+            workspaceId: account.workspaceId,
+            provider: account.provider,
+            externalId: identityId,
+          },
+        },
+        data: { username: realUsername },
       })
     }
     return existingIdentity.contactId
@@ -108,7 +155,7 @@ export async function ensureZernioContact(
     data: {
       workspaceId: account.workspaceId,
       ownerId: account.userId ?? undefined,
-      name: buildContactName(conversation),
+      name: realName,
       avatarUrl: avatarUrlResolved ?? undefined,
       leadSourceId,
     },
@@ -121,7 +168,7 @@ export async function ensureZernioContact(
       contactId: contact.id,
       provider: account.provider,
       externalId: identityId,
-      username: conversation.participantName,
+      username: realUsername,
     },
   })
 

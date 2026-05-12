@@ -24,15 +24,43 @@ interface DecoratedDeal {
   segmentFillClassName: string
 }
 
-const dealColors = [
-  { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/20' },
-  { dot: 'bg-orange-400', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
-  { dot: 'bg-orange-500', edge: 'bg-orange-500', fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
-  { dot: 'bg-violet-400', edge: 'bg-violet-500', fill: 'bg-violet-500/20 dark:bg-violet-500/20' },
-  { dot: 'bg-yellow-400', edge: 'bg-yellow-500', fill: 'bg-yellow-500/20 dark:bg-yellow-500/20' },
-  { dot: 'bg-rose-400', edge: 'bg-rose-500', fill: 'bg-rose-500/20 dark:bg-rose-500/20' },
-  { dot: 'bg-teal-400', edge: 'bg-teal-500', fill: 'bg-teal-500/20 dark:bg-teal-500/20' },
-] as const
+type ColorTriplet = { dot: string; edge: string; fill: string }
+
+const SOURCE_COLOR_MAP: Record<string, ColorTriplet> = {
+  webhook:   { dot: 'bg-orange-400',  edge: 'bg-orange-500',  fill: 'bg-orange-500/20 dark:bg-orange-500/20' },
+  instagram: { dot: 'bg-pink-400',    edge: 'bg-pink-500',    fill: 'bg-pink-500/20 dark:bg-pink-500/20' },
+  telegram:  { dot: 'bg-sky-400',     edge: 'bg-sky-500',     fill: 'bg-sky-500/20 dark:bg-sky-500/20' },
+  whatsapp:  { dot: 'bg-emerald-400', edge: 'bg-emerald-500', fill: 'bg-emerald-500/20 dark:bg-emerald-500/20' },
+  facebook:  { dot: 'bg-blue-400',    edge: 'bg-blue-500',    fill: 'bg-blue-500/20 dark:bg-blue-500/20' },
+  tiktok:    { dot: 'bg-fuchsia-400', edge: 'bg-fuchsia-500', fill: 'bg-fuchsia-500/20 dark:bg-fuchsia-500/20' },
+  email:     { dot: 'bg-yellow-400',  edge: 'bg-yellow-500',  fill: 'bg-yellow-500/20 dark:bg-yellow-500/20' },
+  form:      { dot: 'bg-violet-400',  edge: 'bg-violet-500',  fill: 'bg-violet-500/20 dark:bg-violet-500/20' },
+  manual:    { dot: 'bg-teal-400',    edge: 'bg-teal-500',    fill: 'bg-teal-500/20 dark:bg-teal-500/20' },
+}
+
+const UNKNOWN_SOURCE_COLOR: ColorTriplet = {
+  dot: 'bg-neutral-400',
+  edge: 'bg-neutral-500',
+  fill: 'bg-neutral-500/20 dark:bg-neutral-500/20',
+}
+
+function resolveSourceColor(slug?: string | null, name?: string | null): ColorTriplet {
+  const key = (slug || name || '').toLowerCase().trim()
+  if (!key) return UNKNOWN_SOURCE_COLOR
+
+  // Webhook source: slug yoki name'da "webhook" mavjud bo'lsa hammasi bitta rangda
+  if (key.includes('webhook')) return SOURCE_COLOR_MAP.webhook
+  if (key.includes('instagram')) return SOURCE_COLOR_MAP.instagram
+  if (key.includes('telegram')) return SOURCE_COLOR_MAP.telegram
+  if (key.includes('whatsapp')) return SOURCE_COLOR_MAP.whatsapp
+  if (key.includes('facebook')) return SOURCE_COLOR_MAP.facebook
+  if (key.includes('tiktok')) return SOURCE_COLOR_MAP.tiktok
+  if (key.includes('email')) return SOURCE_COLOR_MAP.email
+  if (key.includes('form') || key.includes('sayt')) return SOURCE_COLOR_MAP.form
+  if (key.includes('manual') || key.includes("qo'lda")) return SOURCE_COLOR_MAP.manual
+
+  return UNKNOWN_SOURCE_COLOR
+}
 
 export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
@@ -111,14 +139,16 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   )
 }
 
+const TOP_DEALS_LIMIT = 7
+
 function decorateDeals(deals: TopDeal[]): DecoratedDeal[] {
   const sortedDeals = [...deals]
     .sort((left, right) => right.valueCents - left.valueCents)
-    .slice(0, dealColors.length)
+    .slice(0, TOP_DEALS_LIMIT)
   const totalValue = sortedDeals.reduce((sum, deal) => sum + deal.valueCents, 0)
 
   return sortedDeals.map((deal, index) => {
-    const colors = dealColors[index % dealColors.length]
+    const colors = resolveSourceColor(deal.leadSourceSlug, deal.leadSourceName)
 
     return {
       id: deal.id,
