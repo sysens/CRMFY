@@ -32,6 +32,7 @@ interface CreateLeadModalProps {
   onClose: () => void
   onCreated: () => void
   pipelineId?: string | null
+  initialStageId?: string | null
 }
 
 interface LeadSource {
@@ -46,7 +47,7 @@ interface LeadStage {
   isCustom?: boolean
 }
 
-export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadModalProps) => {
+export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId }: CreateLeadModalProps) => {
   const { confirmAsync } = useConfirmDialog()
   const [formData, setFormData] = useState({
     title: '',
@@ -57,7 +58,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
     email: '',
     leadSourceId: '',
     ownerId: '',
-    status: 'NEW',
+    status: initialStageId ?? '',
   })
   const [isSaving, setIsSaving] = useState(false)
   const [leadSources, setLeadSources] = useState<LeadSource[]>([])
@@ -210,18 +211,24 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
       const data = await api.request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
       const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
       setLeadStages(stages)
-      setFormData((prev) =>
-        stages.length > 0 && !stages.some((stage) => stage.id === prev.status)
-          ? { ...prev, status: stages[0].id }
-          : prev
-      )
+      setFormData((prev) => {
+        // initialStageId mavjud va stages ro'yxatida bor bo'lsa — uni saqlaymiz
+        if (initialStageId && stages.some((stage) => stage.id === initialStageId)) {
+          return prev.status === initialStageId ? prev : { ...prev, status: initialStageId }
+        }
+        // Aks holda joriy status stages ichida bo'lmasa, birinchisini tanlaymiz
+        if (stages.length > 0 && !stages.some((stage) => stage.id === prev.status)) {
+          return { ...prev, status: stages[0].id }
+        }
+        return prev
+      })
     } catch (error) {
       if (!(error instanceof ApiError)) {
         toast.error("Bosqichlar ro'yxatini yuklashda xatolik")
       }
       setLeadStages([])
     }
-  }, [pipelineId])
+  }, [pipelineId, initialStageId])
 
   useEffect(() => {
     void loadLeadStages()
@@ -267,7 +274,10 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
 
     const missingRequiredFields = getMissingRequiredCustomFields(customFields, customFieldValues)
     if (missingRequiredFields.length > 0) {
-      toast.error(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`)
+      // Yuqoridagi standart inputlar bilan adashtirmaslik uchun aniq prefiks
+      toast.error(
+        `Qo'shimcha majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`
+      )
       return
     }
 
@@ -287,7 +297,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
         programId: isUniversityServiceType ? programId || null : null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
         ownerId: formData.ownerId.trim() ? formData.ownerId : (null as string | null),
-        status: formData.status,
+        // Bo'sh stringni yubormaymiz — zod .min(1) ni triggerlamasligi uchun
+        // undefined yuboramiz, backend default stage'ni o'rnatadi.
+        status: formData.status.trim() ? formData.status.trim() : undefined,
         customFields: buildCustomFieldPayload(customFieldValues),
       }
       const res = await fetchWithCsrf('/api/leads', {
@@ -295,12 +307,26 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       })
-      if (!res.ok) throw new Error()
+      if (!res.ok) {
+        // Server xatosi matnini extract qilib, foydalanuvchiga aniq xabar beramiz
+        const body = (await res.json().catch(() => null)) as
+          | { error?: string; issues?: { fieldErrors?: Record<string, string[]> } }
+          | null
+        const fieldErrors = body?.issues?.fieldErrors
+        if (fieldErrors && Object.keys(fieldErrors).length > 0) {
+          const summary = Object.entries(fieldErrors)
+            .map(([field, errors]) => `${field}: ${errors.join(', ')}`)
+            .join('; ')
+          throw new Error(summary)
+        }
+        throw new Error(body?.error || 'Lid yaratishda xatolik')
+      }
       toast.success('Yangi lid yaratildi')
       onCreated()
       onClose()
-    } catch {
-      toast.error('Xatolik yuz berdi')
+    } catch (error) {
+      const message = error instanceof Error && error.message ? error.message : 'Xatolik yuz berdi'
+      toast.error(message)
     } finally {
       setIsSaving(false)
     }
@@ -314,6 +340,15 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId }: CreateLeadMo
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           void attemptClose()
+        }}
+        onPointerDownOutside={(event) => {
+          // Outside-click'da Radix overlay'ini bloklab qolmasligi uchun
+          // default close'ni preventDefault qilamiz va o'zimiz attemptClose orqali boshqaramiz.
+          event.preventDefault()
+          void attemptClose()
+        }}
+        onInteractOutside={(event) => {
+          event.preventDefault()
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">

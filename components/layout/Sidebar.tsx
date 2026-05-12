@@ -25,7 +25,6 @@ import {
 import {
   Sidebar as RadixSidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -63,6 +62,7 @@ export type View =
   | 'tasks'
   | 'contacts'
   | 'applications'
+  | 'students'
   | 'presence'
   | 'universities'
   | 'settings'
@@ -181,6 +181,8 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     if (can('leads')) items.push({ icon: Zap, label: 'Lidlar', id: 'leads' })
     if (can('deals')) items.push({ icon: DollarSign, label: 'Bitim', id: 'deals' })
     if (can('applications')) items.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
+    // Talabalar — Hujjatlar tagida, faqat workspace admin uchun
+    if (isWorkspaceAdmin) items.push({ icon: GraduationCap, label: 'Talabalar', id: 'students' })
     if (can('contacts')) items.push({ icon: Users, label: 'Mijozlar', id: 'contacts' })
     if (can('inbox')) items.push({ icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread })
     if (can('tasks')) items.push({ icon: ListTodo, label: 'Vazifalar', id: 'tasks' })
@@ -202,7 +204,6 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   }, [can, inboxUnread, isAdmin, isWorkspaceAdmin, workspaceId])
 
   const workspaceName = meData?.workspace?.name?.trim() || 'CRMFY'
-  const userLabel = meData?.user?.name?.trim() || meData?.user?.email?.trim() || 'Foydalanuvchi'
 
   return (
     <RadixSidebar
@@ -260,21 +261,6 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip={userLabel}>
-              <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground">
-                {userLabel.charAt(0).toUpperCase()}
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-semibold">{userLabel}</span>
-                <span className="truncate text-xs text-sidebar-foreground/70">Hisob</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
       <SidebarRail />
     </RadixSidebar>
   )

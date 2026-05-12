@@ -251,6 +251,10 @@ interface DashboardTopDealRow {
   stage: {
     name: string
   } | null
+  leadSourceRef: {
+    slug: string | null
+    name: string | null
+  } | null
 }
 
 interface DashboardClosedDealDurationRow {
@@ -788,7 +792,11 @@ async function fetchTopDeals(
     where: { ...baseWhere, ...createdAtFilter, status: "open" },
     orderBy: { valueCents: "desc" },
     take: DEFAULT_TOP_DEALS_LIMIT,
-    include: { contact: { select: { name: true } }, stage: { select: { name: true } } },
+    include: {
+      contact: { select: { name: true } },
+      stage: { select: { name: true } },
+      leadSourceRef: { select: { slug: true, name: true } },
+    },
   })) as DashboardTopDealRow[]
 
   return topDeals.map((deal: DashboardTopDealRow) => ({
@@ -797,6 +805,8 @@ async function fetchTopDeals(
     valueCents: deal.valueCents,
     contactName: deal.contact?.name || "Mijoz biriktirilmagan",
     stageName: deal.stage?.name || "Bosqich yo'q",
+    leadSourceSlug: deal.leadSourceRef?.slug ?? null,
+    leadSourceName: deal.leadSourceRef?.name ?? null,
   }))
 }
 

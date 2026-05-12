@@ -93,25 +93,92 @@ export interface ZernioSendMessageResponse {
   data?: { messageId?: string; conversationId?: string; sentAt?: string }
 }
 
+const ZERNIO_MAX_RETRY_ATTEMPTS = 3
+const ZERNIO_MAX_RETRY_WAIT_MS = 90_000
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function parseRetryAfterMs(headerValue: string | null, body: string): number | null {
+  // 1) Standard Retry-After (RFC 7231) seconds yoki HTTP-date
+  if (headerValue) {
+    const asNumber = Number.parseInt(headerValue, 10)
+    if (Number.isFinite(asNumber) && asNumber >= 0) return asNumber * 1000
+    const asDate = Date.parse(headerValue)
+    if (!Number.isNaN(asDate)) {
+      const diff = asDate - Date.now()
+      return diff > 0 ? diff : 0
+    }
+  }
+  // 2) Zernio body strukturasidan: { details: { retryAfterSeconds } } yoki regex
+  try {
+    const parsed = JSON.parse(body) as { details?: { retryAfterSeconds?: number } } | null
+    const seconds = parsed?.details?.retryAfterSeconds
+    if (typeof seconds === "number" && seconds >= 0) return seconds * 1000
+  } catch {
+    /* body JSON emas */
+  }
+  const match = body.match(/retry\s+after\s+(\d+)\s*seconds?/i)
+  if (match && match[1]) {
+    return Number.parseInt(match[1], 10) * 1000
+  }
+  return null
+}
+
 async function zernioInboxFetch<T>(
   apiKey: string,
   path: string,
   options?: RequestInit
 ): Promise<T> {
-  const headers = new Headers(options?.headers)
-  headers.set("Authorization", `Bearer ${apiKey}`)
-  if (!(options?.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json")
+  // 429 javobida server bergan retryAfterSeconds asosida back off qilamiz.
+  // Bu worker tomondagi external backoff bilan birga ishlaydi: bu yerda
+  // bir-ikki marta dasturiy retry, undan keyin worker o'zicha sekinlashadi.
+  let lastError: unknown
+  for (let attempt = 1; attempt <= ZERNIO_MAX_RETRY_ATTEMPTS; attempt += 1) {
+    const headers = new Headers(options?.headers)
+    headers.set("Authorization", `Bearer ${apiKey}`)
+    if (!(options?.body instanceof FormData) && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json")
+    }
+
+    let res: Response
+    try {
+      res = await fetch(`${ZERNIO_BASE_URL}${path}`, { ...options, headers })
+    } catch (networkError) {
+      // Network/DNS xatosi — kichik backoff bilan qayta urinamiz
+      lastError = networkError
+      if (attempt < ZERNIO_MAX_RETRY_ATTEMPTS) {
+        await delay(Math.min(1000 * 2 ** (attempt - 1), 5000))
+        continue
+      }
+      throw networkError
+    }
+
+    const bodyText = await res.text().catch(() => "")
+
+    if (res.status === 429 && attempt < ZERNIO_MAX_RETRY_ATTEMPTS) {
+      const retryMs = parseRetryAfterMs(res.headers.get("retry-after"), bodyText) ?? 5000
+      const waitMs = Math.min(retryMs + 200, ZERNIO_MAX_RETRY_WAIT_MS) // 200ms jitter
+      logger.warn(
+        { status: 429, path, attempt, waitMs },
+        "Zernio rate limit hit — backing off and retrying"
+      )
+      await delay(waitMs)
+      continue
+    }
+
+    if (!res.ok) {
+      logger.error({ status: res.status, body: bodyText, path }, "Zernio inbox API error")
+      throw new Error(`Zernio inbox API error (${res.status}): ${bodyText || res.statusText}`)
+    }
+
+    return (bodyText ? JSON.parse(bodyText) : {}) as T
   }
 
-  const res = await fetch(`${ZERNIO_BASE_URL}${path}`, { ...options, headers })
-  const bodyText = await res.text().catch(() => "")
-  if (!res.ok) {
-    logger.error({ status: res.status, body: bodyText, path }, "Zernio inbox API error")
-    throw new Error(`Zernio inbox API error (${res.status}): ${bodyText || res.statusText}`)
-  }
-
-  return (bodyText ? JSON.parse(bodyText) : {}) as T
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Zernio inbox API error: exhausted retries")
 }
 
 function appendQuery(path: string, query: Record<string, string | number | boolean | undefined>): string {

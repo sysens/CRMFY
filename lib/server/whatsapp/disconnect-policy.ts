@@ -66,18 +66,50 @@ export function parseWhatsAppDisconnectErrorData(value: unknown): WhatsAppDiscon
   return errorData.tag || errorData.content ? errorData : undefined
 }
 
+/**
+ * stream:error tipidagi ACK xatolarini transient deb belgilaymiz.
+ * Baileys bu xatolarda statusCode=500 (badSession) qaytaradi, lekin
+ * aslida sessiya buzilmaydi — shunchaki bitta notification ACK fail
+ * bo'ldi. Bunday holatda reconnect qilish kerak, sessiyani o'chirish
+ * mumkin emas (aks holda QR scan qaytadan talab etiladi).
+ *
+ * Quyidagi turlarni hisobga olamiz:
+ *   - <ack class="message" type="media">    — media (rasm/video) ACK
+ *   - <ack class="notification" type="devices">  — multi-device ro'yxati ACK
+ *   - <ack class="notification" type="account_sync">  — kontaktlar sync ACK
+ *   - <ack class="receipt">                  — receipt ACK
+ */
 export function isTransientWhatsAppMediaAckStreamError(
+  errorData: WhatsAppDisconnectErrorData | undefined
+): boolean {
+  return isTransientWhatsAppAckStreamError(errorData)
+}
+
+const TRANSIENT_ACK_CLASS_TYPES: Array<{ class: string; types?: string[] }> = [
+  { class: "message", types: ["media"] },
+  { class: "notification", types: ["devices", "account_sync", "contacts", "encrypt", "picture", "server_sync"] },
+  { class: "receipt" }, // har qanday receipt ACK
+]
+
+export function isTransientWhatsAppAckStreamError(
   errorData: WhatsAppDisconnectErrorData | undefined
 ): boolean {
   if (errorData?.tag !== "stream:error") return false
 
   return Boolean(
-    errorData.content?.some(
-      (node) =>
-        node.tag === "ack" &&
-        node.attrs?.class === "message" &&
-        node.attrs?.type === "media"
-    )
+    errorData.content?.some((node) => {
+      if (node.tag !== "ack") return false
+      const klass = node.attrs?.class
+      const type = node.attrs?.type
+      if (!klass) return false
+
+      return TRANSIENT_ACK_CLASS_TYPES.some((rule) => {
+        if (rule.class !== klass) return false
+        if (!rule.types) return true
+        if (!type) return false
+        return rule.types.includes(type)
+      })
+    })
   )
 }
 
@@ -85,7 +117,9 @@ export function isTerminalWhatsAppDisconnect(
   statusCode: number | undefined,
   errorData: WhatsAppDisconnectErrorData | undefined
 ): boolean {
-  if (isTransientWhatsAppMediaAckStreamError(errorData)) {
+  // Transient ACK stream xatolar uchun statusCode 500 (badSession) qaytsa ham
+  // sessiyani terminal deb hisoblamaymiz — reconnect qilamiz.
+  if (isTransientWhatsAppAckStreamError(errorData)) {
     return false
   }
 
