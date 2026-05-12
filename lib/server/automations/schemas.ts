@@ -323,6 +323,8 @@ export const recipientTypeSchema = z.enum([
   "role",
   "org_unit",
   "org_manager",
+  "workspace_admin",        // ROP — Centralized rejimda barcha admin'lar
+  "original_lead_operator", // Lead'ni Saralanmaganlar'dan birinchi qabul qilgan operator
 ])
 
 export const messageImportanceSchema = z.enum(["announcement", "notification", "message"])
@@ -705,6 +707,40 @@ export const waitDelayActionSchema = z.object({
   delayMinutes: z.number().int().positive(),
 })
 
+/**
+ * Talab qilingan hujjatlar mavjudligini tekshiradi va shartlar bajarilsa
+ * bitimni boshqa stage'ga ko'chiradi. "Shartnoma qilindi" robotida ishlatamiz.
+ */
+export const validateApplicationDocumentsActionSchema = z.object({
+  /** Talab qilinadigan minimal hujjatlar soni (deal yoki bog'liq lead bo'yicha). */
+  minimumDocumentCount: z.number().int().min(0).default(3),
+  /** Faqat bu CrmDocumentTemplate ID'lariga tegishli hujjatlar hisoblanadi (bo'sh bo'lsa hammasi). */
+  requiredDocumentTemplateIds: z.array(z.string().trim().min(1)).default([]),
+  /** Talab qilinadigan hujjat statuslari (boshqa statusdagilar hisoblanmaydi). */
+  acceptableDocumentStatuses: z
+    .array(z.string().trim().min(1))
+    .default(["signed", "all_signed", "completed"]),
+  /** Mijozdan to'lov (depozit) talab qilinadimi? */
+  requireDepositPayment: z.boolean().default(true),
+  /** Hujjatlar to'liq bo'lganda ko'chiriladigan stage. */
+  targetStageId: z.string().trim().min(1).optional(),
+  /** Tekshirgandan keyin yaratiladigan Application status. */
+  createApplicationStatus: z.string().trim().optional(),
+  /** Yetishmagan bo'lsa, sotuvchiga eslatma yuborilsinmi? */
+  notifyResponsibleOnMissing: z.boolean().default(true),
+})
+
+/**
+ * Mas'ul xodimga (yoki konfigurasiya etilgan boshqasiga) Telegram bot orqali
+ * xabar yuboradi. Bot tokeni va User.telegramChatId orqali ishlaydi.
+ */
+export const sendTelegramToEmployeeActionSchema = recipientConfigBaseSchema.extend({
+  message: z.string().min(1),
+  title: z.string().trim().optional(),
+  /** Telegram chatId user profilida yo'q bo'lsa, in-app notification fallback ham yuborilsinmi? */
+  fallbackInAppNotification: z.boolean().default(true),
+})
+
 export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
   create_task: createTaskActionSchema,
   add_tag: addTagActionSchema,
@@ -773,6 +809,8 @@ export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
   cancel_reservation: cancelReservationActionSchema,
   generate_code: generateCodeActionSchema,
   wait_delay: waitDelayActionSchema,
+  validate_application_documents: validateApplicationDocumentsActionSchema,
+  send_telegram_to_employee: sendTelegramToEmployeeActionSchema,
 }
 
 // ============ TYPES ============

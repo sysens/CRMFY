@@ -88,9 +88,16 @@ export function AutomationCatalogPanel({
                     </span>
                     <span className="font-semibold text-neutral-950 dark:text-neutral-50">{item.title}</span>
                   </div>
-                  <span className="rounded-full bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                    {item.kind === "trigger" ? "Trigger" : "Robot"}
-                  </span>
+                  <div className="flex items-center gap-1">
+                    {item.badge === "works" ? (
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+                        works
+                      </span>
+                    ) : null}
+                    <span className="rounded-full bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                      {item.kind === "trigger" ? "Trigger" : "Robot"}
+                    </span>
+                  </div>
                 </div>
                 <p className="text-sm leading-5 text-neutral-500 dark:text-neutral-400">{item.description}</p>
               </button>

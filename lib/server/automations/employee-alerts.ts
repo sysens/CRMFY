@@ -51,7 +51,7 @@ type HttpsmsAccount = {
   credentials: HttpsmsCredentials | null
 }
 
-const AUTOMATION_NOTIFICATION_TYPE = "AUTOMATION"
+export const AUTOMATION_NOTIFICATION_TYPE = "AUTOMATION"
 const INTERNAL_CHAT_KIND_GROUP = "group"
 const INTERNAL_CHAT_KIND_DIRECT = "direct"
 const AUTOMATION_SOURCE = "automation"
@@ -158,6 +158,79 @@ async function resolveOrgManagerUserIds(workspaceId: string, orgUnitId: string |
   return resolveSpecificUserIds(workspaceId, [orgUnit.managerUserId])
 }
 
+/**
+ * Barcha workspace administratorlarini topadi (role === "admin").
+ * Centralized inbox routing rejimida ROP'ga signal yuborish uchun ishlatamiz.
+ */
+async function resolveWorkspaceAdminUserIds(workspaceId: string): Promise<string[]> {
+  const admins = await prisma.workspaceMember.findMany({
+    where: { workspaceId, role: "admin" },
+    select: { userId: true },
+  })
+  return admins.map((admin) => admin.userId)
+}
+
+/**
+ * Deal bilan bog'liq Lead'ning birinchi (avtomatik) egasini topadi.
+ * Bu UNASSIGNED stage'dan round-robin tarqalganda Lead'ga belgilangan
+ * Operator — sotuv siklining boshlang'ich xodimi.
+ */
+async function resolveOriginalLeadOwnerUserIds(
+  workspaceId: string,
+  deal: DealContext
+): Promise<string[]> {
+  // Deal'ning Lead bilan bog'lanishi: Conversation.leadId yoki Deal.leadId
+  // Eski schemada Deal.leadId field bor (03_crm.prisma:147). Topishga harakat qilamiz.
+  const dealRow = await prisma.deal.findFirst({
+    where: { id: deal.id, workspaceId },
+    select: { leadId: true, contactId: true },
+  })
+
+  let leadId = dealRow?.leadId ?? null
+  if (!leadId && dealRow?.contactId) {
+    // Contact orqali eng oxirgi Lead'ni topamiz
+    const lead = await prisma.lead.findFirst({
+      where: {
+        workspaceId,
+        contactId: dealRow.contactId,
+        deletedAt: null,
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    })
+    leadId = lead?.id ?? null
+  }
+
+  if (!leadId) return []
+
+  // Lead'ning hozirgi yoki o'tmishdagi egasi.
+  // TimelineEvent orqali eng birinchi `lead_distributed` egasi olinishi ham mumkin.
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, workspaceId },
+    select: { ownerId: true },
+  })
+  if (lead?.ownerId) {
+    return resolveSpecificUserIds(workspaceId, [lead.ownerId])
+  }
+
+  // Fallback: TimelineEvent.payload.assignedUserId
+  const timeline = await prisma.timelineEvent.findFirst({
+    where: {
+      workspaceId,
+      entityType: "lead",
+      entityId: leadId,
+      type: "automation.lead_distributed",
+    },
+    orderBy: { createdAt: "asc" },
+    select: { payload: true },
+  })
+  const payload = (timeline?.payload ?? null) as { assignedUserId?: string } | null
+  if (payload?.assignedUserId) {
+    return resolveSpecificUserIds(workspaceId, [payload.assignedUserId])
+  }
+  return []
+}
+
 async function loadRecipients(workspaceId: string, userIds: string[]): Promise<EmployeeRecipient[]> {
   const members = await prisma.workspaceMember.findMany({
     where: {
@@ -205,6 +278,10 @@ export async function resolveAutomationRecipients(
         return resolveOrgUnitUserIds(workspaceId, config.orgUnitId)
       case "org_manager":
         return resolveOrgManagerUserIds(workspaceId, config.orgUnitId)
+      case "workspace_admin":
+        return resolveWorkspaceAdminUserIds(workspaceId)
+      case "original_lead_operator":
+        return resolveOriginalLeadOwnerUserIds(workspaceId, deal)
     }
   })()
 
