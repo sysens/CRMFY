@@ -35,11 +35,7 @@ type ConversationAssignmentScope =
     }
 
 async function loadWorkspaceInboxMode(workspaceId: string): Promise<InboxRoutingMode> {
-  const row = await (await import("@/lib/server/db")).prisma.workspace.findUnique({
-    where: { id: workspaceId },
-    select: { inboxRoutingMode: true },
-  })
-  return (row?.inboxRoutingMode as InboxRoutingMode) ?? "per_user"
+  return repository.findWorkspaceInboxRoutingMode(workspaceId)
 }
 
 type CachedConversationResult = Awaited<ReturnType<typeof getCachedConversations>>

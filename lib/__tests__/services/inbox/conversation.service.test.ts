@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const findConversationDetail = vi.fn()
+const findWorkspaceInboxRoutingMode = vi.fn()
 const hasPermissionForAuth = vi.fn()
 const normalizePublicFileUrl = vi.fn((value: string | null) => value)
 const getCachedConversations = vi.fn()
@@ -12,6 +13,7 @@ const markTelegramChatRead = vi.fn()
 
 vi.mock("@/lib/server/services/conversation.repository", () => ({
   findConversationDetail,
+  findWorkspaceInboxRoutingMode,
 }))
 
 vi.mock("@/lib/server/cache/workspace-cache", () => ({
@@ -82,6 +84,7 @@ function createAuth(userId: string): AuthContext {
 describe("conversation service access", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    findWorkspaceInboxRoutingMode.mockResolvedValue("centralized")
   })
 
   it("blocks users from viewing conversations outside their own scope", async () => {
