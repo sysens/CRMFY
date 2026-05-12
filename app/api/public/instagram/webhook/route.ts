@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
 import { broadcastRealtime } from "@/lib/server/realtime"
@@ -117,11 +118,13 @@ async function ensureInstagramContactIdentity(params: {
         return { contactId: identityInTransaction.contactId }
       }
 
+      // Name'ni hardcode qilmaymiz — Zernio sync yoki keyingi ma'lumot kelganda
+      // identity username/profile API'dan to'g'ri qiymat backfill bo'ladi.
       const contact = await tx.contact.create({
         data: {
           workspaceId: params.workspaceId,
           ownerId: params.ownerId ?? undefined,
-          name: `Instagram User ${params.senderId.slice(-6)}`,
+          name: null,
           leadSourceId: leadSource.id,
         },
         select: { id: true },
@@ -418,6 +421,16 @@ export async function POST(req: NextRequest) {
               status: MessageStatus.sent,
               createdAt: messageAt,
             },
+          })
+
+          // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz.
+          // Per-user rejimda hech narsa qilinmaydi (backward compat).
+          await ensureLeadForConversation({
+            workspaceId,
+            conversationId: conversation.id,
+            contactId,
+            provider: Provider.instagram,
+            providerLabel: "Instagram",
           })
 
           await recordWebhookLog({

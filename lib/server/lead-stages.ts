@@ -34,11 +34,15 @@ interface LeadStageColorOrderRow {
 }
 
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
+  // Centralized inbox routing mode'da messenger'dan kelgan barcha lidlar shu yerga tushadi.
+  // Per-user mode'da ham qoladi (foydalanilmaydi) — schema bir xil bo'lsin.
+  { id: "UNASSIGNED", name: "Saralanmaganlar", color: "#94a3b8", order: 0 },
   { id: "NEW", name: "Yangi lid", color: "#3b82f6", order: 1 },
   { id: "CONTACTED", name: "Aloqa qilindi", color: "#f59e0b", order: 2 },
   { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6", order: 3 },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444", order: 4 },
 ]
+export const ADMIN_ONLY_LEAD_STAGE_IDS = new Set<string>(["UNASSIGNED"])
 const DEFAULT_LEAD_STAGE_IDS = new Set(DEFAULT_LEAD_STAGES.map((stage) => stage.id))
 const LEAD_STAGE_DB_ID_PREFIX = "__lead_stage__"
 
@@ -74,7 +78,7 @@ export function normalizeLeadStageId(stageId?: string | null): string | null {
   if (DEFAULT_LEAD_STAGE_IDS.has(normalized)) {
     return normalized
   }
-  const prefixedMatch = normalized.match(/^__lead_stage__:[^:]+:(NEW|CONTACTED|CONVERTED|JUNK)$/)
+  const prefixedMatch = normalized.match(/^__lead_stage__:[^:]+:(UNASSIGNED|NEW|CONTACTED|CONVERTED|JUNK)$/)
   if (prefixedMatch) {
     return prefixedMatch[1]
   }

@@ -14,6 +14,7 @@ import { prisma } from "./db"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
+import { ensureLeadForConversation } from "./services/inbox-lead-bridge"
 import { broadcastToWorkspace } from "./realtime"
 import { getPrismaAuthState } from "./whatsapp-auth-state"
 import { logger } from "./logger"
@@ -1014,6 +1015,15 @@ function setupMessageHandler(sock: WASocket, channelAccountId: string, workspace
         }
 
         if (!isOutgoingMessage) {
+          // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
+          await ensureLeadForConversation({
+            workspaceId,
+            conversationId: conversation.id,
+            contactId,
+            provider: Provider.whatsapp,
+            providerLabel: "WhatsApp",
+          })
+
           await recordTimelineEvent({
             workspaceId,
             entityType: TimelineEntityType.conversation,

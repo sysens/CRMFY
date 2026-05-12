@@ -205,12 +205,21 @@ export async function softDeleteLeadRecord(id: string, workspaceId: string, db: 
 }
 
 export async function findKanbanLeads(workspaceId: string, ownerId?: string, db: LeadDbClient = prisma) {
+  // Owner-scope filter qo'llanganda (non-admin user) UNASSIGNED stage
+  // ko'rinmaydi — bu admin ko'radigan "Saralanmaganlar" bosqichi.
+  // Webhook/form orqali yaratilgan ownerId=null lidlar (per-user rejim) ko'rinadi.
+  const ownerScopedStatusBlocklist = ownerId
+    ? [...HIDDEN_LEAD_STATUSES, "UNASSIGNED"]
+    : [...HIDDEN_LEAD_STATUSES]
+
   return db.lead.findMany({
     where: {
       workspaceId,
       deletedAt: null,
-      status: { notIn: [...HIDDEN_LEAD_STATUSES] },
-      ...(ownerId ? { ownerId } : {}),
+      status: { notIn: ownerScopedStatusBlocklist },
+      ...(ownerId
+        ? { OR: [{ ownerId }, { ownerId: null, status: { not: "UNASSIGNED" } }] }
+        : {}),
     },
     include: {
       owner: {

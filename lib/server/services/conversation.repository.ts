@@ -82,6 +82,7 @@ export async function findConversationDetail(workspaceId: string, id: string) {
           ownerId: true,
         },
       },
+      lead: { select: { id: true, ownerId: true, status: true } },
       deal: { select: { id: true, title: true, stageId: true, ownerId: true } },
     },
   })
@@ -112,6 +113,8 @@ export async function findConversationPermissionRecord(workspaceId: string, id: 
           credentials: true,
         },
       },
+      contact: { select: { ownerId: true } },
+      lead: { select: { ownerId: true } },
     },
   })
 }

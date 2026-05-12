@@ -10,6 +10,8 @@ import { setZernioConversationStatus } from "@/lib/server/zernio-inbox-actions"
 import { logger } from "@/lib/server/logger"
 import type { Prisma } from "@prisma/client"
 
+type InboxRoutingMode = "per_user" | "centralized"
+
 interface ConversationWhereOptions {
   workspaceId: string
   contactId?: string
@@ -18,16 +20,27 @@ interface ConversationWhereOptions {
   includeArchived: boolean
   restrictToCurrentUser: boolean
   userId?: string
+  inboxRoutingMode?: InboxRoutingMode
 }
 
 type ConversationAssignmentScope =
   | { assignedUserId: string }
+  | { lead: { ownerId: string } }
+  | { contact: { ownerId: string } }
   | {
       AND: [
         { assignedUserId: null },
         { channelAccount: { userId: string } },
       ]
     }
+
+async function loadWorkspaceInboxMode(workspaceId: string): Promise<InboxRoutingMode> {
+  const row = await (await import("@/lib/server/db")).prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+  return (row?.inboxRoutingMode as InboxRoutingMode) ?? "per_user"
+}
 
 type CachedConversationResult = Awaited<ReturnType<typeof getCachedConversations>>
 type CachedConversationRow = CachedConversationResult["conversations"][number]
@@ -94,6 +107,7 @@ function buildConversationWhere({
   includeArchived,
   restrictToCurrentUser,
   userId,
+  inboxRoutingMode,
 }: ConversationWhereOptions) {
   const baseWhere = {
     workspaceId,
@@ -105,10 +119,21 @@ function buildConversationWhere({
     ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
   }
 
-  return restrictToCurrentUser && userId
-    ? {
-        ...baseWhere,
-        OR: [
+  if (!restrictToCurrentUser || !userId) {
+    return baseWhere
+  }
+
+  // Centralized rejimda: operator faqat o'ziga biriktirilgan suhbatlarni
+  // ko'radi. Akkaunt egasi orqali ko'rinish (channelAccount.userId) ishlatilmaydi,
+  // chunki centralized rejimda akkaunt egasi admin bo'ladi.
+  const scopes: ConversationAssignmentScope[] =
+    inboxRoutingMode === "centralized"
+      ? [
+          { assignedUserId: userId },
+          { lead: { ownerId: userId } },
+          { contact: { ownerId: userId } },
+        ]
+      : [
           { assignedUserId: userId },
           {
             AND: [
@@ -116,9 +141,12 @@ function buildConversationWhere({
               { channelAccount: { userId } },
             ],
           },
-        ] as ConversationAssignmentScope[],
-      }
-    : baseWhere
+        ]
+
+  return {
+    ...baseWhere,
+    OR: scopes,
+  }
 }
 
 async function fetchAvailableProviders(where: ReturnType<typeof buildConversationWhere>): Promise<string[]> {
@@ -137,6 +165,8 @@ async function ensureConversationPermission(
   conversation: {
     assignedUserId: string | null
     channelAccount: { userId: string | null } | null
+    lead?: { ownerId: string | null } | null
+    contact?: { ownerId: string | null } | null
   },
   permission: "inbox:view_all" | "inbox:edit_all" | "inbox:delete_all" | "inbox:create_all",
 ): Promise<void> {
@@ -146,9 +176,25 @@ async function ensureConversationPermission(
   }
 
   const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
+  if (isAssignedToCurrentUser) return
+
+  const inboxRoutingMode = await loadWorkspaceInboxMode(auth.workspace.id)
+
+  if (inboxRoutingMode === "centralized") {
+    // Centralized rejimda: operator faqat o'ziga biriktirilgan suhbatlarni
+    // ko'radi. Channel account egasi orqali kirishi mumkin emas.
+    const isLeadOwner = conversation.lead?.ownerId === auth.user.id
+    const isContactOwner = conversation.contact?.ownerId === auth.user.id
+    if (!isLeadOwner && !isContactOwner) {
+      throw new Error("Forbidden")
+    }
+    return
+  }
+
+  // Per-user rejimda (default): channel account egasi unassigned chatlarni ko'radi.
   const isOwnUnassigned =
     !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
-  if (!isAssignedToCurrentUser && !isOwnUnassigned) {
+  if (!isOwnUnassigned) {
     throw new Error("Forbidden")
   }
 }
@@ -157,6 +203,9 @@ export class ConversationService {
   async listConversations(auth: AuthenticatedContext, input: ConversationListInput): Promise<ConversationListResult> {
     const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
     const restrictToCurrentUser = !canViewAllConversations
+    const inboxRoutingMode = restrictToCurrentUser
+      ? await loadWorkspaceInboxMode(auth.workspace.id)
+      : undefined
     const conversationWhere = buildConversationWhere({
       workspaceId: auth.workspace.id,
       contactId: input.contactId,
@@ -165,6 +214,7 @@ export class ConversationService {
       includeArchived: input.includeArchived,
       restrictToCurrentUser,
       userId: restrictToCurrentUser ? auth.user.id : undefined,
+      inboxRoutingMode,
     })
 
     const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
@@ -177,6 +227,7 @@ export class ConversationService {
           includeArchived: input.includeArchived,
           userId: restrictToCurrentUser ? auth.user.id : undefined,
           restrictToCurrentUser: restrictToCurrentUser || undefined,
+          inboxRoutingMode,
         },
         input.cursor,
         input.limit

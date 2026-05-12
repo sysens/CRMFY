@@ -266,6 +266,7 @@ interface ConversationCacheFilters {
   includeArchived?: boolean
   userId?: string
   restrictToCurrentUser?: boolean
+  inboxRoutingMode?: "per_user" | "centralized"
 }
 
 export async function getCachedConversations(
@@ -303,29 +304,38 @@ async function fetchConversations(
   }
 
   if (filters.restrictToCurrentUser && filters.userId) {
-    where.OR = [
-      { assignedUserId: filters.userId },
-      {
-        AND: [
-          { assignedUserId: null },
-          {
-            channelAccount: {
-              OR: [
-                { userId: filters.userId },
-                {
-                  members: {
-                    some: {
-                      workspaceId,
-                      userId: filters.userId,
+    // Centralized rejimda: faqat operator'ga biriktirilgan suhbatlar
+    if (filters.inboxRoutingMode === "centralized") {
+      where.OR = [
+        { assignedUserId: filters.userId },
+        { lead: { ownerId: filters.userId } },
+        { contact: { ownerId: filters.userId } },
+      ]
+    } else {
+      where.OR = [
+        { assignedUserId: filters.userId },
+        {
+          AND: [
+            { assignedUserId: null },
+            {
+              channelAccount: {
+                OR: [
+                  { userId: filters.userId },
+                  {
+                    members: {
+                      some: {
+                        workspaceId,
+                        userId: filters.userId,
+                      },
                     },
                   },
-                },
-              ],
+                ],
+              },
             },
-          },
-        ],
-      },
-    ]
+          ],
+        },
+      ]
+    }
   }
 
   const conversations = await prisma.conversation.findMany({

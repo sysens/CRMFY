@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { createLeadStage, getLeadStageErrorMessage, listLeadStages } from "@/lib/server/lead-stages"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import {
+  ADMIN_ONLY_LEAD_STAGE_IDS,
+  createLeadStage,
+  getLeadStageErrorMessage,
+  listLeadStages,
+} from "@/lib/server/lead-stages"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 
@@ -23,7 +28,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const pipelineId = url.searchParams.get("pipelineId") || undefined
 
   const stages = await listLeadStages(auth.workspace.id, pipelineId)
-  return jsonSuccess({ stages })
+
+  // Admin-only bosqichlarni (masalan, UNASSIGNED = "Saralanmaganlar")
+  // faqat workspace admin yoki leads:view_all permission egasiga ko'rsatamiz.
+  const isAdmin = auth.membership?.role === "admin"
+  const canViewAll = isAdmin || (await hasPermissionForAuth(auth, "leads:view_all"))
+  const filteredStages = canViewAll
+    ? stages
+    : stages.filter((stage) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(stage.id))
+
+  return jsonSuccess({ stages: filteredStages })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
