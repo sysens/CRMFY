@@ -32,7 +32,7 @@ model PresenceLog {
   id          String   @id @default(cuid())
   workspaceId String
   userId      String
-  action      String   // "CLOCK_IN", "CLOCK_OUT", "GO_AVAILABLE", "GO_AWAY"  
+  action      String   // "CLOCK_IN", "CLOCK_OUT", "GO_AVAILABLE", "GO_AWAY"
   timestamp   DateTime @default(now())
   ipAddress   String?
   userAgent   String?
@@ -44,4 +44,62 @@ model PresenceLog {
   @@index([workspaceId, userId])
   @@index([workspaceId, timestamp])
   @@index([userId, timestamp])
+}
+
+// ============================================
+// SALARY & PENALTY - KPI driven payroll
+// ============================================
+
+model SalaryConfig {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  userId             String
+  baseMonthlyCents   BigInt   @default(0)
+  currency           String   @default("UZS")
+  workStartTime      String   @default("09:00") // HH:MM (workspace local time)
+  workEndTime        String   @default("18:00")
+  workDaysJson       Json     @default("[1,2,3,4,5]") // ISO weekday 1-7
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+}
+
+model PenaltyRule {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  code            String   // e.g. LATE_5MIN, LATE_15MIN, ABSENT, AWAY_LONG
+  label           String
+  amountCents     BigInt   @default(0)
+  thresholdMinutes Int?    // Lateness rules: minutes past workStartTime
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId])
+}
+
+model SalaryAdjustment {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  userId       String
+  date         DateTime  // The work day this adjustment belongs to (midnight UTC)
+  kind         String   // PENALTY | COMMISSION | BONUS | DAILY_ACCRUAL | MANUAL
+  amountCents  BigInt   // positive = added; negative = deducted
+  description  String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, date])
+  @@index([workspaceId, date])
 }
