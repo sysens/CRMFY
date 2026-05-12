@@ -676,7 +676,7 @@ const LeadsBoardInner = () => {
 
           {pipelines.length > 0 && (
             <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-              <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+              <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70 ml-3.5">
                 <SelectValue placeholder="Voronka tanlang" />
               </SelectTrigger>
               <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
@@ -689,7 +689,7 @@ const LeadsBoardInner = () => {
             </Select>
           )}
 
-          <div className="relative ml-auto w-full max-w-[280px] flex-1">
+          <div className="relative ml-auto w-full max-w-70 flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400"
               size={16}

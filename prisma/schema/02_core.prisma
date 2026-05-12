@@ -20,6 +20,13 @@ model Workspace {
   structureMode          WorkspaceStructureMode  @default(FLAT)
   trialEndsAt            DateTime?
   autoAssignLeads        Boolean                 @default(false)
+  // "per_user" — har bir hodim o'z messenger akkauntini ulaydi va o'z chatlarini ko'radi (default)
+  // "centralized" — barcha akkauntlar admin tomonidan ulanadi, lidlar UNASSIGNED stage'ga tushadi va robot orqali tarqalanadi
+  inboxRoutingMode               String          @default("per_user")
+  // Centralized rejimda UNASSIGNED lidlarni qaysi rolga round-robin qilamiz (default: "Operator")
+  leadDistributionRoleName       String          @default("Operator")
+  // Faqat online hodimlarga tarqatish (default: true) — offline'lar o'tkazib yuboriladi
+  leadDistributionRequireOnline  Boolean         @default(true)
   automationActions      AutomationAction[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
@@ -78,6 +85,9 @@ model Workspace {
   randevuChecks          RandevuCheck[]       @relation("WorkspaceRandevuChecks")
   employeePresences      EmployeePresence[]
   presenceLogs           PresenceLog[]
+  salaryConfigs          SalaryConfig[]
+  penaltyRules           PenaltyRule[]
+  salaryAdjustments      SalaryAdjustment[]
   salesScripts           SalesScript[]
   orgUnits               OrgUnit[]
   internalFeedPosts      InternalFeedPost[]
@@ -104,6 +114,8 @@ model User {
   avatarUrl           String?
   createdAt           DateTime             @default(now())
   isAdmin             Boolean              @default(false)
+  // Telegram bot notification yuborish uchun chat ID (foydalanuvchi /start qilganidan keyin to'ldiriladi)
+  telegramChatId      String?
   channelAccounts     ChannelAccount[]     @relation("UserChannelAccounts")
   channelAccountMembers ChannelAccountMember[] @relation("ChannelAccountMembers")
   linkedChannelAccountMembers ChannelAccountMember[] @relation("ChannelAccountMemberLinkedBy")
@@ -133,6 +145,8 @@ model User {
   randevuChecks            RandevuCheck[]      @relation("UserRandevuChecks")
   employeePresence         EmployeePresence[]
   presenceLogs             PresenceLog[]
+  salaryConfigs            SalaryConfig[]
+  salaryAdjustments        SalaryAdjustment[]
   managedOrgUnits          OrgUnit[]           @relation("OrgUnitManager")
   workflowApprovals        WorkflowApproval[]  @relation("WorkflowApprovalTargetUser")
   workflowFormRequests     WorkflowFormRequest[] @relation("WorkflowFormTargetUser")

@@ -364,7 +364,7 @@ const SettingsPage = () => {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 pb-8">
+    <div className="max-w-7xl space-y-4">
       {permissionsError ? (
         <Card className="border-amber-500/30 bg-amber-500/5 shadow-sm">
           <CardContent className="flex items-center justify-between gap-3 p-4">
