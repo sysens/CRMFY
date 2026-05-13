@@ -35,7 +35,7 @@ export function AutomationStageBoard({
 }: AutomationStageBoardProps) {
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="flex min-h-[420px] gap-3 p-4">
+      <div className="flex min-h-105 gap-3 p-4">
         {stages.map((stage) => {
           const stageRules = rules.filter((rule) => rule.stageId === stage.id)
           return (

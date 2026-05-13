@@ -22,3 +22,4 @@ CRMFY - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integrats
 - `bun run e2e` yoki Playwright E2E testlarini assistant o'zi ishga tushirmaydi; foydalanuvchi ishga tushiradi va natijani yuboradi. Assistant E2E natijasi asosida fix qiladi.
 - Lint va type-check commandlarini foydalanuvchi aniq so'ramasa assistant ishga tushirmaydi, chunki ular ko'p vaqt oladi.
 - Agar foydalanuvchi lint yoki type-check ishga tushirishni so'rasa, 30 daqiqalik timeout bilan ishga tushirish kerak.
+- Instagram va Facebook uchun Zernio integratsiyasi bo'yicha tahlil yoki fix qilinayotganda Meta Instagram Platform / Facebook Graph API hujjatlariga tayanish taqiqlanadi; faqat Zernio hujjatlari, imkon bo'lsa Context7 orqali, source-of-truth hisoblanadi.

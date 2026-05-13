@@ -11,7 +11,7 @@ interface BoardLoadingSkeletonProps {
 export function BoardLoadingSkeleton({ showSpinner = false, title = 'Yuklanmoqda' }: BoardLoadingSkeletonProps) {
   void title
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-b from-background via-background to-muted/20 shadow-xs">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border/60 bg-linear-to-b from-background via-background to-muted/20 shadow-xs">
       <div className="border-b border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 px-4 py-4 md:px-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="space-y-2">

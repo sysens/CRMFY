@@ -6,7 +6,7 @@ import type { Conversation } from '@/lib/types/inbox';
 
 const PROVIDER_META: Record<string, { label: string; shortLabel: string; className: string }> = {
   telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-[#0088cc]' },
-  instagram: { label: 'Instagram', shortLabel: 'IG', className: 'bg-gradient-to-tr from-fuchsia-600 via-pink-500 to-orange-500' },
+  instagram: { label: 'Instagram', shortLabel: 'IG', className: 'bg-linear-to-tr from-fuchsia-600 via-pink-500 to-orange-500' },
   facebook: { label: 'Facebook', shortLabel: 'FB', className: 'bg-[#1877F2]' },
   whatsapp: { label: 'WhatsApp', shortLabel: 'WA', className: 'bg-[#25D366]' },
   tiktok: { label: 'TikTok', shortLabel: 'TT', className: 'bg-black dark:bg-white dark:text-black' },

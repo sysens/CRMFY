@@ -731,7 +731,7 @@ const AutomationsSettings = () => {
               <div className="space-y-1">
                 <Label>Matn</Label>
                 <Textarea
-                  className="min-h-[100px]"
+                  className="min-h-25"
                   value={String(action.config.body || '')}
                   onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
                   placeholder="Email matni"
@@ -774,7 +774,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>SMS matni</Label>
               <Textarea
-                className="min-h-[100px]"
+                className="min-h-25"
                 value={String(action.config.body || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
                 placeholder="Xabar matni"
@@ -804,7 +804,7 @@ const AutomationsSettings = () => {
             <div className="space-y-1">
               <Label>Matn</Label>
               <Textarea
-                className="min-h-[100px]"
+                className="min-h-25"
                 value={String(action.config.message || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, message: e.target.value } }))}
                 placeholder="Bildirishnoma matni"

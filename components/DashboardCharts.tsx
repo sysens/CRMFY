@@ -232,7 +232,7 @@ export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
     const maxCount = counts.length > 0 ? Math.max(...counts, 1) : 1;
     
     return (
-      <div className="h-full max-h-[238px] w-full overflow-y-auto overflow-x-hidden pr-1 scrollbar-hide sm:max-h-[260px]">
+      <div className="h-full max-h-[238px] w-full overflow-y-auto overflow-x-hidden pr-1 scrollbar-hide sm:max-h-65">
         <div className="flex min-w-0 flex-col gap-2 py-2">
         {data.map((stage, i) => {
           const stageCount = stage?.count ?? 0;

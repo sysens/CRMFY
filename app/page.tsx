@@ -335,7 +335,7 @@ export default function LandingPage() {
 
             <div className="grid gap-6 md:grid-cols-3 md:gap-8 justify-items-center">
               {/* 1: Oylik — 3 kishi, 3 oy oldindan 450$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     Oylik
@@ -365,7 +365,7 @@ export default function LandingPage() {
               </article>
 
               {/* 2: 3 oyga 700$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     3 oy
@@ -395,7 +395,7 @@ export default function LandingPage() {
               </article>
 
               {/* 3: Bir martalik 2100$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-orange-500/30 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-orange-500/30 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     Business

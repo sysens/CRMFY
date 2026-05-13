@@ -76,7 +76,7 @@ export function DashboardFilters({
       )}
 
       <Select value={pipelineId} onValueChange={setPipelineId}>
-        <SelectTrigger className={`${triggerClassName} w-[180px]`}>
+        <SelectTrigger className={`${triggerClassName} w-45`}>
           <SelectValue placeholder="Barcha voronkalar" />
         </SelectTrigger>
         <SelectContent>
@@ -88,7 +88,7 @@ export function DashboardFilters({
       </Select>
 
       <Select value={branchId} onValueChange={setBranchId}>
-        <SelectTrigger className={`${triggerClassName} w-[180px]`}>
+        <SelectTrigger className={`${triggerClassName} w-45`}>
           <SelectValue placeholder="Barcha filiallar" />
         </SelectTrigger>
         <SelectContent>

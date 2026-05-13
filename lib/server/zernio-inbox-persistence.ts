@@ -66,6 +66,7 @@ const PLACEHOLDER_NAME_PATTERNS: RegExp[] = [
   /^Telegram User(\s+.+)?$/i,
   /^Zernio\s/i,
   /^User\s+\d+$/i,
+  /^(me|other|self|user)$/i,
   /^\d{4,}$/, // raw numeric ids
 ]
 
@@ -75,29 +76,29 @@ function looksLikePlaceholderName(value: string | null | undefined): boolean {
   return PLACEHOLDER_NAME_PATTERNS.some((re) => re.test(trimmed))
 }
 
-function stringFromJsonObject(value: unknown, key: string): string | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null
-  const candidate = (value as Record<string, unknown>)[key]
-  return typeof candidate === "string" && candidate.trim() ? candidate.trim() : null
+export function isZernioPlaceholderName(value: string | null | undefined): boolean {
+  return looksLikePlaceholderName(value)
 }
 
 export function participantUsernameFromConversation(conversation: ZernioInboxConversation): string | null {
-  const username = firstNonEmpty(
-    conversation.participantUsername,
-    stringFromJsonObject(conversation.instagramProfile, "username")
-  )
+  const username = firstNonEmpty(conversation.participantUsername)
 
   return looksLikePlaceholderName(username) ? null : username
 }
 
 export function participantDisplayNameFromConversation(conversation: ZernioInboxConversation): string | null {
-  const name = firstNonEmpty(
-    conversation.participantName,
-    stringFromJsonObject(conversation.instagramProfile, "name"),
-    stringFromJsonObject(conversation.instagramProfile, "full_name")
-  )
+  const name = firstNonEmpty(conversation.participantName)
 
   return looksLikePlaceholderName(name) ? null : name
+}
+
+export function hasUsableZernioParticipantIdentity(
+  conversation: ZernioInboxConversation
+): boolean {
+  return Boolean(
+    participantDisplayNameFromConversation(conversation) ||
+      participantUsernameFromConversation(conversation)
+  )
 }
 
 function providerFallbackName(provider: Provider, conversation: ZernioInboxConversation): string {
@@ -126,11 +127,43 @@ export function zernioContactNameFromConversation(
 export function participantAvatarUrlFromConversation(
   conversation: ZernioInboxConversation
 ): string | null {
-  return firstNonEmpty(
-    conversation.participantPicture,
-    stringFromJsonObject(conversation.instagramProfile, "profilePicture"),
-    stringFromJsonObject(conversation.instagramProfile, "profile_picture_url")
-  )
+  return firstNonEmpty(conversation.participantPicture)
+}
+
+function zernioSenderNameFromMessage(message: ZernioInboxMessage): string | null {
+  const senderName = firstNonEmpty(message.senderName)
+  if (senderName) return senderName
+
+  const sender = message.sender
+  if (typeof sender === "string") return firstNonEmpty(sender)
+
+  return firstNonEmpty(sender?.name)
+}
+
+export function zernioConversationWithSenderNameFallback(
+  conversation: ZernioInboxConversation,
+  messages: ZernioInboxMessage[]
+): ZernioInboxConversation {
+  if (hasUsableZernioParticipantIdentity(conversation)) return conversation
+
+  for (const message of messages) {
+    if (message.direction !== "incoming") continue
+
+    const senderName = zernioSenderNameFromMessage(message)
+    if (!senderName) continue
+
+    const candidate = {
+      ...conversation,
+      participantId: conversation.participantId ?? message.senderId,
+      participantName: senderName,
+    } satisfies ZernioInboxConversation
+
+    if (participantDisplayNameFromConversation(candidate)) {
+      return candidate
+    }
+  }
+
+  return conversation
 }
 
 export async function ensureZernioContact(

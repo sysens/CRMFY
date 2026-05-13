@@ -132,7 +132,7 @@ export default function AuditLogPage() {
     };
 
   return (
-    <div className="p-6 max-w-[1600px] mx-auto space-y-6">
+    <div className="p-6 max-w-400 mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -144,7 +144,7 @@ export default function AuditLogPage() {
 
           <div className="flex items-center gap-2">
             <Select value={entityType || 'all'} onValueChange={(value) => { setEntityType(value === 'all' ? '' : value); setOffset(0); }}>
-              <SelectTrigger className="w-[180px]">
+              <SelectTrigger className="w-45">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
               <SelectContent>
@@ -161,7 +161,7 @@ export default function AuditLogPage() {
             </Select>
 
             <Select value={action || 'all'} onValueChange={(value) => { setAction(value === 'all' ? '' : value); setOffset(0); }}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Barcha amallar" />
               </SelectTrigger>
               <SelectContent>

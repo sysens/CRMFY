@@ -73,7 +73,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
 
   return (
     <>
-      <section className="flex h-[260px] w-full flex-col rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-4 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65 xl:w-[420px] xl:shrink-0">
+      <section className="flex h-65 w-full flex-col rounded-[28px] border border-border/70 xl:w-105 xl:shrink-0 bg-neutral-50/85 dark:bg-neutral-900/65 p-4 shadow-sm">
         <p className="mb-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
         <div className="flex min-h-0 flex-1 items-center justify-start">
           <button
@@ -83,7 +83,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
             aria-label="Oylik maosh tafsilotlarini ochish"
           >
             <TiltCard
-              className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+              className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-linear-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
               perspective={1200}
               scale={1.05}
               tiltLimit={10}
@@ -97,7 +97,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
               </div>
 
               <div className="flex items-center gap-4">
-                <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-gradient-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
+                <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-linear-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
                 <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
                   {isLoading ? '...' : formatAmount(displayAmountCents, currency)}
                 </p>

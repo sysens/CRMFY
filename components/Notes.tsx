@@ -108,7 +108,7 @@ export function Notes({ entityType, entityId }: NotesProps) {
             placeholder="Eslatma yozing... Mention uchun @email yoki @[Ism](userId)"
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            className="min-h-[100px] bg-neutral-50 dark:bg-neutral-900 border-border focus:ring-orange-500 pr-12"
+            className="min-h-25 bg-neutral-50 dark:bg-neutral-900 border-border focus:ring-orange-500 pr-12"
           />
           <Button 
             size="icon" 
@@ -120,7 +120,7 @@ export function Notes({ entityType, entityId }: NotesProps) {
           </Button>
         </div>
 
-        <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
+        <div className="space-y-3 max-h-100 overflow-y-auto pr-2">
           {loading && notes.length === 0 ? (
             <div className="flex justify-center p-4">
               <Loader2 size={24} className="animate-spin text-neutral-500 dark:text-neutral-400" />

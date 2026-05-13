@@ -948,7 +948,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               updateEditState(definition, { serviceTypeId: value })
                                             }
                                           >
-                                            <SelectTrigger className="w-[180px]">
+                                            <SelectTrigger className="w-45">
                                               <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>

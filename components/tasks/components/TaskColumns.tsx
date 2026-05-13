@@ -101,7 +101,7 @@ function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
   const { setNodeRef } = useDroppable({ id: column.id })
 
   return (
-    <div ref={setNodeRef} className="min-h-[100px] flex-1 overflow-y-auto px-2 pb-4">
+    <div ref={setNodeRef} className="min-h-25 flex-1 overflow-y-auto px-2 pb-4">
       {children}
     </div>
   )

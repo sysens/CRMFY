@@ -41,12 +41,19 @@ export interface ZernioInboxAttachment {
   previewUrl?: string
 }
 
+export interface ZernioInboxMessageSender {
+  id?: string | null
+  userId?: string | null
+  name?: string | null
+}
+
 export interface ZernioInboxMessage {
   id: string
   conversationId: string
   accountId: string
   platform: ZernioInboxPlatform | string
   message?: string
+  sender?: string | ZernioInboxMessageSender | null
   senderId?: string
   senderName?: string
   senderVerifiedType?: string

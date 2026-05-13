@@ -270,10 +270,10 @@ export default function AnalyticsPage() {
           </CardContent>
         </Card>
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <Skeleton className="h-[400px] rounded-2xl" />
-          <Skeleton className="h-[400px] rounded-2xl" />
-          <Skeleton className="h-[400px] rounded-2xl" />
-          <Skeleton className="h-[400px] rounded-2xl" />
+          <Skeleton className="h-100 rounded-2xl" />
+          <Skeleton className="h-100 rounded-2xl" />
+          <Skeleton className="h-100 rounded-2xl" />
+          <Skeleton className="h-100 rounded-2xl" />
         </div>
       </div>
     )
@@ -418,7 +418,7 @@ export default function AnalyticsPage() {
               Formula: ROI = (daromad - xarajat) / xarajat x 100. Agar manba topilmasa u &quot;To'g'ridan-to'g'ri&quot; deb belgilanadi.
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-[350px]">
+          <CardContent className="h-87.5">
             {showRoiError ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 ROI ma&apos;lumoti yuklanmadi.
@@ -450,7 +450,7 @@ export default function AnalyticsPage() {
             <CardTitle>Bosqichdagi vaqt</CardTitle>
             <CardDescription>Bitimlar har bir bosqichda ortacha qancha vaqt turadi</CardDescription>
           </CardHeader>
-          <CardContent className="h-[350px]">
+          <CardContent className="h-87.5">
             {showVelocityError ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 Bosqich statistikasi yuklanmadi.
@@ -487,7 +487,7 @@ export default function AnalyticsPage() {
                 : "Leadlar topilmagani uchun bitimlar bo'yicha fallback taqsimot"}
             </CardDescription>
           </CardHeader>
-          <CardContent className="h-[350px] flex items-center justify-center">
+          <CardContent className="h-87.5 flex items-center justify-center">
             {showRoiError ? (
               <div className="text-sm text-neutral-500 dark:text-neutral-400">Lead manbalari ma&apos;lumoti yuklanmadi</div>
             ) : leadSourceData.length === 0 ? (
@@ -527,7 +527,7 @@ export default function AnalyticsPage() {
             <CardTitle>Faollik xaritasi</CardTitle>
             <CardDescription>Xabarlar va bitim faolligi uchun eng band vaqtlar (So'nggi 30 kun)</CardDescription>
           </CardHeader>
-          <CardContent className="h-[350px]">
+          <CardContent className="h-87.5">
             {showHeatmapError ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
                 Faollik ma&apos;lumoti yuklanmadi.
@@ -536,16 +536,16 @@ export default function AnalyticsPage() {
               const maxCount = Math.max(...heatmapData.map((d) => d.count), 1)
               return (
                 <div className="flex flex-col h-full">
-                  <div className="flex-1 grid grid-rows-[repeat(24,1fr)] gap-[2px]">
+                  <div className="flex-1 grid grid-rows-[repeat(24,1fr)] gap-0.5">
                     {Array.from({ length: 24 }).map((_, hour) => (
-                      <div key={hour} className="grid grid-cols-7 gap-[2px]">
+                      <div key={hour} className="grid grid-cols-7 gap-0.5">
                         {Array.from({ length: 7 }).map((_, day) => {
                           const count = heatmapData.find((d) => d.day === day && d.hour === hour)?.count || 0
                           const intensity = count / maxCount
                           return (
                             <div
                               key={day}
-                              className="w-full h-full rounded-[2px] min-h-[8px]"
+                              className="w-full h-full rounded-[2px] min-h-2"
                               style={{
                                 backgroundColor:
                                   count > 0

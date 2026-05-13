@@ -214,7 +214,7 @@ export default function WebhookLogsPage() {
               </div>
             </div>
             <Select value={provider} onValueChange={setProvider}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Provayder" />
               </SelectTrigger>
               <SelectContent>
@@ -228,7 +228,7 @@ export default function WebhookLogsPage() {
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={setStatus}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Holat" />
               </SelectTrigger>
               <SelectContent>

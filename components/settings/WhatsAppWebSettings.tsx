@@ -168,12 +168,12 @@ export function WhatsAppWebSettings() {
               <Image
                 src={qrCode}
                 alt="WhatsApp QR"
-                className="h-[180px] w-[180px] rounded-lg border border-border object-contain"
+                className="h-[180px] w-45 rounded-lg border border-border object-contain"
                 width={180}
                 height={180}
               />
             ) : (
-              <div className="flex h-[180px] w-[180px] items-center justify-center rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30">
+              <div className="flex h-[180px] w-45 items-center justify-center rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30">
                 <Loader2 className="h-8 w-8 animate-spin text-green-500" />
               </div>
             )}

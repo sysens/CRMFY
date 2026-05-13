@@ -91,8 +91,8 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   )
 
   return (
-    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-neutral-900/65">
-      <CardHeader className="border-b border-border/70 px-4 py-3">
+    <Card className="relative h-full min-h-80 overflow-hidden gap-0 border-border/70 font-mono text-neutral-950 dark:text-neutral-50  bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
+      <CardHeader className="border-b border-border/70 px-4 pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Hodim ish vaqti</CardTitle>
@@ -123,7 +123,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
                   'shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition',
                   selectedEmployee?.userId === employee.userId
                     ? 'border-emerald-400/70 bg-emerald-400/15 text-neutral-950 dark:text-neutral-50'
-                    : 'border-border/70 bg-neutral-200/50 dark:bg-neutral-800/50 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 dark:bg-neutral-950/50'
+                    : 'border-border/70 bg-neutral-200/50  text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 dark:bg-neutral-950/50'
                 )}
                 type="button"
               >
@@ -184,14 +184,14 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
             </ContributionGraphFooter>
           </ContributionGraph>
         ) : (
-          <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 text-center text-sm text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
+          <div className="flex h-55 items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30  text-center text-sm text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Hodimlar presence loglari topilmadi.
           </div>
         )}
       </CardContent>
       {tooltip ? (
         <div
-          className="pointer-events-none fixed z-[80] max-w-[260px] rounded-xl border border-border/70 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl"
+          className="pointer-events-none fixed z-80 max-w-65 rounded-xl border border-border/70 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl"
           style={{ left: tooltip.x + 12, top: tooltip.y + 12 }}
         >
           <p className="font-semibold">{formatTooltipDate(tooltip.date)}</p>
